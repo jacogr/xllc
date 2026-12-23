@@ -6,36 +6,36 @@
 %Link = &alias ptr(A)
 &generic V
 %Links = &alias [2 x %Link(V)]
-%Data = &struct { n: &type(%Word), list: &type(%Links(%Word)) }
-%Native = type { &type(%Word), &type(ptr(%Word)) }
-@answer = constant &type(%Word) 42
-@list = constant [2 x &type(%Word)] [ &type(%Word) 41, &type(%Word) 42 ]
-@"&type(%Missing)" = constant [11 x i8] c"&typeof(%x)"
+%Data = &struct { n: &typeof(%Word), list: &typeof(%Links(%Word)) }
+%Native = type { &typeof(%Word), &typeof(ptr(%Word)) }
+@answer = constant &typeof(%Word) 42
+@list = constant [2 x &typeof(%Word)] [ &typeof(%Word) 41, &typeof(%Word) 42 ]
+@"&typeof(%Missing)" = constant [11 x i8] c"&typeof(%x)"
 
 ; The interface keeps its original marked ranges for inspection.
-define &type(%Word) @get(&type(%Word) %x) {
+define &typeof(%Word) @get(&typeof(%Word) %x) {
 	ret &typeof(%x) %x
 }
 
 &generic E
-%Box = &struct { p: &type(ptr(E)) }
+%Box = &struct { p: &typeof(ptr(E)) }
 
 ; A generic pointee needs no standalone LLVM spelling.
 &generic T
-define &type(ptr(T)) @forward(&type(ptr(T)) %p) {
+define &typeof(ptr(T)) @forward(&typeof(ptr(T)) %p) {
 	%Cell = &alias &typeof(%p[])
-	%box = alloca &type(%Box(%Cell))
-	%links = alloca &type(%Links(%Cell))
-	%a = alloca &type([16 x ptr(&typeof(%p[]))])
+	%box = alloca &typeof(%Box(%Cell))
+	%links = alloca &typeof(%Links(%Cell))
+	%a = alloca &typeof([16 x ptr(&typeof(%p[]))])
 	ret &typeof(%p) %p
 }
 
-; Quoted names and this comment keep &type(%Missing) and &typeof(%missing).
+; Quoted names and this comment keep &typeof(%Missing) and &typeof(%missing).
 define i32 @main() {
 entry:
 	%Local = &alias %Word
-	~x: &type(%Local) = 42
-	%v: %Word = load &type(%Local), ptr @answer
+	~x: &typeof(%Local) = 42
+	%v: %Word = load &typeof(%Local), ptr @answer
 	; Both predecessors supply an incoming scalar.
 	br i1 true, label %a, label %b
 a:
@@ -44,7 +44,7 @@ b:
 	br label %done
 done:
 	%r = phi &typeof(~x) [ %v, %a ], [ 41, %b ]
-	%"&typeof(~missing)" = add &type(i32)0, %r
-	%y = call &type(%Local) @get(&typeof(%v) %"&typeof(~missing)")
-	ret &type(%Local) %y
+	%"&typeof(~missing)" = add &typeof(i32)0, %r
+	%y = call &typeof(%Local) @get(&typeof(%v) %"&typeof(~missing)")
+	ret &typeof(%Local) %y
 }

@@ -22,4 +22,4 @@ sibling-arm	unknown_named_type	%A
 loop-scope	unknown_named_type	%A
 old-prefix	removed_local_alias_prefix	&alias
 missing-target	invalid_local_alias	%Element = &alias
-alias-only	unknown_query_value	%Element
+alias-raw	ambiguous_query_name	%Element

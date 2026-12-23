@@ -31,7 +31,7 @@ declare &operand(42) @bad()
 %v = &operand(42)
 
 ; case statement nested-type
-%v = alloca &type(ptr(&operand(42)))
+%v = alloca &typeof(ptr(&operand(42)))
 
 ; case statement erased-item
 call void %fn(&operand(~item))

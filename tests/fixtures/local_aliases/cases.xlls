@@ -95,6 +95,7 @@ next:
 ; case statement missing-target
 %Element = &alias
 
-; case statement alias-only
+; case statement alias-raw
 %Element = &alias i32
+%Element = add i32 1, 2
 %Value = &alias &typeof(%Element)

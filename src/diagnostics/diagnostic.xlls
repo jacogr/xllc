@@ -18,7 +18,7 @@
 	code: %Str, primary: %Span,
 	unlocated: i1, ; A root open failure has no source bytes.
 	message: %Str,
-	related: %Span,
+	related: %Span, secondary: %Span, secondary_note: %Str,
 	note: %Str,
 	help: %Str,
 	facts: [&Diagnostic.MaxFacts x %Fact], factCount: i32, factsTruncated: i1
@@ -166,6 +166,8 @@ define internal i1 @diagnostics.add(&ref %Diagnostics ~items, &ref %Diagnostic ~
 	&try @diagnostics.copy(~items/text, ~dest/message)
 	; Related text can include a generated spelling too.
 	&try @diagnostics.copy(~items/text, ~dest/note)
+	; Ambiguous names can refer to two independently located declarations.
+	&try @diagnostics.copy(~items/text, ~dest/secondary_note)
 	; Suggested edits must survive worker destruction until rendering.
 	&try @diagnostics.copy(~items/text, ~dest/help)
 	~i: i64 = 0

@@ -72,6 +72,16 @@ define private i1 @diagnostic.json.data(&ref %Json ~out, &ref %Diagnostic ~item)
 	&ret true
 }
 
+; Attach a declaration's location and explanation only when supplied.
+define private i1 @diagnostic.json.note(&ref %Json ~out, &ref %Sources ~files, %Str %key, %Span %site, %Str %note) {
+	; An empty note has no source location to resolve.
+	&if icmp eq i64 %note/len, 0 { &ret true }
+	&try @json.field.object(~out, %key)
+	&try @json.field.string(~out, &s"message", %note)
+	&try @diagnostic.json.location(~out, ~files, %site)
+	&ret @json.end_object(~out)
+}
+
 ; Attach notes and help to their primary error instead of adding new errors.
 define private i1 @diagnostic.json(&ref %Json ~out, &ref %Sources ~files, &ref %Diagnostic ~item) {
 	; Start one record per primary diagnostic.
@@ -85,17 +95,10 @@ define private i1 @diagnostic.json(&ref %Json ~out, &ref %Sources ~files, &ref %
 		; Resolve the primary before attaching any earlier site.
 		&try @diagnostic.json.location(~out, ~files, ~item/primary)
 	}
-	; A note always carries its own span.
-	&if icmp ne i64 ~item/note/len, 0 {
-		; Keep the original explanation with the related site.
-		&try @json.field.object(~out, &s"related")
-		; The note has no independent diagnostic code.
-		&try @json.field.string(~out, &s"message", ~item/note)
-		; Resolve the related file independently.
-		&try @diagnostic.json.location(~out, ~files, ~item/related)
-		; Resume the primary record for help and metadata.
-		&try @json.end_object(~out)
-	}
+	; Each declaration can originate in a different file.
+	&try @diagnostic.json.note(~out, ~files, &s"related", ~item/related, ~item/note)
+	; A second declaration can participate in the same ambiguity.
+	&try @diagnostic.json.note(~out, ~files, &s"secondary", ~item/secondary, ~item/secondary_note)
 	; Omit help when the producer has no suggested correction.
 	&if icmp ne i64 ~item/help/len, 0 {
 		; Preserve the same guidance as the text diagnostic.

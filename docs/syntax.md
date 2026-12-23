@@ -99,7 +99,7 @@ Python remains build-only and needs no catalogue implementation. The compiler bu
 
 ## Y17–Y23
 
-[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 through Y19 have landed. The remaining migrations describe upcoming changes. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
+[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 through Y20 have landed. The remaining migrations describe upcoming changes. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
 
 ### Declarations and operands
 

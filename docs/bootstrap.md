@@ -20,7 +20,7 @@ python3 bootstrap/xllc.py build src/xllc.xlls -I bindings -o build/a.bc --depfil
 
 Python resolves literal `&embed` paths relative to their containing file during the include walk and records each dependency. Both `&embed "file"` and `&embed s"file"` use slice literals with the exact byte count, including embedded zeros. For [build metadata](tooling.md#compiler-version), `&embed z"file"` retains the zero-terminated pointer form. Byte queries remain native features.
 
-In aggregate initializers, mark closed managed types explicitly with `&type(%Alias)` or `&type(%Span(i8))`. Python substitutes their LLVM representation and preserves unmarked LLVM function types. See the [nested constant fixture](../tests/fixtures/bootstrap/embed/nested/data.xlls).
+In aggregate initializers, mark closed managed types explicitly with `&typeof(%Alias)` or `&typeof(%Span(i8))`. Python substitutes their LLVM representation and preserves unmarked LLVM function types. Only the native compiler discovers value types from function-local inputs. See the [nested constant fixture](../tests/fixtures/bootstrap/embed/nested/data.xlls).
 
 The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. [F0](inputs.md#host-guards) adds only OS-guarded includes for the shared compiler root. The [optional Make depfile](inputs.md#reports-and-make) reuses the Python include walk and adds no language features. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
 

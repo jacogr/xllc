@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **38 named operations**. The first column lists each spelling once. The native compiler recognizes all of them. The [Python bootstrap](bootstrap.md) recognizes 26 in a smaller set of contexts. **Both** identifies a shared spelling. Python may support only some of the examples. **Native** means Stage 2 only.
+XLLC has **37 named operations**. The first column lists each spelling once. The native compiler recognizes all of them. The [Python bootstrap](bootstrap.md) recognizes 26 in a smaller set of contexts. **Both** identifies a shared spelling. Python may support only some of the examples. **Native** means Stage 2 only.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -29,7 +29,6 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&const` | Both | `&const Limit = 64` defines a literal. Native code also uses `&const T ~x` for a read-only borrow and `ptr(&const T)` for a protected pointee. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
-| `&type` | Both | `&type(%Pair)` inserts an LLVM type spelling. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. |
 | `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. |
@@ -45,11 +44,11 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 | `&sizeof` | Both | `&sizeof(%Pair)` yields the allocation stride in bytes, including padding. |
 | `&alignof` | Both | `&alignof(%Pair)` yields the ABI alignment in bytes. |
 | `&len` | Native | `&len(~array)` yields a fixed element count. For literal or embedded bytes it excludes the added terminator. |
-| `&typeof` | Native | `&typeof(~x)` resolves the source type without reading the value. |
+| `&typeof` | Both | `&typeof(%Pair)` substitutes a type. Native code also accepts values such as `&typeof(~x)` without reading them. |
 | `&operand` | Native | `&operand(~x)` evaluates once and emits the LLVM type and operand together. |
 | `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. |
 
-[Queries](queries.md) do not execute their operands. In an address, computing the path can evaluate an index. In a typed operand, evaluating the value can also load storage. Use `&type(T)` when the input is a type and `&typeof(value)` when the input is a value.
+[Queries](queries.md) do not execute their operands. In an address, computing the path can evaluate an index. In a typed operand, evaluating the value can also load storage. For a bare `%Name`, all four queries require a unique match across visible types and in-scope SSA values.
 
 ## Structured control and outcomes
 

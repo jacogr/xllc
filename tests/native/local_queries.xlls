@@ -10,9 +10,9 @@
 &generic T
 %Box = &struct { data: ptr(T) }
 
-; Use distinct namespaces for %lower and decode quoted and dotted SSA keys.
-define i64 @names(i32 %lower, i16 %Upper.Name, i8 %"quoted value") {
-	%a = add i64 &sizeof(%lower), &sizeof(&typeof(%lower))
+; Resolve a named record and decode quoted and dotted SSA keys.
+define i64 @names(i32 %value, i16 %Upper.Name, i8 %"quoted value") {
+	%a = add i64 &sizeof(%lower), &sizeof(&typeof(%value))
 	%b = add i64 &sizeof(%Upper.Name), &sizeof(%"quoted value")
 	&ret add i64 %a, %b
 }
@@ -60,13 +60,31 @@ define i64 @width() {
 define i64 @generic(&ref %Box(T) ~box) {
 	%a = add i64 &sizeof(~box/data[]), &alignof(&typeof(~box/data[]))
 	%w = @width<&typeof(~box/data[])>()
+	; A type input must preserve the same incoming erased layout.
+	&if icmp ne i64 %w, &sizeof(&typeof(T)) { &ret 0 }
 	&ret add i64 %a, %w
+}
+
+; All queries accept a type or an annotated value without reading the array.
+define i64 @matrix(%Row %input) {
+	%ArrayType = &alias &typeof(%Row)
+	%ValueType = &alias &typeof(%input)
+	%sizes = add i64 &sizeof(%Row), &sizeof(%input)
+	%alignments = add i64 &alignof(%Row), &alignof(%input)
+	%lengths = add i64 &len(%Row), &len(%input)
+	%copies = add i64 &len(%ArrayType), &len(%ValueType)
+	%a = add i64 %sizes, %alignments
+	%b = add i64 %lengths, %copies
+	&ret add i64 %a, %b
 }
 
 ; Use a null source to expose accidental dereferences in unevaluated queries.
 define i32 @main() {
+	%matrix = @matrix(%Row zeroinitializer)
+	; Each side contributes eight bytes, alignment two and two counts of four.
+	&if icmp ne i64 %matrix, 36 { &ret 6 }
 	%names = @names(0, 0, 0)
-	; The record occupies 24 bytes while the like-named SSA parameter occupies four.
+	; The record occupies 24 bytes while the independent SSA parameter occupies four.
 	&if icmp ne i64 %names, 31 { &ret 1 }
 	~base: ptr(%Matrix) = null
 	~index: i32 = 0

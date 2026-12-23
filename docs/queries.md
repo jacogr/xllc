@@ -14,23 +14,31 @@ The native compiler supports [layout and length queries](language.md#local-type-
 | `&sizeof(X)` | Allocation stride in bytes from the target layout or incoming generic size | No |
 | `&alignof(X)` | ABI alignment in bytes from layout or incoming generic alignment | No |
 | `&len(X)` | Known logical element count | No |
-| `&typeof(value)` | Resolved source type, lowered to its LLVM spelling only in native text | No |
-| `&type(T)` | Explicit LLVM spelling of a managed type | No |
+| `&typeof(X)` | Resolved source type, lowered to its LLVM spelling only in native text | No |
 | `&operand(value)` | LLVM type, a space and the materialized operand | Yes |
 
 Size, alignment and length produce i64. Parse an explicit type, discover a storage or annotated SSA path, or decode a known literal. Keep the resolved type and optional byte descriptor. Walk fields with generic substitution, allow simple indices, explicit `[]` and address extraction. Validate names and index types without loads, generated names, GEPs, calls or moves. Reject effectful indices, calls and nested instructions inside unevaluated value queries initially. No inference from native opcodes.
 
-For a bare `%Name` in a layout or length query, a named type takes precedence. Otherwise use a known SSA annotation. `&typeof(%Name)` always selects the value namespace. Report unknown values at the query with a suggestion to annotate the definition. Quoted and dotted identifiers retain LLVM naming rules. Capitalization has no semantic role.
+For a bare `%Name`, all four queries look for a visible type and an in-scope SSA value. A match in both namespaces is ambiguous even when the types agree. An unannotated native result still contributes its name. If only that value matches, annotate the definition. Quoted and dotted identifiers retain LLVM naming rules. Capitalization has no semantic role.
+
+For a type alias `%Row = &alias [4 x i16]` and parameter `%Row %input`, the following inputs resolve independently. The final column assumes an additional parameter named `%Row`.
+
+| Form | Type input `%Row` | Value input `%input` | Shared name `%Row` |
+|---|---|---|---|
+| `&typeof` | `[4 x i16]` | `[4 x i16]` | Ambiguous |
+| `&sizeof` | Array stride | Array stride | Ambiguous |
+| `&alignof` | Array alignment | Array alignment | Ambiguous |
+| `&len` | 4 | 4 | Ambiguous |
+
+Use a distinct type alias to select a type when a parameter already has its name. Rename the parameter to query its value.
 
 ```llvm
 %Buffer = &struct { data: ptr, len: i64, cap: i64 }
+%Descriptor = &alias %Buffer
 
-; The type and parameter occupy independent namespaces.
+; The explicit alias resolves independently of the parameter.
 define i64 @example(i32 %Buffer) {
-    ~descriptor = &sizeof(%Buffer)
-    ~value = &sizeof(&typeof(%Buffer))
-    ~copy: &typeof(%Buffer)
-    &ret ~value
+    &ret &sizeof(%Descriptor)
 }
 ```
 
@@ -68,12 +76,12 @@ Reject same-scope duplicates, module type or constructor collisions and unresolv
 ```llvm
 ; Explicit markers preserve the surrounding native instruction.
 %Index = &alias i64
-%next = add &type(%Index) %current, 1
-%wide = zext &operand(~small) to &type(%Index)
+%next = add &typeof(%Index) %current, 1
+%wide = zext &operand(~small) to &typeof(%Index)
 store &operand(~items/data[@next_index()]), ptr %destination
 %ok = call i1 %callback(&operand(~ctx), &operand(&addr(~entry)))
 ```
 
-Distinguish `&struct {` declarations from `&type(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T and arrays containing it by value. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
+Distinguish `&struct {` declarations from `&typeof(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T and arrays containing it by value. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
 
 Inside functions `&operand` requests an independently materializable managed value. Evaluate exactly once in ordinary left-to-right order, capture bases before indices, then format the resolved LLVM type and operand together. An address avoids the final load. Require explicit annotations for unknown SSA values and context-only literals. Use L9 defaults otherwise. Preserve existing restrictions on placement, ownership and managed failure. Reject erased by-value operands and suggest `&operand(&addr(~item))` for an address or a managed by-value call. Leave attributes between type and value explicit, e.g. `ptr nonnull %p`. No C variadic promotions, implicit address extraction, call ABI inference or opcode changes. LLVM still validates the resulting instruction.

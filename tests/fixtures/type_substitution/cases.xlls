@@ -12,31 +12,31 @@ ret void
 ; case module qualified
 &import <string.h> as libc
 %Size = &alias i64
-@address = global &type(ptr) libc::@strlen
+@address = global &typeof(ptr) libc::@strlen
 
 ; The argument type is discovered without evaluating the mutable operand twice.
 define i64 @length(ptr ~value) {
- %n = call &type(%Size) libc::@strlen(&typeof(~value) ~value)
- ret &type(%Size) %n
+ %n = call &typeof(%Size) libc::@strlen(&typeof(~value) ~value)
+ ret &typeof(%Size) %n
 }
 
 ; case statement generic-type
-%slot = alloca &type(T)
+%slot = alloca &typeof(T)
 
 ; case statement local-alias
-%slot = alloca &type(%Cell)
+%slot = alloca &typeof(%Cell)
 
 ; case statement parameter-typeof
 %slot = alloca &typeof(~item)
 
 ; case statement dynamic-array
-%slot = alloca &type([2 x %Cell])
+%slot = alloca &typeof([2 x %Cell])
 
 ; case statement unbounded-array
-%slot = alloca &type([i32])
+%slot = alloca &typeof([i32])
 
 ; case statement missing-template
-%slot = alloca &type(ptr(%Missing(i32)))
+%slot = alloca &typeof(ptr(%Missing(i32)))
 
 ; case statement unknown-value
 %slot = alloca &typeof(%unknown)
@@ -45,7 +45,13 @@ define i64 @length(ptr ~value) {
 %slot = alloca &typeof(@next())
 
 ; case statement extra-operand
-%slot = alloca &type(i32, i16)
+%slot = alloca &typeof(i32, i16)
 
 ; case statement bare-marker
-%slot = alloca &type
+%slot = alloca &typeof
+
+; case statement retired
+%slot = alloca &type(i32)
+
+; case module retired-header
+declare &type(i32) @old()

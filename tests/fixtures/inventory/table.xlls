@@ -12,4 +12,4 @@
 	%Binding { %Str &s"a.h", %Str &embed "empty" },
 	%Binding { %Str &s"b.h", %Str &embed "binary" }
 ]
-@bindings.inventory = internal constant &type(%Bindings) { ptr @bindings.entries, i64 2 }
+@bindings.inventory = internal constant &typeof(%Bindings) { ptr @bindings.entries, i64 2 }
