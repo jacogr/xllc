@@ -57,32 +57,42 @@ def ci_run():
 		time.sleep(30)
 
 
-def superseded(items):
-	"""An old workflow retry must not roll back a newer verified pointer."""
-	pointer = items.get("nightly")
-	if not pointer or not pointer["assets"] or pointer["draft"]:
-		# Initial publication and recovery may have no pointer yet.
-		return False
-	version = gh("release", "download", "nightly", "-p", "version.txt", "-O", "-")
-	if version == VERSION:
-		# Allow idempotent cleanup after a partial maintenance run.
-		return False
-	selected = items.get("nightly-" + version)
-	if not selected or selected["name"] != "Nightly " + version or selected["draft"] or not selected["prerelease"]:
-		# A dangling pointer cannot establish the previous release.
-		raise ValueError("pointer does not select a verified nightly")
-	previous = selected["target_commitish"]
+def ancestry(previous):
+	"""Compare against a specific release commit, independent of the live branch."""
 	if not re.fullmatch(r"[0-9a-f]{40}", previous):
 		# Compare only complete commit IDs.
 		raise ValueError("invalid nightly target")
-	status = gh("api", API + f"/compare/{previous}...{SHA}", "--jq", ".status")
-	if status == "behind":
-		# Serialized runs can still be dispatched out of order.
-		print("Already superseded by", version)
-		return True
-	if status != "ahead":
-		# Diverged histories require an explicit release decision.
-		raise ValueError("unexpected nightly ancestry: " + status)
+	return gh("api", API + f"/compare/{previous}...{SHA}", "--jq", ".status")
+
+
+def superseded(items):
+	"""Prevent rollback even when a previous pointer upload was interrupted."""
+	pointer = items.get("nightly")
+	if pointer and pointer["assets"] and not pointer["draft"]:
+		# Normally only the selected release needs comparison.
+		version = gh("release", "download", "nightly", "-p", "version.txt", "-O", "-")
+		if version == VERSION:
+			# The pointer already selects this snapshot.
+			return False
+		tag = "nightly-" + version
+		selected = items.get(tag)
+		if not selected or selected["name"] != "Nightly " + version or selected["draft"] or not selected["prerelease"]:
+			# Do not guess ancestry from a dangling pointer.
+			raise ValueError("pointer does not select a verified nightly")
+		prior = [selected]
+	else:
+		# Recover only when the pinned commit follows every other verified release.
+		prior = [item for tag, item in items.items() if tag != TAG and tag.startswith("nightly-")
+			and item["prerelease"] and not item["draft"] and item["name"] == "Nightly " + tag[8:]]
+	for item in prior:
+		status = ancestry(item["target_commitish"])
+		if status == "behind":
+			# Serialized runs can still be dispatched out of order.
+			print("Already superseded by", item["name"])
+			return True
+		if status != "ahead":
+			# Diverged histories require an explicit release decision.
+			raise ValueError("unexpected nightly ancestry: " + status)
 	return False
 
 
@@ -215,8 +225,9 @@ def retirement(items):
 			# Ignore releases outside this producer even if the tag looks familiar.
 			continue
 		if item["name"] == "Pending native checks " + version:
-			# A successful replacement supersedes interrupted drafts and failed checks.
-			yield item
+			# Retrying an older release must preserve newer or divergent candidates.
+			if ancestry(sha) == "ahead":
+				yield item
 		elif item["name"] == "Nightly " + version and not item["draft"]:
 			verified.append(item)
 	# Author timestamps in versions can be out of order.

@@ -85,8 +85,16 @@ def check_retention(nightly, check):
 	rows[0]["prerelease"] = False
 	rows[1]["name"] = "Pending native checks " + rows[1]["tag_name"][8:]
 	items["nightly"] = {"name": nightly.POINTER}
-	with mock.patch.object(nightly, "TAG", rows[2]["tag_name"]):
+	with mock.patch.object(nightly, "TAG", rows[2]["tag_name"]), mock.patch.object(
+			nightly, "ancestry", return_value="ahead") as ancestry:
 		check.assertEqual([r["id"] for r in nightly.retirement(items)], [1])
+		# Both public and draft candidates survive older and unrelated retries.
+		for status in ("behind", "diverged"):
+			ancestry.return_value = status
+			for draft in (False, True):
+				rows[1]["draft"] = draft
+				check.assertEqual(list(nightly.retirement(items)), [])
+		ancestry.return_value = "ahead"
 		rows[0]["prerelease"] = True
 		check.assertEqual([r["id"] for r in nightly.retirement(items)], [1, 0])
 
@@ -132,3 +140,14 @@ def check_snapshot(nightly, check):
 			gh.side_effect = ["v", status]
 			check.assertEqual(nightly.superseded(items), status == "behind")
 			check.assertTrue(gh.call_args.args[1].endswith("b" * 40 + "..." + nightly.SHA))
+
+		# Missing pointer bytes cannot let an old retry roll back a verified descendant.
+		items["nightly"]["assets"] = []
+		with mock.patch.object(nightly, "inventory", return_value=items):
+			gh.side_effect = ["behind"]
+			nightly.publish()
+			gh.side_effect = ["diverged"]
+			with check.assertRaisesRegex(ValueError, "ancestry"):
+				nightly.publish()
+			gh.side_effect = ["ahead"]
+			check.assertFalse(nightly.superseded(items))
