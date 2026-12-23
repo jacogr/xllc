@@ -251,7 +251,34 @@ def native_binding_files():
 				error = reject("missing_import_export", *flags)
 				if not all(text in error["message"] for text in ("stdio.h", "@puts", str(custom))) or "replaces" not in error["help"]:
 					sys.exit(f"native_binding_files: incomplete replacement diagnostic {error}")
+		for invalid in ("", "relative"):
+			# Validate the override even when no base header would be opened.
+			env["XLLC_BINDINGS_DIR"] = invalid
+			root.write_text("&import <stdio.h> {}\n")
+			reject("missing_bindings_directory", *flags)
+			# Quoted-only requests still bypass provider configuration.
+			root.write_text('&import "../new" { @extra }\n')
+			run("check", root, *flags)
+		env["XLLC_BINDINGS_DIR"] = str(work / "absent-base")
+		root.write_text("&import <stdio.h> {}\n")
+		run("check", root, *flags)
 		env.pop("XLLC_BINDINGS_DIR")
+		for other in ("stdlib.h", "sys/extra.h"):
+			# A namespace miss must identify every registered contributor in either order.
+			messages = []
+			for keys in ((other, "stdio.h"), ("stdio.h", other)):
+				# An unrelated registration must never be blamed for this namespace.
+				root.write_text("".join(f"&import <{key}> as io\n" for key in keys) + "@p = constant ptr io::@puts\n")
+				error = reject("missing_import_export", *flags)
+				message = error["message"]
+				messages.append(message)
+				if not all(text in message for text in ("stdio.h", "@puts", str(custom))) or "unused.h" in message:
+					sys.exit(f"native_binding_files: missing namespace contributors {error}")
+				if ("sys/extra.h" in message and str(extra) in message) != (other == "sys/extra.h"):
+					sys.exit(f"native_binding_files: wrong second contributor {error}")
+			if messages[0] != messages[1]:
+				# Source order cannot change which provider the error identifies.
+				sys.exit(f"native_binding_files: order-dependent messages {messages}")
 		root.write_text("&import <unused.h> {}\n")
 		error = reject("unclosed_delimiter", *flags)
 		if error["location"]["path"] != str(unused) or "replacement for <unused.h>" not in error["message"]:

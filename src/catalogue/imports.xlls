@@ -217,6 +217,41 @@ define private i1 @imports.compatible(&ref %Match ~first, &ref %Decl ~other) {
 	&ret @providers.same(~module/data[~first/decl], ~other)
 }
 
+; Report registered contributors once each, independently of namespace import order.
+define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~use, %Span %first) {
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	~file: ptr(%BindingFile) = ~ctx/imports/files/first
+	; Only a failed lookup needs to enumerate the replacement paths.
+	&while icmp ne ptr ~file, null {
+		~row: ptr(%Registration) = ~ctx/imports/first
+		; Restrict contributors to this source and namespace, just as in lookup.
+		&while icmp ne ptr ~row, null {
+			%current = ~row
+			~row = ~row[]/next
+			; Quoted and base imports have no replacement identity.
+			&if icmp ne ptr %current[]/replacement, ~file { &continue }
+			; A sibling may use the same local namespace.
+			&if icmp ne i32 %current[]/site/file, ~use/site/file { &continue }
+			; Another namespace in the same file is independent.
+			&if !@str.equal(%current[]/namespace, ~use/namespace) { &continue }
+			; Introduce the missing spelling only for the first contributor.
+			&if icmp eq i64 ~message/len, 0 {
+				&try icmp eq i32 &(@fmt.write2(~message, &s"namespace '{}' does not export '{}'. Registered bindings:", ~use/namespace, ~use/key)), &Fmt::Ok
+			}
+			%path = ~ctx/sources/data[&(zext i32 ~file[]/source to i64)]/path
+			&try icmp eq i32 &(@fmt.write2(~message, &s" <{}> from '{}'", ~file[]/key, %path)), &Fmt::Ok
+			&break
+		}
+		~file = ~file[]/next
+	}
+	; Keep the original error for namespaces composed entirely of base or quoted imports.
+	&if icmp eq i64 ~message/len, 0 {
+		&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &s"missing_import_export", &s"unknown exported name", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
+	}
+	&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &s"missing_import_export", @buffer.view(~message), &s"namespace imported here", &s"each registered file replaces its entire header, select a name exported by this namespace")
+}
+
 ; Retain all compatible contributors in local order without activating symbols.
 define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	~row: ptr(%Registration) = ~ctx/imports/first
@@ -268,9 +303,7 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	&if icmp eq ptr ~use/matches, null {
 		; Look for a hidden declaration only after all contributors missed.
 		&try @imports.absent(~ctx, ~seen[]/provider[]/root, ~use/site, ~use/key)
-		; Explain the selected provider for a qualified miss too.
-		&if icmp ne ptr ~seen[]/replacement, null { &ret @registry.missing(~ctx, ~seen[]/replacement[], ~use/site, ~use/key) }
-		&ret @imports.error(~ctx/diagnostics, ~use/site, ~seen[]/site, &s"missing_import_export", &s"unknown exported name", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
+		&ret @imports.namespace_miss(~ctx, ~use, ~seen[]/site)
 	}
 	&ret true
 }
@@ -467,14 +500,12 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	; Load even unused providers so a broken registration cannot escape inspection.
 	&while icmp ne ptr ~row, null {
 		~bytes: %Str = zeroinitializer
-		; Quoted paths never participate in key lookup.
-		&if ~row[]/shipped { ~row[]/replacement = @registry.find(~ctx/imports/files, ~row[]/name) }
-		; Only unregistered angle keys consult the base provider.
-		&if and i1 ~row[]/shipped, &(icmp eq ptr ~row[]/replacement, null) {
-			; Keep missing configuration located at the requesting directive.
+		; Every angle request validates the override, including registered keys.
+		&if ~row[]/shipped {
 			&try @imports.directory(~ctx, ~row[]/site)
-			; Never look in the inventory when a disk override was supplied.
-			&if icmp eq i64 ~ctx/imports/directory/len, 0 {
+			~row[]/replacement = @registry.find(~ctx/imports/files, ~row[]/name)
+			; Never open a base header for an explicitly supplied identity.
+			&if and i1 &(icmp eq ptr ~row[]/replacement, null), &(icmp eq i64 ~ctx/imports/directory/len, 0) {
 				; Diagnose a missing header before resolving any export.
 				&try @imports.builtin(~ctx, ~row[]/site, ~row[]/name, ~bytes)
 			}
