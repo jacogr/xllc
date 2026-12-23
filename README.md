@@ -61,6 +61,8 @@ LLVM can promote these locals to SSA during optimization. Run `xllc expand sum.x
 
 </details>
 
+Download a [verified nightly](docs/distribution.md#nightly-downloads) for Linux x86-64, Linux arm64 or Apple silicon.
+
 ## Build from source
 
 To install xllc and use its C library bindings in a separate project, follow [Getting started](docs/getting-started.md).

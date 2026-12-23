@@ -7,6 +7,14 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. Leave `XLLC_BINDINGS_DIR` unset to use the embedded libc bindings. For development, set it to the absolute path of a separate bindings directory. This replaces the entire embedded set. Missing files in that directory cause an error.
 
+## Nightly downloads
+
+Choose the newest **Verified nightly-…** prerelease on [GitHub Releases](https://github.com/jacogr/xllc/releases). Download the archive for your platform and its matching `.sha256` file from the same release. Check the digest [before extracting](#build-a-local-archive). Each tag includes the full master commit. A release marked **Pending native checks** is still under test or failed verification. To roll back, reinstall the previous verified archive. Nightlies leave the stable release selection alone.
+
+[Nightly](https://github.com/jacogr/xllc/actions/workflows/nightly.yml) runs daily at 03:17 UTC and supports **Run workflow** on `master`. It skips an already verified revision. The selected master push must have passed CI and still have all three artifacts. Publication runs one at a time. A draft holds all six files until their digests match CI. Each native runner then downloads its pair anonymously, compares both files against CI and runs the installed compiler check. Only after all three pass does the workflow recheck master, the tag and all six digests and mark the release verified.
+
+If a run stops, dispatch again on master. An interrupted draft can resume uploads. A pending public set can repeat verification with the original bytes. If master moved, wait for the new push to pass CI. If its artifacts expired, rerun the complete master CI run before dispatching. For mismatched public assets, leave the previous verified release in use and investigate before publishing a corrected revision. The workflow retains earlier releases.
+
 ## Host requirements
 
 Use a matching LLVM toolchain with `llvm-as` for bitcode and Clang for code generation and linking. Put the tools on `PATH` or set `LLVM_BIN` to their directory.
@@ -24,9 +32,9 @@ The top-level directory matches the archive name without `.tar.gz`. It contains 
 
 ## Verify a master build
 
-Each successful master Test job packages its existing final compiler, checks the archive against the tested files and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. That copy must report the expected version, resolve embedded libc bindings and build a program that prints `5`. The job uploads the archive and checksum together for one day.
+Each successful master Test job packages its existing final compiler, checks the archive against the tested files and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. That copy must report the expected version, resolve embedded libc bindings and build a program that prints `5`. The job uploads the archive and checksum together for three days.
 
-Use a successful **Verify native package set** job from the same CI run. It checks all three downloads against one commit and version without compiling again. A single green platform or a partial download does not establish a complete set. These are temporary CI artifacts. There is no scheduled build or release publication.
+Use a successful **Verify native package set** job from the same CI run. It checks all three downloads against one commit and version without compiling again. A single green platform or a partial download does not establish a complete set. The nightly workflow reuses these temporary CI artifacts.
 
 To download with the GitHub CLI, select the numeric run ID from the master push in Actions. From the corresponding source checkout, set `RUN_ID` to that number. The commands below require that the checkout matches the run and use a fresh directory.
 

@@ -18,7 +18,7 @@ import tempfile
 PLATFORMS = ("linux-x86_64", "linux-arm64", "darwin-arm64")
 
 
-def verify(directory, platform, version, revision, work=None):
+def verify(directory, platform, version, revision, work=None, downloaded=False):
 	"""Check the exact pair and its payload before extracting any native files."""
 	name = f"xllc-{version}-{platform}"
 	archive = directory / (name + ".tar.gz")
@@ -46,7 +46,7 @@ def verify(directory, platform, version, revision, work=None):
 		if not binary.size or binary.mode != 0o755:
 			# The archive must preserve a runnable executable on every platform.
 			raise ValueError(f"{archive}: missing executable content or mode")
-		if work is not None:
+		if work is not None and not downloaded:
 			# Only the native runner has the tested final compiler for comparison.
 			files["bin/xllc"] = Path("build/xllc")
 		for path, source in files.items():
@@ -121,6 +121,8 @@ def main():
 	mode = parser.add_mutually_exclusive_group(required=True)
 	mode.add_argument("--platform", choices=PLATFORMS)
 	mode.add_argument("--set", type=Path)
+	parser.add_argument("--downloaded", action="store_true",
+		help="nightly download already compared byte-for-byte with CI by digest")
 	args = parser.parse_args()
 	if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != args.revision:
 		# Match the workflow event independently of the files in the download.
@@ -139,7 +141,7 @@ def main():
 		if Path.cwd().resolve() in work.parents:
 			# Refuse to test relocation inside the source checkout.
 			raise ValueError("choose a temporary directory outside the checkout")
-		name = verify(Path("build/dist"), args.platform, version, args.revision, work)
+		name = verify(Path("build/dist"), args.platform, version, args.revision, work, args.downloaded)
 		smoke(work / name, version)
 		print(f"Verified {name} at {args.revision}")
 

@@ -1952,6 +1952,7 @@ def check_package_set(work, root, tools, info):
 
 def native_package():
 	"""Verify a native package independently of its temporary install prefix."""
+	from nightly_tests import check_recovery
 	import hashlib
 	import platform
 	import tarfile
@@ -2006,6 +2007,7 @@ def native_package():
 			# The extracted executable must run independently of the staging prefix.
 			sys.exit(f"native_package: unexpected version {actual!r}")
 		check_package_set(work, root, tools, info)
+		check_recovery()
 
 
 def native_edges():
