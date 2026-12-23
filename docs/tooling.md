@@ -412,6 +412,12 @@ After Build passes on a push to master, three native package jobs run `make test
 
 A separate master-only Linux x86-64 Test job installs LLVM 23 from the [versioned LLVM repository](https://apt.llvm.org/) and runs `make test` without publishing another package. At activation the [latest stable release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8) is LLVM 23. The [Ubuntu 26.04 default](https://github.com/actions/runner-images/blob/main/images/ubuntu/toolsets/toolset-2604.json) already covers LLVM 21, two majors back. Recheck both versions when updating this coverage.
 
+### Failed CI tests
+
+The Linux jobs, including LLVM 23, run `make test JOBS=4`. Darwin runs `make test JOBS=3`. If that step fails with retained groups, download `test-failures-<platform>` from the workflow run within three days. The separate LLVM 23 job uses `test-failures-linux-x86_64-llvm23`. These names stay outside the package verifier's `xllc-*` selection.
+
+Unzip the artifact and inspect `tar -tf test-failures.tar`. Extract into an empty directory to preserve the failed groups under `build/tests/<run>/<group>/`. Start with `failure.txt` for the failing stage and a fresh Make replay. See [preparation and replay](#preparation-and-replay) for command records and raw streams. The [archive helper](../tools/test-failures.sh) keeps links and file modes intact and excludes successful groups. A failure before the runner retains a group leaves only the job log.
+
 ## Shared tests
 
 [The test runner](../tests/run.py) selects registered groups by name substring. Run `make test TEST=native_cli` for the native command interface. The [fixture migration](testing-plan.md) describes changes in progress. Use `make -s test LIST=1` to list names or `make -s test TEST=native_module PLAN=1 COMPILER=bootstrap/xllc.py` to see selected names and their Make targets. Both views leave the build tree untouched. Unmatched filters fail before preparation.
