@@ -77,6 +77,15 @@ class Config:
 		object.__setattr__(self, "env", MappingProxyType(env))
 
 	@property
+	def local_compiler(self):
+		"""Identify local generations before they exist without following external symlinks."""
+		if self._compiler is None:
+			# A missing bare external command must not trigger a local compiler build.
+			return False
+		path = Path(os.path.normpath(self._compiler))
+		return path in (self.native, self.root / "build/stage-1/xllc", self.root / "build/stage-2/xllc")
+
+	@property
 	def compiler(self):
 		"""Allow native-only jobs to ignore an unavailable external compiler."""
 		if self._compiler is None:

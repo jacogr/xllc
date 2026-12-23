@@ -1,0 +1,115 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+"""Compiler and LLVM operations with shared byte and report validation."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import re
+from subprocess import CompletedProcess
+import sys
+from typing import Sequence
+
+from . import Case
+from .process import Job
+
+
+def unique(pairs):
+	"""Reject duplicate keys at every nesting depth before building a dictionary."""
+	obj = dict(pairs)
+	if len(obj) != len(pairs):
+		# A last-value-wins parse could hide an extra field.
+		sys.exit(f"native_json: repeated key in {pairs!r}")
+	return obj
+
+
+def report(result, status):
+	"""Require exactly one document with unique keys and stable primary codes."""
+	if result.returncode != status or result.stderr or result.stdout.count(b"\n") != 1 or not result.stdout.endswith(b"\n"):
+		# Machine output must stay on stdout even for a failed command.
+		sys.exit(f"unexpected JSON command result: {result}")
+	doc = json.loads(result.stdout.decode(), object_pairs_hook=unique)
+	if doc["success"] is not (status == 0) or bool(doc["diagnostics"]) != bool(status):
+		# The process and document must agree on the outcome.
+		sys.exit(f"inconsistent report: {doc}")
+	for error in doc["diagnostics"]:
+		# Validate every primary independently of the expected example code.
+		if not re.fullmatch(r"[a-z][a-z0-9]*(?:_[a-z][a-z0-9]*)*", error["code"]) or not isinstance(error["data"], dict):
+			# Missing machine identifiers cannot be recovered from English text.
+			sys.exit(f"invalid diagnostic: {error}")
+	return doc
+
+
+class Operations:
+	"""Run one case against original fixture paths and private generated products."""
+
+	def __init__(self, job: Job, case: Case, *, line: int | None = None):
+		"""Retain the source table location across preparation and execution."""
+		self.job = job
+		self.case = case
+		self.config = job.group.config
+		self.line = line
+
+	def _source(self, source: str | Path) -> Path:
+		"""Fixture names are strings. Explicit relative paths start at the checkout."""
+		base = self.job.group.fixture if isinstance(source, str) else self.config.root
+		return base / source
+
+	def _run(self, stage: str, argv: Sequence[str | Path], **options) -> CompletedProcess:
+		"""Keep invocation-specific deadlines and stream assertions overridable."""
+		if "cwd" not in options:
+			# Optimized-only cases need no ordinary run directory.
+			options["cwd"] = self.case.cwd
+		options.setdefault("timeout", self.config.compile_timeout)
+		return self.job.run(stage, argv, case=self.case, line=self.line, **options)
+
+	def expand(self, source: str | Path, *flags: str, **options) -> bytes:
+		"""Use the native frontend even when shared builds use the bootstrap."""
+		path = self._source(source)
+		options.setdefault("stderr", b"")
+		return self._run("expand", [self.config.native, "expand", path, *flags], inputs=[path], **options).stdout
+
+	def compile_bc(self, source: str | Path, output: Path, **options) -> Path:
+		"""Only the common build interface accepts the selected compiler."""
+		path = self._source(source)
+		output = self.case.work / output
+		self._run("build", [self.config.compiler, "build", path, "-o", output], inputs=[path], **options)
+		return output
+
+	def assemble(self, ir: bytes, output: Path, **options) -> Path:
+		"""Assemble the exact expanded bytes on stdin without inventing a source filename."""
+		output = self.case.work / output
+		self._run("assemble", [self.config.tools["llvm-as"], "-o", output], stdin=ir, **options)
+		return output
+
+	def optimize(self, program: Path, output: Path, **options) -> Path:
+		"""Retain the original program beside its optimized counterpart."""
+		program, output = self.case.work / program, self.case.work / output
+		self._run("optimize", [self.config.tools["opt"], "-passes=default<O2>", program, "-o", output], **options)
+		return output
+
+	def execute(self, program: Path, *args: str, optimized: bool = False, **options) -> CompletedProcess:
+		"""Use separate writable directories for ordinary and optimized executions."""
+		if "cwd" not in options:
+			# Allow specialized checks to provide their own prepared working tree.
+			options["cwd"] = self.case.optimized_cwd if optimized else self.case.cwd
+		# Resolve products before changing directories for the optimized run.
+		program = self.case.work / program
+		options.setdefault("timeout", self.config.execute_timeout)
+		return self._run("execute", [self.config.tools["lli"], program, *args], **options)
+
+	def _machine(self, command: str, source: str | Path, flags: Sequence[str], status: int, **options) -> dict:
+		"""Validate the complete JSON document before returning structured fields."""
+		path = self._source(source)
+		args = [self.config.native, command, path, *flags, "--json"]
+		return report(self._run(command, args, inputs=[path], status=status, stderr=b"", **options), status)
+
+	def check(self, source: str | Path, *, status: int = 0, **options) -> dict:
+		"""Check with the native compiler and the configured assembler."""
+		return self._machine("check", source, (), status, **options)
+
+	def inspect(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
+		"""Inspect without requiring an assembly step."""
+		return self._machine("inspect", source, flags, status, **options)

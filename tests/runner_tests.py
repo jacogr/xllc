@@ -213,3 +213,31 @@ sys.exit(3)
 				commands = (group.work / "commands.txt").read_text()
 				check.assertIn("print(42)", commands)
 				check.assertNotIn("PATH=", commands)
+
+
+def runner_operations(job):
+	"""Exercise shared builds and local native commands on the same plain fixture."""
+	from runner.operations import Operations
+
+	check = TestCase()
+	case = job.group.case("plain")
+	ops = Operations(job, case)
+	source = Path("tests/run/plain.xlls")
+	first = ops.compile_bc(source, case.work / "selected.bc")
+	ops.execute(first, status=42, stdout=b"", stderr=b"")
+	ir = ops.expand("run/plain.xlls")
+	program = ops.assemble(ir, case.work / "plain.bc")
+	ops.execute(program, status=42, stdout=b"", stderr=b"")
+	optimized = ops.optimize(program, Path("optimized.bc"))
+	check.assertEqual(optimized, case.work / "optimized.bc")
+	ops.execute(optimized, optimized=True, status=42, stdout=b"", stderr=b"")
+	check.assertEqual(ops.check(source)["diagnostics"], [])
+	check.assertEqual(ops.inspect("run/plain.xlls")["declarations"][0]["name"], "@main")
+	# Negative machine reports must agree with the process status in both modes.
+	broken = case.work / "broken.xlls"
+	broken.write_text("define void @broken { ret void }\n")
+	for command in (ops.check, ops.inspect):
+		# Both commands must preserve the stable primary code and input path.
+		diagnostic = command(broken, status=1)["diagnostics"][0]
+		check.assertEqual(diagnostic["code"], "missing_parameter_list")
+		check.assertEqual(diagnostic["location"]["path"], str(broken))

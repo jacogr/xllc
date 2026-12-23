@@ -27,8 +27,9 @@ from module_tests import (
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, rejections
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
 from runner import Config, Run
+from runner.plan import BINDINGS, VERSION, groups, plan, prepare
 from runner.process import Failure, run_group
-from runner_tests import runner_context, runner_process
+from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
 
@@ -2181,7 +2182,7 @@ def native_include():
 	if result.returncode or result.stderr or result.stdout != expected or read_module(root, deps) != expected or list(deps) != [str(root), str(left)]:
 		# An inactive visit cannot reserve the child or register a missing asset.
 		sys.exit(f"native_include: block composition mismatch: {result}, {deps}")
-	doc = json.loads(subprocess.check_output([compiler, "inspect", root, "--json"]))
+	doc = json.loads(subprocess.check_output([build / "xllc", "inspect", root, "--json"]))
 	actual = [(d["source"], d["name"], d["range"][0]) for d in doc["declarations"]]
 	if actual != [(0, "@before", 0), (1, "@child", 0), (0, "@inside", body.index(inside)), (0, "@after", body.index(after))] or len(doc["edges"]) != 1:
 		# Native declarations and edges keep the original file and physical ranges.
@@ -7420,7 +7421,7 @@ def native_development():
 			# No prebuilt compiler or fixture output is copied.
 			shutil.copyfile(path, root / path)
 		# Keep the nested default independent of the outer test filter and compiler.
-		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "COMPILER", "TEST"):
+		for key in ("MAKEFLAGS", "MFLAGS", "GNUMAKEFLAGS", "MAKEOVERRIDES", "COMPILER", "TEST", "LIST", "PLAN", "KEEP"):
 			# The fixture supplies command-line settings explicitly below.
 			env.pop(key, None)
 
@@ -7433,21 +7434,53 @@ def native_development():
 			return result.stdout
 
 		driver = root / "build/xllc"
-		make("test", "TEST=plain", "COMPILER=bootstrap/xllc.py", "CLANG=false")
+		# Listing and misses must work without creating even an empty output tree.
+		listed = make("test", "TEST=plain", "LIST=1", "MAKE=false")
+		missed = subprocess.run([*args, "test", "TEST=plain no-match", "MAKE=false"],
+			cwd=root, env=env, capture_output=True, timeout=15)
+		if (b"plain" not in listed.splitlines() or not missed.returncode or
+				b"No tests matched" not in missed.stderr or driver.parent.exists()):
+			sys.exit("native_development: selection performed work or accepted a missing group")
+		for stage in ("build/xllc", "./build/stage-1/xllc", str(root / "build/stage-2/xllc")):
+			# Local intermediate paths share the final executable's Make owner.
+			planned = make("test", "TEST=plain", "PLAN=1", "COMPILER=" + stage, "MAKE=false")
+			if b"plain\tbuild/xllc" not in planned.splitlines() or driver.parent.exists():
+				sys.exit(f"native_development: wrong local stage plan for {stage}")
+		# An external executable with spaces must not trigger native preparation.
+		external = root / "external compiler"
+		external.symlink_to(root / "bootstrap/xllc.py")
+		make("test", "TEST=plain", "COMPILER=" + str(external), "MAKE=false")
+		make("test", "TEST=plain", "COMPILER=bootstrap/xllc.py", "CLANG=false", "MAKE=false")
 		if driver.exists():
 			# An explicit bootstrap run must not require a linked compiler.
 			sys.exit("native_development: bootstrap selection built the native driver")
 		make("clean")
 		(root / "tests/native").mkdir()
-		for group in ("native_candidates", "native_visibility", "native_external_views"):
+		for group in ("native_candidates", "native_visibility", "native_external_views", "native_module", "native_resolve"):
 			# Each isolated filter must generate the loader inventory without linking xllc.
 			path = Path("tests/native") / (group + ".xlls")
 			shutil.copyfile(path, root / path)
 			make("test", "TEST=" + group, "COMPILER=bootstrap/xllc.py", "CLANG=false")
-			if driver.exists() or not (root / "build/bindings.xlls").is_file():
+			version_needed = group in ("native_module", "native_resolve")
+			if (driver.exists() or not (root / "build/bindings.xlls").is_file() or
+					(root / "build/version.txt").exists() != version_needed):
 				# A prior filter must never supply a missing prerequisite.
 				sys.exit(f"native_development: wrong bootstrap prerequisites for {group}")
 			make("clean")
+		# Trace the runner's selected Make, including a parallel outer invocation.
+		probe = root / "nested make"
+		probe.write_text("""#!/bin/sh
+printf '%s\\n' "$@" >> make.args
+exec make "$@"
+""")
+		probe.chmod(0o755)
+		native = subprocess.run([*args, "-j4", "test", "TEST=native_cli", "COMPILER=absent",
+			"MAKE=" + str(probe)], cwd=root, env=env, capture_output=True, timeout=120)
+		if (native.returncode or b"jobserver" in native.stderr or b"PASS native_cli" not in native.stdout
+				or (root / "make.args").read_text().splitlines().count("build/xllc") != 1):
+			# A native-only check must never invoke the selected external compiler.
+			sys.exit(f"native_development: nested native preparation failed: {native.stderr[-512:]!r}")
+		make("clean")
 		# Both roots already exist before the first build, so only selection can invalidate it.
 		alternate = root / "src/alternate root #1.xlls"
 		shutil.copyfile(compiler_root, alternate)
@@ -7524,8 +7557,8 @@ def native_development():
 		# Query mode must see a clean build without touching a settings stamp.
 		query(0, "STATS=1")
 		make("test", "TEST=plain")
-		if trace.read_text().splitlines() != expected + ["-B", "tests/run.py"]:
-			# A shared fixture uses the final compiler, leaving only the runner itself to Python.
+		if trace.read_text().splitlines().count("bootstrap/xllc.py") != 1 or before != [path.stat().st_mtime_ns for path in artifacts]:
+			# The shared fixture must reuse the whole chain regardless of runner arguments.
 			sys.exit("native_development: shared test reran the translator")
 		# A different host, architecture, checkout or truncated record cannot authorize this graph.
 		current = settings.read_text()
@@ -8226,45 +8259,116 @@ def native_cli():
 			sys.exit(f"native_cli: unexpected usage response: {result}")
 
 
+def registered():
+	"""Keep selector order and build requirements together during migration."""
+	return (
+		*groups(runner_context),
+		*groups(runner_process, context=True),
+		*groups(runner_operations, native=True, context=True),
+		*groups(benchmark_helpers),
+		*groups(plain, shared=True),
+		*groups(
+			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers,
+			bootstrap_record_order, generic
+		),
+		*groups(generic_allocation, generic_aliases, generic_reserve, shared=True),
+		*groups(bootstrap_fallible, bootstrap_defer, generic_locals),
+		*groups(generic_receivers, generic_storage, shared=True),
+		*groups(erased_errors),
+		*groups(generic_collections, generic_inference, shared=True),
+		*groups(generic_wrappers, generic_errors),
+		*groups(
+			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include,
+			include_missing, constants, constants_errors, shared=True
+		),
+		*groups(
+			native_cli, native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings,
+			native_embedded_bindings, native_installed_bindings, native_package, native_catalogue,
+			native_imports, native_opaque_types, native_import_calls, native_inspect_imports, native_stats,
+			native_machine_report, native_standalone, native_check, native_depfile, native=True
+		),
+		*groups(bootstrap_embed),
+		*groups(
+			native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths,
+			native_driver, native_workspace, native_optimized, native_codegen, native_link,
+			native_catalogue_link, native_catalogue_report, native_provider, native_forward,
+			native_saved_reports, native_build, native=True
+		),
+		*groups(
+			native_str, native_storage, native_process, native_assembler, native_source, native_fmt,
+			native_json, native_diagnostic, native_scanner, native_bitrows, native_index, shared=True
+		),
+		*groups(native_edges, native_include, native=True),
+		*groups(native_module, shared=True, assets=(VERSION, BINDINGS)),
+		*groups(native_types, native_functions, shared=True),
+		*groups(native_candidates, native_visibility, shared=True, assets=(BINDINGS,)),
+		*groups(
+			native_managed_visibility, native_managed_access, native_operand_access, native_selective,
+			native_mixed, native_mixed_headers, native=True
+		),
+		*groups(native_external_views, shared=True, assets=(BINDINGS,)),
+		*groups(native_physical, native=True),
+		*groups(native_resolve, shared=True, assets=(VERSION, BINDINGS)),
+		*groups(
+			native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs,
+			native_inspect_type_refs, native_inspect_literal_refs, native_callable_types,
+			native_callback_contracts, native_callback_calls, native_callback_inference, native_callback_paths,
+			native_callback_pilot, native_inspect_json, native_expand, native_expand_function,
+			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings,
+			native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields,
+			native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,
+			native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths,
+			native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers,
+			native_result_propagation, native_result_bindings, native_nested_propagation, native_defer,
+			native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves,
+			native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access,
+			native_builtin_destroy, native_traits, native_witness_access, native_contexts,
+			native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference,
+			native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands,
+			native_allocation, native=True
+		),
+		*groups(binding_inventory),
+		*groups(native_header_inventory, native=True),
+		*groups(native_development),
+		*groups(native_fixpoint, native_reproduction, native=True),
+	)
+
+
 def main():
-	"""Select tests by name substring and keep all generated files together."""
+	"""Plan once, then prepare the selected groups before any work starts."""
+	config = Config(Path.cwd())
+	selected = plan(config, registered(), config.env.get("TEST", ""))
+	if config.env.get("LIST") == "1" or config.env.get("PLAN") == "1":
+		# Both views are read-only even on a clean source tree.
+		for spec in selected:
+			columns = [spec.check.__name__]
+			if config.env.get("PLAN") == "1":
+				# Show each group's own targets before taking their union.
+				columns.extend(spec.targets)
+			print("\t".join(columns))
+		return
+	prepare(config, selected)
 	build.mkdir(exist_ok=True)
-	selection = os.environ.get("TEST", "")
-	count = 0
-	run = Run(Config(Path.cwd()))
-	for test in (runner_context, runner_process, benchmark_helpers, plain, assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_record_order, generic, generic_allocation, generic_aliases,
-		generic_reserve, bootstrap_fallible, bootstrap_defer, generic_locals, generic_receivers, generic_storage, erased_errors, generic_collections,
-		generic_inference, generic_wrappers, generic_errors,
-			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include, include_missing,
-			constants, constants_errors, native_cli, native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings, native_embedded_bindings, native_installed_bindings, native_package, native_catalogue, native_imports, native_opaque_types, native_import_calls, native_inspect_imports, native_stats, native_machine_report, native_standalone, native_check, native_depfile, bootstrap_embed, native_slice_inventory, native_embed, native_assets, native_named_bytes, native_byte_lengths, native_driver, native_workspace, native_optimized, native_codegen, native_link, native_catalogue_link, native_catalogue_report, native_provider, native_forward, native_saved_reports, native_build, native_str, native_storage, native_process, native_assembler, native_source,
-			native_fmt, native_json, native_diagnostic, native_scanner, native_bitrows, native_index, native_edges, native_include, native_module,
-			native_types, native_functions, native_candidates, native_visibility, native_managed_visibility, native_managed_access, native_operand_access, native_selective, native_mixed, native_mixed_headers, native_external_views, native_physical, native_resolve, native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs, native_inspect_type_refs, native_inspect_literal_refs, native_callable_types, native_callback_contracts, native_callback_calls, native_callback_inference, native_callback_paths, native_callback_pilot, native_inspect_json, native_expand,
-			native_expand_function, native_expand_module, native_record_order, native_expand_sections, native_expand_bindings, native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields, native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals, native_generic_abi, native_generic_calls, native_generic_evidence, native_generic_paths, native_generic_headers, native_aliases, native_slots, native_erased, native_result_producers, native_result_propagation, native_result_bindings, native_nested_propagation, native_defer, native_conditional_defer, native_owned_bindings, native_owner_contracts, native_owner_moves, native_owner_parameters, native_owner_slots, native_indirect, native_receivers, native_input_access, native_builtin_destroy, native_traits, native_witness_access, native_contexts, native_typed_operands, native_inferred_bindings, native_append_parity, native_nested_inference, native_local_queries, native_local_aliases, native_type_substitution, native_materialized_operands, native_allocation,
-			binding_inventory, native_header_inventory, native_development, native_fixpoint, native_reproduction):
-		# Skip unrelated cases so targeted runs need only their own tools.
-		if selection not in test.__name__:
-			continue
+	run = Run(config)
+	for spec in selected:
+		name = spec.check.__name__
 		try:
 			# Existing groups keep their invocation until migrated to job operations.
-			with run_group(run.group(test.__name__, "tests")) as job:
-				if test is runner_process:
-					# The process group exercises the same evidence path as migrated checks.
-					test(job)
+			with run_group(run.group(name, "tests")) as job:
+				if spec.context:
+					# Migrated checks use the same job for execution and validation.
+					spec.check(job)
 				else:
 					# Legacy groups still own their subprocess calls.
-					test()
+					spec.check()
 		except Failure as exc:
 			# The CLI owns termination, after the group has retained its evidence.
 			sys.exit(str(exc))
-		if run.config.env.get("KEEP") == "1":
+		if config.env.get("KEEP") == "1":
 			# Report the unique directory without changing the PASS line.
 			print(f"artifacts: {job.group.work}")
-		print(f"PASS {test.__name__}")
-		count += 1
+		print(f"PASS {name}")
 	run.finish()
-	if not count:
-		# A misspelled filter should never give a green build.
-		sys.exit(f"No tests matched {selection!r}")
 
 
 if __name__ == "__main__":
