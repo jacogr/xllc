@@ -34,7 +34,7 @@ from module_tests import (
 )
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, check_type_rejection, rejections
 from runner_support import (
-	bootstrap, build, compiler, development_paths, fingerprint, inspect_json, llvm, report, run_example,
+	bootstrap, bootstrap_api, build, compiler, development_paths, fingerprint, inspect_json, llvm, report, run_example,
 	selected, source_build, unique,
 )
 from runner import Config
@@ -6895,6 +6895,17 @@ exec make "$@"
 					or result.stdout != f"xllc 0.0.{expected}\n".encode()):
 				sys.exit(f"native_development: invalid generation {binary}: {result}")
 
+	def dependencies(graph, target):
+		"""Check the real prerequisite list against its escaped fallback rules."""
+		rule, *fallbacks = graph.read_bytes().splitlines()
+		paths = [line.removesuffix(b":") for line in fallbacks]
+		# The compiler root is the only dependency with no empty fallback.
+		suffix = b" " + b" ".join(paths)
+		if not paths or not rule.startswith(target + b": ") or not rule.endswith(suffix):
+			# A missing real prerequisite would let header edits go unnoticed.
+			sys.exit(f"native_development: inconsistent prerequisites in {graph}")
+		return rule.removeprefix(target + b": ").removesuffix(suffix), sorted(paths)
+
 	def check_graph():
 		"""Keep the no-op, missing outputs and graph mutations on a single build history."""
 		native_deps = root / "build/xllc.d"
@@ -6947,17 +6958,6 @@ exec make "$@"
 			query(0)
 
 		python_deps = root / "build/parity.d"
-
-		def dependencies(graph, target):
-			"""Check the real prerequisite list against its escaped fallback rules."""
-			rule, *fallbacks = graph.read_bytes().splitlines()
-			paths = [line.removesuffix(b":") for line in fallbacks]
-			# The compiler root is the only dependency with no empty fallback.
-			suffix = b" " + b" ".join(paths)
-			if not paths or not rule.startswith(target + b": ") or not rule.endswith(suffix):
-				# A missing real prerequisite would let header edits go unnoticed.
-				sys.exit(f"native_development: inconsistent prerequisites in {graph}")
-			return rule.removeprefix(target + b": ").removesuffix(suffix), sorted(paths)
 
 		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
 		translation = subprocess.run([sys.executable, "bootstrap/xllc.py", "build", source,
@@ -7062,7 +7062,7 @@ exec make "$@"
 			# The fixture puts its instrumented Python executable first on PATH.
 			sys.exit("native_development: missing interpreter prerequisite")
 
-	def check_recovery():
+	def check_recovery(headers):
 		"""Prove the linker change alone invalidates a current default build before failing it."""
 		query(0)
 		# Fail only the final link after writing a partial executable and a fresh graph.
@@ -7130,37 +7130,75 @@ exec $REAL_CLANG "$@"
 		if probe.returncode != 1:
 			# Configuration changes must be visible before any timestamp update.
 			sys.exit("native_development: changed root should require a rebuild")
+		# A relative alias must retain one provider. Discovery skips the nested directory link.
+		probe_tree = root / "probe headers"
+		probe_tree.mkdir()
+		(probe_tree / "probe.xlls").write_text("&binding c <build_probe.h>\ndeclare void @build_probe()\n")
+		(probe_tree / "alias.xlls").symlink_to("probe.xlls")
+		(probe_tree / ".hidden").mkdir()
+		shutil.copyfile(probe_tree / "probe.xlls", probe_tree / ".hidden/duplicate.xlls")
+		(probe_tree / "nested").symlink_to(".hidden")
+		# Copy both trees the same way, keeping the probe separate from arbitrary provider names.
+		selected = config.root / config.env.get("BINDINGS_DIR", "bindings")
+		for folder, name in ((selected, "catalogue"), (probe_tree, "probe")):
+			# Dereferencing would duplicate the file and recurse through the directory link.
+			shutil.copytree(folder, headers / name, symlinks=True)
+		option = f"BINDINGS_DIR={headers}"
 		# Directory selection alone must invalidate an otherwise current build.
-		headers = root / "selected headers"
-		shutil.copytree(root / "bindings", headers)
-		option = f"BINDINGS_DIR={headers.name}"
 		query(1, option)
-		# Only this tree supplies the new key. Every translator must receive it as one argument.
-		# A flat key keeps the missing leaf visible when strict resolution stops at the first missing component.
-		provider = headers / "probe.xlls"
-		provider.write_text("&binding c <build_probe.h>\ndeclare void @build_probe()\n")
+		# A flat key keeps the missing leaf visible to strict path resolution.
+		provider = headers / "probe/probe.xlls"
+		alias = headers / "probe/alias.xlls"
 		with (root / alternate).open("a") as stream:
 			stream.write("\n&import <build_probe.h> { @build_probe }\n")
+		# Build all three generations from source against the relocated catalogue.
+		make("clean")
+		if (root / "build").exists():
+			# No prebuilt stage or generated inventory may supply this translation.
+			sys.exit("native_development: expected clean relocated build")
 		make(switch, option, "XLLC_BINDINGS_DIR=invalid")
 		make("verify")
 		query(0, switch, option)
 		query(1, switch)
-		if trace.read_text().splitlines() != [*expected[:2], str(alternate), "-I", headers.name, *expected[5:]]:
+		if trace.read_text().splitlines() != [*expected[:2], str(alternate), "-I", str(headers), *expected[5:]]:
 			# Source discovery alone cannot track a root or catalogue selection change.
 			sys.exit("native_development: ignored the selected host root or binding tree")
-		graph = (root / "build/xllc.d").read_text()
-		if (option not in settings.read_text().splitlines() or str(provider).replace(" ", "\\ ") not in graph
-				or str(root / "bindings/errno.xlls").replace(" ", "\\ ") in graph):
+		# Match whole escaped prerequisites, including spaces in the relocated path.
+		word = bootstrap_api().make_word
+		_, graph = dependencies(root / "build/xllc.d", b"build/xllc")
+		if (option not in settings.read_text().splitlines() or word(str(provider)).encode() not in graph
+				or word(str(alias)).encode() not in graph or not alias.samefile(provider)
+				or word(str(root / "bindings/errno.xlls")).encode() in graph):
 			# The generated inventory remains a separate set of embedded inputs.
 			sys.exit("native_development: incorrect selected binding prerequisites")
-		saved = root / "probe.xlls"
-		provider.rename(saved)
+		# Run the shipping fixpoint against these binaries and the same external inputs.
+		for name in ("control", "include", "storage"):
+			# Keep the nested fixture independent of the checkout's test outputs.
+			shutil.copyfile(f"tests/run/{name}.xlls", root / f"tests/run/{name}.xlls")
+		shutil.copytree("tests/fixtures/include", root / "tests/fixtures/include")
+		# Invoke the helper directly. This source-only tree has no fixture discovery tables.
+		result = subprocess.run([sys.executable, "-B", "-c", "from reproduction import native_fixpoint; native_fixpoint()"],
+			cwd=root, env={**env, "PYTHONPATH": "tests", "XLLC_ROOT": str(alternate), "BINDINGS_DIR": str(headers)},
+			capture_output=True, timeout=120)
+		if result.returncode:
+			# Preserve the failing generation and command in the outer diagnostic.
+			sys.exit(f"native_development: relocated fixpoint failed: {result.stderr!r}")
+		evidence = json.loads((root / "build/fixpoint/record.json").read_text())["bindings"]
+		paths = evidence["headers"]
+		if (evidence["directory"] != str(headers) or paths.get("build_probe.h") != str(provider)
+				or any(not Path(path).is_relative_to(headers) or word(path).encode() not in graph
+					for path in paths.values())):
+			# An embedded or checkout provider must not satisfy the relocated build.
+			sys.exit(f"native_development: unexpected relocated inputs: {evidence}")
+		# Remove both spellings together so lookup reaches the missing fallback.
+		saved = headers.parent / "saved probe"
+		provider.parent.rename(saved)
 		query(1, switch, option)
 		failed = subprocess.run([*args, switch, option], cwd=root, env=env, capture_output=True, timeout=120)
 		if not failed.returncode or b"bindings/build_probe.xlls" not in failed.stderr or settings.exists():
 			# Missing fallbacks must reach the translator and invalidate the completion record.
 			sys.exit(f"native_development: ignored missing binding: {failed}")
-		saved.rename(provider)
+		saved.rename(provider.parent)
 		query(1, switch, option)
 		# Restore a complete build and then check the version override independently.
 		make("build", switch, option)
@@ -7181,7 +7219,9 @@ exec $REAL_CLANG "$@"
 		# Pair the longer resolver filter with the shorter recovery history.
 		filters("native_external_views", "native_module", "native_resolve")
 		cold()
-		check_recovery()
+		# Keep the selected catalogue outside both the checkout and the isolated source tree.
+		with tempfile.TemporaryDirectory(prefix="xllc bindings ") as folder:
+			check_recovery(Path(folder).resolve() / "selected headers")
 	else:
 		# The selector probes and the two candidate filters each clean their own outputs.
 		selection()
