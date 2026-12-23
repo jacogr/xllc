@@ -27,6 +27,7 @@ from module_tests import (
 from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, rejections
 from runner_support import bootstrap, build, compiler, fingerprint, inspect_json, llvm, report, run_example, selected, source_build, unique
 from runner import Config, Run
+from runner.operations import Operations
 from runner.plan import BINDINGS, VERSION, groups, plan, prepare
 from runner.process import Failure, run_group
 from runner_tests import runner_context, runner_operations, runner_process
@@ -34,14 +35,11 @@ from reproduction import compiler_root, native_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
 
 
-def plain():
-	"""Run unoptimized bitcode to check the selected compiler's build interface."""
-	output = build / "plain.bc"
-	subprocess.run([compiler, "build", "tests/run/plain.xlls", "-o", output], check=True)
-	status = subprocess.run([llvm / "lli", output]).returncode
-	if status != 42:
-		# A zero exit would also be incorrect for this fixture.
-		sys.exit(f"plain: expected 42, got {status}")
+def plain(job):
+	"""Build with the selected compiler and run the unoptimized bitcode."""
+	ops = Operations(job, job.group.case("plain"))
+	program = ops.compile_bc("run/plain.xlls", Path("plain.bc"))
+	ops.execute(program, status=42)
 
 
 def assembly_error():
@@ -2792,65 +2790,66 @@ def annotation_sites(name, doc, lines):
 	return target.get("member"), sites
 
 
-def native_inspect_literal_refs():
+def native_inspect_literal_refs(job):
 	"""Check exact constant and member identities without invoking LLVM."""
-	driver = build / "xllc"
-	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
-	with tempfile.TemporaryDirectory(dir=build) as directory:
-		base = Path(directory).resolve()
-		root, leaf = base / "root.xlls", base / "leaf.xlls"
-		leaf.write_bytes(b'&const Status.Success = 7\n&enum Status { Idle, Ready, Unused }\n'
-			b'&enum Peer { Ready }\n@local = global i32 &Status::Ready\n@dotted = global i32 &Status.Success\n'
-			b'@noise = constant [14 x i8] c"&Status::Ready" ; &Status::Ready\n')
-		root.write_bytes(b'&import "leaf.xlls" { &Status::Ready, &Status.Success, &Peer::Ready }\n'
-			b'&import "leaf.xlls" as ns\n@first = global i32 ns::&Status::Ready\n'
-			b'@second = global i32 ns::&Status.Success\n@third = global i32 &Peer::Ready\n'
-			b'define i32 @read() {\n  ~value: i32 = &Status.Success\n  %p = &addr(~value)\n'
-			b'  %sum = add i32 &Status::Ready, &Status::Ready\n  &ret %sum\n}\n')
+	case = job.group.case("literals")
+	ops = Operations(job, case)
+	base = case.cwd
+	env = {"PATH": str(base / "no-tools"), "LLVM_BIN": str(base / "no-tools")}
+	root, leaf = base / "root.xlls", base / "leaf.xlls"
+	leaf.write_bytes(b'&const Status.Success = 7\n&enum Status { Idle, Ready, Unused }\n'
+		b'&enum Peer { Ready }\n@local = global i32 &Status::Ready\n@dotted = global i32 &Status.Success\n'
+		b'@noise = constant [14 x i8] c"&Status::Ready" ; &Status::Ready\n')
+	root.write_bytes(b'&import "leaf.xlls" { &Status::Ready, &Status.Success, &Peer::Ready }\n'
+		b'&import "leaf.xlls" as ns\n@first = global i32 ns::&Status::Ready\n'
+		b'@second = global i32 ns::&Status.Success\n@third = global i32 &Peer::Ready\n'
+		b'define i32 @read() {\n  ~value: i32 = &Status.Success\n  %p = &addr(~value)\n'
+		b'  %sum = add i32 &Status::Ready, &Status::Ready\n  &ret %sum\n}\n')
 
-		def query(name, status=0):
-			"""Compare each selected operand and declaration with its text location."""
-			args = [driver, "inspect", root, "--refs", name]
-			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), status)
-			if status:
-				# A missing member or invalid operand must not yield a successful empty array.
-				if doc["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in doc:
-					# Reject a coincidental match on the enum or the declaration-only key.
-					sys.exit(f"native_inspect_literal_refs: wrong diagnostic {doc}")
-				return
-			lines = subprocess.check_output(args, env=env, timeout=15).splitlines()
-			return annotation_sites(name, doc, lines)
+	def query(name, status=0):
+		"""Compare each selected operand and declaration with its text location."""
+		doc = ops.inspect(root, "--refs", name, status=status, env=env)
+		if status:
+			# A missing member or invalid operand must not yield a successful empty array.
+			if doc["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in doc:
+				# Reject a coincidental match on the enum or the declaration-only key.
+				sys.exit(f"native_inspect_literal_refs: wrong diagnostic {doc}")
+			return
+		args = [job.group.config.native, "inspect", root, "--refs", name]
+		lines = job.run("inspect", args, cwd=base, case=case, env=env, timeout=15).stdout.splitlines()
+		return annotation_sites(name, doc, lines)
 
-		ready = (1, [(root, "@first", 3, 21, b"ns::&Status::Ready"), (root, "@read", 9, 18, b"&Status::Ready"),
-			(root, "@read", 9, 34, b"&Status::Ready"), (leaf, "@local", 4, 21, b"&Status::Ready")])
-		dotted = (None, [(root, "@second", 4, 22, b"ns::&Status.Success"), (root, "@read", 7, 17, b"&Status.Success"),
-			(leaf, "@dotted", 5, 22, b"&Status.Success")])
-		for prefix in ("", "ns::"):
-			# Selective and namespace imports expose the same physical symbols.
-			for name, expected in (("&Status::Ready", ready), ("&Status.Success", dotted),
-					("&Peer::Ready", (0, [(root, "@third", 5, 21, b"&Peer::Ready")])), ("&Status::Unused", (2, []))):
-				actual = query(prefix + name)
-				if actual != expected:
-					# Siblings, strings, registrations and address markers cannot create extra sites.
-					sys.exit(f"native_inspect_literal_refs: {name} produced {actual}")
-		for invalid in ("&Status.Ready", "&Status::Success", "&Status::Missing", "&Status", "&addr(~value)",
-				"&enum", "ns::&Status.Ready", "missing::&Status::Ready"):
-			# Keep declaration keys and directives outside the operand namespace.
-			query(invalid, 1)
+	ready = (1, [(root, "@first", 3, 21, b"ns::&Status::Ready"), (root, "@read", 9, 18, b"&Status::Ready"),
+		(root, "@read", 9, 34, b"&Status::Ready"), (leaf, "@local", 4, 21, b"&Status::Ready")])
+	dotted = (None, [(root, "@second", 4, 22, b"ns::&Status.Success"), (root, "@read", 7, 17, b"&Status.Success"),
+		(leaf, "@dotted", 5, 22, b"&Status.Success")])
+	for prefix in ("", "ns::"):
+		# Selective and namespace imports expose the same physical symbols.
+		for name, expected in (("&Status::Ready", ready), ("&Status.Success", dotted),
+				("&Peer::Ready", (0, [(root, "@third", 5, 21, b"&Peer::Ready")])), ("&Status::Unused", (2, []))):
+			actual = query(prefix + name)
+			if actual != expected:
+				# Siblings, strings, registrations and address markers cannot create extra sites.
+				sys.exit(f"native_inspect_literal_refs: {name} produced {actual}")
+	for invalid in ("&Status.Ready", "&Status::Success", "&Status::Missing", "&Status", "&addr(~value)",
+			"&enum", "ns::&Status.Ready", "missing::&Status::Ready"):
+		# Keep declaration keys and directives outside the operand namespace.
+		query(invalid, 1)
 
-		api = base / "api.xlls"
-		root.write_bytes(b'&import "api.xlls" { @active }\n')
-		api.write_bytes(b'&import "leaf.xlls" as ty\ndeclare void @active([ty::&Status.Success x i8])\n'
-			b'declare void @inactive([ty::&Status.Success x i8])\n')
-		args = [driver, "inspect", root, "--refs", "&Status.Success", "--json"]
-		doc = report(subprocess.run(args, env=env, capture_output=True, timeout=15), 0)
-		active, inactive, local = doc["references"]
-		if (doc["declarations"][active["enclosing"]]["name"] != "@active" or "enclosing" in inactive or
-				doc["declarations"][local["enclosing"]]["name"] != "@dotted" or
-				any(Path(doc["sources"][row["source"]]) != api or selected(api.read_bytes(), row) != "ty::&Status.Success"
-					for row in (active, inactive))):
-			# Resolved array extents remain authored references before physical activation.
-			sys.exit(f"native_inspect_literal_refs: wrong provider sites {doc['references']}")
+	# Keep the original root available for replaying the earlier references.
+	root = base / "provider.xlls"
+	api = base / "api.xlls"
+	root.write_bytes(b'&import "api.xlls" { @active }\n')
+	api.write_bytes(b'&import "leaf.xlls" as ty\ndeclare void @active([ty::&Status.Success x i8])\n'
+		b'declare void @inactive([ty::&Status.Success x i8])\n')
+	doc = ops.inspect(root, "--refs", "&Status.Success", env=env)
+	active, inactive, local = doc["references"]
+	if (doc["declarations"][active["enclosing"]]["name"] != "@active" or "enclosing" in inactive or
+			doc["declarations"][local["enclosing"]]["name"] != "@dotted" or
+			any(Path(doc["sources"][row["source"]]) != api or selected(api.read_bytes(), row) != "ty::&Status.Success"
+				for row in (active, inactive))):
+		# Resolved array extents remain authored references before physical activation.
+		sys.exit(f"native_inspect_literal_refs: wrong provider sites {doc['references']}")
 
 
 def native_inspect_type_refs():
@@ -8266,7 +8265,7 @@ def registered():
 		*groups(runner_process, context=True),
 		*groups(runner_operations, native=True, context=True),
 		*groups(benchmark_helpers),
-		*groups(plain, shared=True),
+		*groups(plain, shared=True, context=True),
 		*groups(
 			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers,
 			bootstrap_record_order, generic
@@ -8311,9 +8310,15 @@ def registered():
 		*groups(native_resolve, shared=True, assets=(VERSION, BINDINGS)),
 		*groups(
 			native_inspect, native_inspect_usage, native_inspect_symbol, native_inspect_refs,
-			native_inspect_type_refs, native_inspect_literal_refs, native_callable_types,
-			native_callback_contracts, native_callback_calls, native_callback_inference, native_callback_paths,
-			native_callback_pilot, native_inspect_json, native_expand, native_expand_function,
+			native_inspect_type_refs, native=True
+		),
+		*groups(native_inspect_literal_refs, native=True, context=True),
+		*groups(
+			native_callable_types, native_callback_contracts, native_callback_calls, native_callback_inference,
+			native_callback_paths, native_callback_pilot, native_inspect_json, native_expand, native=True
+		),
+		*groups(native_expand_function, native=True, context=True),
+		*groups(
 			native_expand_module, native_record_order, native_expand_sections, native_expand_bindings,
 			native_expand_scalar, native_expand_operands, native_expand_paths, native_expand_fields,
 			native_expand_calls, native_expand_conditionals, native_expand_loops, native_expand_literals,
