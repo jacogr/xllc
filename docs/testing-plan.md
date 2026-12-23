@@ -58,14 +58,14 @@ The real Make target is `build/xllc`. Keep the actual commands visible in one re
 
 | Translator | Provider | Result |
 |---|---|---|
-| Python bootstrap | Maintained files | `build/stage-1/xllc.bc` and executable |
-| Stage 1 executable | Explicit disk bindings | `build/stage-2/xllc.bc` and executable, plus `build/xllc.d` |
-| Stage 2 executable | Embedded bindings, override unset | `build/xllc.bc` and shipping executable |
+| Python bootstrap | `-I "$BINDINGS_DIR"` | `build/stage-1/xllc.bc` and executable |
+| Stage 1 executable | `-I "$BINDINGS_DIR"` | `build/stage-2/xllc.bc` and executable, plus `build/xllc.d` |
+| Stage 2 executable | `-I "$BINDINGS_DIR"` | `build/xllc.bc` and shipping executable |
 
-The second translation records maintained headers that the embedded provider would omit.
+The second translation records the explicit tree and the generated fallback assets. Make clears the runtime override for both native translations.
 
 ```sh
-XLLC_BINDINGS_DIR="$PWD/bindings" build/stage-1/xllc build "$XLLC_ROOT" \
+env -u XLLC_BINDINGS_DIR build/stage-1/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" \
     -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc
 ```
 
@@ -73,7 +73,7 @@ Native `build` accepts one nonempty `--dep-target TARGET` with `--depfile PATH` 
 
 ### Freshness and failure
 
-- Make owns one readable `build/settings` record. Include host OS and architecture, checkout, selected root, LLVM directory, Clang and effective link flags, and resolved interpreter, assembler and Clang paths. Keep actual tools, Makefile, bootstrap, root and generated inputs as prerequisites. Timing and test options do not affect build identity.
+- Make owns one readable `build/settings` record. Include host OS and architecture, checkout, selected root, `BINDINGS_DIR`, LLVM directory, Clang and effective link flags, and resolved interpreter, assembler and Clang paths. Keep actual tools, Makefile, bootstrap, root and generated inputs as prerequisites. Timing and test options do not affect build identity.
 - Trust the native graph only when settings match and the expected artifacts exist. A changed configuration, missing or incomplete record, missing graph, absent intermediate or stale version/binding content forces the whole recipe. Make handles an absent final executable directly. Intermediate aliases can order-depend on the owner. Concurrent target requests within one Make run must execute the recipe once.
 - Preserve read-only content probes for generated assets, including additions and removals. Limit expensive checks to goals that need compiler preparation where practical. Respect mixed goals and GNU Make 3.81. Querying `make -q` must observe stale state without modifying files. Once rebuilding, run all six commands even with equal timestamps. Ordinary file changes invisible to Make's timestamps may still require a clean build.
 - Invalidate completion before modifying generations. Link the final executable to a temporary sibling and rename on success. Publish settings atomically last. Clean temporary files on failure. Retry the full chain after interruption, even if a new graph exists or the user restores the input timestamp. Intermediates can be disposable. Preserve the previous executable on a failed final link.

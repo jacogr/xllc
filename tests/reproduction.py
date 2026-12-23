@@ -15,6 +15,7 @@ import sys
 
 # Direct harness runs default to the shared compiler root used by Make.
 compiler_root = Path(os.environ.get("XLLC_ROOT", "src/xllc.xlls"))
+binding_args = ("-I", os.environ.get("BINDINGS_DIR", "bindings"))
 
 
 # Keep generation identities independent of the shared executable basename.
@@ -55,7 +56,7 @@ def compare_generations(out, *, native, emit=print):
 	# Isolate both providers from any override in the calling shell.
 	embedded = os.environ.copy()
 	embedded.pop("XLLC_BINDINGS_DIR", None)
-	disk = dict(embedded, XLLC_BINDINGS_DIR=str(Path("bindings").resolve()))
+	directory = str(Path(binding_args[1]).resolve())
 
 	def run(*args, check=True, env=embedded, stdin=None):
 		"""Retain the actual argument order and show tool diagnostics on failure."""
@@ -66,9 +67,9 @@ def compare_generations(out, *, native, emit=print):
 			sys.exit(f"{label}: {args} failed: {result.stderr.decode(errors='replace')}")
 		return result
 
-	def expand(driver, source, target, env=embedded):
+	def expand(driver, source, target, options=()):
 		"""Keep generated text on disk for byte comparison and failure diagnosis."""
-		result = run(driver, "expand", source, env=env)
+		result = run(driver, "expand", source, *options)
 		if result.stderr or not result.stdout:
 			# A missing module must never reuse an earlier run's successful output.
 			sys.exit(f"{label}: unexpected output from {driver}: {result.stderr!r}")
@@ -86,10 +87,10 @@ def compare_generations(out, *, native, emit=print):
 	# A failed rerun must never leave a previous successful comparison on display.
 	(out / "record.json").unlink(missing_ok=True)
 	if native:
-		# Verify disk-built and embedded-built bitcode before invoking either compiler.
+		# Verify both translations with the configured bindings before invoking either compiler.
 		compare(b.with_suffix(".bc"), c.with_suffix(".bc"))
 		fingerprints = {name: digest(path) for name, path in generations.items()}
-	expand(a, root, first, disk)
+	expand(a, root, first, binding_args)
 	if not native:
 		# Match the driver's unnamed input and stdout while bypassing its assembler wrapper.
 		external = out / "external.bc"
@@ -97,29 +98,29 @@ def compare_generations(out, *, native, emit=print):
 			external.write_bytes(run(assembler, "-o", "-", stdin=source).stdout)
 		# Keep both files available on failure. Never relink or replace the shipping stage.
 		compare(external, b.with_suffix(".bc"))
-	expand(b, root, second, disk)
+	expand(b, root, second, binding_args)
 	compare(first, second)
 	# Compaction drops header comments. Compare exact IR within each provider.
 	expand(a, root, out / "a.embedded.ll")
 	expand(b, root, out / "b.embedded.ll")
 	compare(out / "a.embedded.ll", out / "b.embedded.ll")
 
-	# Inspect through A so every source identity can be hashed directly from disk.
-	sources = json.loads(run(a, "inspect", root, "--json", env=disk).stdout)["sources"]
-	# Both compilers must see the same header keys through distinct providers.
+	# Match selected source identities by logical key even if a provider was renamed.
+	inventory = json.loads(run(a, "inspect", "--bindings", *binding_args, "--json").stdout)["bindings"]
+	keys = {row["origin"]: row["key"] for row in inventory if row["registration"] == "cli"}
+	sources = json.loads(run(a, "inspect", root, *binding_args, "--json").stdout)["sources"]
 	other = json.loads(run(b, "inspect", root, "--json").stdout)["sources"]
-	prefix = disk["XLLC_BINDINGS_DIR"] + "/"
-	headers = [path.removeprefix(prefix) for path in sources if path.startswith(prefix)]
+	headers = [keys[path][:-2] + ".xlls" for path in sources if path in keys]
 	if not headers or headers != [path.removeprefix("builtin/") for path in other if path.startswith("builtin/")]:
-		# Equal output alone cannot distinguish accidental reuse of the disk override.
-		sys.exit(f"{label}: disk and embedded header inventories differ")
+		# Equal output alone cannot establish that the explicit providers were selected.
+		sys.exit(f"{label}: explicit and embedded header inventories differ")
 	revision = None
 	if shutil.which("git"):
 		# Source archives can lack repository metadata even with git installed.
 		revision = run("git", "rev-parse", "HEAD", check=False).stdout.decode().strip() or None
 	record = {
 		"revision": revision, "bootstrap_sha256": digest(bootstrap),
-		"bindings": {"directory": disk["XLLC_BINDINGS_DIR"], "headers": headers,
+		"bindings": {"directory": directory, "headers": headers,
 			"embedded_sha256": digest(out / "b.embedded.ll")},
 		"sources": [{"path": os.path.relpath(path), "sha256": digest(Path(path))} for path in sources],
 		"python": sys.version, "target": run(*link, "-print-target-triple").stdout.decode().strip(),
@@ -137,7 +138,7 @@ def compare_generations(out, *, native, emit=print):
 		record["generations"] = {name: {"path": str(path), "sha256": fingerprints[name]}
 			for name, path in generations.items()}
 		third = out / "c.ll"
-		expand(c, root, third, disk)
+		expand(c, root, third, binding_args)
 		compare(second, third)
 		expand(c, root, out / "c.embedded.ll")
 		compare(out / "b.embedded.ll", out / "c.embedded.ll")
@@ -178,7 +179,7 @@ def compare_generations(out, *, native, emit=print):
 	for path, expected in cases:
 		# Stage 1 defines the observable result, including both output streams.
 		bitcode = out / f"{path.stem}.bc"
-		run(sys.executable, bootstrap, "build", path, "-o", bitcode)
+		run(sys.executable, bootstrap, "build", path, *binding_args, "-o", bitcode)
 		if expected is not None:
 			# A shared failure in both compilers must not make the test pass.
 			baseline = run(lli, bitcode, check=False)
@@ -188,7 +189,7 @@ def compare_generations(out, *, native, emit=print):
 		for generation, driver in (("stage-1", a), ("stage-2", b)):
 			# Both generations must independently produce externally valid IR.
 			text = out / f"{path.stem}.{generation}.ll"
-			expand(driver, path, text, disk if driver == a else embedded)
+			expand(driver, path, text, binding_args if driver == a else ())
 			assembled = text.with_suffix(".bc")
 			run(assembler, text, "-o", assembled)
 			if expected is None:

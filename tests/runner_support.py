@@ -148,6 +148,8 @@ exec "$INTERPRETER" "$@"
 	env = dict(os.environ if environ is None else environ)
 	env["PATH"] = str(root) + os.pathsep + env["PATH"]
 	env["INTERPRETER"] = sys.executable
+	# This private tree has its own maintained headers and no external configuration.
+	env.pop("BINDINGS_DIR", None)
 	# A source archive has no .git and must not inherit the parent checkout's revision.
 	env["XLLC_BUILD_VERSION"] = "261219.1114-2e5445d"
 	# The outer Make has already applied host SDK flags. Pass them through once.

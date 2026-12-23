@@ -116,7 +116,7 @@ For example, Python may lower two incompatible pointer annotations to `ptr` on i
 ## Evidence of completion
 
 1. Build the small valid fixtures and execute the relevant programs without optimization. Check driver failures without requiring a Python negative-language suite.
-2. Use Python to produce the first native executable A. Run A with the maintained disk bindings to produce B.
-3. Build the shipping executable with B using embedded bindings. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
+2. Use Python to produce the first native executable A. Run A to produce B. Both commands take `-I "$BINDINGS_DIR"`, which defaults to the maintained `bindings` tree in Make.
+3. Build the shipping executable with B using the same explicit bindings. Each executable still includes the generated fallback inventory. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
 
 See [the build sequence](README.md#bootstrap-contract) and [original milestones](implementation.md#stage-1--python-bootstrap).

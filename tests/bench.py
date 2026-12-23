@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-from reproduction import compiler_root, digest, generations, native_fixpoint
+from reproduction import binding_args, compiler_root, digest, generations, native_fixpoint
 
 
 def instructions(path):
@@ -117,7 +117,7 @@ def sample(directory, root, fixed, llvm, expected):
 
 	# Python invokes llvm-as internally. Its wall time is deliberately inclusive.
 	python_bc = directory / "python.bc"
-	run("python_build", sys.executable, "bootstrap/xllc.py", "build", root, "-o", python_bc)
+	run("python_build", sys.executable, "bootstrap/xllc.py", "build", root, *binding_args, "-o", python_bc)
 	compile_and_link("python", python_bc)
 	raw = directory / "raw.ll"
 	bc = directory / "raw.bc"
@@ -125,7 +125,7 @@ def sample(directory, root, fixed, llvm, expected):
 			("check", ["--json"]), ("build", ["-o", bc])):
 		# The native timer excludes sidecar serialization, unlike external wall time.
 		path = directory / (command + ".json")
-		run(command, driver, command, root, *options, "--report", path)
+		run(command, driver, command, root, *binding_args, *options, "--report", path)
 		report = json.loads(path.read_bytes())
 		actual = inventory(report)
 		if actual != expected or report["command"] != command:
@@ -163,7 +163,7 @@ def sample(directory, root, fixed, llvm, expected):
 		if root.resolve() == compiler_root.resolve():
 			# Only execute known compiler artifacts. Arbitrary benchmark programs stay inert.
 			check = directory / (label + ".verify.ll")
-			checks.append(list(map(str, [directory / label, "expand", root, "-o", check])))
+			checks.append(list(map(str, [directory / label, "expand", root, *binding_args, "-o", check])))
 			subprocess.run(checks[-1], check=True, timeout=120)
 			if digest(check) != fixed["c_sha256"]:
 				# Transformations must preserve the compiler's own expansion.
@@ -194,7 +194,7 @@ def main():
 	root = Path(os.environ.get("BENCH_ROOT") or compiler_root)
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
 	# Benchmark the same physical header inputs as Python so each hash can be verified.
-	os.environ["XLLC_BINDINGS_DIR"] = str(Path("bindings").resolve())
+	os.environ.pop("XLLC_BINDINGS_DIR", None)
 	base = Path("build/bench")
 	base.mkdir(exist_ok=True)
 	out = Path(tempfile.mkdtemp(prefix="run-", dir=base))
@@ -205,7 +205,7 @@ def main():
 	driver = generations["final"]
 	driver_hash = fixed["generations"]["final"]["sha256"]
 	initial = out / "workload.json"
-	initial_command = list(map(str, [driver, "inspect", root, "--json", "--report", initial]))
+	initial_command = list(map(str, [driver, "inspect", root, *binding_args, "--json", "--report", initial]))
 	subprocess.run(initial_command,
 		stdout=subprocess.DEVNULL, check=True, timeout=120)
 	expected = inventory(json.loads(initial.read_bytes()))
