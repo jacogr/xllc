@@ -402,6 +402,8 @@ A separate master-only Linux x86-64 Test job installs LLVM 23 from the [versione
 
 [The test runner](../tests/run.py) selects registered groups by name substring. Run `make test TEST=native_cli` for the native command interface. The [fixture migration](testing-plan.md) describes changes in progress. Use the existing group registration until each group migrates.
 
+A failed group reports a fresh Make command and an artifact directory under `build/tests/<run>/<group>/`. The process helper records shell-quoted commands in `commands.txt`, the result and replay selector in `failure.txt`, and raw stdin, stdout and stderr in numbered command directories outside the program's working directory. Legacy groups still manage their own subprocesses and outputs. Use `make test TEST=runner_process KEEP=1` to inspect a successful run. Without `KEEP=1` the runner removes successful group work after validation.
+
 | Directory | Expected result |
 |---|---|
 | `tests/pass/` | Successful assembly, with focused structural checks only where useful |

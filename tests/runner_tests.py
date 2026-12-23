@@ -67,6 +67,7 @@ def runner_context():
 		# The native driver executes a nonempty CLANG verbatim from the case cwd.
 		check.assertEqual(config.tools["clang"], root / "tool chain/clang")
 		check.assertEqual(config.env["CLANG"], str(config.tools["clang"]))
+		check.assertIn("CLANG=tool chain/clang", config.make_settings)
 		check.assertEqual(fallback.env["CLANG"], "")
 		check.assertEqual(fallback.tools["clang"], config.tools["clang"])
 		for selection in (config, fallback):
@@ -94,3 +95,114 @@ def runner_context():
 			group.case("stale").work
 	check.assertEqual(Path.cwd(), cwd)
 	check.assertEqual(dict(os.environ), env)
+
+
+def runner_process(current):
+	"""Replay a failed byte comparison and check retention across group outcomes."""
+	import shlex
+	import signal
+
+	from runner.process import Failure, run_group
+
+	check = TestCase()
+	# Exercise the actual CLI group's artifact lifecycle, including external KEEP=1.
+	probe = current.group.case("echo")
+	current.run("echo", [sys.executable, "-c", "import sys; sys.stdout.buffer.write(sys.stdin.buffer.read())"],
+		cwd=probe.cwd, case=probe, timeout=10, stdin=b"hello\x00", stdout=b"hello\x00", stderr=b"")
+	with tempfile.TemporaryDirectory(dir="build", prefix="runner's evidence ") as directory:
+		root = Path(directory).absolute()
+		env = {**os.environ, "KEEP": "0", "COMPILER": "tool chain/xllc", "PRIVATE": "never-record-this"}
+		run = Run(Config(root, env))
+		group = run.group("example", ".")
+		case = group.case("binary")
+		source = root / "input file"
+		source.write_bytes(b"fixture")
+		data = b"\x00\xff" * 4096
+		script = """import os, pathlib, sys
+assert os.environ['XLLC_BINDINGS_DIR'] == sys.argv[1]
+pathlib.Path('product').write_bytes(pathlib.Path(sys.argv[2]).read_bytes())
+sys.stdout.buffer.write(sys.stdin.buffer.read())
+sys.stderr.buffer.write(b'notice')
+sys.exit(3)
+"""
+		value = "a path with ' quotes"
+		with check.assertRaises(Failure) as failure:
+			with run_group(group) as job:
+				job.run("execute", [sys.executable, "-c", script, value, source], cwd=case.cwd,
+					case=case, line=7, timeout=10, stdin=data, inputs=[source], status=3,
+					env={"XLLC_BINDINGS_DIR": value, "OTHER": "private-override"},
+					stdout=data[:5000] + b"!", stderr=b"notice")
+		record = group.work / "command-1"
+		check.assertEqual((record / "input-0-input file").read_bytes(), b"fixture")
+		check.assertEqual((case.cwd / "product").read_bytes(), b"fixture")
+		check.assertEqual((record / "stdout").read_bytes(), data)
+		check.assertEqual((record / "stderr").read_bytes(), b"notice")
+		message = (group.work / "failure.txt").read_text()
+		check.assertEqual(message.strip(), str(failure.exception))
+		check.assertIn("example: binary line 7 execute stdout differs at byte 5000", message)
+		check.assertLess(len(message), 2048)
+		retry = shlex.split(message.splitlines()[1])
+		check.assertEqual(retry[:3], ["make", "test", "TEST=example"])
+		check.assertIn("COMPILER=tool chain/xllc", retry)
+		commands = (group.work / "commands.txt").read_text()
+		for secret in ("never-record-this", "private-override"):
+			# Neither inherited settings nor arbitrary per-call overrides are evidence.
+			check.assertNotIn(secret, commands + message)
+		# Replay the recorded vector without invoking a shell or parsing child code.
+		words = shlex.split(commands.split("\n", 1)[1].strip()[1:-1])
+		check.assertEqual(words[:3], ["cd", str(case.cwd), "&&"])
+		check.assertEqual(words[-2], "<")
+		replay = subprocess.run(words[3:-2], cwd=words[1], input=Path(words[-1]).read_bytes(),
+			capture_output=True, timeout=10)
+		check.assertEqual((replay.returncode, replay.stdout, replay.stderr), (3, data, b"notice"))
+
+		for name, code, reason in (
+			("timeout", "import time; print('started', flush=True); time.sleep(60)", "timed out"),
+			("signal", "import os, signal; os.kill(os.getpid(), signal.SIGTERM)", f"signal {int(signal.SIGTERM)}"),
+			("status", "raise SystemExit(4)", "expected exit 0, got 4"),
+		):
+			# A timed-out process, a signal and an unexpected exit require distinct reports.
+			failed = run.group(name, ".")
+			with check.assertRaisesRegex(Failure, reason):
+				with run_group(failed) as job:
+					job.run("run", [sys.executable, "-c", code], cwd=failed.case("child").cwd,
+						timeout=2 if name == "timeout" else 10)
+			if name == "timeout":
+				# Partial streams survive forced termination.
+				check.assertEqual((failed.work / "command-1/stdout").read_bytes(), b"started\n")
+		# A later assertion must retain all completed stages, including prefix differences.
+		multi = run.group("multi", ".")
+		with check.assertRaisesRegex(Failure, "stderr differs at byte 0"):
+			with run_group(multi) as job:
+				child = multi.case("child")
+				job.run("first", [sys.executable, "-c", "print(1)"], cwd=child.cwd, timeout=10)
+				job.run("second", [sys.executable, "-c", "pass"], cwd=child.cwd, timeout=10, stderr=b"x")
+		check.assertEqual((multi.work / "command-1/stdout").read_bytes(), b"1\n")
+		check.assertEqual((multi.work / "command-2/expected-stderr").read_bytes(), b"x")
+		with check.assertRaisesRegex(Failure, "legacy exit"):
+			with run_group(run.group("legacy", ".")):
+				sys.exit("legacy exit")
+		interrupted = run.group("interrupted", ".")
+		with check.assertRaises(KeyboardInterrupt):
+			with run_group(interrupted):
+				# Cancellation retains work and still reaches the coordinator.
+				(interrupted.work / "partial").write_bytes(data)
+				raise KeyboardInterrupt
+		check.assertEqual((interrupted.work / "partial").read_bytes(), data)
+		run.finish()
+		check.assertTrue(record.exists())
+
+		for keep in ("0", "1"):
+			# Successful artifacts must remain available until the validator returns.
+			success = Run(Config(root, {**env, "KEEP": keep}))
+			group = success.group("success", ".")
+			with run_group(group) as job:
+				result = job.run("validate", [sys.executable, "-c", "print(42)"],
+					cwd=group.case("child").cwd, timeout=10, stdout=b"42\n", stderr=b"")
+				check.assertEqual(result.stdout, (group.work / "command-1/stdout").read_bytes())
+			success.finish()
+			check.assertEqual(success.work.exists(), keep == "1")
+			if keep == "1":
+				# Explicit retention also records the command for successful tests.
+				check.assertIn("KEEP=1", (group.work / "failure.txt").read_text())
+				check.assertIn("print(42)", (group.work / "commands.txt").read_text())

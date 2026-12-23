@@ -14,6 +14,12 @@ from types import MappingProxyType
 from typing import Mapping, Optional
 
 
+def tool_settings(env):
+	"""Render only known tool selections, never the full inherited environment."""
+	keys = ("COMPILER", "LLVM_BIN", "CLANG", "SDKROOT", "XLLC_BINDINGS_DIR")
+	return tuple(f"{key}={env[key]}" for key in keys if key in env)
+
+
 @dataclass(frozen=True)
 class Config:
 	"""Snapshot selections before any job changes its subprocess working directory."""
@@ -23,6 +29,7 @@ class Config:
 	_compiler: Optional[Path] = field(init=False)
 	native: Path = field(init=False)
 	tools: Mapping[str, Path] = field(init=False)
+	make_settings: tuple = field(init=False)
 	compile_timeout: int = 15
 	execute_timeout: int = 10
 
@@ -30,6 +37,9 @@ class Config:
 		"""Anchor relative paths at the checkout without following compiler symlinks."""
 		root = self.root.absolute()
 		env = dict(self.env)
+		# Replay Make from the checkout with the original spelling, before anchoring
+		# paths for children. Legacy Python helpers can split CLANG into arguments.
+		object.__setattr__(self, "make_settings", tool_settings(env))
 		search = os.pathsep.join(str(root / entry) for entry in os.get_exec_path(env))
 		if "PATH" in env:
 			# Child tool lookups should resolve relative entries just as the runner did.
@@ -107,6 +117,12 @@ class Run:
 		parent = self.config.root / "build/tests"
 		parent.mkdir(parents=True, exist_ok=True)
 		return Path(tempfile.mkdtemp(dir=parent))
+
+	def finish(self):
+		"""Only the coordinator can remove the common root after all groups finish."""
+		if "work" in vars(self) and not any(self.work.iterdir()):
+			# Leave retained groups and interrupted jobs intact.
+			self.work.rmdir()
 
 	def group(self, name, fixture):
 		"""Share the original fixture path so relative includes still resolve."""
