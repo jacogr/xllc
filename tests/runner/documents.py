@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 
-from .fixture_io import read_file, relative
+from .fixture_io import read_file
 from .operations import decode
 from .process import Failure
 
@@ -184,9 +184,8 @@ class Document:
 				raise Failure(f"{origin}: {exc}") from exc
 
 
-def resolve_document(folder, name, props, io):
+def resolve_document(folder, name, props, io, path):
 	"""Reject contradictory raw byte checks before any compiler invocation."""
-	path = relative(props["document"][0]) if "document" in props else None
 	rows = []
 	for key in ROWS:
 		# Validate arity and JSON literals before running any tool.
@@ -213,9 +212,4 @@ def resolve_document(folder, name, props, io):
 	if path is None and io.stdout is not None:
 		# A destination cannot simultaneously have structural and raw expectations.
 		raise ValueError("JSON conflicts with raw stdout")
-	for target, kind, _ in io.final:
-		# A regular file existence check is compatible with JSON parsing.
-		if path == target and kind != "exists":
-			# Absence and byte assertions conflict with structural matching.
-			raise ValueError(f"document conflicts with {kind} {path}")
 	return Document(path, tuple(rows))

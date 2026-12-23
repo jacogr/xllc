@@ -158,8 +158,9 @@ def _profile(folder, name, line, props, blocks):
 			# Only the runner may choose the rejection report path.
 			raise ValueError("error requires exit 1 and controls its report")
 		status = 1
-	io = resolve_io(folder, name, props)
-	document = resolve_document(folder, name, props, io)
+	path = relative(props["document"][0]) if "document" in props else None
+	io = resolve_io(folder, name, props, document=path)
+	document = resolve_document(folder, name, props, io, path)
 	if status is None and optimized is None:
 		# Runtime expectations imply an ordinary successful execution.
 		if io.stdout is None and io.stderr is None and not io.final and not document:

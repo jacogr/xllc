@@ -80,6 +80,12 @@ def runner_documents():
 			case("stdout\t[]")
 		with check.assertRaisesRegex(SystemExit, "document conflicts"):
 			case("document\tout", "file\tout\t[]")
+		for row in ("absent\tout", "exists\tout", "file\tout\t[]", "exists\tout/report.json/nested"):
+			# The report requires all its ancestors to be directories and cannot contain files.
+			with check.assertRaisesRegex(SystemExit, "conflicting fixture paths"):
+				case("document\tout/report.json", row)
+		# Explicit existence and absent descendants are consistent with a regular report.
+		case("document\tout/report.json", "exists\tout/report.json", "absent\tout/report.json/nested")
 		profile = case("document\tout", 'stdout\t"keep"', "json-has\t/ok")
 		check.assertEqual(profile.stdout, b"keep")
 		(folder / "out").write_text('{"ok":true}')

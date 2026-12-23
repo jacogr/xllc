@@ -138,7 +138,7 @@ def _check_paths(entries, absent=()):
 			raise ValueError(f"conflicting fixture paths for {path}")
 
 
-def resolve_io(folder, name, props):
+def resolve_io(folder, name, props, *, document=None):
 	"""Resolve all inputs before matching unchanged rows, regardless of row order."""
 	initial = {}
 	for text, value in props.get("initial", ()):
@@ -170,6 +170,12 @@ def resolve_io(folder, name, props):
 					raise ValueError(f"unchanged requires initial {path}")
 				data = initial[path]
 			final[path] = (kind, data)
+	if document is not None:
+		# A document is a required regular file, including for ancestor conflicts.
+		kind, _ = final.setdefault(document, ("exists", None))
+		if kind != "exists":
+			# Only an explicit existence check can share the document path.
+			raise ValueError(f"document conflicts with {kind} {document}")
 	_check_paths(final, {path for path, (kind, _) in final.items() if kind == "absent"})
 	streams = tuple(_stream(folder, name, key, props) for key in STREAMS)
 	return CaseIO(*streams, tuple(initial.items()), tuple((path, *rule) for path, rule in final.items()))
