@@ -7136,10 +7136,11 @@ exec $REAL_CLANG "$@"
 		option = f"BINDINGS_DIR={headers.name}"
 		query(1, option)
 		# Only this tree supplies the new key. Every translator must receive it as one argument.
+		# A flat key keeps the missing leaf visible when strict resolution stops at the first missing component.
 		provider = headers / "probe.xlls"
-		provider.write_text("&binding c <build/probe.h>\ndeclare void @build_probe()\n")
+		provider.write_text("&binding c <build_probe.h>\ndeclare void @build_probe()\n")
 		with (root / alternate).open("a") as stream:
-			stream.write("\n&import <build/probe.h> { @build_probe }\n")
+			stream.write("\n&import <build_probe.h> { @build_probe }\n")
 		make(switch, option, "XLLC_BINDINGS_DIR=invalid")
 		make("verify")
 		query(0, switch, option)
@@ -7156,7 +7157,7 @@ exec $REAL_CLANG "$@"
 		provider.rename(saved)
 		query(1, switch, option)
 		failed = subprocess.run([*args, switch, option], cwd=root, env=env, capture_output=True, timeout=120)
-		if not failed.returncode or b"build/probe" not in failed.stderr or settings.exists():
+		if not failed.returncode or b"bindings/build_probe.xlls" not in failed.stderr or settings.exists():
 			# Missing fallbacks must reach the translator and invalidate the completion record.
 			sys.exit(f"native_development: ignored missing binding: {failed}")
 		saved.rename(provider)
