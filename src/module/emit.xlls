@@ -281,7 +281,9 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&continue
 			}
 		}
-		%typed = @str.equal(%word, &s"&typed")
+		; Global initializers bypass the function statement scan.
+		&if @str.equal(%word, &s"&typed") { &ret @operand.removed(~scan/diagnostics[], ~token/span) }
+		%typed = @str.equal(%word, &s"&operand")
 		; Module constants and interfaces have no instruction to own prerequisites.
 		&if and i1 %typed, &(icmp eq ptr ~edits/staged, null) {
 			&ret @operand.misplaced(~scan/diagnostics[], ~token/span)

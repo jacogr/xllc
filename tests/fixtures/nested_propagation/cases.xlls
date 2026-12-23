@@ -77,13 +77,13 @@ define !void @test() {
 
 ; case statement phi-typed
 define !void @test() {
-%n = phi i32 [ &typed(&try @f()), %start ]
+%n = phi i32 [ &operand(&try @f()), %start ]
 &ret
 }
 
 ; case statement metadata
 define !void @test() {
-call void @sink(metadata &typed(&try @f()))
+call void @sink(metadata &operand(&try @f()))
 &ret
 }
 
@@ -101,14 +101,14 @@ call void @sink(i32 add (i32 &(&try @f()), i32 1))
 
 ; case statement switch
 define !void @test() {
-switch i32 0, label %done [ &typed(&try @f()), label %done ]
+switch i32 0, label %done [ &operand(&try @f()), label %done ]
 done:
 &ret
 }
 
 ; case statement invoke
 define !void @test() {
-invoke void @sink(&typed(&try @f())) to label %ok unwind label %bad
+invoke void @sink(&operand(&try @f())) to label %ok unwind label %bad
 }
 
 ; case statement musttail

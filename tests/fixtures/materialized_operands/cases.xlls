@@ -9,75 +9,84 @@ define void @probe(&ref T ~item, ptr %fn, i32 %n) {
 ret void
 }
 
-; case module global
+; case statement retired
+call void %fn(&typed(%n))
+
+; case module retired-global
 @g = global &typed(42)
 
+; case module retired-type
+declare ptr(&typed(42)) @bad()
+
+; case module global
+@g = global &operand(42)
+
 ; case module declaration
-declare &typed(42) @bad()
+declare &operand(42) @bad()
 
 ; case statement standalone
-&typed(42)
+&operand(42)
 
 ; case statement assignment
-%v = &typed(42)
+%v = &operand(42)
 
 ; case statement nested-type
-%v = alloca &type(ptr(&typed(42)))
+%v = alloca &type(ptr(&operand(42)))
 
 ; case statement erased-item
-call void %fn(&typed(~item))
+call void %fn(&operand(~item))
 
 ; case statement raw-reuse
-call void %fn(&typed(i32 %raw), &typed(%raw))
+call void %fn(&operand(i32 %raw), &operand(%raw))
 
 ; case statement null
-call void %fn(&typed(null))
+call void %fn(&operand(null))
 
 ; case statement undef
-call void %fn(&typed(undef))
+call void %fn(&operand(undef))
 
 ; case statement instruction
-call void %fn(&typed(&(add i32 1, 2)))
+call void %fn(&operand(&(add i32 1, 2)))
 
 ; case statement address-space
-call void %fn(&typed(ptr addrspace(1)))
+call void %fn(&operand(ptr addrspace(1)))
 
 ; case statement duplicate-pointer
-call void %fn(&typed(ptr addrspace(1) ptr addrspace(2) null))
+call void %fn(&operand(ptr addrspace(1) ptr addrspace(2) null))
 
 ; case statement duplicate-named
-call void %fn(&typed(ptr addrspace(1) %Box(i32) %n))
+call void %fn(&operand(ptr addrspace(1) %Box(i32) %n))
 
 ; case statement wrong-width
-call void %fn(&typed(i16 %n))
+call void %fn(&operand(i16 %n))
 
 ; case statement empty
-call void %fn(&typed())
+call void %fn(&operand())
 
 ; case statement extra-value
-call void %fn(&typed(1, 2))
+call void %fn(&operand(1, 2))
 
 ; case statement missing-list
-call void %fn(&typed)
+call void %fn(&operand)
 
 ; case statement phi
-%v = phi i32 [ &typed(1), %pred ]
+%v = phi i32 [ &operand(1), %pred ]
 
 ; case statement alignment
-call void %fn(ptr align &typed(1) %fn)
+call void %fn(ptr align &operand(1) %fn)
 
 ; case statement metadata
-call void %fn(metadata &typed(%n))
+call void %fn(metadata &operand(%n))
 
 ; case statement constant-cast
-call void %fn(ptr inttoptr (&typed(1) to ptr))
+call void %fn(ptr inttoptr (&operand(1) to ptr))
 
 ; case statement switch
-switch i32 %n, label %out [ &typed(1), label %out ]
+switch i32 %n, label %out [ &operand(1), label %out ]
 
 ; case statement invoke
-invoke void %fn(&typed(1)) to label %ok unwind label %bad
+invoke void %fn(&operand(1)) to label %ok unwind label %bad
 
 ; case statement musttail
 %v = musttail call i32 %fn()
-ret &typed(i32 %v)
+ret &operand(i32 %v)

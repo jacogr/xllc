@@ -46,7 +46,7 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 | `&alignof` | Both | `&alignof(%Pair)` yields the ABI alignment in bytes. |
 | `&len` | Native | `&len(~array)` yields a fixed element count. For literal or embedded bytes it excludes the added terminator. |
 | `&typeof` | Native | `&typeof(~x)` resolves the source type without reading the value. |
-| `&typed` | Native | `&typed(~x)` evaluates once and emits the LLVM type and operand together. |
+| `&operand` | Native | `&operand(~x)` evaluates once and emits the LLVM type and operand together. |
 | `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. |
 
 [Queries](queries.md) do not execute their operands. In an address, computing the path can evaluate an index. In a typed operand, evaluating the value can also load storage. Use `&type(T)` when the input is a type and `&typeof(value)` when the input is a value.

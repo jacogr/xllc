@@ -1,11 +1,14 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # case	code	selection
-global	invalid_typed_placement	&typed
-declaration	invalid_typed_placement	&typed
-standalone	invalid_typed_placement	&typed
-assignment	invalid_typed_placement	&typed
-nested-type	invalid_typed_placement	&typed
+retired	removed_typed_operand	&typed
+retired-global	removed_typed_operand	&typed
+retired-type	removed_typed_operand	&typed
+global	invalid_typed_placement	&operand
+declaration	invalid_typed_placement	&operand
+standalone	invalid_typed_placement	&operand
+assignment	invalid_typed_placement	&operand
+nested-type	invalid_typed_placement	&operand
 erased-item	erased_value	~item
 raw-reuse	missing_typed_operand_type	%raw
 null	missing_typed_operand_type	null
@@ -15,13 +18,13 @@ address-space	invalid_operand_type	ptr addrspace(1)
 duplicate-pointer	duplicate_operand_type	ptr
 duplicate-named	duplicate_operand_type	%Box
 wrong-width	storage_type_mismatch	%n
-empty	invalid_typed_operand	&typed()
-extra-value	invalid_typed_operand	&typed(1, 2)
-missing-list	invalid_typed_operand	&typed
-phi	direct_operand_required	&typed
-alignment	constant_operand_required	&typed
-metadata	constant_operand_required	&typed
-constant-cast	constant_operand_required	&typed
-switch	constant_operand_required	&typed
-invoke	constant_operand_required	&typed
-musttail	musttail_adjacency	ret &typed(i32 %v)
+empty	invalid_typed_operand	&operand()
+extra-value	invalid_typed_operand	&operand(1, 2)
+missing-list	invalid_typed_operand	&operand
+phi	direct_operand_required	&operand
+alignment	constant_operand_required	&operand
+metadata	constant_operand_required	&operand
+constant-cast	constant_operand_required	&operand
+switch	constant_operand_required	&operand
+invoke	constant_operand_required	&operand
+musttail	musttail_adjacency	ret &operand(i32 %v)
