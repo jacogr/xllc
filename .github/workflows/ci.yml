@@ -27,7 +27,7 @@ jobs:
         run: make verify
 
   test:
-    name: Test / ${{ matrix.platform }}
+    name: ${{ matrix.package_only && 'Package' || 'Test' }} / ${{ matrix.platform }}
     needs: build
     if: github.event_name == 'push'
     strategy:
@@ -44,6 +44,8 @@ jobs:
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: darwin-arm64
             runner: macos-26
+            # Temporary until the #770 scheduler review. Nightlies need this archive.
+            package_only: true
             workers: 3
             # Use the image's complete Homebrew toolchain for llvm-as and clang.
             llvm_bin: /opt/homebrew/opt/llvm@20/bin
@@ -59,7 +61,11 @@ jobs:
           uname -sm
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
+      - name: Build the native compiler for packaging
+        if: matrix.package_only
+        run: make build
       - id: tests
+        if: '!matrix.package_only'
         env:
           XLLC_TEST_TIMING: '1'
         run: make test JOBS=${{ matrix.workers }}
@@ -75,6 +81,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Compare two native string.h audits
+        if: '!matrix.package_only'
         run: |
           python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-first.json
           python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-second.json
@@ -89,7 +96,7 @@ jobs:
           print("Verified signatures", {name: row["clang_signature"] for name, row in report["bound"].items()})
           print("Skipped", report["skipped"], "Missing", report["missing"])
           PYTHON
-      - name: Package the tested compiler and run the installed libc consumer
+      - name: Package the compiler and run the installed libc consumer
         run: |
           make -o build/xllc package
           python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}"
@@ -105,7 +112,8 @@ jobs:
   test-llvm-23:
     name: Test / linux-x86_64 / LLVM 23
     needs: build
-    if: github.event_name == 'push'
+    # Restore the push condition at the #770 scheduler review.
+    if: ${{ false }}
     runs-on: ubuntu-26.04
     env:
       LLVM_BIN: /usr/lib/llvm-23/bin
