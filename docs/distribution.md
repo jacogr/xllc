@@ -54,9 +54,9 @@ The top-level directory matches the archive name without `.tar.gz`. It contains 
 
 ## Verify a master build
 
-Each successful master Test job packages its existing final compiler, checks the archive against the tested files and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. That copy must report the expected version, resolve embedded libc bindings and build a program that prints `5`. The job uploads the archive and checksum together for three days.
+Each master Build job compares stage-2 and final bitcode, packages the final compiler, checks the archive against the build outputs and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. That copy must report the expected version, resolve embedded libc bindings and build a program that prints `5`. The job uploads the archive and checksum together for three days.
 
-Use a successful **Verify native package set** job from the same CI run. It checks all three downloads against one commit and version without compiling again. A single green platform or a partial download does not establish a complete set. The nightly workflow reuses these temporary CI artifacts.
+Use a successful **Verify native package set** job from the same CI run. It checks all three downloads against one commit and version without compiling again. A single green platform or a partial download does not establish a complete set. Test runs independently. The nightly workflow reuses these temporary CI artifacts only after the entire CI run succeeds.
 
 To download with the GitHub CLI, select the numeric run ID from the master push in Actions. From the corresponding source checkout, set `RUN_ID` to that number. The commands below require that the checkout matches the run and use a fresh directory.
 

@@ -12,8 +12,9 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  pr-build:
     name: Build
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     env:
       LLVM_BIN: /usr/lib/llvm-21/bin
@@ -26,9 +27,8 @@ jobs:
       - name: Compare stage-2 and final bitcode
         run: make verify
 
-  test:
-    name: ${{ matrix.package_only && 'Package' || 'Test' }} / ${{ matrix.platform }}
-    needs: build
+  build:
+    name: Build / ${{ matrix.platform }}
     if: github.event_name == 'push'
     strategy:
       fail-fast: false
@@ -36,17 +36,12 @@ jobs:
         include:
           - platform: linux-x86_64
             runner: ubuntu-26.04
-            workers: 4
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: linux-arm64
             runner: ubuntu-26.04-arm
-            workers: 4
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: darwin-arm64
             runner: macos-26
-            # Temporary until the #770 scheduler review. Nightlies need this archive.
-            package_only: true
-            workers: 3
             # Use the image's complete Homebrew toolchain for llvm-as and clang.
             llvm_bin: /opt/homebrew/opt/llvm@20/bin
     runs-on: ${{ matrix.runner }}
@@ -61,11 +56,51 @@ jobs:
           uname -sm
           "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
-      - name: Build the native compiler for packaging
-        if: matrix.package_only
-        run: make build
+      - name: Build stage 1, stage 2 and the final compiler
+        run: make STATS=1 2>&1
+      - name: Compare stage-2 and final bitcode
+        run: make verify
+      - name: Package the compiler and run the installed libc consumer
+        run: |
+          make -o build/xllc package
+          python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}"
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: xllc-${{ matrix.platform }}
+          path: build/dist/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+
+  test:
+    name: Test / ${{ matrix.platform }}
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-26.04
+            workers: 4
+            llvm_bin: /usr/lib/llvm-21/bin
+          - platform: linux-arm64
+            runner: ubuntu-26.04-arm
+            workers: 4
+            llvm_bin: /usr/lib/llvm-21/bin
+          # Restore Darwin arm64 with three workers at the #770 scheduler review.
+    runs-on: ${{ matrix.runner }}
+    env:
+      LLVM_BIN: ${{ matrix.llvm_bin }}
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - name: Show native host and preinstalled toolchain
+        run: |
+          uname -sm
+          "$LLVM_BIN/llvm-as" --version
+          "$LLVM_BIN/clang" --version
       - id: tests
-        if: '!matrix.package_only'
         env:
           XLLC_TEST_TIMING: '1'
         run: make test JOBS=${{ matrix.workers }}
@@ -81,7 +116,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Compare two native string.h audits
-        if: '!matrix.package_only'
         run: |
           python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-first.json
           python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-second.json
@@ -96,22 +130,10 @@ jobs:
           print("Verified signatures", {name: row["clang_signature"] for name, row in report["bound"].items()})
           print("Skipped", report["skipped"], "Missing", report["missing"])
           PYTHON
-      - name: Package the compiler and run the installed libc consumer
-        run: |
-          make -o build/xllc package
-          python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}"
-      - uses: actions/upload-artifact@v7.0.2
-        with:
-          name: xllc-${{ matrix.platform }}
-          path: build/dist/
-          if-no-files-found: error
-          retention-days: 3
-          compression-level: 0
 
   # LLVM 23 is stable. Two majors back is already the native Linux x86-64 job (21).
   test-llvm-23:
     name: Test / linux-x86_64 / LLVM 23
-    needs: build
     # Restore the push condition at the #770 scheduler review.
     if: ${{ false }}
     runs-on: ubuntu-26.04
@@ -152,7 +174,7 @@ jobs:
 
   packages:
     name: Verify native package set
-    needs: test
+    needs: build
     if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     steps:
