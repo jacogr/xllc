@@ -15,6 +15,8 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 
 | Header | Functions exposed to callers |
 |---|---|
+| [arpa/inet.h](../bindings/arpa/inet.xlls) | inet_pton, inet_ntop and text buffer capacities |
+| [sys/socket.h](../bindings/sys/socket.xlls) | AF_INET and AF_INET6 |
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
 | [wchar.h](../bindings/wchar.xlls) | Wide strings, memory, numeric parsing and multibyte conversions |
@@ -231,6 +233,20 @@ define i32 @main() {
     unreachable
 }
 ```
+
+### Numeric addresses
+
+Import `&AF_INET` or `&AF_INET6` from `<sys/socket.h>`. Pass the family,
+a NUL-terminated numeric string and writable address storage to
+`@inet_pton` from `<arpa/inet.h>`. The result is 1 on success, 0 for
+invalid text or -1 for an unsupported family. Read the output only on
+success. Use an `i32` slot for IPv4 or `[4 x i32]` for IPv6. Both hold
+network-order bytes, so leave the byte order unchanged.
+
+Pass the same family and address to `@inet_ntop` with a separate writable
+text buffer and its capacity in bytes. Use `&INET_ADDRSTRLEN` for IPv4
+or `&INET6_ADDRSTRLEN` for IPv6. The read-only result aliases the buffer
+on success and is null on failure. Neither call performs name resolution.
 
 ### Wide strings and conversion state
 

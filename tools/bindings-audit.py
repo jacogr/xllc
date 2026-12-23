@@ -230,6 +230,10 @@ def probe(clang, *, types=None, header_name="string.h", names=None):
 	ast = json.loads(compile_c(header, "-fsyntax-only", "-Xclang", "-ast-dump=json").stdout)
 	visible = {node["name"] for node in ast["inner"] if node["kind"] == "FunctionDecl"
 		and not node.get("isImplicit") and not node["name"].startswith("_")}
+	if header_name == "arpa/inet.h":
+		# Darwin supplies macros where glibc exposes addressable byte-order functions.
+		dispatch = set(re.findall(r"^#define (\w+)\(", pre.stdout, re.M))
+		visible.update(dispatch.intersection(ABI["BYTE_ORDER"]))
 	if header_name == "signal.h":
 		# Recognize only the pointer sentinels present in the selected headers.
 		visible.update(macros.keys() & set(ABI["SIGNAL_SENTINELS"]))
@@ -785,6 +789,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"wchar.h": "ISO C11 7.29 wide functions",
+		"arpa/inet.h": "POSIX numeric address conversion",
 		"locale.h": "ISO C11 7.11 locale functions",
 		"inttypes.h": "ISO C11 7.8.2 narrow integer conversions", "math.h": "ISO C11 7.12 scalar sample",
 		"stdio.h": "ISO C11 7.21 stream sample", "stdlib.h": "ISO C11 7.22 allocation, conversion and comparator samples",

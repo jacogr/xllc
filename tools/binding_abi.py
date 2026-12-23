@@ -52,6 +52,8 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"arpa/inet.h": {("int", 32): ["INET_ADDRSTRLEN", "INET6_ADDRSTRLEN"]},
+	"sys/socket.h": {("int", 32): ["AF_INET", "AF_INET6"]},
 	"signal.h": {("int", 32): """SIGHUP SIGINT SIGQUIT SIGILL SIGTRAP SIGABRT SIGFPE SIGKILL SIGSEGV
 		SIGPIPE SIGALRM SIGTERM SIGTTIN SIGTTOU SIGBUS SIGSTOP SIGTSTP SIGCONT SIGCHLD SIGUSR1 SIGUSR2""".split()},
 	"locale.h": {("int", 32): "LC_ALL LC_COLLATE LC_CTYPE LC_MONETARY LC_NUMERIC LC_TIME".split()},
@@ -100,6 +102,10 @@ MATH = """sqrt fabs floor ceil sin cos exp log pow hypot
 MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 	isgreater isgreaterequal isless islessequal islessgreater isunordered""".split()
 
+# The byte-order operations are function-like macros on Darwin.
+BYTE_ORDER = ["htonl", "htons", "ntohl", "ntohs"]
+LEGACY_INET = ["inet_addr", "inet_ntoa"]
+
 # C11 7.29 wide string, numeric, memory and conversion functions.
 WIDE_STRINGS = """wcscpy wcsncpy wcscat wcsncat wcscmp wcscoll wcsncmp wcsxfrm
 	wcschr wcscspn wcspbrk wcsrchr wcsspn wcsstr wcstok wcslen
@@ -129,6 +135,7 @@ WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WI
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"arpa/inet.h": ["inet_pton", "inet_ntop"],
 	"wchar.h": WIDE_STRINGS + WIDE_NUMBERS + WIDE_CONVERSIONS,
 	"locale.h": ["setlocale", "localeconv"],
 	"sys/time.h": ["gettimeofday", "getitimer", "setitimer", "utimes"],
@@ -155,6 +162,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"arpa/inet.h": REQUIRED["arpa/inet.h"] + LEGACY_INET,
 	"wchar.h": REQUIRED["wchar.h"] + WIDE_DEFERRED,
 	"locale.h": REQUIRED["locale.h"],
 	"sys/stat.h": REQUIRED["sys/stat.h"] + STAT_DEFERRED,
@@ -206,6 +214,16 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "arpa/inet.h":
+		# Verify family-specific storage and C pointer types before LLVM erases them.
+		source += """#include <stddef.h>
+_Static_assert(sizeof(struct in_addr) == 4 && _Alignof(struct in_addr) == 4, "IPv4 storage");
+_Static_assert(sizeof(struct in6_addr) == 16 && _Alignof(struct in6_addr) == 4, "IPv6 storage");
+_Static_assert(offsetof(struct in_addr, s_addr) == 0 && offsetof(struct in6_addr, s6_addr) == 0, "address bytes");
+_Static_assert(sizeof(socklen_t) == 4 && (socklen_t)-1 > 0, "text capacity");
+_Static_assert(_Generic(&inet_pton, int (*)(int, const char *, void *): 1, default: 0), "inet_pton");
+_Static_assert(_Generic(&inet_ntop, const char *(*)(int, const void *, char *, socklen_t): 1, default: 0), "inet_ntop");
+"""
 	if header == "wchar.h":
 		# The conversion state remains opaque. Only pointed-to code units use this layout.
 		source += """_Static_assert(sizeof(wchar_t) == 4 && _Alignof(wchar_t) == 4, "wide code unit");
