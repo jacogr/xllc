@@ -5,6 +5,7 @@
 &import <wctype.h> { &WEOF, @towlower, @wctype, @iswctype, @wctrans, @towctrans }
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
+&import <math.h> { @hypot, @sinf }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
 &import <stdio.h> { @sscanf, @printf, @snprintf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
 &import <errno.h> { @errno_location }
@@ -36,7 +37,11 @@ define i32 @main() {
 	~tail: ptr(&const i8) = null
 	@strtol(&"-42.5tail", &addr(~tail), 10)
 	; Reuse the slot to consume the fractional suffix as a double.
-	@strtod(~tail, &addr(~tail))
+	%fraction = @strtod(~tail, &addr(~tail))
+	; Feed a runtime double through a binary call and a fixed single-precision argument.
+	%length = @hypot(%fraction, %fraction)
+	%angle = fptrunc double %length to float
+	@sinf(%angle)
 	@strcspn(~tail, &"\0A")
 	; Promote an unsigned byte and a float before passing them through the C ellipsis.
 	%first = zext i8 4 to i32

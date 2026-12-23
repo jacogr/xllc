@@ -43,7 +43,7 @@ Reuse the audit's reviewed surface and exact target settings. Generate temporary
 
 | C spelling | Proposed XLLC | Constraint |
 |---|---|---|
-| Scalar `float` or `double` result | `float` or `double` | Require 32 or 64 bits respectively and the matching LLVM result. Keep `long double` under review. |
+| Scalar `float` or `double` result or fixed argument | `float` or `double` | Require 32 or 64 bits respectively and the matching LLVM type. Keep `long double` under review. |
 | `size_t` | `i64` | Confirm width on the selected target and retain signedness in evidence |
 | `void *`, `const void *` | `ptr`, `ptr(&const)` | No invented element type |
 | `char *`, `const char *` | `ptr(i8)`, `ptr(&const i8)` | No inferred length or termination |
