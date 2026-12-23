@@ -1,0 +1,82 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+name: Nightly
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'jacogr/xllc' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      actions: read
+    outputs:
+      digests: ${{ steps.stage.outputs.digests }}
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - run: sh tools/build-info.sh
+      - id: stage
+        name: Publish the verified master package set if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/nightly.py publish
+
+  verify:
+    needs: publish
+    if: needs.publish.outputs.digests != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-26.04
+            llvm_bin: /usr/lib/llvm-21/bin
+          - platform: linux-arm64
+            runner: ubuntu-26.04-arm
+            llvm_bin: /usr/lib/llvm-21/bin
+          - platform: darwin-arm64
+            runner: macos-26
+            llvm_bin: /opt/homebrew/opt/llvm@20/bin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check anonymous downloads and run the installed libc consumer
+        env:
+          LLVM_BIN: ${{ matrix.llvm_bin }}
+          DIGESTS: ${{ needs.publish.outputs.digests }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          sh tools/build-info.sh
+          python3 tools/nightly.py download "$PLATFORM"
+          python3 tools/verify_package.py "$GITHUB_SHA" --platform "$PLATFORM" --downloaded
+
+  finalize:
+    needs: [publish, verify]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
+      - name: Mark only the checked assets as verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGESTS: ${{ needs.publish.outputs.digests }}
+        run: python3 tools/nightly.py finalize

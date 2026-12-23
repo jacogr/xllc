@@ -81,7 +81,7 @@ jobs:
           name: xllc-${{ matrix.platform }}
           path: build/dist/
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 3
           compression-level: 0
 
   # LLVM 23 is stable. Two majors back is already the native Linux x86-64 job (21).
