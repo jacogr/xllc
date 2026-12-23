@@ -6,7 +6,7 @@
 &import <string.h> { @memmove, @memchr, @strerror, @strcspn, @strchr, @strcpy }
 &import <strings.h> { @bcopy }
 &import <stdlib.h> { @aligned_alloc, @free, @atoi, @strtol, @strtod }
-&import <stdio.h> { @sscanf, @printf, @tmpfile, @fputc, @rewind, @fgetc, @fclose }
+&import <stdio.h> { @sscanf, @printf, @tmpfile, @fputc, @rewind, @fgetc, @fputs, @fgets, @fclose }
 &import <errno.h> { @errno_location }
 
 ; Exercise protected results and both host-selected aliases through one consumer.
@@ -52,18 +52,24 @@ define i32 @main() {
 	%slot = @errno_location()
 	; Both host accessors expose the same typed result.
 	&if icmp eq ptr %slot, null { &ret 3 }
-	~value: i32
-	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %text, ptr &"%d", ptr &addr(~value))
-	; Only a successful variadic call initialized the output slot.
-	&if icmp ne i32 %read, 1 { &ret 4 }
 	; Pass one inferred FILE handle through output, repositioning and input.
 	%stream = @tmpfile()
 	; A failed open leaves no stream to close.
 	&if icmp eq ptr %stream, null { &ret 11 }
-	@fputc(~value, %stream)
+	; Consume a one-byte prefix before reading the digits into a bounded buffer.
+	@fputc('#', %stream)
+	@fputs(%text, %stream)
 	@rewind(%stream)
-	%byte = @fgetc(%stream)
+	@fgetc(%stream)
+	~line: [3 x i8]
+	%input = @fgets(&addr(~line[0]), 3, %stream)
 	@fclose(%stream)
-	call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 %byte)
+	; Only a successful read yields a string for the scanner.
+	&if icmp eq ptr %input, null { &ret 12 }
+	~value: i32
+	%read = call i32 (ptr, ptr, ...) @sscanf(ptr %input, ptr &"%d", ptr &addr(~value))
+	; Only a successful variadic call initialized the output slot.
+	&if icmp ne i32 %read, 1 { &ret 4 }
+	call i32 (ptr, ...) @printf(ptr &"%d\0A", i32 ~value)
 	&ret 0
 }
