@@ -7662,8 +7662,11 @@ def registered():
 	"""Keep selector order and build requirements together during migration."""
 	return (
 		*groups(runner_context, runner_discovery, runner_documents, runner_ranges),
-		*groups(runner_process, runner_schedule, context=True),
-		*groups(runner_operations, runner_jobs, native=True, context=True),
+		*groups(runner_process, context=True),
+		# Scheduler self-tests start their own pools and need the entire worker budget.
+		*groups(runner_schedule, context=True, barrier=True),
+		*groups(runner_operations, native=True, context=True),
+		*groups(runner_jobs, native=True, context=True, barrier=True),
 		*groups(benchmark_helpers),
 		*groups(plain, shared=True, context=True),
 		*groups(
@@ -7682,7 +7685,12 @@ def registered():
 		),
 		*groups(
 			native_cli, native_c_bindings, native_binding_files, native_binding_includes, native_inspect_bindings,
-			native_embedded_bindings, native_installed_bindings, native_package, native_catalogue,
+			native_embedded_bindings, native_installed_bindings, native=True
+		),
+		# Nightly packaging patches the process environment, module path and clock.
+		*groups(native_package, native=True, barrier=True),
+		*groups(
+			native_catalogue,
 			legacy(native_imports), native_opaque_types, native_import_calls, native_inspect_imports, native_stats,
 			native_machine_report, native=True
 		),

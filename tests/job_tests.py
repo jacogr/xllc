@@ -185,6 +185,91 @@ def runner_jobs(job):
 	check.assertNotIn("cross-case mismatch", (work / "failure.txt").read_text())
 
 
+def _overlap(config):
+	"""Force early execution, two independent failures and a drained hard barrier."""
+	check = TestCase()
+	for count in (1, 2):
+		# With one worker every procedure must run inline in the original order.
+		started, drained, released, crossed = Event(), Event(), Event(), Event()
+		lines = []
+
+		def inline(child):
+			"""A single isolated worker can run alongside this failing coordinator."""
+			check.assertIs(current_thread(), main_thread())
+			if count > 1:
+				# The later ordinary worker and second isolated job must still be queued.
+				check.assertTrue(started.wait(10))
+				check.assertEqual(child.group.run._groups, {"inline", "early"})
+			raise SystemExit("inline failure")
+
+		def ordinary(child):
+			"""Parallel-only work starts after the serial failure is finalized."""
+			check.assertEqual(current_thread() is main_thread(), count == 1)
+			check.assertTrue((child.group.run.work / "inline/failure.txt").is_file())
+			(child.group.work / "temporary").touch()
+			drained.set()
+
+		def following(child):
+			"""The coordinator resumes after parallel-only work has drained."""
+			check.assertIs(current_thread(), main_thread())
+			check.assertTrue(drained.is_set())
+			check.assertFalse((child.group.run.work / "ordinary").exists())
+			released.set()
+
+		def early(child):
+			"""An isolated failure may finish before its slot in the report."""
+			check.assertEqual(current_thread() is main_thread(), count == 1)
+			started.set()
+			check.assertTrue(released.wait(10))
+			raise RuntimeError("isolated failure")
+
+		def sibling(child):
+			"""The second isolated job must fit in the remaining budget."""
+			check.assertTrue(released.is_set())
+			(child.group.work / "temporary").touch()
+
+		def boundary(child):
+			"""The next span cannot start until retention and cleanup finish."""
+			check.assertIs(current_thread(), main_thread())
+			parent = child.group.run.work
+			check.assertFalse((parent / "sibling").exists())
+			for name in ("inline", "early"):
+				# Each failure retains its own selector for independent replay.
+				check.assertIn(f"TEST={name}", (parent / name / "failure.txt").read_text())
+			check.assertNotIn("after", child.group.run._groups)
+			crossed.set()
+
+		def after(child):
+			"""Even an eligible job cannot move ahead of the barrier."""
+			check.assertTrue(crossed.is_set())
+
+		specs = (*groups(inline, context=True), *groups(ordinary, parallel=True, context=True),
+			*groups(following, context=True), *groups(early, sibling, isolated=True, context=True),
+			*groups(boundary, barrier=True, context=True), *groups(after, isolated=True, context=True))
+		check.assertFalse(run_selected(config, resolve(specs), count,
+			emit=lambda text, **kw: lines.append(text.splitlines()[0])))
+		check.assertEqual(lines, ["inline: inline failure", "PASS ordinary", "PASS following",
+			"early: isolated failure", "PASS sibling", "PASS boundary", "PASS after"])
+
+	# Filtering away all serial checks must release the coordinator's slot.
+	together = Barrier(2, timeout=10)
+
+	def left():
+		"""The first isolated procedure requires its sibling to start."""
+		together.wait()
+
+	def right():
+		"""The second isolated procedure occupies the last available slot."""
+		together.wait()
+
+	lines = []
+	check.assertTrue(run_selected(config, resolve(groups(left, right, isolated=True)), 2,
+		emit=lambda text, **kw: lines.append(text)), lines)
+	check.assertEqual(lines, ["PASS left", "PASS right"])
+	with check.assertRaisesRegex(ValueError, "barrier"):
+		tuple(groups(left, isolated=True, barrier=True))
+
+
 def runner_schedule(job):
 	"""Force overlapping procedures, an exclusive barrier and a second phase."""
 	check = TestCase()
@@ -192,6 +277,7 @@ def runner_schedule(job):
 	root = job.group.work
 	config = Config(root, {})
 	check.assertEqual(workers(config), 1)
+	_overlap(config)
 	for value in ("0", "-1", "two", "", "1.5"):
 		# Invalid values must fail before any preparation or submission.
 		with check.assertRaisesRegex(SystemExit, "positive integer"):

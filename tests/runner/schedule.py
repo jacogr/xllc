@@ -3,6 +3,7 @@
 
 """Submit independent tasks between exclusive checks and collect in plan order."""
 
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import ExitStack
 from functools import partial
@@ -71,20 +72,22 @@ def _complete(job, collect):
 	return None, job.messages, job.timings
 
 
-def _parallel(run, specs, pool):
-	"""Finish each group on the coordinator when its last future completes."""
+def _dispatch(run, order, pool, count, exclusive):
+	"""Keep one slot for inline work until the final serial check has run."""
 	owners = {}
 	pending = {}
 	remaining = {}
-	for spec in specs:
-		# A program, driver or whole hybrid contributes one completion.
+
+	def submit(spec):
+		"""Reserve every group on the coordinator before workers touch its paths."""
 		job = _job(run, spec)
 		futures, collect = _submit(pool, job, spec)
 		pending[spec.name] = job, collect
 		remaining[spec.name] = len(futures)
 		owners.update((future, spec.name) for future in futures)
-	for future in as_completed(owners):
-		# Never clean shared parents while another task can still write to them.
+
+	def complete(future):
+		"""Finish a group only when its last sibling has stopped writing."""
 		name = owners.pop(future)
 		remaining[name] -= 1
 		if remaining[name] == 0:
@@ -92,39 +95,96 @@ def _parallel(run, specs, pool):
 			job, collect = pending.pop(name)
 			yield name, _complete(job, collect)
 
+	def fill():
+		"""Reserve a coordinator slot whenever inline work remains."""
+		while early and len(pending) < count - 1:
+			submit(early.popleft())
 
-def _phase(run, specs, pool, emit, samples):
-	"""Report the longest completed prefix without delaying another group's cleanup."""
-	order = tuple(specs)
-	completions = _parallel(run, order, pool) if pool is not None else None
-	ready = {}
-	for spec in order:
-		# Announce a whole-group selection before its ordered results.
-		if spec.requested and (not spec.manifest or spec.manifest.hybrid):
-			# Cross-case checks still run for any individual member selection.
-			emit(f"Running whole group {spec.name} for {', '.join(spec.requested)}")
-		if completions is None:
-			# Exclusive and local serial checks still run inline in discovery order.
-			job = _job(run, spec)
-			result = _complete(job, partial(execute, job, spec))
-		else:
-			# Finish later groups while an earlier one is still running.
-			while spec.name not in ready:
-				name, result = next(completions)
-				ready[name] = result
-			result = ready.pop(spec.name)
-		error, messages, timings = result
-		samples.extend(timings)
-		if error is not None:
-			# Independent groups continue after a reported failure.
-			emit(error, file=sys.stderr)
-			yield False
+	early = deque(spec for spec in order if spec.isolated and pool is not None)
+	ordinary = [spec for spec in order if pool is None or not spec.isolated]
+	serial = sum(pool is None or not spec.parallel for spec in ordinary)
+	for parallel, phase in groupby(ordinary, key=lambda spec: pool is not None and spec.parallel):
+		if parallel:
+			# Drain parallel-only work before returning to the coordinator. Isolated
+			# jobs may continue across that boundary in the same bounded pool.
+			fill()
+			names = set()
+			for spec in phase:
+				# Keep every consecutive ordinary worker eligible together.
+				names.add(spec.name)
+				submit(spec)
+			if not serial:
+				# The final drain can use every slot for either kind of work.
+				break
+			for future in as_completed(owners):
+				# Collect isolated jobs too, without waiting on them to resume.
+				name = owners[future]
+				yield from complete(future)
+				if name not in pending:
+					# All tasks belonging to this group have finished.
+					names.discard(name)
+				if not names:
+					# Only isolated procedures remain in flight.
+					break
 			continue
-		for message in messages:
-			# Procedure messages and KEEP paths belong with their PASS line.
-			emit(message)
-		emit(f"PASS {spec.name}")
-		yield True
+
+		start = None
+		for spec in phase:
+			# At this point only isolated procedures can occupy worker slots.
+			for future in tuple(owners):
+				if future.done():
+					# Reclaim finished work at each coordinator boundary.
+					yield from complete(future)
+			fill()
+			if exclusive is not None and not owners and start is None:
+				# The remaining serial suffix has no eligible overlap.
+				start = monotonic()
+			serial -= 1
+			job = _job(run, spec)
+			yield spec.name, _complete(job, partial(execute, job, spec, overlapping=bool(owners)))
+		if start is not None:
+			# Include failed checks in the exclusive interval.
+			exclusive.append(monotonic() - start)
+
+	for spec in early:
+		# All slots are available once the coordinator has finished its checks.
+		submit(spec)
+	for future in as_completed(owners):
+		# No future can cross a hard barrier or outlive the run directory.
+		yield from complete(future)
+
+
+def _announce(spec, emit):
+	"""Announce cross-case checks before their ordered results."""
+	if spec.requested and (not spec.manifest or spec.manifest.hybrid):
+		# These checks run in full even for an individual member selection.
+		emit(f"Running whole group {spec.name} for {', '.join(spec.requested)}")
+
+
+def _phase(run, order, pool, count, emit, samples, exclusive):
+	"""Report the longest completed prefix without delaying another group's cleanup."""
+	waiting = deque(order)
+	ready = {}
+	_announce(waiting[0], emit)
+	for name, result in _dispatch(run, order, pool, count, exclusive):
+		ready[name] = result
+		while waiting and waiting[0].name in ready:
+			# Only the coordinator publishes messages, failures and timing samples.
+			spec = waiting.popleft()
+			error, messages, timings = ready.pop(spec.name)
+			samples.extend(timings)
+			if error is not None:
+				# Independent groups continue after a reported failure.
+				emit(error, file=sys.stderr)
+			else:
+				# Procedure messages and KEEP paths belong with their PASS line.
+				for message in messages:
+					emit(message)
+				emit(f"PASS {spec.name}")
+			yield error is None
+			if waiting:
+				# Preserve progress announcements for inline groups.
+				_announce(waiting[0], emit)
 
 
 def _summary(samples, wall, exclusive, count, emit):
@@ -152,29 +212,24 @@ def run_selected(config, selected, count, *, emit=print):
 	pool = None
 	samples = []
 	timed = config.env.get("XLLC_TEST_TIMING") == "1"
-	exclusive = 0
+	exclusive = [] if timed else None
 	if timed:
 		# Exclude discovery and the initial synchronous Make from worker capacity.
 		start = monotonic()
 	with ExitStack() as stack:
-		for parallel, specs in groupby(selected, key=lambda spec: spec.parallel and count > 1):
-			if parallel:
+		for barrier, specs in groupby(selected, key=lambda spec: spec.barrier and count > 1):
+			# Limit early submission to the selected span between hard barriers.
+			order = tuple(specs)
+			parallel = count > 1 and not barrier and any(spec.parallel for spec in order)
+			if parallel and pool is None:
 				# Initialize the lazy shared parent before any worker needs a directory.
 				run.work
-				if pool is None:
-					# A purely exclusive selection needs no worker threads.
-					pool = stack.enter_context(ThreadPoolExecutor(max_workers=count))
-			elif timed:
-				# Include the entire barrier interval, even for failed procedures.
-				phase = monotonic()
-			for passed in _phase(run, specs, pool if parallel else None, emit, samples):
+				pool = stack.enter_context(ThreadPoolExecutor(max_workers=count))
+			for passed in _phase(run, order, pool if parallel else None, count, emit, samples, exclusive):
 				# Do not short circuit after an earlier failure.
 				success &= passed
-			if timed and not parallel:
-				# The coordinator has drained this exclusive sequence.
-				exclusive += monotonic() - phase
 	run.finish()
 	if timed:
 		# Reporting occurs after ordered results and before propagating failure.
-		_summary(samples, monotonic() - start, exclusive, count, emit)
+		_summary(samples, monotonic() - start, sum(exclusive), count, emit)
 	return success

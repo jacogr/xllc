@@ -244,14 +244,15 @@ def run_task(job, task, cases):
 	return tuple(_task(job, task, cases))
 
 
-def execute(job, spec):
+def execute(job, spec, *, overlapping=False):
 	"""Dispatch the resolved plan serially and report outcomes in discovery order."""
 	if not spec.jobs:
 		# An unresolved selection must never look like a successful empty group.
 		raise Failure("missing execution plan")
 	if spec.jobs[0].kind == "python":
 		# Keep every registered Python group indivisible, including legacy owners.
-		with owner(spec.legacy), job.measure("parallel" if spec.parallel else "exclusive"):
+		kind = "serial" if overlapping else "exclusive"
+		with owner(spec.legacy), job.measure("parallel" if spec.parallel else kind):
 			if spec.context:
 				# Migrated checks use the same job for execution and validation.
 				spec.check(job)

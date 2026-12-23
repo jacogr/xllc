@@ -84,6 +84,8 @@ class Spec:
 	jobs: tuple = ()
 	legacy: tuple = ()
 	parallel: bool = False
+	isolated: bool = False
+	barrier: bool = False
 
 	@property
 	def name(self):
@@ -91,15 +93,22 @@ class Spec:
 		return self.manifest.name if self.manifest else self.check.__name__
 
 
-def groups(*checks, native=False, shared=False, assets=(), context=False, parallel=False):
+def groups(*checks, native=False, shared=False, assets=(), context=False, parallel=False,
+		isolated=False, barrier=False):
 	"""Declare adjacent checks once, next to their shared build requirements."""
+	if barrier and (parallel or isolated):
+		# A process-wide change must never reach a worker.
+		raise ValueError("a barrier cannot run in parallel")
 	targets = (NATIVE,) if native else assets
 	for check in checks:
 		if isinstance(check, Legacy):
 			# Keep the original callback, context flag and requirements together.
-			yield Spec(check.check, context, shared, targets, check.tables, parallel=parallel)
+			tables, check = check.tables, check.check
 		else:
-			yield Spec(check, context, shared, targets, parallel=parallel)
+			# Ordinary checks own no legacy tables.
+			tables = ()
+		yield Spec(check, context, shared, targets, tables, parallel=parallel or isolated,
+			isolated=isolated, barrier=barrier)
 
 
 def plan(config, registered, selection):
