@@ -203,6 +203,18 @@ S6 withheld `fgets` and `fputs` for C `restrict`. The [buffer contracts](binding
 
 Native Darwin arm64 (SDK 27.2) selected `fgets` and an explicitly prefixed `_fputs` that resolves to the ordinary Darwin symbol. Cross-target Linux arm64 and Linux x86-64 (glibc 2.36) each selected both public names directly. Clang 22 C11 probes agreed on `ptr(ptr, i32, ptr)` and `i32(ptr, ptr)` respectively on all three profiles.
 
+### Formatted I/O
+
+The [ordinary variadic bindings](bindings.md#installed-libc-bindings) add stream output, bounded formatting and input from standard input or a stream. The extended audit checks the fixed arguments and trailing ellipsis. The original C9 declarations remain unchanged. The S6 measurement keeps its original stream sample. The shared consumer promotes a byte and a float, formats into a three-byte buffer and forwards the digits to the existing stream and scanner calls.
+
+| Clang 22 C11 profile | Symbols and call evidence |
+|---|---|
+| Darwin arm64, SDK 27.2 | All four names link directly. A native consumer exercised both promotions and passed the formatted string through `fprintf`, `fscanf` and a separate standard input scan. |
+| Linux arm64, glibc 2.36 | Cross-target C prototypes and the Linux-selected XLLC object matched `fprintf`, `snprintf`, `__isoc99_scanf` and `__isoc99_fscanf`. |
+| Linux x86-64, glibc 2.36 | Independent cross-target probes and the XLLC object matched the same four symbols and variadic signatures. |
+
+The initial catalogue omits unbounded `sprintf` because the Darwin SDK deprecates it. This is a coverage choice. The seven `va_list` variants are deferred for a separate [argument forwarding review](https://github.com/jacogr/xllc/issues/601). Although all three profiles lower the final argument to a pointer, Linux arm64 copies a structure before forwarding it. Linux x86-64 adjusts an array parameter to a pointer and Darwin arm64 passes a pointer value.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

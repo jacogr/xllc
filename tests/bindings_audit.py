@@ -249,6 +249,16 @@ int unknown(Other *);
 			# Missing tools must invalidate prior successful object evidence.
 			self.assertIsNone(AUDIT["object_symbols"]("clang", [], "", "c", "reference"))
 
+	def test_variadic_signatures(self):
+		"""Retain the C ellipsis only after a supported fixed prefix."""
+		signatures = AUDIT["signatures"]
+		line = "declare i32 @format(ptr noundef, i64, ptr, ...)"
+		self.assertEqual(signatures(line, extended=True), {"@format": "i32(ptr, i64, ptr, ...)"})
+		self.assertEqual(signatures(line), {})
+		for args in ("...", "ptr, ..., i32", "ptr, ..., ...", "ptr, float, ...", "ptr inreg, ..."):
+			# Unsupported or malformed prefixes cannot verify a declaration.
+			self.assertEqual(signatures(f"declare i32 @format({args})", extended=True), {})
+
 	def test_allocation_size(self):
 		"""Accept a size index while retaining ABI differences and unknown group facts."""
 		symbol = "@allocate"

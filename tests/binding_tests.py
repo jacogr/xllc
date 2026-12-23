@@ -462,13 +462,14 @@ def check_binding_annotations(abi, functions):
 		"strchr": (0, 1), "strpbrk": (0, 1, 2), "strrchr": (0, 1), "strstr": (0, 1, 2),
 		"bcmp": (1, 2), "bcopy": (1,), "index": (0, 1), "rindex": (0, 1),
 		"strcasecmp": (1, 2), "strncasecmp": (1, 2), "atof": (1,), "atoi": (1,), "atol": (1,), "atoll": (1,),
-		"wctype": (1,), "wctrans": (1,), "fputs": (1,)}
+		"wctype": (1,), "wctrans": (1,), "fputs": (1,),
+		"fprintf": (2,), "snprintf": (3,), "scanf": (1,), "fscanf": (2,)}
 	if sys.platform == "linux":
 		# glibc lends a read-only transformation descriptor, erased to ptr in LLVM.
 		protected["wctrans"] = (0, 1)
 		protected["towctrans"] = (2,)
 	writable = {"memcpy": (0, 1), "memmove": (0, 1), "memset": (0, 1), "fread": (1,),
-		"bcopy": (2,), "bzero": (1,), "fgets": (0, 1)}
+		"bcopy": (2,), "bzero": (1,), "fgets": (0, 1), "snprintf": (1,)}
 	for name in ("strcat", "strcpy", "strncat", "strncpy", "strtok", "strxfrm"):
 		# The second string is read-only. Only strxfrm returns a length instead of an alias.
 		protected[name] = (2,)
@@ -494,7 +495,8 @@ def check_binding_annotations(abi, functions):
 					sys.exit(f"native_c_bindings: changed pointer access for {name} slot {slot}")
 	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
 			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1, "fgetc": 1, "fputc": 2,
-			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1, "fgets": 3, "fputs": 2}.items():
+			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1, "fgets": 3, "fputs": 2,
+			"fprintf": 1, "fscanf": 1}.items():
 		# A bare ptr or an unrelated handle would erase to the same LLVM type.
 		item = functions[name]
 		typ = item["return"] if not slot else item["parameters"][slot - 1]["type"]
@@ -562,6 +564,9 @@ def native_c_bindings():
 		reviewed = {key: {} for key in abi["PILOTS"]}
 		omissions = {("errno.h", "errno")} | {("sys/wait.h", name)
 			for name in ("WIFEXITED", "WEXITSTATUS", "WIFSIGNALED", "WTERMSIG")}
+		# Unbounded output and va_list forwarding are deliberate coverage gaps.
+		omissions.update(("stdio.h", name) for name in
+			("sprintf", "vprintf", "vfprintf", "vsnprintf", "vsprintf", "vscanf", "vfscanf", "vsscanf"))
 		if host == "linux":
 			# Linux uses procfs in place of both Darwin path queries.
 			omissions.update({("fcntl.h", "F_GETPATH"), ("mach-o/dyld.h", "_NSGetExecutablePath")})
@@ -638,7 +643,11 @@ def native_c_bindings():
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
 			check_binding_abi(abi, clang, reviewed, expanded)
-			check_binding_annotations(abi, {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"})
+			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
+			for public, physical in reviewed["stdio.h"].items():
+				# Check scanner permissions by public name even on glibc redirects.
+				functions[public] = functions[physical[1:]]
+			check_binding_annotations(abi, functions)
 			bad = work / "protected-match.xlls"
 			bad.write_text('&import <string.h> { @memchr, @memset }\n'
 				'define void @bad(ptr(&const) %p) {\n %hit = @memchr(%p, 0, 1)\n @memset(%hit, 1, 1)\n &ret\n}\n')
