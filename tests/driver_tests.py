@@ -732,61 +732,59 @@ exit 1
 			sys.exit(f"native_build: failed relative destination: {result}")
 
 
-def native_expand_function():
+def native_expand_function(job):
 	"""Select one definition after pass one without publishing unrelated sections."""
-	driver = (build / "xllc").resolve()
-	with tempfile.TemporaryDirectory(dir=build, prefix="expand function ") as folder:
-		root = Path(folder).resolve()
-		source = root / "input.xlls"
-		output = root / "result.ll"
-		report = root / "report.json"
-		env = {**os.environ, "PATH": str(root), "LLVM_BIN": str(root)}
-		native = b"define i32 @native() { ret i32 77 }"
-		module = (b"@value = global i32 1\ndeclare void @many()\ndeclare void @many()\ndeclare void @other()\n"
-			b"define i32 @bad() { &ret &Missing }\ndefine ptr @lit() { &ret &\"hello\" }\n" + native + b"\n")
-		source.write_bytes(module)
+	case = job.group.case("function")
+	root = case.cwd / "expand function"
+	root.mkdir()
+	source = root / "input.xlls"
+	output = root / "result.ll"
+	report = root / "report.json"
+	env = {"PATH": str(root), "LLVM_BIN": str(root)}
+	native = b"define i32 @native() { ret i32 77 }"
+	module = (b"@value = global i32 1\ndeclare void @many()\ndeclare void @many()\ndeclare void @other()\n"
+		b"define i32 @bad() { &ret &Missing }\ndefine ptr @lit() { &ret &\"hello\" }\n" + native + b"\n")
+	source.write_bytes(module)
 
-		def expand(*args):
-			"""Run without LLVM tools and retain both diagnostic and fragment streams."""
-			return subprocess.run([driver, "expand", source, *args], env=env, capture_output=True, timeout=15)
+	def expand(*args, **expected):
+		"""Exercise publication and capture both streams without LLVM tools."""
+		return job.run("expand", [job.group.config.native, "expand", source, *args],
+			case=case, cwd=case.cwd, env=env, inputs=[source], timeout=15, **expected)
 
-		result = expand("--function", "@native")
-		if result.returncode or result.stderr or result.stdout != native:
-			# Preserve native spelling while excluding gaps and the broken sibling.
-			sys.exit(f"native_expand_function: wrong native definition: {result}")
-		result = expand("-o", output, "--function", "@lit", "--report", report)
-		if (result.returncode or result.stdout or result.stderr or
-				not re.fullmatch(rb"define ptr @lit\(\) \{ ret ptr @\.xllc\.str\.\d+ \}", output.read_bytes()) or
-				[item["name"] for item in json.loads(report.read_bytes())["functions"]] != ["@lit"]):
-			# The referenced literal belongs to a deferred section outside this fragment.
-			sys.exit(f"native_expand_function: unexpected literal output or report: {result}")
-		output.write_bytes(b"keep")
-		for name, code in (("@bad", "unknown_symbolic_literal"), ("@many", "ambiguous_reference_target"),
-				("@absent", "unknown_reference_target"), ("@other", "missing_function_body"),
-				("@value", "expected_function")):
-			# Lookup and worker failures must preserve both publication destinations.
-			for options in ((), ("-o", output)):
-				result = expand("--function", name, *options)
-				if (result.returncode != 1 or result.stdout or f"error[{code}]".encode() not in result.stderr
-						or output.read_bytes() != b"keep"):
-					sys.exit(f"native_expand_function: wrong failure for {name}: {result}")
-		result = expand("--function", "@native", "-o", source)
-		if result.returncode != 1 or b"output_is_source" not in result.stderr or source.read_bytes() != module:
-			# A fragment cannot replace the original module.
-			sys.exit(f"native_expand_function: unsafe source output: {result}")
-		result = expand("--function", "@native", "-o", output, "--report", output)
-		if result.returncode != 1 or b"invalid_report_path" not in result.stderr or output.read_bytes() != b"keep":
-			# Refuse a report collision before publishing either artifact.
-			sys.exit(f"native_expand_function: overwrote shared output: {result}")
-		alias = root / "alias.ll"
-		os.link(source, alias)
-		result = expand("--function", "@native", "-o", alias)
-		if result.returncode or alias.read_bytes() != native or source.read_bytes() != module:
-			# Publish by replacing the output entry without truncating another link.
-			sys.exit(f"native_expand_function: truncated linked input: {result}")
-		source.write_bytes(module + b"define void @unfinished()\n")
-		result = expand("--function", "@native", "-o", output)
-		if (result.returncode != 1 or result.stdout or b"missing_function_body" not in result.stderr
-				or output.read_bytes() != b"keep"):
-			# Pass-one structural errors still reject the entire source.
-			sys.exit(f"native_expand_function: ignored invalid interface: {result}")
+	# Preserve native spelling while excluding gaps and the broken sibling.
+	expand("--function", "@native", stdout=native, stderr=b"")
+	expand("-o", output, "--function", "@lit", "--report", report, stdout=b"", stderr=b"")
+	if (not re.fullmatch(rb"define ptr @lit\(\) \{ ret ptr @\.xllc\.str\.\d+ \}", output.read_bytes()) or
+			[item["name"] for item in json.loads(report.read_bytes())["functions"]] != ["@lit"]):
+		# The referenced literal belongs to a deferred section outside this fragment.
+		sys.exit("native_expand_function: unexpected literal output or report")
+	output.write_bytes(b"keep")
+	for name, code in (("@bad", "unknown_symbolic_literal"), ("@many", "ambiguous_reference_target"),
+			("@absent", "unknown_reference_target"), ("@other", "missing_function_body"),
+			("@value", "expected_function")):
+		# Lookup and worker failures must preserve both publication destinations.
+		for options in ((), ("-o", output)):
+			result = expand("--function", name, *options, status=1, stdout=b"")
+			if f"error[{code}]".encode() not in result.stderr or output.read_bytes() != b"keep":
+				sys.exit(f"native_expand_function: wrong failure for {name}: {result}")
+	result = expand("--function", "@native", "-o", source, status=1)
+	if b"output_is_source" not in result.stderr or source.read_bytes() != module:
+		# A fragment cannot replace the original module.
+		sys.exit(f"native_expand_function: unsafe source output: {result}")
+	result = expand("--function", "@native", "-o", output, "--report", output, status=1)
+	if b"invalid_report_path" not in result.stderr or output.read_bytes() != b"keep":
+		# Refuse a report collision before publishing either artifact.
+		sys.exit(f"native_expand_function: overwrote shared output: {result}")
+	alias = root / "alias.ll"
+	os.link(source, alias)
+	result = expand("--function", "@native", "-o", alias)
+	if alias.read_bytes() != native or source.read_bytes() != module:
+		# Publish by replacing the output entry without truncating another link.
+		sys.exit(f"native_expand_function: truncated linked input: {result}")
+	# Keep the valid input intact for replay of the preceding driver commands.
+	source = root / "unfinished.xlls"
+	source.write_bytes(module + b"define void @unfinished()\n")
+	result = expand("--function", "@native", "-o", output, status=1, stdout=b"")
+	if b"missing_function_body" not in result.stderr or output.read_bytes() != b"keep":
+		# Pass-one structural errors still reject the entire source.
+		sys.exit(f"native_expand_function: ignored invalid interface: {result}")
