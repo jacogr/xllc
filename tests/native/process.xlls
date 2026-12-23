@@ -4,13 +4,17 @@
 &include "../../src/lib/process.xlls"
 &import <errno.h> { &ENOENT, &ECHILD }
 &import <fcntl.h> { @fcntl }
+&import <signal.h> { @raise, @signal, &SIGTERM, &SIGUSR1 }
 &import <stdio.h> { %FILE, @fclose, @tmpfile, @fileno, @fseek }
 &import <string.h> { @strcmp }
 &import <sys/wait.h> { @waitpid, &WNOHANG }
-&import <unistd.h> { @read, @write, @dup2, @close, @lseek }
+&import <unistd.h> { @read, @write, @dup2, @close, @lseek, @_exit }
 
-; Terminate the helper by a known signal on either supported host.
-declare i32 @raise(i32)
+; Report the callback argument from the isolated child without invoking buffered I/O.
+define private void @test.handler(i32 %number) {
+	call void @_exit(i32 %number)
+	unreachable
+}
 
 ; Produce more than two capture chunks, including embedded zero bytes.
 define private i32 @test.copy(ptr %argument) {
@@ -47,9 +51,15 @@ define private i32 @test.child(ptr(ptr) %argv) {
 	&if icmp eq i32 &(@strcmp(%argv[1], &"copy")), 0 {
 		&ret @test.copy(%argv[2])
 	}
+	; Change only this fixture child's disposition and exit through the callback.
+	&if icmp eq i32 &(@strcmp(%argv[1], &"handler")), 0 {
+		@signal(&SIGUSR1, @test.handler)
+		@raise(&SIGUSR1)
+		&ret 78
+	}
 	; A signal is distinct from an ordinary exit with the same number.
 	&if icmp eq i32 &(@strcmp(%argv[1], &"signal")), 0 {
-		@raise(15)
+		@raise(&SIGTERM)
 		&ret 77
 	}
 	; A record-sized ordinary diagnostic must survive exit 127.
@@ -132,12 +142,12 @@ define private i1 @test.cleanup(&ref %Process.Result ~result) {
 	; The code survives cleanup independently of the result kind.
 	&try icmp eq i32 ~result/code, 1
 	~result/kind = &Process::Signaled
-	~result/code = 15
+	~result/code = &SIGTERM
 	@process.fail(&addr(~result), &ProcessOp::Close, 5)
 	; Keep the terminating signal when descriptor cleanup fails too.
 	&try icmp eq i32 ~result/kind, &Process::Signaled
 	; The close errno must not replace the signal number.
-	&try icmp eq i32 ~result/code, 15
+	&try icmp eq i32 ~result/code, &SIGTERM
 	; Cleanup precedence must not suppress a genuine capture failure.
 	@process.fail(&addr(~result), &ProcessOp::Read, 5)
 	&ret icmp eq i32 ~result/operation, &ProcessOp::Read
@@ -168,12 +178,18 @@ define private i1 @test.run(ptr %program, ptr(%FILE) %in, ptr(%FILE) %out, &ref 
 	&try @test.ordinary(%program, &"operation", 12, %input, &addr(~result))
 	; Reject a matching operation with no system error.
 	&try @test.ordinary(%program, &"errno", 12, %input, &addr(~result))
+	; A handled signal exits through the registered void(int) callback.
+	~args[1] = &"handler"
+	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
+	&try icmp eq i32 ~result/kind, &Process::Exited
+	; The callback forwards the signal number as the child exit code.
+	&try icmp eq i32 ~result/code, &SIGUSR1
 	~args[1] = &"signal"
 	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	; A signaled process has no exit code.
 	&try icmp eq i32 ~result/kind, &Process::Signaled
-	; Both hosts assign SIGTERM the value fifteen.
-	&try icmp eq i32 ~result/code, 15
+	; The unhandled child must report the terminating signal.
+	&try icmp eq i32 ~result/code, &SIGTERM
 	~args[0] = &"/nonexistent/xllc-v1a-missing"
 	@process.run(&addr(~args[0]), %input, %output, &addr(~result))
 	; Only a complete validated record can turn 127 into a launch failure.

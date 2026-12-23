@@ -27,6 +27,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [dirent.h](../bindings/dirent.xlls) | opendir, fdopendir, dirfd, readdir, rewinddir, telldir, seekdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
 | [sys/stat.h](../bindings/sys/stat.xlls) | futimens, utimensat |
+| [signal.h](../bindings/signal.xlls) | raise, kill, signal and selected signal numbers |
 | [sys/wait.h](../bindings/sys/wait.xlls) | wait, waitpid, WNOHANG, WUNTRACED, WCONTINUED |
 | [sys/time.h](../bindings/sys/time.xlls) | gettimeofday, getitimer, setitimer, utimes and interval timer identifiers |
 | [time.h](../bindings/time.xlls) | clock, clock_gettime, clock_getres, timespec_get, clock identifiers, time, difftime, gmtime, localtime, gmtime_r, localtime_r, mktime, strftime |
@@ -156,6 +157,13 @@ Otherwise pass a writable `i32` slot and read it only after a positive result.
 With `&WNOHANG`, zero means no requested status is available yet. A stopped
 or continued child still needs a terminal wait. The [process library](../src/lib/process.xlls)
 decodes terminal statuses and retries interrupted waits.
+
+Use `@raise` for the calling thread or `@kill` with a positive process ID
+for a specific process. Pass a `void (i32)` handler to `@signal`. Its return
+value can represent a previous handler, a default or ignored disposition,
+or installation failure. Never call it without establishing that it is
+a real handler. The [process fixture](../tests/native/process.xlls) installs
+a handler only in a child and exits through `@_exit`.
 
 Use `@read` with an `i32` descriptor, writable byte storage and an `i64` byte
 count. The signed `i64` result is the number of bytes read or a negative

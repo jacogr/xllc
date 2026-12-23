@@ -230,6 +230,9 @@ def probe(clang, *, types=None, header_name="string.h", names=None):
 	ast = json.loads(compile_c(header, "-fsyntax-only", "-Xclang", "-ast-dump=json").stdout)
 	visible = {node["name"] for node in ast["inner"] if node["kind"] == "FunctionDecl"
 		and not node.get("isImplicit") and not node["name"].startswith("_")}
+	if header_name == "signal.h":
+		# Recognize only the pointer sentinels present in the selected headers.
+		visible.update(macros.keys() & set(ABI["SIGNAL_SENTINELS"]))
 	if header_name in ("math.h", "sys/wait.h"):
 		# Only observed function-like macros justify computed omission records.
 		dispatch = set(re.findall(r"^#define (\w+)\(", pre.stdout, re.M))
@@ -785,6 +788,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"dirent.h": "POSIX directory streams and entry selection",
 		"sys/stat.h": "POSIX file status and timestamps",
 		"fcntl.h": "POSIX file opening and descriptor control", "unistd.h": "POSIX descriptors and processes",
+		"signal.h": "Signal delivery and handler registration",
 		"sys/wait.h": "POSIX child status collection"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
 		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),

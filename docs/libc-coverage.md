@@ -411,6 +411,21 @@ collect normal and signal status through the process library and check
 descriptor cleanup. The final nonblocking wait must report ECHILD in
 the isolated parent, catching both running and unreaped children.
 
+### Signal handlers
+
+The signal.h probe checks the C handler type on both sides of signal.
+The binding test checks the corresponding XLLC callback types before LLVM
+erases them. Darwin arm64 uses an explicit linker prefix for kill and
+assigns SIGUSR1 the value 30. Both glibc Linux arm64 and x86-64 use direct
+symbols and assign SIGUSR1 the value 10. The Linux probe selects
+`_DEFAULT_SOURCE` to match the public signal symbol. Strict POSIX headers
+alone redirect it to `__sysv_signal`.
+
+SIG_DFL, SIG_IGN and SIG_ERR require pointer sentinels. The binding
+defers sigaction pending verification of its record and signal mask.
+The process fixture distinguishes a handler exiting with the signal
+number from a child terminated by an unhandled signal.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

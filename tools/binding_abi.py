@@ -52,6 +52,8 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"signal.h": {("int", 32): """SIGHUP SIGINT SIGQUIT SIGILL SIGTRAP SIGABRT SIGFPE SIGKILL SIGSEGV
+		SIGPIPE SIGALRM SIGTERM SIGTTIN SIGTTOU SIGBUS SIGSTOP SIGTSTP SIGCONT SIGCHLD SIGUSR1 SIGUSR2""".split()},
 	"sys/wait.h": {("int", 32): ["WNOHANG", "WUNTRACED", "WCONTINUED"]},
 	"dirent.h": {
 		("int", 32): "DT_UNKNOWN DT_DIR DT_REG DT_LNK".split(),
@@ -101,6 +103,9 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 STAT_DEFERRED = """stat lstat fstat fstatat chmod fchmod fchmodat mkdir mkdirat
 	mkfifo mkfifoat mknod mknodat umask""".split()
 
+# Disposition sentinels have pointer values and cannot be called as handlers.
+SIGNAL_SENTINELS = ["SIG_DFL", "SIG_IGN", "SIG_ERR"]
+
 # These function-like macros compute status values and have no address to import.
 WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WIFCONTINUED".split()
 
@@ -113,6 +118,7 @@ REQUIRED = {
 		gmtime localtime gmtime_r localtime_r mktime strftime""".split(),
 	"dirent.h": "opendir fdopendir dirfd readdir rewinddir telldir seekdir closedir".split(),
 	"fcntl.h": ["open", "fcntl"],
+	"signal.h": ["raise", "kill", "signal"],
 	"sys/wait.h": ["wait", "waitpid"],
 	"unistd.h": "read write dup dup2 close fsync lseek fork execvp getpid getppid".split(),
 	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
@@ -132,6 +138,7 @@ PILOTS = {
 	"sys/time.h": REQUIRED["sys/time.h"],
 	"time.h": REQUIRED["time.h"],
 	"fcntl.h": REQUIRED["fcntl.h"],
+	"signal.h": REQUIRED["signal.h"],
 	"sys/wait.h": REQUIRED["sys/wait.h"],
 	"unistd.h": REQUIRED["unistd.h"],
 	"math.h": REQUIRED["math.h"],
@@ -165,8 +172,8 @@ def probe_header(header):
 	if header in ("time.h", "fcntl.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
-	if header == "time.h":
-		# glibc uses public tm_gmtoff and tm_zone spellings under its default extensions.
+	if header in ("time.h", "signal.h"):
+		# Expose public tm fields and select glibc signal instead of the strict __sysv_signal redirect.
 		prefix += "#ifdef __linux__\n#define _DEFAULT_SOURCE 1\n#endif\n"
 	return prefix + f"#include <{header}>\n"
 
@@ -181,7 +188,12 @@ _Static_assert(_Generic(&futimens, int (*)(int, const struct timespec *): 1, def
 _Static_assert(_Generic(&utimensat, int (*)(int, const char *, const struct timespec *, int): 1, default: 0), "utimensat");
 _Static_assert(sizeof(struct timespec[2]) == 32 && _Alignof(struct timespec[2]) == 8, "timestamp pair");
 """
-	if header in ("sys/wait.h", "unistd.h"):
+	if header == "signal.h":
+		# LLVM erases the handler prototype on both sides of the registration call.
+		source += """typedef void (*handler_t)(int);
+_Static_assert(_Generic(&signal, handler_t (*)(int, handler_t): 1, default: 0), "signal callback");
+"""
+	if header in ("sys/wait.h", "unistd.h", "signal.h"):
 		# Negative process selectors and errors require a signed pid_t.
 		source += '_Static_assert(_Generic((pid_t)0, int: 1, default: 0) && sizeof(pid_t) == 4, "pid_t");\n'
 	if header == "dirent.h":
