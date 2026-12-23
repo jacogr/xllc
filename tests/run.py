@@ -6815,6 +6815,16 @@ def _development(job, *, recovery):
 	stage2 = root / "build/stage-2/xllc"
 	settings = root / "build/settings"
 
+	def probe_name(stem):
+		"""Reserve a fixture spelling independent of both filenames and registered keys."""
+		name = stem
+		index = 0
+		while os.path.lexists(catalogue / (name + ".xlls")) or (name + ".h").encode() in registry.headers:
+			# A renamed provider or an unrelated alias can occupy either spelling.
+			index += 1
+			name = f"{stem}_{index}"
+		return name
+
 	def selection():
 		"""Exercise clean selector probes and the nested native Make invocation."""
 		# Listing and misses must work without creating even an empty output tree.
@@ -7030,11 +7040,12 @@ exec make "$@"
 
 		parity(baseline=True)
 		# Membership changes must invalidate the build even at the previous timestamp.
-		added = catalogue / "new.xlls"
+		name = probe_name("new")
+		added = catalogue / (name + ".xlls")
 		prerequisite = stage.make_word(str(added)).encode()
 		# Never overwrite an existing provider or follow a copied symlink.
 		with added.open("x") as stream:
-			stream.write("&binding c <new.h>\ndeclare void @added()\n")
+			stream.write(f"&binding c <{name}.h>\ndeclare void @added()\n")
 		stamp = driver.stat().st_mtime_ns
 		os.utime(added, ns=(stamp, stamp))
 		query(1)
@@ -7169,7 +7180,8 @@ exec $REAL_CLANG "$@"
 		# A relative alias must retain one provider. Discovery skips the nested directory link.
 		probe_tree = root / "probe headers"
 		probe_tree.mkdir()
-		(probe_tree / "probe.xlls").write_text("&binding c <build_probe.h>\ndeclare void @build_probe()\n")
+		probe_key = probe_name("build_probe") + ".h"
+		(probe_tree / "probe.xlls").write_text(f"&binding c <{probe_key}>\ndeclare void @build_probe()\n")
 		(probe_tree / "alias.xlls").symlink_to("probe.xlls")
 		(probe_tree / ".hidden").mkdir()
 		shutil.copyfile(probe_tree / "probe.xlls", probe_tree / ".hidden/duplicate.xlls")
@@ -7186,7 +7198,7 @@ exec $REAL_CLANG "$@"
 		provider = headers / "probe/probe.xlls"
 		alias = headers / "probe/alias.xlls"
 		with (root / alternate).open("a") as stream:
-			stream.write("\n&import <build_probe.h> { @build_probe }\n")
+			stream.write(f"\n&import <{probe_key}> {{ @build_probe }}\n")
 		# Build all three generations from source against the relocated catalogue.
 		make("clean")
 		if (root / "build").exists():
@@ -7221,7 +7233,7 @@ exec $REAL_CLANG "$@"
 			sys.exit(f"native_development: relocated fixpoint failed: {result.stderr!r}")
 		evidence = json.loads((root / "build/fixpoint/record.json").read_text())["bindings"]
 		paths = evidence["headers"]
-		if (evidence["directory"] != str(headers) or paths.get("build_probe.h") != str(provider)
+		if (evidence["directory"] != str(headers) or paths.get(probe_key) != str(provider)
 				or any(not Path(path).is_relative_to(headers) or word(path).encode() not in graph
 					for path in paths.values())):
 			# An embedded or checkout provider must not satisfy the relocated build.
@@ -7231,7 +7243,7 @@ exec $REAL_CLANG "$@"
 		provider.parent.rename(saved)
 		query(1, switch, option)
 		failed = subprocess.run([*args, switch, option], cwd=root, env=env, capture_output=True, timeout=120)
-		if not failed.returncode or b"unknown_header" not in failed.stderr or b"<build_probe.h>" not in failed.stderr or settings.exists():
+		if not failed.returncode or b"unknown_header" not in failed.stderr or f"<{probe_key}>".encode() not in failed.stderr or settings.exists():
 			# Missing registrations must reach the translator and invalidate the completion record.
 			sys.exit(f"native_development: ignored missing binding: {failed}")
 		saved.rename(provider.parent)
