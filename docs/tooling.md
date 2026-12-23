@@ -35,8 +35,8 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
 | `xllc expand input.xlls --function @name` | Lower one definition to stdout or `-o FILE` |
-| `xllc inspect --bindings [HEADER] [--json]` | List the active provider and header metadata without loading a module |
-| `xllc inspect --bindings HEADER --source` | Write the exact selected header bytes to stdout |
+| `xllc inspect --bindings [HEADER] [-I FILE] [--json]` | List the active provider and header metadata without loading a module |
+| `xllc inspect --bindings HEADER [-I FILE] --source` | Write the exact selected header bytes to stdout |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
@@ -341,7 +341,7 @@ A native module can register a file by including it from the root or an ordinary
 
 Use `-I FILE` or `-IFILE` with native module `inspect`, `expand`, `check` and `build`. Repeat it once per file. Each path is absolute or relative to the invocation directory. A file starts with one unconditional `&binding c <name.h>` after comments and blank lines. Its filename can differ from the key. Directories and duplicate keys are errors.
 
-The registered file replaces that entire key, including when a requested export is missing. Other keys use the usual disk or embedded provider. Quoted imports remain relative to their requester. The compiler tracks every explicit file in reports and build depfiles, and loads declarations on import. Supply the implementation separately when linking. Standalone `inspect --bindings` still lists the base provider.
+The registered file replaces that entire key, including when a requested export is missing. Other keys use the usual disk or embedded provider. Quoted imports remain relative to their requester. The compiler tracks every explicit file in reports and build depfiles, and loads declarations on import. Supply the implementation separately when linking. Standalone `inspect --bindings` sees the base provider and explicit registrations. Use module inspection for registrations from active includes.
 
 To check module selection with a known file, run `build/xllc inspect src/xllc.xlls -I bindings/stdio.xlls --symbol @cli.run --json`. Run `make test TEST=native_binding_files` for precedence, lazy loading and dependency tracking.
 
@@ -351,14 +351,18 @@ Use a header key such as `stdio.h` or `sys/wait.h` without angle brackets. The c
 build/xllc inspect --bindings
 build/xllc inspect --bindings sys/wait.h --json
 build/xllc inspect --bindings stdio.h --source
+build/xllc inspect --bindings -I bindings/stdio.xlls --json
+build/xllc inspect --bindings stdio.h -Ibindings/stdio.xlls --source
 XLLC_BINDINGS_DIR="$PWD/bindings" build/xllc inspect --bindings --json
 ```
 
-Text starts with `embedded` or `disk`, then one tab-separated row per header in byte order by key. Each row gives the key, byte length and origin. JSON adds `provider` and a `bindings` array to the usual `success` and `diagnostics` fields. Each entry contains `key`, `bytes` and `origin`. Selection keeps the same format with a single entry.
+Text starts with the base provider (`embedded` or `disk`), then one tab-separated row per effective key in byte order. JSON adds `provider` and a `bindings` array to the usual `success` and `diagnostics` fields. The text columns follow the JSON field order of `key`, `bytes`, `origin`, `ecosystem`, `registration` and `shadows_base`. Selection keeps the same format with a single entry.
 
-An unset override uses compacted sources with origins such as `builtin/stdio.xlls`. An absolute [disk override](bindings.md#installation-and-lookup) lists its own valid `.xlls` files, including nested and additional headers. Origins are canonical paths. The walk skips directory symlinks. If the filesystem supplies no directory entry types, select a key directly. Selecting a key skips enumeration and opens only that header.
+Repeat `-I FILE` or `-IFILE` to register C headers (`ecosystem` is `c`). A registered key appears once with `registration` set to `cli`, the file’s canonical path and its original byte length. Only replacements have `shadows_base` set to true. Unchanged headers use `base` for `registration`. Duplicate explicit keys fail before output.
 
-For a diagnostic range in `builtin/stdio.xlls`, run `--source` with that compiler and the same environment. Apply the half-open byte range to stdout before decoding. The command preserves all bytes, including any final newline. Disk bytes can include comments and guards omitted from the embedded source. Use `--source` with a key alone. The inventory form does not accept module queries, `--stats` or `--report`.
+An unset override uses compacted sources with origins such as `builtin/stdio.xlls`. An absolute [disk override](bindings.md#installation-and-lookup) lists its own valid `.xlls` files, including nested and additional headers. Origins are canonical paths. The walk skips directory symlinks. Selecting a key validates all explicit registrations. For a registered key, disk metadata checks the directory entry types along the requested path. If the filesystem omits these types, inventory and registered metadata queries can fail. Select a base key directly or use `--source` with either kind of key to skip the directory checks.
+
+For a diagnostic range in `builtin/stdio.xlls`, run `--source` with that compiler and the same environment. Apply the half-open byte range to stdout before decoding. The command preserves all bytes, including any final newline. Disk bytes can include comments and guards omitted from the embedded source. For a registered header, repeat the same `-I` options. Use `--source` with one key and omit `--json`. The inventory form does not accept module queries, `--stats` or `--report`.
 
 ### Generated binding inventory
 
