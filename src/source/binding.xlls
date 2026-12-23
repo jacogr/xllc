@@ -1,0 +1,93 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "scanner.xlls"
+
+; Validate a relative header stem for both lookup and directory enumeration.
+define internal i1 @catalogue.stem(%Str %key) {
+	~i: i64 = 0
+	~empty: i1 = true
+	; Validate every component before resolving any filesystem path.
+	&while icmp ult i64 ~i, %key/len {
+		%byte = %key/data[~i]
+		; Reject absolute paths and doubled separators.
+		&if icmp eq i8 %byte, '/' {
+			&try xor i1 ~empty, true
+			~empty = true
+		} &else {
+			; Permit letters, digits, hyphens and underscores only.
+			&try @scanner.word(%byte)
+			; Exclude dots (including traversal) and LLVM dollar names.
+			&try icmp eq i64 &(@str.find_byte(&s".$", %byte)), -1
+			~empty = false
+		}
+		~i = add i64 ~i, 1
+	}
+	; A trailing slash would leave the file stem empty.
+	&ret xor i1 ~empty, true
+}
+
+; Validate the complete angle key without allocating a provider path.
+define internal i1 @binding.key(%Str %key) {
+	; Require a stem before the literal header suffix.
+	&try icmp ugt i64 %key/len, 2
+	%end = sub i64 %key/len, 2
+	; No other extension can select a disk provider.
+	&try @str.equal(@str.slice(%key, %end, %key/len), &s".h")
+	&ret @catalogue.stem(@str.slice(%key, 0, %end))
+}
+
+; Require a horizontal separator and leave the cursor on the next token.
+define private i1 @binding.space(%Str %line, &ref i64 ~pos) {
+	%start = ~pos
+	; Newlines cannot separate parts of a marker.
+	&while icmp ult i64 ~pos, %line/len {
+		; Preserve the first byte of the next field.
+		&if icmp eq i64 &(@str.find_byte(&s" \09", %line/data[~pos])), -1 { &break }
+		~pos = add i64 ~pos, 1
+	}
+	&ret icmp ugt i64 ~pos, %start
+}
+
+; Borrow identity bytes from the physical source, excluding the angle brackets.
+define private i1 @binding.parse(%Str %line, &ref %BindingIdentity ~identity) {
+	~pos: i64 = 8
+	; The ecosystem is mandatory.
+	&try @binding.space(%line, ~pos)
+	%start = ~pos
+	; Read the complete name so unsupported ecosystems get their own diagnostic.
+	&while icmp ult i64 ~pos, %line/len {
+		; Stop before the separator or malformed punctuation.
+		&if !@scanner.word(%line/data[~pos]) { &break }
+		~pos = add i64 ~pos, 1
+	}
+	; A missing name cannot default to C.
+	&try icmp ugt i64 ~pos, %start
+	~identity/ecosystem = @str.slice(%line, %start, ~pos)
+	; The header must be a separate operand.
+	&try @binding.space(%line, ~pos)
+	; Bound both bracket reads before slicing the key.
+	&try icmp uge i64 &(sub i64 %line/len, ~pos), 2
+	%end = sub i64 %line/len, 1
+	; Quoted paths and trailing tokens are invalid.
+	&try icmp eq i8 %line/data[~pos], '<'
+	&try icmp eq i8 %line/data[%end], '>'
+	~identity/key = @str.slice(%line, &(add i64 ~pos, 1), %end)
+	&ret @binding.key(~identity/key)
+}
+
+; Publish only a complete identity, retaining its original diagnostic span.
+define internal i1 @binding.record(&ref %Source ~src, &ref %Diagnostics ~items, %Span %site, %Str %line) {
+	~identity: %BindingIdentity = zeroinitializer
+	; Attribute grammar failures to the entire marker.
+	&if !@binding.parse(%line, ~identity) {
+		&ret @diagnostics.error(~items, %site, &s"invalid_binding", &s"invalid binding declaration", &s"use &binding c <name.h>")
+	}
+	; Only C has a provider today.
+	&if !@str.equal(~identity/ecosystem, &s"c") {
+		&ret @diagnostics.error(~items, %site, &s"unsupported_binding_ecosystem", &s"unsupported binding ecosystem", &s"use c")
+	}
+	~identity/site = %site
+	~src/binding = ~identity
+	&ret true
+}
