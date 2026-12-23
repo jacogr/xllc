@@ -427,6 +427,20 @@ Use `make test TEST=runner/io/binary KEEP=1` to see the [binary fixture](../test
 - Use `initial PATH VALUE` to seed a file before each run and `unchanged PATH` to compare its final bytes with that seed. Use tabs between fields. Run `make test TEST=runner/profiles/preserve` to check a rejected expansion preserves the original output.
 - Use `file PATH VALUE` or a file under `<case>.files/` to compare output bytes. The runner checks nested files and allows extra outputs. Use `exists PATH` for a regular file and `absent PATH` to forbid any entry. Give each path one final expectation. Paths must stay inside the working directory. Run `make test TEST=runner/shared/publish` to check both IR and report publication.
 
+### JSON expectations
+
+Run `make test TEST=runner/shared/symbols` for an inspect response and `make test TEST=runner/profiles/broken` for a diagnostic. JSON rows normally read stdout. Machine commands keep their framing, exit and diagnostic checks. An `error` row on expand or build makes its rejection report available to the same assertions while requiring silent stdout.
+
+Select a generated file with `document PATH`, as in [the publish case](../tests/fixtures/runner/shared/cases.tsv). The file replaces stdout as the JSON source. Ordinary stdout checks still apply. Give the selected destination either structural checks or a raw byte expectation. All JSON rows share one parse of the document. Duplicate object keys and nonstandard numbers fail.
+
+Use literal tabs between the fields below. Pointers start with `/` or are empty for the root. Escape `~` as `~0` and `/` as `~1` inside a key. Array indices start at zero and allow no leading zeroes.
+
+- `json VALUE` or `<case>.json` constrains the root. Use `json POINTER VALUE` for a subtree. Objects require the listed fields. Arrays require the exact order and length. Numbers compare numerically, with booleans and null distinct.
+- `json-has POINTER` requires a value, including explicit null. `json-lacks POINTER` requires a resolved parent and an absent final member.
+- Add a JSON value to either presence row to require some or no matching elements in an array. Use `json-count POINTER N` to check its length or append a JSON value to count matching elements. All collection checks require an array.
+
+Run `make test TEST=runner/io/document` to check escaped keys and exact arrays on both ordinary and optimized stdout.
+
 ### Preparation and replay
 
 Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request generated version and binding inputs independently. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.

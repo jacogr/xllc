@@ -9,3 +9,7 @@ preserve	expand	["-o","out.ll"]
 preserve	error	missing_parameter_list	@broken
 preserve	initial	out.ll	[13,10,0,255]
 preserve	unchanged	out.ll
+broken	json	{"success":false}
+broken	json-count	/diagnostics	1	{"code":"missing_parameter_list"}
+broken	json-has	/diagnostics/0/location/path
+bad	json	/diagnostics/0/code	"unknown_symbolic_literal"

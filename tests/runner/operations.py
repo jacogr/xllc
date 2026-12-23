@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 import re
@@ -25,13 +26,32 @@ def unique(pairs):
 	return obj
 
 
+def _constant(token):
+	"""Reject Python's nonstandard NaN and infinity extensions."""
+	raise ValueError(f"invalid JSON number {token}")
+
+
+def decode(data):
+	"""Decode UTF-8 once with unique keys and precise decimal comparisons."""
+	text = data.decode("utf-8") if isinstance(data, bytes) else data
+	try:
+		return json.loads(text, object_pairs_hook=unique, parse_float=Decimal, parse_constant=_constant)
+	except InvalidOperation as exc:
+		# Reject a numeric exponent beyond the decoder's representation.
+		raise ValueError("JSON number out of range") from exc
+	except SystemExit as exc:
+		# Legacy callers of unique exit directly. Manifest errors need table context.
+		raise ValueError(str(exc)) from exc
+
+
 def report(result, status):
 	"""Require exactly one document with unique keys and stable primary codes."""
 	if result.returncode != status or result.stderr or result.stdout.count(b"\n") != 1 or not result.stdout.endswith(b"\n"):
 		# Machine output must stay on stdout even for a failed command.
 		sys.exit(f"unexpected JSON command result: {result}")
-	doc = json.loads(result.stdout.decode(), object_pairs_hook=unique)
-	if doc["success"] is not (status == 0) or bool(doc["diagnostics"]) != bool(status):
+	doc = decode(result.stdout)
+	if (doc["success"] is not (status == 0) or not isinstance(doc["diagnostics"], list)
+			or bool(doc["diagnostics"]) != bool(status)):
 		# The process and document must agree on the outcome.
 		sys.exit(f"inconsistent report: {doc}")
 	for error in doc["diagnostics"]:

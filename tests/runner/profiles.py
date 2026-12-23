@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 
+from .documents import Document, ROWS, resolve_document
 from .fixture_io import CaseIO, FILE_FIELDS, STREAMS, relative, resolve_io
 
 
@@ -29,6 +30,15 @@ class Profile:
 	optimized: int | None
 	error: tuple
 	io: CaseIO
+	document: Document | None
+
+	@property
+	def stdout(self):
+		"""Only JSON assertions on stdout replace its ordinary byte comparison."""
+		if self.document and self.document.path is None:
+			# The generated rejection report still requires silent stdout.
+			return b"" if self.error else None
+		return self.io.stdout or b""
 
 
 def snippets(path):
@@ -149,9 +159,10 @@ def _profile(folder, name, line, props, blocks):
 			raise ValueError("error requires exit 1 and controls its report")
 		status = 1
 	io = resolve_io(folder, name, props)
+	document = resolve_document(folder, name, props, io)
 	if status is None and optimized is None:
 		# Runtime expectations imply an ordinary successful execution.
-		if io.stdout is None and io.stderr is None and not io.final:
+		if io.stdout is None and io.stderr is None and not io.final and not document:
 			# Inputs alone do not describe an observable result.
 			raise ValueError("case has no expectation")
 		status = 0
@@ -165,7 +176,7 @@ def _profile(folder, name, line, props, blocks):
 	if command != "driver":
 		# Only a raw command can omit its source.
 		source = _source(folder, name, props.get("source", (None,))[0], blocks)
-	return Profile(name, line, source, command, args, status, optimized, error, io)
+	return Profile(name, line, source, command, args, status, optimized, error, io, document)
 
 
 def profiles(manifest, requested):
@@ -180,6 +191,10 @@ def profiles(manifest, requested):
 			# The discovery pass already checks duplicate standalone declarations.
 			continue
 		key, *args = fields
+		if key in ROWS:
+			# Multiple assertions may filter the same collection on different lines.
+			props.setdefault(key, []).append((line, tuple(args)))
+			continue
 		if key in FILE_FIELDS and len(args) == FILE_FIELDS[key]:
 			# Repeated rows can name distinct paths. Check collisions after loading the tree.
 			props.setdefault(key, []).append(tuple(args))
@@ -195,14 +210,14 @@ def profiles(manifest, requested):
 			valid = len(args) in (1, 2)
 		else:
 			# Scalar properties require exactly one TSV value.
-			valid = key in ("args", "exit", "exit-o2", "source", *STREAMS) and len(args) == 1
+			valid = key in ("args", "exit", "exit-o2", "source", "document", *STREAMS) and len(args) == 1
 		if not valid:
 			# Reject surplus fields before any JSON decoding.
 			raise ValueError(f"{table}:{line}: unknown or malformed property {key!r}")
 		props[key] = tuple(args)
 	path = folder / "cases.xlls"
 	blocks = snippets(path) if path.is_file() else {}
-	for suffix in (".stdin", ".stdout", ".stderr", ".files"):
+	for suffix in (".stdin", ".stdout", ".stderr", ".files", ".json"):
 		# A renamed case must not strand its expected output.
 		for output in folder.glob("*" + suffix):
 			# External files never register cases on their own.
