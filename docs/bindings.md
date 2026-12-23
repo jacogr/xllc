@@ -23,11 +23,11 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [string.h](../bindings/string.xlls) | C11 memory and string functions from §7.24, excluding optional Annex K |
 | [strings.h](../bindings/strings.xlls) | ffs, strcasecmp, strncasecmp and the legacy bcmp, bcopy, bzero, index, rindex |
 | [stdio.h](../bindings/stdio.xlls) | printf, fprintf, snprintf, puts, dprintf, fopen, fread, fwrite, fgets, fputs, fgetc, fputc, feof, clearerr, ferror, fclose, tmpfile, fileno, fseek, ftell, rewind, fflush, rename, scanf, fscanf, sscanf |
-| [unistd.h](../bindings/unistd.xlls) | read, write, fork, dup, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
+| [unistd.h](../bindings/unistd.xlls) | read, write, getpid, getppid, fork, dup, dup2, close, execvp, _exit, fsync, unlink, readlink, rmdir, link, lseek, access |
 | [dirent.h](../bindings/dirent.xlls) | opendir, fdopendir, dirfd, readdir, rewinddir, telldir, seekdir, closedir |
 | [fcntl.h](../bindings/fcntl.xlls) | open, fcntl, access modes and descriptor flags |
 | [sys/stat.h](../bindings/sys/stat.xlls) | futimens, utimensat |
-| [sys/wait.h](../bindings/sys/wait.xlls) | waitpid |
+| [sys/wait.h](../bindings/sys/wait.xlls) | wait, waitpid, WNOHANG, WUNTRACED, WCONTINUED |
 | [sys/time.h](../bindings/sys/time.xlls) | gettimeofday, getitimer, setitimer, utimes and interval timer identifiers |
 | [time.h](../bindings/time.xlls) | clock, clock_gettime, clock_getres, timespec_get, clock identifiers, time, difftime, gmtime, localtime, gmtime_r, localtime_r, mktime, strftime |
 | [float.h](../bindings/float.xlls) | float and double limits, precision and exponent ranges |
@@ -148,6 +148,14 @@ uses this combination before reopening the file without a mode argument.
 
 `&F_GETFL` and `&F_SETFL` operate on file status flags. Use `&F_GETFD` and
 `&F_SETFD` for descriptor flags such as `&FD_CLOEXEC`.
+
+Use `@getpid()` and `@getppid()` for process and parent IDs. Prefer
+`@waitpid` with a specific child ID when another caller may also own children.
+`@wait` can collect any child. Both accept null when no status is needed.
+Otherwise pass a writable `i32` slot and read it only after a positive result.
+With `&WNOHANG`, zero means no requested status is available yet. A stopped
+or continued child still needs a terminal wait. The [process library](../src/lib/process.xlls)
+decodes terminal statuses and retries interrupted waits.
 
 Use `@read` with an `i32` descriptor, writable byte storage and an `i64` byte
 count. The signed `i64` result is the number of bytes read or a negative

@@ -52,6 +52,7 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"sys/wait.h": {("int", 32): ["WNOHANG", "WUNTRACED", "WCONTINUED"]},
 	"dirent.h": {
 		("int", 32): "DT_UNKNOWN DT_DIR DT_REG DT_LNK".split(),
 		("size_t", 64): ["DirentTypeOffset", "DirentNameOffset"],
@@ -100,6 +101,9 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 STAT_DEFERRED = """stat lstat fstat fstatat chmod fchmod fchmodat mkdir mkdirat
 	mkfifo mkfifoat mknod mknodat umask""".split()
 
+# These function-like macros compute status values and have no address to import.
+WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WIFCONTINUED".split()
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
@@ -109,7 +113,8 @@ REQUIRED = {
 		gmtime localtime gmtime_r localtime_r mktime strftime""".split(),
 	"dirent.h": "opendir fdopendir dirfd readdir rewinddir telldir seekdir closedir".split(),
 	"fcntl.h": ["open", "fcntl"],
-	"unistd.h": "read write dup dup2 close fsync lseek".split(),
+	"sys/wait.h": ["wait", "waitpid"],
+	"unistd.h": "read write dup dup2 close fsync lseek fork execvp getpid getppid".split(),
 	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
 	"stdlib.h": ["aligned_alloc", "atof", "atoi", "atol", "atoll"] + END_POINTERS["stdlib.h"],
 	"inttypes.h": END_POINTERS["inttypes.h"],
@@ -127,6 +132,7 @@ PILOTS = {
 	"sys/time.h": REQUIRED["sys/time.h"],
 	"time.h": REQUIRED["time.h"],
 	"fcntl.h": REQUIRED["fcntl.h"],
+	"sys/wait.h": REQUIRED["sys/wait.h"],
 	"unistd.h": REQUIRED["unistd.h"],
 	"math.h": REQUIRED["math.h"],
 	"inttypes.h": REQUIRED["inttypes.h"],
@@ -156,7 +162,7 @@ def probe_header(header):
 #endif
 #endif
 """
-	if header in ("time.h", "fcntl.h"):
+	if header in ("time.h", "fcntl.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
 	if header == "time.h":
@@ -175,6 +181,9 @@ _Static_assert(_Generic(&futimens, int (*)(int, const struct timespec *): 1, def
 _Static_assert(_Generic(&utimensat, int (*)(int, const char *, const struct timespec *, int): 1, default: 0), "utimensat");
 _Static_assert(sizeof(struct timespec[2]) == 32 && _Alignof(struct timespec[2]) == 8, "timestamp pair");
 """
+	if header in ("sys/wait.h", "unistd.h"):
+		# Negative process selectors and errors require a signed pid_t.
+		source += '_Static_assert(_Generic((pid_t)0, int: 1, default: 0) && sizeof(pid_t) == 4, "pid_t");\n'
 	if header == "dirent.h":
 		# The offsets describe a borrowed entry. Never use sizeof as a read length.
 		source += """_Static_assert(_Alignof(struct dirent) == 8, "dirent alignment");

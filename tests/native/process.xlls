@@ -2,14 +2,12 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../src/lib/process.xlls"
-&import <errno.h> { &ENOENT }
+&import <errno.h> { &ENOENT, &ECHILD }
 &import <fcntl.h> { @fcntl }
 &import <stdio.h> { %FILE, @fclose, @tmpfile, @fileno, @fseek }
 &import <string.h> { @strcmp }
-&import <unistd.h> { @write, @dup2, @close, @lseek }
-
-; Read redirected standard input directly in the executed helper.
-declare i64 @read(i32, ptr, i64)
+&import <sys/wait.h> { @waitpid, &WNOHANG }
+&import <unistd.h> { @read, @write, @dup2, @close, @lseek }
 
 ; Terminate the helper by a known signal on either supported host.
 declare i32 @raise(i32)
@@ -283,5 +281,9 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne i32 %second, 0 { &ret 7 }
 	; Low descriptor handling includes parent cleanup after exec.
 	&if !~low { &ret 8 }
+	; This isolated fixture must have neither a running nor an unreaped child.
+	&if icmp ne i32 &(@waitpid(-1, null, &WNOHANG)), -1 { &ret 9 }
+	; Only ECHILD confirms that every launch discharged its wait obligation.
+	&if icmp ne i32 &(@system.errno()), &ECHILD { &ret 10 }
 	&ret 0
 }

@@ -397,6 +397,20 @@ different Linux record sizes and field offsets. The
 Darwin's `i16 zeroext` mode arguments and the `umask` return attribute.
 The variadic creation mode used by `open` has different promotion rules.
 
+## B10 processes and child status
+
+The unistd.h and sys/wait.h probes check signed 32-bit pid_t, the selected
+process calls and the wait options. Darwin arm64 uses explicit linker
+prefixes for wait and waitpid and a WCONTINUED value of 16. Both glibc
+Linux architectures use direct names and a value of 8. The binding defers
+waitid until siginfo_t storage is verified. Computed wait macros remain
+outside the declaration catalogue.
+
+Run `make test TEST=native_process` to launch the [fixture](../tests/native/process.xlls),
+collect normal and signal status through the process library and check
+descriptor cleanup. The final nonblocking wait must report ECHILD in
+the isolated parent, catching both running and unreaped children.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
