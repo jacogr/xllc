@@ -75,6 +75,7 @@ jobs:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
+      - run: sh tools/build-info.sh
       - name: Mark only the checked assets as verified
         env:
           GH_TOKEN: ${{ github.token }}
