@@ -96,10 +96,15 @@ MATH = """sqrt fabs floor ceil sin cos exp log pow hypot
 MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 	isgreater isgreaterequal isless islessequal islessgreater isunordered""".split()
 
+# These operations require architecture-specific layouts or fixed mode_t attributes.
+STAT_DEFERRED = """stat lstat fstat fstatat chmod fchmod fchmodat mkdir mkdirat
+	mkfifo mkfifoat mknod mknodat umask""".split()
+
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
 	"sys/time.h": ["gettimeofday", "getitimer", "setitimer", "utimes"],
+	"sys/stat.h": ["futimens", "utimensat"],
 	"time.h": """clock clock_gettime clock_getres timespec_get time difftime
 		gmtime localtime gmtime_r localtime_r mktime strftime""".split(),
 	"dirent.h": "opendir fdopendir dirfd readdir rewinddir telldir seekdir closedir".split(),
@@ -117,6 +122,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"sys/stat.h": REQUIRED["sys/stat.h"] + STAT_DEFERRED,
 	"dirent.h": REQUIRED["dirent.h"] + ["readdir_r", "scandir", "alphasort"],
 	"sys/time.h": REQUIRED["sys/time.h"],
 	"time.h": REQUIRED["time.h"],
@@ -137,8 +143,8 @@ PILOTS = {
 def probe_header(header):
 	"""Select the native feature profile needed by each reviewed header."""
 	prefix = ""
-	if header == "dirent.h":
-		# Include the directory position functions and DT_* extensions under strict C11.
+	if header in ("dirent.h", "sys/stat.h"):
+		# Include DT_* extensions and the file creation interfaces under strict C11.
 		# Older Clang exposes only the macOS deployment macro. New SDKs test the
 		# generic spelling and otherwise select the pre-10.8 dirfd macro.
 		prefix = """#ifdef __linux__
@@ -162,6 +168,13 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "sys/stat.h":
+		# C array parameters decay to pointers. LLVM also erases pointee constness.
+		source += """#include <time.h>
+_Static_assert(_Generic(&futimens, int (*)(int, const struct timespec *): 1, default: 0), "futimens");
+_Static_assert(_Generic(&utimensat, int (*)(int, const char *, const struct timespec *, int): 1, default: 0), "utimensat");
+_Static_assert(sizeof(struct timespec[2]) == 32 && _Alignof(struct timespec[2]) == 8, "timestamp pair");
+"""
 	if header == "dirent.h":
 		# The offsets describe a borrowed entry. Never use sizeof as a read length.
 		source += """_Static_assert(_Alignof(struct dirent) == 8, "dirent alignment");

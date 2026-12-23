@@ -474,6 +474,10 @@ def check_record_layout(abi, driver, env, clang, work, header, record, tag, fiel
 	source = [f"&import <{header}> {{ %{record} }}"]
 	checks = {"size": (f"&sizeof(%{record})", f"sizeof(struct {tag})"),
 		"alignment": (f"&alignof(%{record})", f"_Alignof(struct {tag})")}
+	if header == "time.h" and record == "Timespec":
+		# File timestamps borrow two consecutive records from the caller.
+		checks["pair_size"] = ("&sizeof([2 x %Timespec])", "sizeof(struct timespec[2])")
+		checks["pair_alignment"] = ("&alignof([2 x %Timespec])", "_Alignof(struct timespec[2])")
 	probe = [abi["probe_header"](header), "#include <stddef.h>"]
 	for field, (ctype, _) in fields.items():
 		# Measure the address selected by the field name rather than assuming declaration order.
@@ -649,6 +653,12 @@ def check_binding_annotations(abi, functions):
 		# Preserve the raw timing buffer and the typed calendar arguments.
 		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed time argument for {name} slot {slot}")
+	for name, slot, spelling in (("futimens", 1, "ptr(&const)"), ("utimensat", 1, "ptr(&const i8)"),
+			("utimensat", 2, "ptr(&const)")):
+		# Require ordinary read-only pointers so callers can also pass null.
+		arg = functions[name]["parameters"][slot]
+		if arg["mode"] != "ordinary" or arg["type"]["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed timestamp argument for {name} slot {slot}")
 	for name, slot, spelling in (("opendir", 0, "ptr"), ("opendir", 1, "ptr"), ("fdopendir", 0, "ptr"),
 			("readdir", 0, "ptr(i8)"), ("readdir", 1, "ptr"), ("closedir", 1, "ptr"), ("dirfd", 1, "ptr"),
 			("rewinddir", 1, "ptr"), ("telldir", 1, "ptr"), ("seekdir", 1, "ptr")):
@@ -799,6 +809,10 @@ def native_c_bindings():
 			missing = set(names) - reviewed[key].keys()
 			if missing:
 				sys.exit(f"native_c_bindings: {host} missing {key} {sorted(missing)}")
+		for name in abi["STAT_DEFERRED"]:
+			# Require an explanation for every layout or mode argument deferral.
+			if ("sys/stat.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		for name in ("readdir_r", "scandir", "alphasort"):
 			# Keep the deferred directory APIs visible until their contracts are reviewed.
 			if ("dirent.h", name) not in skips:
@@ -920,6 +934,10 @@ def native_c_bindings():
 			if result.returncode or result.stdout != b"42\n" or result.stderr:
 				# A correct exit alone cannot demonstrate that the variadic conversion worked.
 				sys.exit(f"native_c_bindings: host calls failed: {result}")
+			# Distinct whole seconds expose a reversed pair or incorrect stride.
+			info = path.stat()
+			if (info.st_atime_ns, info.st_mtime_ns) != (1_000_000_000 * 10**9, 1_100_000_000 * 10**9):
+				sys.exit("native_c_bindings: incorrect access or modification time")
 
 
 def native_catalogue_report():

@@ -383,6 +383,20 @@ Darwin arm64 uses size 1048, alignment 8 and offsets 20 and 21 for `d_type`
 and `d_name`. Both glibc targets use size 280, alignment 8 and offsets 18
 and 19. The binding keeps the original opaque stream and byte pointer.
 
+### File timestamps
+
+Run `python3 tools/bindings-audit.py --header sys/stat.h` to check the two
+timestamp functions and fourteen deferrals. The C probe checks the const
+pointers before LLVM erases their pointee types. The native test checks the
+size and alignment of a pair of `%Timespec` records against C, exercises a
+null argument and checks distinct access and modification times on a file.
+
+The [stat layout review](https://github.com/jacogr/xllc/issues/631) tracks
+different Linux record sizes and field offsets. The
+[fixed argument review](https://github.com/jacogr/xllc/issues/632) tracks
+Darwin's `i16 zeroext` mode arguments and the `umask` return attribute.
+The variadic creation mode used by `open` has different promotion rules.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
