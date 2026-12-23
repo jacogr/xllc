@@ -7,8 +7,9 @@
 &include "../lib/file.xlls"
 &include "../lib/str.xlls"
 &include "stage.xlls"
+&include "verify.xlls"
 
-; Publication begins only once the entire module has been staged.
+; Publication begins only once all requested bytes have been staged.
 define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %bytes) {
 	; Without an explicit destination use the existing stdout descriptor.
 	&if icmp eq ptr %path, null {
@@ -28,16 +29,47 @@ define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %byt
 	&ret true
 }
 
+; Preserve inputs and prior output even when publication fails after lowering.
+define private i1 @expand.fragment(&ref %Context ~ctx, ptr %path, %Str %bytes) {
+	; Reuse the driver's canonical input and directory checks before renaming.
+	&try @build.destination(~ctx, %path)
+	; The JSON sidecar cannot share the fragment's output entry.
+	&if icmp ne ptr ~ctx/report/path, null {
+		; Compare both directions before either destination exists.
+		&if !@sidecar.distinct(%path, ~ctx/report/path) {
+			&ret @stage.error(~ctx/diagnostics, &s"invalid_report_path", &s"report and fragment share a destination", &s"choose separate -o and --report paths")
+		}
+	}
+	; A sibling rename avoids truncating hard links and preserves earlier bytes on failure.
+	&if @sidecar.replace(%path, %bytes) { &ret true }
+	&ret @stage.error(~ctx/diagnostics, &s"output_write_failed", &s"cannot publish expanded function", &s"check the destination directory and permissions")
+}
+
 ; Keep all staged bytes private on failure and release them on either outcome.
 define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
 	~out: %ModuleEmitter = zeroinitializer
-	~ok: i1 = @stage.module(~ctx, ~out)
+	%focused = icmp ne ptr ~ctx/module/focus/query/data, null
+	~ok: i1
+	; A fragment excludes module gaps, deferred literals and generated adapters.
+	&if %focused {
+		~ok = @stage.function(~ctx, ~out)
+	} &else {
+		; Ordinary expansion still emits every section in source order.
+		~ok = @stage.module(~ctx, ~out)
+	}
 	; Never open or truncate the output file during translation.
 	&if ~ok {
 		; Keep write failures distinct from translation failures.
 		&if icmp ne ptr ~ctx/report/path, null { ~ctx/report/stage = &s"publish" }
 		%start = @system.monotonic_ns(~ctx/timing/clock)
-		~ok = @expand.publish(~ctx/diagnostics, %path, @buffer.view(~out/output/bytes))
+		%bytes = @buffer.view(~out/output/bytes)
+		; A fragment must never overwrite its source or truncate a hard-linked input.
+		&if and i1 %focused, &(icmp ne ptr %path, null) {
+			~ok = @expand.fragment(~ctx, %path, %bytes)
+		} &else {
+			; Keep ordinary file output and both stdout paths unchanged.
+			~ok = @expand.publish(~ctx/diagnostics, %path, %bytes)
+		}
 		@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/publish)
 	}
 	@emitter.destroy(~out)

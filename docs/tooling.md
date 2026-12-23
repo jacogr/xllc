@@ -34,6 +34,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc build input.xlls -O2 -o build/output.o` | Generate a relocatable host object for external linking |
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
+| `xllc expand input.xlls --function @name` | Lower one definition to stdout or `-o FILE` |
 | `xllc inspect --bindings [HEADER] [--json]` | List the active provider and header metadata without loading a module |
 | `xllc inspect --bindings HEADER --source` | Write the exact selected header bytes to stdout |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
@@ -46,6 +47,10 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 Use `xllc --help` for options and `xllc --version` for the installed version. Human diagnostics go to stderr. A zero exit status indicates success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
 `expand` preserves ordinary LLVM text and lowers extensions into a single module before publishing output. It does not invoke LLVM. Translation failures leave existing output untouched. Use [check](#native-verification) to verify the result. For source rules, see [native instruction compatibility](language.md#native-llvm-compatibility), [storage paths](language.md#types-fields-and-indexing) and [control-flow boundaries](language.md#native-branches-and-lexical-regions).
+
+Use `build/xllc expand src/xllc.xlls --function @cli.expand -o build/cli-expand.ll` to examine a single definition. The root and all interfaces must pass the first pass. The command uses the same authored name lookup as `inspect --symbol`, then lowers only the selected body. Errors in unrelated bodies can therefore stay local. An ambiguous name, a missing symbol or a declaration without a body fails before publication. The two option pairs may appear in either order.
+
+The fragment contains only the definition, ending at its closing brace. It can refer to globals, types, declarations, literal storage and generated adapters omitted from the output. Generated names may differ from full expansion. Use ordinary `expand` for a complete module. A focused `-o` refuses input paths and replaces the destination by rename after a successful write.
 
 Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals and loops share a nesting limit of 64. Use explicit LLVM for variadic and attribute-sensitive calls. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
 
@@ -291,6 +296,8 @@ The following examples identify existing conditions. The source location, attach
 | `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
 | `ambiguous_reference_target` | Several authored declarations match the query | First declaration |
 | `unknown_reference_target` | No supported declaration matches the query | |
+| `expected_function` | The selected symbol is a different kind of declaration | |
+| `missing_function_body` | A definition is incomplete or `--function` selected a prototype | |
 | `unknown_named_type` | A source annotation refers to an undeclared type | |
 
 An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.

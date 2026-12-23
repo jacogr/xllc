@@ -59,6 +59,20 @@ define internal i1 @stage.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	&ret @stage.emit(~ctx, ~out, null)
 }
 
+; Expand only the authored definition, without replaying calls or collecting symbol facts.
+define internal i1 @stage.function(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
+	&ref ~item: %Decl = @candidate.origin(~ctx/module, ~ctx/module/focus/candidate)
+	; Globals, constants and types have no function worker.
+	&if icmp eq ptr ~item/function, null {
+		&ret @stage.error(~ctx/diagnostics, &s"expected_function", &s"selected symbol is not a function", &s"use --function @name with a function definition")
+	}
+	; A prototype must not borrow a body from another occurrence.
+	&if !~item/function[]/definition {
+		&ret @stage.error(~ctx/diagnostics, &s"missing_function_body", &s"selected function has no body", &s"select a definition instead of a declaration")
+	}
+	&ret @stage.emit(~ctx, ~out, &addr(~item))
+}
+
 ; Inspect the authored candidate without activating an external or replaying uses.
 define internal i1 @stage.symbol(&ref %Context ~ctx) {
 	&ref ~item: %Decl = @candidate.origin(~ctx/module, ~ctx/module/focus/candidate)

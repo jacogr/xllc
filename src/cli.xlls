@@ -30,23 +30,58 @@ define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %
 	&ret &Status.Success
 }
 
+; Borrow one authored spelling for the shared target resolver.
+define private void @cli.focus(&ref %InspectTarget ~focus, ptr %name) {
+	~focus/candidate = -1
+	~focus/member = -1
+	~focus/query = @machine.string(%name)
+	&ret
+}
+
 ; Raw expansion never probes an LLVM tool or infers an output format.
 define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	~output: ptr(i8) = null
+	~function: ptr(i8) = null
 	~count: i32 = %argc
-	; Expansion accepts exactly one trailing destination pair.
-	&if icmp ugt i32 %argc, 3 {
-		; Reject unsupported options before processing the source.
-		&if icmp ne i32 &(@strcmp(%argv[3], &"-o")), 0 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"expected -o followed by an output file") }
-		; Check arity before reading the destination.
-		&if icmp ne i32 %argc, 5 { &ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file") }
-		~output = %argv[4]
-		~ctx/report/output = ~output
+	~i: i64 = 3
+	%end = zext i32 %argc to i64
+	; Accept each trailing pair once, in either order.
+	&while icmp ult i64 ~i, %end {
+		%arg = %argv[~i]
+		~i = add i64 ~i, 1
+		; Choose the source definition independently of the destination.
+		&if icmp eq i32 &(@strcmp(%arg, &"--function")), 0 {
+			; Never silently replace a previous selection.
+			&if or i1 &(icmp eq i64 ~i, %end), &(icmp ne ptr ~function, null) {
+				&ret @cli.usage(~ctx, &s"invalid_function_count", &s"expected one --function @name")
+			}
+			~function = %argv[~i]
+		} &elif icmp eq i32 &(@strcmp(%arg, &"-o")), 0 {
+			; Validate the destination before loading any source.
+			&if or i1 &(icmp eq i64 ~i, %end), &(icmp ne ptr ~output, null) {
+				&ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file")
+			}
+			~output = %argv[~i]
+			~ctx/report/output = ~output
+		} &else {
+			; Preserve the existing diagnostic for surplus output operands.
+			&if icmp ne ptr ~output, null { &ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file") }
+			&ret @cli.usage(~ctx, &s"unexpected_arguments", &s"expected --function @name or -o FILE")
+		}
+		~i = add i64 ~i, 1
 		~count = 3
 	}
 	%expanded = @cli.prepare(~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
 	; A malformed input must not truncate an existing destination.
 	&if icmp ne i32 %expanded, &Status.Success { &ret %expanded }
+	; Resolve after pass one so a selection cannot suppress interface errors.
+	&if icmp ne ptr ~function, null {
+		@cli.focus(~ctx/module/focus, ~function)
+		~ctx/module/focus/symbol_only = true
+		; Use symbol lookup without enabling lexical observations in the worker.
+		&if !@inspect.target(~ctx) { &ret &Status.Failure }
+		~ctx/module/focus/symbol_only = false
+	}
 	; Staging and publication must both succeed.
 	&if !@expand.run(~ctx, ~output) { &ret &Status.Failure }
 	&ret &Status.Success
@@ -101,10 +136,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 				~ctx/module/focus/symbol_only = icmp eq i32 &(@strcmp(%argv[3], &"--symbol")), 0
 				; Both focused queries select an authored interface.
 				&if or i1 ~ctx/module/focus/symbol_only, &(icmp eq i32 &(@strcmp(%argv[3], &"--refs")), 0) {
-					~ctx/module/focus/candidate = -1
-					~ctx/module/focus/member = -1
-					~ctx/module/focus/query/data = %argv[4]
-					~ctx/module/focus/query/len = @strlen(%argv[4])
+					@cli.focus(~ctx/module/focus, %argv[4])
 					; Only references borrow the target for filtering observed sites.
 					&if !~ctx/module/focus/symbol_only { ~ctx/module/usage/filter = &addr(~ctx/module/focus) }
 					~count = 3
@@ -143,7 +175,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &"--help")), 0 {
-		@puts(&"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [--json | --source] | expand input.xlls [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [-o output.ll]  Write LLVM IR to stdout or a file\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [HEADER] [--json | --source] | expand input.xlls [--function @name] [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [--function @name] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.

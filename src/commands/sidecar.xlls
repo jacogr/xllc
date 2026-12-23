@@ -300,7 +300,6 @@ define internal i1 @sidecar.allowed(&ref %Context ~ctx, ptr %destination) {
 
 ; Publish the shared report bytes only after checking the explicit destination.
 define internal i1 @sidecar.write(&ref %Context ~ctx, %Str %bytes) {
-	%path = @machine.string(~ctx/report/path)
 	; A failed build must never overwrite the prior dependency rule with JSON.
 	&if icmp ne ptr ~ctx/inputs/requests/depfile, null {
 		; Protect even dangling links and equivalent names in the same directory.
@@ -308,10 +307,15 @@ define internal i1 @sidecar.write(&ref %Context ~ctx, %Str %bytes) {
 	}
 	; Refuse collisions before creating any temporary file.
 	&try @sidecar.allowed(~ctx, ~ctx/report/path)
+	&ret @sidecar.replace(~ctx/report/path, %bytes)
+}
+
+; Publish staged bytes through a sibling after the caller validates the destination.
+define internal i1 @sidecar.replace(ptr %path, %Str %bytes) {
 	~name: %Buffer = zeroinitializer
-	~ok: i1 = @build.template(~name, %path)
-	; Never pass partial JSON or an unfinished template to the filesystem.
-	&if ~ok { ~ok = @sidecar.publish(~name/data, ~ctx/report/path, %bytes) }
+	~ok: i1 = @build.template(~name, @machine.string(%path))
+	; Never pass an unfinished template to the filesystem.
+	&if ~ok { ~ok = @sidecar.publish(~name/data, %path, %bytes) }
 	@buffer.destroy(~name)
 	&ret ~ok
 }
