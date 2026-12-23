@@ -1,0 +1,74 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+%R = &type { n: i32 }
+%Plain = &type { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare &own ?%R @next()
+declare void @use(%R)
+define void @test() {
+entry:
+  ; body
+&ret
+}
+
+; case statement no-initializer
+&own ~r
+
+; case statement typed-no-initializer
+&own ~r: %R
+
+; case statement ssa-owner
+&own %x = @make()
+
+; case statement plain-type
+&own ~x: %Plain = zeroinitializer
+
+; case statement pointer-type
+&own ~x: ptr = null
+
+; case statement discarded
+@make()
+
+; case statement assigned-ssa
+%x = @make()
+
+; case statement nested-call
+@use(@make())
+
+; case statement conditional-ssa
+&if %x = @next() {}
+
+; case statement reassign
+&own ~r: %R = zeroinitializer
+~r = zeroinitializer
+
+; case statement copy-local
+&own ~r: %R = zeroinitializer
+~copy = ~r
+
+; case statement copy-argument
+&own ~r: %R = zeroinitializer
+@use(~r)
+
+; case statement explicit-destroy
+&own ~r: %R = zeroinitializer
+~r.destroy()
+
+; case statement deferred-destroy
+&own ~r: %R = zeroinitializer
+&defer @drop(&addr(~r))
+
+; case statement raw-return
+&own ~r: %R = zeroinitializer
+ret void
+
+; case statement branch
+&own ~r: %R = zeroinitializer
+br label %entry
+
+; case statement unconstrained
+&own ~x = ~arg
