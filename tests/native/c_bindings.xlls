@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <netdb.h> { %Addrinfo, @getaddrinfo, @freeaddrinfo, @getnameinfo, &AI_NUMERICHOST, &AI_NUMERICSERV, &NI_NUMERICHOST, &NI_NUMERICSERV }
+&import <dlfcn.h> { @dlopen, @dlsym, @dlerror, @dlclose, &RTLD_NOW, &RTLD_LOCAL }
 &import <sys/mman.h> { @mmap, @munmap, &PROT_READ, &PROT_WRITE, &MAP_PRIVATE, &MAP_ANONYMOUS }
 &import <semaphore.h> { @sem_open, @sem_unlink, @sem_post, @sem_trywait, @sem_close }
 &import <pthread.h> { %Pthread, @pthread_create, @pthread_join, %PthreadRwlock, @pthread_rwlock_init, @pthread_rwlock_destroy, @pthread_rwlock_trywrlock, @pthread_rwlock_unlock }
@@ -83,10 +84,42 @@ define internal i32 @loopback(i32 %family, ptr(&const i8) %text, ptr(&const) %by
 	&ret 0
 }
 
+; Read a known exported integer while the temporary library is open.
+define internal i32 @checkLibrary(ptr(&const i8) %path) {
+	%mode = or i32 &RTLD_NOW, &RTLD_LOCAL
+	%library = @dlopen(%path, %mode)
+	; A failed open creates no close obligation.
+	&if icmp eq ptr %library, null { &ret 150 }
+	; Clear any earlier loader error before resolving the data symbol.
+	@dlerror()
+	%symbol = @dlsym(%library, &"xllc_fixture_value")
+	%error = @dlerror()
+	; Check the loader's result before any other loader call.
+	&if icmp ne ptr %error, null {
+		@dlclose(%library)
+		&ret 151
+	}
+	; This particular data symbol must have a readable address.
+	&if icmp eq ptr %symbol, null {
+		@dlclose(%library)
+		&ret 152
+	}
+	%value = load i32, ptr %symbol
+	%closed = @dlclose(%library)
+	; The copied value remains usable after close.
+	&if icmp ne i32 %closed, 0 { &ret 153 }
+	; Verify the fixture's value without touching the old address.
+	&if icmp ne i32 %value, 42 { &ret 154 }
+	&ret 0
+}
+
 ; Exercise protected results and both host-selected aliases through one consumer.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	; The runner supplies a fresh path, its private parent directory and a semaphore name.
-	&if icmp ne i32 %argc, 4 { &ret 27 }
+	; The runner supplies a fresh path, its directory, a semaphore name and a library path.
+	&if icmp ne i32 %argc, 5 { &ret 27 }
+	%loaded = @checkLibrary(%argv[4])
+	; Propagate lookup and cleanup failures before creating other resources.
+	&if icmp ne i32 %loaded, 0 { &ret %loaded }
 	; Keep the argument alive until the join completes.
 	~thread: %Pthread
 	~slot: i32 = 0

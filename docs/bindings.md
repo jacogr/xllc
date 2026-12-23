@@ -21,6 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [sys/socket.h](../bindings/sys/socket.xlls) | Socket descriptors, addresses, options, transfers and shutdown |
 | [netdb.h](../bindings/netdb.xlls) | getaddrinfo, freeaddrinfo, getnameinfo, gai_strerror, %Addrinfo and conversion flags and errors |
 | [netinet/in.h](../bindings/netinet/in.xlls) | %SockaddrIn, %SockaddrIn6, IPPROTO_TCP and IPPROTO_UDP |
+| [dlfcn.h](../bindings/dlfcn.xlls) | dlopen, dlsym, dlerror, dlclose, %DlHandle and loader flags |
 | [sys/mman.h](../bindings/sys/mman.xlls) | Memory mapping, page protection, synchronization, locking and advice |
 | [semaphore.h](../bindings/semaphore.xlls) | Named semaphore operations and glibc unnamed semaphores |
 | [pthread.h](../bindings/pthread.xlls) | pthread_create, pthread_join, pthread_detach, pthread_equal, pthread_self and reader-writer locks |
@@ -322,6 +323,26 @@ Pair every successful acquisition with `@pthread_rwlock_unlock` on the
 same thread. A failed try-lock gives no ownership. Destroy the unlocked
 object after all participants have finished. Never copy a live lock or
 read its storage field.
+
+### Dynamic loading
+
+Import `@dlopen`, `@dlsym`, `@dlerror` and `@dlclose` from `<dlfcn.h>`.
+On Linux place `-ldl` after the objects that reference the loader. Darwin
+provides these functions through libSystem.
+
+1. Pass a NUL-terminated library path and flags to `@dlopen`. Combine
+   `&RTLD_NOW` with `&RTLD_LOCAL` for immediate binding and local visibility.
+   A null result means the open failed.
+2. Call `@dlerror()` to clear any earlier error. Pass the live handle and
+   NUL-terminated symbol name to `@dlsym`, then call `@dlerror()` again.
+   A non-null error message indicates failure. A symbol can have a null
+   value even when lookup succeeds.
+3. Treat the error message as borrowed read-only text. Copy it before
+   another loader operation if you need to keep it. Use a symbol only
+   with its known exported type and while the library is open.
+4. Call `@dlclose` once for each successful open, including after a failed
+   lookup. Check for a zero result. Closing a reference does not guarantee
+   immediate unloading.
 
 ### Memory mapping
 
