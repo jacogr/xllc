@@ -3527,17 +3527,12 @@ def native_callable_types():
 		if error["code"] != "generic_callback":
 			# Do not lose a binder while erasing its enclosing pointer.
 			sys.exit(f"native_callable_types: incorrect dependent callback diagnostic: {error}")
-	for use in ("%Bad = &type { stored: %Fn }", "declare void @bad(%Fn)", "declare void @bad(ptr(void (i32 (i64))))",
-			"declare void @bad(ptr(i8) (i32))", "declare void @bad(ptr(void (ptr(i8) (i32))))",
-			"declare ptr(i8) (i32) @bad()", "define i64 @bad() { &ret &sizeof(%Fn) }",
-			"define i32 @bad(ptr(%Fn) %p) { &ret %p[] }"):
+	# Select the attempted value use of %Fn after its alias and pointer declaration.
+	positions = {"stored": (3, 24), "parameter": (3, 19)}
+	inputs, expected = rejection_cases("native_callable_types", Path("tests/fixtures/callable_types"))
+	for name, use in inputs.items():
 		# Aliasing a function cannot create a size, stride or value representation.
-		source.write_text(header + use + "\n")
-		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-		error, = report(result, 1)["diagnostics"]
-		if error["code"] != "unsized_type":
-			# An LLVM failure cannot establish source-level rejection.
-			sys.exit(f"native_callable_types: wrong layout diagnostic for {use}: {error}")
+		check_type_rejection(driver, source, name, header + use, *expected[name], position=positions.get(name))
 
 
 def native_inspect_json():
@@ -3681,32 +3676,24 @@ def native_expand():
 			# A stale native-call state would swallow the following shorthand.
 			sys.exit(f"native_expand: incorrect call boundary: {result}")
 	output.write_bytes(b"keep")
-	for tail, code in (
-		(b'@text = constant ptr &"late\\GG"', "invalid_string_escape"),
-		(b'!0 = !{i32 &Width}', "unknown_symbolic_literal"),
-		(b'define void @bad(i32 ~x) { &ret ~x }', "unexpected_return_value"),
-		(b'define i8 @bad() { ret i8 \'xy\' }', "invalid_character"),
-		(b'define void @bad() { ~x: i64 = @main() }', "storage_type_mismatch"),
-		(b'define void @bad() { %v: i64 = @main() }', "storage_type_mismatch"),
-		(b'define void @bad(ptr %p) { %v = %p[] }', "missing_element_annotation"),
-		(b'define void @bad() { %v = @missing() }', "unknown_function"),
-		(b'define void @bad() { @missing() }', "unknown_function"),
-		(b'define void @bad()\n; no body\n', "missing_function_body"),
-		(b'define void @bad()\ndeclare void @next()', "missing_function_body"),
-		(b'define void @bad(i32 ~x)\n{ ret void }', "missing_function_body"),
-		(b'define void @bad(ptr(i8) %x)\n{ ret void }', "missing_function_body"),
-		(b'declare %Missing @bad()', "unknown_named_type"),
-		(b'define void @bad() {', "unclosed_delimiter"),
-	):
+	inputs, expected = rejection_cases("native_expand", Path("tests/fixtures/expand"))
+	for name, tail in inputs.items():
+		code, site = expected[name]
+		if site != "-":
+			# Expansion reports these errors only on stderr.
+			sys.exit(f"native_expand: {name} has an unexpected selection {site!r}")
+		if name != "comment-only":
+			# Only the missing body followed by a comment ends with a newline.
+			tail = tail.removesuffix("\n")
 		# A valid earlier definition must stay private on late failure.
-		root.write_bytes(plain + tail)
+		root.write_bytes(plain + tail.encode())
 		for args in ((), ("-o", output)):
 			# Both destinations share the same validation and staging boundary.
 			result = expand(*args)
 			if (result.returncode != 1 or result.stdout or output.read_bytes() != b"keep" or
 					f"error[{code}]".encode() not in result.stderr or b"expand.xlls:" not in result.stderr or b"help:" not in result.stderr):
 				# Check the diagnostic to exclude crashes and unrelated failures.
-				sys.exit(f"native_expand: unexpected failure for {tail!r}: {result}")
+				sys.exit(f"native_expand: {name} expected {code} for {tail!r}: {result}")
 
 	root.write_bytes(plain)
 	result = expand("-o", build)
