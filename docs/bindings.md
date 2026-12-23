@@ -21,6 +21,7 @@ The [maintained disk bindings](../bindings) cover the compiler's libc and POSIX 
 | [sys/socket.h](../bindings/sys/socket.xlls) | Socket descriptors, addresses, options, transfers and shutdown |
 | [netdb.h](../bindings/netdb.xlls) | getaddrinfo, freeaddrinfo, getnameinfo, gai_strerror, %Addrinfo and conversion flags and errors |
 | [netinet/in.h](../bindings/netinet/in.xlls) | %SockaddrIn, %SockaddrIn6, IPPROTO_TCP and IPPROTO_UDP |
+| [semaphore.h](../bindings/semaphore.xlls) | Named semaphore operations and glibc unnamed semaphores |
 | [pthread.h](../bindings/pthread.xlls) | pthread_create, pthread_join, pthread_detach, pthread_equal, pthread_self and reader-writer locks |
 | [locale.h](../bindings/locale.xlls) | setlocale, localeconv and the six C11 category constants |
 | [ctype.h](../bindings/ctype.xlls) | C11 narrow character predicates and case conversions |
@@ -317,6 +318,26 @@ Pair every successful acquisition with `@pthread_rwlock_unlock` on the
 same thread. A failed try-lock gives no ownership. Destroy the unlocked
 object after all participants have finished. Never copy a live lock or
 read its storage field.
+
+### Semaphores
+
+Import the operations from `<semaphore.h>` and the creation flags and
+permission bits from `<fcntl.h>`. Link with `-pthread` on Linux.
+`@sem_open` takes a name and flags. With `&O_CREAT`, also pass the
+promoted mode and initial count as two `i32` arguments. Use `&O_EXCL`
+when the name must be new.
+
+Check the returned pointer before use. Darwin returns all bits set
+(convert the pointer to `i64` and compare with `-1`). glibc returns
+null. Unlink a name you own with `@sem_unlink`. Existing references stay
+valid until closed with `@sem_close`. Use `@sem_post` to add a unit,
+`@sem_wait` to wait for one, or `@sem_trywait` to avoid blocking.
+These operations return zero on success and -1 on error with errno set.
+
+On glibc, initialize caller-owned `%Semaphore` storage with `@sem_init`.
+Pass zero for the sharing flag for use within a process. Keep the storage
+at a stable address and call `@sem_destroy` after the last user has finished.
+Use `@sem_getvalue` only for a snapshot. Darwin supports named handles only.
 
 ### Wide strings and conversion state
 

@@ -137,6 +137,9 @@ SIGNAL_SENTINELS = ["SIG_DFL", "SIG_IGN", "SIG_ERR"]
 # These function-like macros compute status values and have no address to import.
 WAIT_MACROS = "WIFEXITED WEXITSTATUS WIFSIGNALED WTERMSIG WIFSTOPPED WSTOPSIG WIFCONTINUED".split()
 
+# Darwin declares these deprecated functions without providing usable operations.
+UNNAMED_SEMAPHORES = ["sem_init", "sem_destroy", "sem_getvalue"]
+
 # Group the lock contracts separately from operations that need a native mutex.
 RWLOCK = """pthread_rwlock_init pthread_rwlock_destroy pthread_rwlock_rdlock pthread_rwlock_wrlock
 	pthread_rwlock_tryrdlock pthread_rwlock_trywrlock pthread_rwlock_unlock""".split()
@@ -147,6 +150,7 @@ SYNC_DEFERRED = """pthread_mutex_init pthread_mutex_destroy pthread_mutex_lock p
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"semaphore.h": "sem_open sem_close sem_unlink sem_post sem_wait sem_trywait".split(),
 	"pthread.h": RWLOCK + """pthread_create pthread_join pthread_detach pthread_equal pthread_self
 		pthread_rwlockattr_init pthread_rwlockattr_destroy""".split(),
 	"netdb.h": ["getaddrinfo", "freeaddrinfo", "getnameinfo", "gai_strerror"],
@@ -179,6 +183,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"semaphore.h": REQUIRED["semaphore.h"] + UNNAMED_SEMAPHORES,
 	"pthread.h": REQUIRED["pthread.h"] + SYNC_DEFERRED + ["pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"],
 	"netdb.h": REQUIRED["netdb.h"] + ["gethostbyname", "gethostbyaddr"],
 	"sys/socket.h": REQUIRED["sys/socket.h"] + ["sendmsg", "recvmsg"],
@@ -222,7 +227,7 @@ def probe_header(header):
 #endif
 #endif
 """
-	if header in ("time.h", "pthread.h", "netdb.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
+	if header in ("time.h", "semaphore.h", "pthread.h", "netdb.h", "sys/socket.h", "fcntl.h", "spawn.h", "sys/wait.h", "unistd.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
 	if header in ("time.h", "signal.h"):
@@ -234,6 +239,16 @@ def probe_header(header):
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
 	source = probe_header(header)
+	if header == "semaphore.h":
+		# Check the handle and name before pointer erasure, including the variadic boundary.
+		source += """typedef sem_t *(*open_sem_fn)(const char *, int, ...);
+_Static_assert(_Generic(&sem_open, open_sem_fn: 1, default: 0), "sem_open");
+#ifdef __linux__
+_Static_assert(SEM_FAILED == (sem_t *)0, "glibc failure sentinel");
+#else
+_Static_assert(SEM_FAILED == (sem_t *)-1, "Darwin failure sentinel");
+#endif
+"""
 	if header == "pthread.h":
 		# Compare the callback and output pointer depth before LLVM erases their types.
 		source += """typedef void *(*worker_fn)(void *);
