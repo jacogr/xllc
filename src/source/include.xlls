@@ -235,10 +235,22 @@ define internal i1 @include.source(%Inclusion %walk, %Span %site, %Str %director
 define internal i1 @include.register(%Inclusion %walk, %Span %site, i64 %input, i32 %kind, &ref i32 ~id) {
 	; A shared snapshot can serve both ordinary source and catalogue traversals.
 	&if %walk/catalogue { %walk/inputs[]/data[%input]/catalogue = true }
+	%fresh = icmp eq i64 %walk/inputs[]/data[%input]/source, -1
 	%status = @sources.register(%walk/files, %walk/inputs, %input, %site, ~id)
 	; Line indexing can fail even for an already resident input.
 	&if icmp ne i32 %status, &File::Ok {
 		&ret @include.unreadable(%walk/items, %site, %walk/inputs[]/data[%input]/path)
+	}
+	; Only the root's active include graph can register files. Catalogue walks
+	; and the root itself keep their existing composition semantics.
+	&if and i1 &(xor i1 %walk/catalogue, true), &(icmp ne i64 %site/end, 0) {
+		; Previously visited ordinary targets already entered the cycle guard.
+		&if %fresh { &try @binding.probe(%walk/files, %walk/items, ~id, false) }
+		; Keep every directive site even when its canonical source repeats.
+		&if %walk/files[]/data[&(zext i32 ~id to i64)]/pending {
+			%walk/inputs[]/data[%input]/catalogue = true
+			&ret @sources.edge(%walk/files, %site, ~id, &SourceEdge::Binding)
+		}
 	}
 	&ret @sources.edge(%walk/files, %site, ~id, %kind)
 }
@@ -249,6 +261,8 @@ define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory,
 	~id: i32
 	; Record back edges even when no new body follows.
 	&try @include.source(%walk, %site, %directory, %path, &SourceEdge::Include, ~id)
+	; A marked include registers a dependency without entering the body.
+	&if and i1 &(xor i1 %walk/catalogue, true), %walk/files[]/data[&(zext i32 ~id to i64)]/pending { &ret true }
 	; A walk over preloaded sources tracks its own first visits.
 	&if icmp eq ptr %walk/visited, null {
 		; A registration may have indexed the marker without visiting the body.

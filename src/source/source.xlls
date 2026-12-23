@@ -12,7 +12,8 @@
 ; first source inclusion, which can differ from the first input request.
 %Source = &type { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, pending: i1, binding: %BindingIdentity }
 ; Each active directive owns a half-open site. Its file is the source ID.
-&enum SourceEdge { Include, Import }
+; Binding edges record marked includes without granting ordinary visibility.
+&enum SourceEdge { Include, Import, Binding }
 %SourceEdge = &type { site: %Span, target: i32, kind: i32 }
 %SourceEdges = &type { data: ptr(%SourceEdge), len: i64, cap: i64 }
 ; File IDs are zero-based unsigned i32 indices independent of input order.

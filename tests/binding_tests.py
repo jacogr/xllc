@@ -313,6 +313,112 @@ def native_binding_files():
 		run("check", root, "-I", status=2)
 
 
+def native_binding_includes():
+	"""Exercise registration through the active ordinary include graph before lookup."""
+	driver = (build / "xllc").resolve()
+	env = os.environ.copy()
+	env.pop("XLLC_BINDINGS_DIR", None)
+	with tempfile.TemporaryDirectory(dir=build, prefix="marked-") as directory:
+		work = Path(directory).resolve()
+		root = work / "main.xlls"
+		shared = work / "parts/shared"
+		shared.parent.mkdir()
+		api = work / "api"
+		api.write_text("; vendor header\n\n&binding c <sys/funky.h>\ndeclare i32 @funky()\ndeclare void @idle()\n")
+		alias = work / "alias"
+		alias.symlink_to(api)
+		unused = work / "unused"
+		unused.write_text("&binding c <unused.h>\ndeclare void @broken(\n")
+		conflict = work / "other"
+		conflict.write_text("&binding c <sys/funky.h>\n")
+		inactive = "linux" if sys.platform == "darwin" else "darwin"
+		shared.write_text('&include "../main.xlls"\n' + f'&cfg(os = "{sys.platform}") {{\n'
+			' &include "../api"\n &include "../unused"\n}\n@ordinary = global i32 42\n')
+		request = "&import <sys/funky.h> { @funky }\n"
+		include = '&include "parts/shared"\n'
+		root.write_text(request + include + f'&cfg(os = "{inactive}") &include "other"\n@ref = constant ptr @funky\n')
+
+		def run(command, *args, status=0):
+			"""Run from outside the fixture so nested include paths must be requester-relative."""
+			result = subprocess.run([driver, command, root, *args], env=env, capture_output=True, timeout=30)
+			if result.returncode != status:
+				# Expose the complete failure when the registry chose the wrong provider.
+				sys.exit(f"native_binding_includes: {result}")
+			return result
+
+		def reject(code, *args):
+			"""Check the first diagnostic at its original physical location."""
+			error = report(run("check", *args, "--json", status=1), 1)["diagnostics"][0]
+			if error["code"] != code:
+				# A later assembler failure must not mask a registration or lookup error.
+				sys.exit(f"native_binding_includes: expected {code}, got {error}")
+			return error
+
+		# Only the nested include supplies this forward import. The ordinary cycle closes once.
+		ir = run("expand").stdout
+		if ir.count(b"@ordinary = global") != 1 or ir.count(b"declare i32 @funky()") != 1 or b"@idle" in ir:
+			sys.exit(f"native_binding_includes: wrong activation {ir!r}")
+		run("check")
+		deps = work / "main.d"
+		record = work / "report.json"
+		run("build", "-o", work / "main.bc", "--depfile", deps, "--report", record)
+		inputs = json.loads(record.read_bytes())["inputs"]
+		if [row["path"] for row in inputs] != list(map(str, (root, shared, api, unused))):
+			# The inactive conflicting file is absent even from dependency tracking.
+			sys.exit(f"native_binding_includes: wrong inputs {inputs}")
+		for row, path in zip(inputs[2:], (api, unused)):
+			# Both the used and deferred file retain the original nested directive.
+			site = row["include_site"]
+			directive = shared.read_bytes()[slice(*site["range"])]
+			if (site["source"] != 1 or directive != f'&include "../{path.name}"'.encode() or not row.get("catalogue")
+					or str(path).replace(" ", "\\ ") not in deps.read_text().splitlines()[0]):
+				sys.exit(f"native_binding_includes: lost registration {row}")
+		root.write_text(request + include + '&include "alias"\n&include "api"\n')
+		for flags in ([], ["-I", alias]):
+			# Repetition, aliases and CLI overlap share one provider without losing edges.
+			doc = report(run("inspect", *flags, "--json"), 0)
+			target = doc["sources"].index(str(api))
+			edges = [edge for edge in doc["edges"] if edge["provider_source"] == target]
+			if doc["sources"].count(str(api)) != 1 or [edge["kind"] for edge in edges] != ["include"] * 3 + ["import"]:
+				sys.exit(f"native_binding_includes: split or missing provider sites {doc}")
+		root.write_text(include)
+		if b"@funky" in run("expand").stdout:
+			# Registration by itself cannot splice declarations into the module.
+			sys.exit("native_binding_includes: marked body composed without import")
+		root.write_text(include + request + "@ref = constant ptr @idle\n")
+		reject("missing_import")
+		# Registration is global, but even a selected name stays local to the importer.
+		sibling = work / "sibling"
+		sibling.write_text('&include "api"\n@leak = constant ptr @funky\n')
+		root.write_text(request + '&include "sibling"\n')
+		if reject("missing_import")["location"]["path"] != str(sibling):
+			sys.exit("native_binding_includes: leaked the parent selection")
+		root.write_text(include + '&include "other"\n')
+		for flags, prior in (([], shared), (["-I", alias], api)):
+			# Distinct providers conflict even when unused. Report the first origin too.
+			error = reject("duplicate_binding", *flags)
+			if (error["location"]["path"] != str(root) or error["location"]["line"] != 2
+					or error["related"]["location"]["path"] != str(prior)):
+				sys.exit(f"native_binding_includes: wrong conflict sites {error}")
+		root.write_text(include)
+		error = reject("duplicate_binding", "-I", conflict)
+		if error["location"]["path"] != str(shared) or error["related"]["location"]["path"] != str(conflict):
+			# The registration inside the active guard must keep its own requester.
+			sys.exit(f"native_binding_includes: wrong CLI conflict {error}")
+		root.write_text(f'&cfg(os = "{inactive}") &include "api"\n' + request)
+		reject("unknown_header")
+		# Loading a quoted catalogue cannot register its includes for later angle requests.
+		(work / "late").write_text('&include "api"\n')
+		root.write_text('&import "late" {}\n' + request)
+		reject("unknown_header")
+		# A marked replacement still hides unselected exports of the base header.
+		api.write_text("&binding c <stdio.h>\ndeclare void @custom()\n")
+		root.write_text('&include "api"\n&import <stdio.h> { @puts }\n')
+		error = reject("missing_import_export")
+		if str(api) not in error["message"] or "replaces" not in error["help"]:
+			sys.exit(f"native_binding_includes: lost whole-header replacement {error}")
+
+
 def native_inspect_bindings():
 	"""Check both inventories and byte-exact retrieval independently of LLVM and parsing."""
 	driver = (build / "xllc").resolve()

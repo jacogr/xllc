@@ -91,3 +91,35 @@ define internal i1 @binding.record(&ref %Source ~src, &ref %Diagnostics ~items, 
 	~src/binding = ~identity
 	&ret true
 }
+
+; Inspect the first significant token without scanning an ordinary statement twice.
+; Explicit files require a marker. Ordinary include targets can omit it.
+define internal i1 @binding.probe(&ref %Sources ~files, &ref %Diagnostics ~items, i32 %id, i1 %required) {
+	&ref ~src: %Source = ~files/data[&(zext i32 %id to i64)]
+	; A repeated request shares the original marker and body state.
+	&if icmp ne i64 ~src/binding/site/end, 0 { &ret true }
+	~range: %Span = zeroinitializer
+	~range/file = %id
+	~range/end = ~src/bytes/len
+	~scan: %Scanner = @scanner.init(~files, ~items, ~range)
+	&defer @scanner.destroy(~scan)
+	~site: %Span = ~range
+	~site/start = ~range/end
+	~token: %Token
+	; Skip blank lines and comments using the same rules as ordinary traversal.
+	&try @scanner.step(~scan, false, ~site, ~token)
+	; An exact keyword starts the only line needed for registration.
+	&if @str.equal(@span.bytes(~files, ~site), &s"&binding") {
+		; Retain the original marker range, excluding trailing trivia.
+		&while icmp ne i32 ~token/kind, &Token::Eof {
+			&try @scanner.step(~scan, false, ~site, ~token)
+		}
+		; Do not expose a pending body until the identity validates.
+		&try @binding.record(~src, ~items, ~site, @span.bytes(~files, ~site))
+		~src/pending = true
+		&ret true
+	}
+	; Unmarked targets continue through the ordinary include walker.
+	&if !%required { &ret true }
+	&ret @diagnostics.error(~items, ~site, &s"missing_binding", &s"missing binding declaration", &s"start the file with &binding c <name.h>")
+}

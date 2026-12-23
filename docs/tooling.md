@@ -201,7 +201,7 @@ JSON retains the ordinary inspection inventories and adds two fields.
 
 Each active directive contributes one row to `edges`, including repeats and requests for an already loaded source. Ordinary includes appear in depth-first discovery order, followed by imports in registration order with each newly discovered provider’s includes. A standalone file has an empty array.
 
-Each row has a `kind` of `include` or `import`. The zero-based `source` and `provider_source` indices identify the requester and direct target in `sources`. The half-open byte `range` belongs to the requester and includes an active guard but excludes indentation and trailing comments.
+Each row has a `kind` of `include` or `import`. A marked include keeps its `include` row and source range even when another directive already registered the file. The zero-based `source` and `provider_source` indices identify the requester and direct target in `sources`. The half-open byte `range` belongs to the requester and includes an active guard but excludes indentation and trailing comments.
 
 Text inspection lists these rows before declarations. For example, `/work/main.xlls:2:1  edge include source 0 provider 1 range [17, 46)  /work/inspect-child.xlls` points to the directive and names its canonical target.
 
@@ -336,6 +336,8 @@ Python-specific tests, including the generic pilots and raw assembler forwarding
 Run `make -q` to check freshness without writing files. A missing intermediate, graph or settings record, changed settings or stale inputs trigger all three translations and links. Make invalidates settings before rebuilding and replaces the final executable only after linking succeeds. Settings are published last. After a failure, retry with `make`. Use `make verify` for comparison alone, including after a suspected mismatch.
 
 ### Inspect the active bindings
+
+A native module can register a file by including it from the root or an ordinary included source. If `vendor/api.xlls` starts with `&binding c <funky.h>`, an active `&include "vendor/api.xlls"` registers that header throughout the module. Each requester still needs its own `&import <funky.h> { @funky }`. The import can precede the include. A marked include contributes no declarations on its own. Run `make test TEST=native_binding_includes` to check this behavior.
 
 Use `-I FILE` or `-IFILE` with native module `inspect`, `expand`, `check` and `build`. Repeat it once per file. Each path is absolute or relative to the invocation directory. A file starts with one unconditional `&binding c <name.h>` after comments and blank lines. Its filename can differ from the key. Directories and duplicate keys are errors.
 
