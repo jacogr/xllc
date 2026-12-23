@@ -326,6 +326,21 @@ umask. The consumer exclusively creates a file in the runner's private
 directory, writes a byte, closes, reopens without a mode, reads and closes.
 The runner removes the directory on exit.
 
+## B8 clocks
+
+Run `python3 tools/bindings-audit.py --header time.h` for clock symbols and
+lowered signatures. Darwin arm64 uses an explicit underscore prefix for
+clock and unsigned 64-bit clock_t. Both glibc Linux arm64 and x86-64 use
+the public spelling and signed 64-bit clock_t. CLOCKS_PER_SEC is one million
+on all three profiles. The 32-bit clock identifiers differ by OS.
+
+The layout probe compares the compiled XLLC record size, alignment, field
+widths and field offsets with the native header. All three profiles use
+a 16-byte timespec aligned to 8 bytes with signed long fields at offsets
+0 and 8. The existing compiler timer still passes two adjacent i64 slots.
+The [consumer](../tests/native/c_bindings.xlls) uses a named record and checks
+a monotonic read without requiring the clock to advance.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

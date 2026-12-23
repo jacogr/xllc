@@ -52,6 +52,10 @@ def fcntl_omissions(host):
 
 # C11 promotes the narrow limits to int. Preserve distinct LP64 types at equal widths.
 INTEGER_CONSTANTS = {
+	"time.h": {
+		("int", 32): "CLOCK_REALTIME CLOCK_MONOTONIC CLOCK_PROCESS_CPUTIME_ID CLOCK_THREAD_CPUTIME_ID TIME_UTC".split(),
+		("clock_t", 64): ["CLOCKS_PER_SEC"],
+	},
 	"errno.h": {("int", 32): ERROR_NUMBERS},
 	"float.h": {("int", 32): FLOAT_INTEGERS},
 	"limits.h": {
@@ -90,6 +94,7 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
+	"time.h": "clock clock_gettime clock_getres timespec_get".split(),
 	"fcntl.h": ["open", "fcntl"],
 	"unistd.h": "read write dup dup2 close fsync lseek".split(),
 	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
@@ -104,6 +109,7 @@ REQUIRED = {
 }
 # ISO C11 7.24 excludes optional Annex K. Streams cover a sample of 7.21.
 PILOTS = {
+	"time.h": REQUIRED["time.h"],
 	"fcntl.h": REQUIRED["fcntl.h"],
 	"unistd.h": REQUIRED["unistd.h"],
 	"math.h": REQUIRED["math.h"],
@@ -118,9 +124,28 @@ PILOTS = {
 }
 
 
+def probe_header(header):
+	"""Expose POSIX clocks and file flags alongside the C11 declarations on glibc."""
+	prefix = ""
+	if header in ("time.h", "fcntl.h"):
+		# Keep Darwin's full SDK profile including F_GETPATH.
+		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
+	return prefix + f"#include <{header}>\n"
+
+
 def address_probe(header, names=None):
 	"""Take each public address so macros cannot substitute a call or hide a redirect."""
-	source = f"#include <{header}>\n"
+	source = probe_header(header)
+	if header == "time.h":
+		# LLVM integers erase the host signedness of clock ticks and identifiers.
+		source += """_Static_assert(sizeof(clockid_t) == 4 && sizeof(clock_t) == 8, "clock widths");
+_Static_assert(_Generic((time_t)0, long: 1, default: 0) && sizeof(time_t) == 8, "time_t");
+#ifdef __APPLE__
+_Static_assert((clock_t)-1 > 0 && (clockid_t)-1 > 0, "Darwin clock types");
+#else
+_Static_assert((clock_t)-1 < 0 && (clockid_t)-1 < 0, "glibc clock types");
+#endif
+"""
 	if header == "wctype.h":
 		# WEOF has no linkable address. Check the bits used by the wide import smoke test.
 		source += '_Static_assert(sizeof(wint_t) == 4 && WEOF == (wint_t)-1, "unexpected wide sentinel");\n'

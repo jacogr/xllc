@@ -442,16 +442,13 @@ def binding_sdk_flags():
 	return ["-isysroot", sdk]
 
 
-def check_integer_constants(clang, constants, expanded):
+def check_integer_constants(abi, clang, constants, expanded):
 	"""Compare imported decimal operands with the host's C types and mathematical values."""
 	values = {(name, int(width)): int(value) for name, width, value in
 		re.findall(r"^@integer_(\w+) = constant i(\d+) (-?\d+)$", expanded, re.M)}
 	for key, groups in constants.items():
 		# Use a separate translation unit per header to avoid incidental macro definitions.
-		probe = [f"#include <{key}>"]
-		if key == "fcntl.h" and sys.platform == "linux":
-			# glibc exposes close-on-exec flags under POSIX.1-2008.
-			probe.insert(0, "#define _POSIX_C_SOURCE 200809L")
+		probe = [abi["probe_header"](key)]
 		for (ctype, bits), names in groups.items():
 			# Check the C type before widening both sides to avoid unsigned wraparound.
 			for name in names:
@@ -466,6 +463,50 @@ def check_integer_constants(clang, constants, expanded):
 					f'sizeof({name}) * __CHAR_BIT__ == {bits} && (__int128)({name}) == {sign}{literal}, "{name}");')
 		subprocess.run([*clang, *binding_sdk_flags(), "-std=c11", "-fsyntax-only", "-x", "c", "-"],
 			input="\n".join(probe) + "\n", text=True, check=True, timeout=30)
+
+
+def check_record_layout(abi, driver, env, clang, work, header, record, tag, fields):
+	"""Compare imported storage and field addresses with the native record definition."""
+	source = [f"&import <{header}> {{ %{record} }}"]
+	checks = {"size": (f"&sizeof(%{record})", f"sizeof(struct {tag})"),
+		"alignment": (f"&alignof(%{record})", f"_Alignof(struct {tag})")}
+	probe = [abi["probe_header"](header), "#include <stddef.h>"]
+	for field, (ctype, _) in fields.items():
+		# Measure the address selected by the field name rather than assuming declaration order.
+		source.append(f"""define i64 @offset_{field}(ptr(%{record}) %p) {{
+	%base = ptrtoint ptr %p to i64
+	%field = ptrtoint ptr &addr(%p[]/{field}) to i64
+	&ret sub i64 %field, %base
+}}""")
+		member = f"((struct {tag} *)0)->{field}"
+		checks[f"offset_{field}"] = (None, f"offsetof(struct {tag}, {field})")
+		checks[f"width_{field}"] = (f"&sizeof(%p[]/{field})", f"sizeof({member})")
+		probe.append(f'_Static_assert(_Generic(({member}), {ctype}: 1, default: 0), "{field} type");')
+	for name, (expression, _) in checks.items():
+		# Offset functions above use the actual field address. Size queries need no loads.
+		if expression:
+			source.append(f"define i64 @{name}(ptr(%{record}) %p) {{ &ret {expression} }}")
+	path = work / f"{tag}.xlls"
+	path.write_text("\n".join(source) + "\n")
+	# Layout alone cannot distinguish an integer from a floating field of equal width.
+	doc = json.loads(subprocess.check_output([driver, "inspect", path, "--symbol", "%" + record, "--json"],
+		env=env, timeout=30))
+	actual = {field["name"]: field["type"]["spelling"] for field in doc["symbol"]["fields"]}
+	if actual != {name: spelling for name, (_, spelling) in fields.items()}:
+		sys.exit(f"native_c_bindings: unexpected {record} fields {actual}")
+	bitcode = path.with_suffix(".bc")
+	subprocess.run([driver, "build", path, "-o", bitcode], env=env, check=True, timeout=30)
+	# Fold the target's layout expressions into integer returns for C static assertions.
+	ir = subprocess.check_output([*clang, *binding_sdk_flags(), "-O1", "-S", "-emit-llvm", bitcode, "-o", "-"],
+		text=True, timeout=30)
+	values = dict(re.findall(r"^define [^\n]*?@(\w+)\([^\n]*\{[^}]*?ret i64 (\d+)", ir, re.M))
+	for name, (_, expected) in checks.items():
+		# A missing result must fail even when the expected offset is zero.
+		if name not in values:
+			sys.exit(f"native_c_bindings: unresolved {record} layout {name}")
+		probe.append(f'_Static_assert({expected} == {values[name]}, "{record} {name}");')
+	subprocess.run([*clang, *binding_sdk_flags(), "-std=c11", "-fsyntax-only", "-x", "c", "-"],
+		input="\n".join(probe) + "\n", text=True, check=True, timeout=30)
 
 
 def check_float_constants(clang, groups, bitcode):
@@ -586,6 +627,11 @@ def check_binding_annotations(abi, functions):
 				if (arg and arg["mode"] != "ordinary" or typ["kind"] != "pointer"
 						or typ.get("readonly", False) != readonly):
 					sys.exit(f"native_c_bindings: changed pointer access for {name} slot {slot}")
+	for name, slot, spelling in (("clock_gettime", 1, "ptr"), ("clock_getres", 1, "ptr(%Timespec)"),
+			("timespec_get", 0, "ptr(%Timespec)")):
+		# Keep the raw timing buffer compatible and require typed storage on the new calls.
+		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed clock output for {name}")
 	for name, slot in {"fopen": 0, "tmpfile": 0, "fread": 4, "fwrite": 4, "fclose": 1,
 			"ferror": 1, "fflush": 1, "fseek": 1, "fileno": 1, "fgetc": 1, "fputc": 2,
 			"feof": 1, "clearerr": 1, "ftell": 1, "rewind": 1, "fgets": 3, "fputs": 2,
@@ -611,7 +657,6 @@ def native_c_bindings():
 	common = {
 		"declare ptr @opendir(ptr)", "declare ptr(i8) @readdir(ptr)", "declare i32 @closedir(ptr)",
 		"declare i32 @access(ptr, i32)",
-		"declare i32 @clock_gettime(i32, ptr)",
 		"declare i32 @dprintf(i32, ptr, ...)",
 		"declare i32 @execvp(ptr, ptr)",
 		"declare i32 @fileno(ptr(%FILE))",
@@ -756,7 +801,9 @@ def native_c_bindings():
 				# Missing or misplaced functions indicate a provider or alias mismatch.
 				sys.exit(f"native_c_bindings: wrong host declarations {actual.items() ^ origins.items()}")
 			expanded = subprocess.check_output([driver, "expand", all_headers], env=env, timeout=30).decode()
-			check_integer_constants(clang, constants, expanded)
+			check_integer_constants(abi, clang, constants, expanded)
+			check_record_layout(abi, driver, env, clang, work, "time.h", "Timespec", "timespec",
+				{"tv_sec": ("long", "i64"), "tv_nsec": ("long", "i64")})
 			check_binding_abi(abi, clang, reviewed, expanded)
 			functions = {item["name"][1:]: item for item in doc["declarations"] if item["kind"] == "function"}
 			for public, physical in reviewed["stdio.h"].items():
