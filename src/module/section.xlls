@@ -9,8 +9,8 @@
 &import <stdlib.h> { @free }
 
 &enum Mapping { Exact, Generated, Synthetic }
-%Mapping = &type { offset: i64, kind: i32, site: %Span }
-%Section = &type { bytes: %Buffer, data: ptr(%Mapping), len: i64, cap: i64 }
+%Mapping = &struct { offset: i64, kind: i32, site: %Span }
+%Section = &struct { bytes: %Buffer, data: ptr(%Mapping), len: i64, cap: i64 }
 
 ; A run lasts until the next start. Only exact runs grow their source span.
 define private i1 @section.merge(&ref %Mapping ~last, i32 %kind, %Span ~site) {

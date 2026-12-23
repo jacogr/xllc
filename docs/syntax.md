@@ -26,8 +26,8 @@ See [Y17–Y23](#y17y23) for the next migration of declarations, queries and byt
 Only the boundary before a selected field changes. Keep LLVM dots inside names, the final receiver dot before an operation, and existing explicit indexing and dereference. A dot never implicitly extracts an SSA field. A receiver call still uses the canonical receiver type and existing passing rules. No special fields such as a built-in `len` property.
 
 ```llvm
-%Span = &type { start: i64, end: i64 }
-%Token = &type { kind: i32, span: %Span }
+%Span = &struct { start: i64, end: i64 }
+%Token = &struct { kind: i32, span: %Span }
 &enum Token { Identifier, Eof }
 
 ; Return the length of an identifier, or zero for other tokens.
@@ -99,7 +99,7 @@ Python remains build-only and needs no catalogue implementation. The compiler bu
 
 ## Y17–Y23
 
-[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 has landed. The remaining migrations describe upcoming changes. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
+[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 and Y18 have landed. The remaining migrations describe upcoming changes. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
 
 ### Declarations and operands
 

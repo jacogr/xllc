@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; template
-%Inner = &type { value: i32 }
-%N = &type { value: i32, p: ptr(&const i32), inner: %Inner, values: [2 x i32] }
+%Inner = &struct { value: i32 }
+%N = &struct { value: i32, p: ptr(&const i32), inner: %Inner, values: [2 x i32] }
 define void @inner.mutate(&ref %Inner ~i) { ret void }
 define void @bad(%N %t) {
 before:

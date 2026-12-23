@@ -13,7 +13,7 @@
 }
 &cfg(os = "linux") {
 	; Keep initialized storage at a stable address until destruction.
-	%Semaphore = &type { storage: [4 x i64] }
+	%Semaphore = &struct { storage: [4 x i64] }
 	; @skip SEM_FAILED — compare the returned pointer with null on glibc.
 	; Initialize caller storage with the sharing flag and unsigned count.
 	declare i32 @sem_init(ptr(%Semaphore), i32, i32)

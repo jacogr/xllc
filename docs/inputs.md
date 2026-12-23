@@ -36,16 +36,16 @@ Use the same root for all commands, tests and generations. The compiler shares o
 ## Ownership and discovery
 
 ```llvm
-%Input = &type {
+%Input = &struct {
     path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1, builtin: i1
 }
-%Inputs = &type {
+%Inputs = &struct {
     requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
 }
-%Source = &type {
+%Source = &struct {
     input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1
 }
-%SourceEdge = &type { site: %Span, target: i32, kind: i32 }
+%SourceEdge = &struct { site: %Span, target: i32, kind: i32 }
 ```
 
 The context stores [inputs](../src/source/input.xlls) beside [sources](../src/source/source.xlls). Resolve relative to the containing file. Canonicalize and deduplicate by path, retaining first-request order. Reuse the binary reader. Publish a descriptor and index key only after a complete read. Keep stable owned bytes including embedded zeroes, arbitrary non-UTF-8 data and empty files. Avoid retaining array element pointers across growth. Release borrowed views and the path index before input storage.
@@ -135,7 +135,7 @@ Native `&const` accepts a single inline byte string or literal embed request. Fo
 Use `&len` to count the decoded bytes of a named constant, an inline byte string or a literal embed request. Each escape counts once. UTF-8 characters can span several bytes. Count all authored zero bytes, including a final zero in the file or string. Exclude the zero added by the compiler for backing storage.
 
 ```llvm
-%Packet = &type { bytes: [&Size x i8] }
+%Packet = &struct { bytes: [&Size x i8] }
 &const Size = &len(&Schema)
 &const Schema = &z"A\00B"
 @size = constant i64 &len(&Schema)

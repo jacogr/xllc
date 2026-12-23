@@ -7,13 +7,13 @@
 
 ; Only [0, len) owns values. Growth invalidates every borrowed element address.
 &generic T
-%OwnedArray = &type { data: ptr(T), len: i64, cap: i64, block: i64 }
+%OwnedArray = &struct { data: ptr(T), len: i64, cap: i64, block: i64 }
 
 @reject_growth = internal global i1 false
 @allocations = internal global i32 0
 
 ; A zero target counts attempts without rejecting any of them.
-%Fault = &type { target: i64, attempts: i64, fired: i1, covered: i64 }
+%Fault = &struct { target: i64, attempts: i64, fired: i1, covered: i64 }
 @allocation_fault = internal global %Fault zeroinitializer
 @producer_fault = internal global %Fault zeroinitializer
 

@@ -18,13 +18,13 @@
 ; Count bounds the statistics table and is never stored as a declaration kind.
 &enum Decl { Raw, Function, Type, Global, Constant, Enum, Count }
 ; Equal-width fields form a fully initialized binary key for each original token.
-%SiteKey = &type { file: i64, start: i64 }
+%SiteKey = &struct { file: i64, start: i64 }
 ; Named bytes borrow an input snapshot or decoded arena storage for inline data.
-%ByteLiteral = &type { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
+%ByteLiteral = &struct { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
-%Literal = &type { length: %Span, bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
+%Literal = &struct { length: %Span, bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
 ; A trait owns ordered signatures. Implementations retain exact physical targets.
-%Method = &type {
+%Method = &struct {
 	full: %Span, name: %Str, site: %Span, decl: i64, slot: i64, destroy: %Span, signature: %Signature
 }
 
@@ -40,16 +40,16 @@ define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn)
 	ret void
 }
 
-%Trait = &type { decl: i64, methods: ptr(%Method), len: i64, self: %Generics, destroy: i1 }
-%Slot = &type { fields: ptr(i64), count: i64, target: ptr(%Function), site: %Span, adapter: %Str }
+%Trait = &struct { decl: i64, methods: ptr(%Method), len: i64, self: %Generics, destroy: i1 }
+%Slot = &struct { fields: ptr(i64), count: i64, target: ptr(%Function), site: %Span, adapter: %Str }
 ; Only the serialized constant and its symbol survive a function worker.
-%ConstantTable = &type { fields: %Str, name: %Str, next: ptr(%ConstantTable) }
-%Impl = &type {
+%ConstantTable = &struct { fields: %Str, name: %Str, next: ptr(%ConstantTable) }
+%Impl = &struct {
 	scope: ptr(%Generics), shape: %Str, tables: i64, count: i64, constants: ptr(%ConstantTable),
 	trait: ptr(%Trait), owner: ptr(%Type), slots: ptr(%Slot), site: %Span,
 	table: %Str, used: i1, next: ptr(%Impl)
 }
-%Decl = &type {
+%Decl = &struct {
 	managed_linkage: %Str, opaque: i1, shared_opaque: i1,
 	trait: ptr(%Trait), implementation: i1, scope: ptr(%Generics),
 	kind: i32, name: %Str, name_span: %Span, full: %Span, header: %Span, body: %Span,
@@ -58,27 +58,27 @@ define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn)
 }
 
 ; Preserve the source occurrence separately from the computed operand spelling.
-%Symbol = &type {
+%Symbol = &struct {
 	decl: i64, name: %Str, key: %Str, value: %Str,
 	span: %Span, name_span: %Span, previous: i64
 }
-%Symbols = &type { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
+%Symbols = &struct { data: ptr(%Symbol), len: i64, cap: i64, keys: %Index }
 ; Ordinary candidate IDs equal their authored declaration IDs. Only provider
 ; rows borrow a frozen declaration. No pointer into the growing module survives.
 ; Owner is a candidate ID, emission is a slot in the ordinary output inventory.
-%Candidate = &type { origin: ptr(%Decl), next: i64, tail: i64, owner: i64, emission: i64 }
-%Candidates = &type { data: ptr(%Candidate), len: i64, cap: i64 }
+%Candidate = &struct { origin: ptr(%Decl), next: i64, tail: i64, owner: i64, emission: i64 }
+%Candidates = &struct { data: ptr(%Candidate), len: i64, cap: i64 }
 ; The authored candidate count is the fixed base of the literal symbol bits.
 ; Neither emitted slots nor physical owners participate in this numbering.
-%Visibility = &type {
+%Visibility = &struct {
 	includes: %BitRows, reachable: %BitRows, visible: %BitRows, literal_offset: i64
 }
 
 ; Contract resolution precedes export publication. Retain only written sites
 ; and stable IDs until the requester rows are complete.
-%AccessSite = &type { site: %Span, id: i64, symbol: i64, next: ptr(%AccessSite) }
-%Access = &type { arena: ptr(%Arena), first: ptr(%AccessSite), last: ptr(%AccessSite), view: ptr(%Visibility) }
-%Module = &type {
+%AccessSite = &struct { site: %Span, id: i64, symbol: i64, next: ptr(%AccessSite) }
+%Access = &struct { arena: ptr(%Arena), first: ptr(%AccessSite), last: ptr(%AccessSite), view: ptr(%Visibility) }
+%Module = &struct {
 	access: %Access,
 	focus: %InspectTarget, usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,

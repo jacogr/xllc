@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Bytes = &type { data: ptr(&const i8), len: i64 }
+%Bytes = &struct { data: ptr(&const i8), len: i64 }
 %Native = type { ptr, i64 }
 %Count = &alias i32
 %Packet = &alias %Bytes

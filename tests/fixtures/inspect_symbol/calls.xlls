@@ -3,7 +3,7 @@
 
 &import "api.ll" as api
 &import "api.ll" { @go }
-%Cell = &type { n: i32 }
+%Cell = &struct { n: i32 }
 define void @later() { &ret }
 define i32 @cell.read(%Cell %c) { &ret %c/n }
 define i32 @same(i32 %a) { &ret %a }

@@ -134,6 +134,8 @@ The audit skips uncertain edits, including private names, ambiguous native perce
 
 ### Symbol inspection
 
+For a managed record, `build/xllc inspect src/xllc.xlls --symbol %Buffer` prints `&struct %Buffer` followed by its fields in declaration order. With `--json`, read `symbol.fields` under the existing `"kind": "type"`. Native LLVM layouts retain their written headers in text output.
+
 Use `xllc inspect src/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
 
 Run `build/xllc inspect tests/native/callable_types.xlls --symbol %Visit --json` to follow a [function pointer](language.md#function-types). The alias's `target.element` has `kind` equal to `function`. Its `return`, `parameters` and `variadic` fields use the declaration schema. Follow `parameters[0].type.element` to reach the inner function. Each fixed parameter has a source `range`, `mode` and `type`. A distinct lowered operand appears as `abi`. The ellipsis has no parameter row. Function types have no declaration name, linkage or body. Named references stop at their written occurrence. Inspect the named alias to follow its target.

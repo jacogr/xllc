@@ -11,7 +11,7 @@
 &import <string.h> { @strlen }
 
 ; Zero-initialize before first use. Both buffers survive until reuse or destruction.
-%Assembler.Result = &type { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1, verbose: i1, noticeFailed: i1 }
+%Assembler.Result = &struct { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1, verbose: i1, noticeFailed: i1 }
 
 ; Keep the exact attempted executable for later diagnostics, excluding its trailing NUL.
 define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~selection) {

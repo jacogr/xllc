@@ -6,7 +6,7 @@
   ; body
 
 ; case module field-slice
-%A = &type { a: [&N x i8] }
+%A = &struct { a: [&N x i8] }
 &const N = &s"12"
 
 ; case module argument-embed

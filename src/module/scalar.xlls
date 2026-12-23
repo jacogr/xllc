@@ -40,7 +40,7 @@
 &include "emit.xlls"
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
-%Statement = &type {
+%Statement = &struct {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
 	initialize: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
@@ -432,7 +432,7 @@ define private i1 @scalar.type(&ref %FunctionEmitter ~work, &ref %Statement ~stm
 
 ; An empty site denotes an address value. A selected path may still lack
 ; element evidence until another argument determines the expected type.
-%Borrow.Path = &type { site: %Span, root: %Span, address: ptr(%Type) }
+%Borrow.Path = &struct { site: %Span, root: %Span, address: ptr(%Type) }
 
 ; Classify a reference operand without evaluating any index or call.
 define internal i1 @borrow.select(&ref %FunctionEmitter ~work, %Span %site, i1 %discover, &ref %Borrow.Path ~path) {

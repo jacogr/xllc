@@ -18,7 +18,7 @@
 ; The policy belongs to one instruction. Delimiter depths keep restrictions
 ; local to an attribute, constant expression or metadata argument.
 &enum Operand { Materialize, Direct, Constant }
-%Operand.Policy = &type {
+%Operand.Policy = &struct {
 	mode: i32, selector: i1, group: i64, metadata: i64, immediate: i1
 }
 

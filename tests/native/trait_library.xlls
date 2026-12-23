@@ -10,7 +10,7 @@
 	&builtin destroy
 	void @destroy(&ref Self)
 }
-%Box = &type { n: i64 }
+%Box = &struct { n: i64 }
 %Alias = &alias %Box
 &impl %Key for %Alias { hash = @custom }
 

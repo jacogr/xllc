@@ -23,7 +23,7 @@ Size, alignment and length produce i64. Parse an explicit type, discover a stora
 For a bare `%Name` in a layout or length query, a named type takes precedence. Otherwise use a known SSA annotation. `&typeof(%Name)` always selects the value namespace. Report unknown values at the query with a suggestion to annotate the definition. Quoted and dotted identifiers retain LLVM naming rules. Capitalization has no semantic role.
 
 ```llvm
-%Buffer = &type { data: ptr, len: i64, cap: i64 }
+%Buffer = &struct { data: ptr, len: i64, cap: i64 }
 
 ; The type and parameter occupy independent namespaces.
 define i64 @example(i32 %Buffer) {
@@ -74,6 +74,6 @@ store &typed(~items/data[@next_index()]), ptr %destination
 %ok = call i1 %callback(&typed(~ctx), &typed(&addr(~entry)))
 ```
 
-Distinguish `&type {` declarations from `&type(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T and arrays containing it by value. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
+Distinguish `&struct {` declarations from `&type(...)`. Reuse balanced spans and replacement edits outside strings and comments. Resolve aliases, erase annotations and substitute the static LLVM spelling, including in global initializers and already parsed type positions. Pure substitutions can appear in phi operands without inserting instructions. An unevaluated `&typeof` may resolve to bare T in a managed annotation or layout query. Reject it when a native spelling is requested. `ptr(T)` lowers to ptr, `%Array(T)` to its fixed header and `[16 x ptr(T)]` to an array of ptr. Reject bare T and arrays containing it by value. Recommend a pointer, byte offset or managed call as appropriate. Never substitute the indirect ABI pointer for T itself.
 
 Inside functions `&typed` requests an independently materializable managed value. Evaluate exactly once in ordinary left-to-right order, capture bases before indices, then format the resolved LLVM type and operand together. An address avoids the final load. Require explicit annotations for unknown SSA values and context-only literals. Use L9 defaults otherwise. Preserve existing restrictions on placement, ownership and managed failure. Reject erased by-value operands and suggest `&typed(&addr(~item))` for an address or a managed by-value call. Leave attributes between type and value explicit, e.g. `ptr nonnull %p`. No C variadic promotions, implicit address extraction, call ABI inference or opcode changes. LLVM still validates the resulting instruction.

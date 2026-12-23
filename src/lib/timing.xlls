@@ -4,8 +4,8 @@
 &import <time.h> { @clock_gettime }
 
 ; Presence is independent of clock resolution. Zero is a valid elapsed time.
-%Duration = &type { measured: i1, ns: i64 }
-%Timing = &type {
+%Duration = &struct { measured: i1, ns: i64 }
+%Timing = &struct {
 	clock: i32, start: i64, total: %Duration,
 	load: %Duration, collect: %Duration, resolve: %Duration, expand: %Duration,
 	inspect: %Duration, assemble: %Duration, optimize: %Duration, codegen: %Duration, link: %Duration, publish: %Duration

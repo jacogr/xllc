@@ -16,7 +16,7 @@
 &enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
-%Parameter = &type {
+%Parameter = &struct {
 	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32,
 	typ: %Type, abi: %Str, expected: ptr(%Type)
 }
@@ -29,13 +29,13 @@ define internal i1 @parameter.transfers(i32 %mode) {
 &enum Outcome { Ordinary, Fallible, Optional }
 ; The source contract owns stable binders and a fixed parameter array. A shallow
 ; copy shares both until substitution creates new parameters in their final arena.
-%Signature = &type {
+%Signature = &struct {
 	result: %Type, return_span: %Span, parameters: %Span, abi: %Str,
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
 	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
 }
 ; A declaration keeps its identity, body and emission names.
-%Function = &type {
+%Function = &struct {
 	method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, linkage: %Str,

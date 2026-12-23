@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Span = &type { file: i32, start: i32 }
-%Token = &type { kind: i32, span: %Span }
+%Span = &struct { file: i32, start: i32 }
+%Token = &struct { kind: i32, span: %Span }
 
 ; Preserve the dotted SSA root and extract each nested use independently.
 define internal i32 @token.sum(%Token %input.token) {

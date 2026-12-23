@@ -9,7 +9,7 @@
 &include "typedef.xlls"
 
 ; Entries correspond to the callee's binders. Actual types belong to the caller.
-%Substitution = &type { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1, preview: i1, defaults: i1 }
+%Substitution = &struct { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1, preview: i1, defaults: i1 }
 
 &const Substitution.MaxDepth = 64
 &const Substitution.MaxNodes = 65536

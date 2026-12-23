@@ -3,7 +3,7 @@
 
 %Combine = &alias ptr(i32 (i32, i32))
 %Update = &alias ptr(void (&ref i32))
-%Counter = &type { n: i32 }
+%Counter = &struct { n: i32 }
 
 ; The first target encodes argument order in the result.
 define internal i32 @combine(i32 %a, i32 %b) {

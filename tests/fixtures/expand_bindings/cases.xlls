@@ -2,19 +2,19 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; template
-%Pair = &type { left: i32, right: ptr(i8) }
+%Pair = &struct { left: i32, right: ptr(i8) }
 define void @bad() {
   ; body
 ret void
 }
 ; case module duplicate-param
-%Pair = &type { left: i32, right: ptr(i8) }
+%Pair = &struct { left: i32, right: ptr(i8) }
 define void @bad(i32 ~x, &ref i32 ~x) {
 
 ret void
 }
 ; case module scalar-field
-%Pair = &type { left: i32, right: ptr(i8) }
+%Pair = &struct { left: i32, right: ptr(i8) }
 define void @bad(i32 %p) {
 %x = %p/left
 ret void

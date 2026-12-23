@@ -11,7 +11,7 @@ define internal i32 @integer(&const i32 ~a, &const i32 ~b) {
 }
 
 ; The payload and padding require the full record stride.
-%Entry = &type { key: i32, payload: i64 }
+%Entry = &struct { key: i32, payload: i64 }
 
 ; Only keys participate in the ordering, including for a search needle.
 define internal i32 @entry(&const %Entry ~a, &const %Entry ~b) {

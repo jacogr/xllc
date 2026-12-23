@@ -3,4 +3,4 @@
 
 ; Borrow len elements. Copying this header neither owns nor extends their storage.
 &generic T
-%Slice = &type { data: ptr(T), len: i64 }
+%Slice = &struct { data: ptr(T), len: i64 }

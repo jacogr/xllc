@@ -32,7 +32,7 @@ define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 
 ; A backing pointer inside a borrowed descriptor selects external elements.
 &generic T
-%Slots = &type { data: ptr(T) }
+%Slots = &struct { data: ptr(T) }
 
 ; Provisional acceptance is irreversible only after installing the value.
 &generic T: %Destroy

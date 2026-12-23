@@ -66,8 +66,8 @@ define private i1 @builtin.valid(&ref %Function ~fn, %Str %name) {
 
 ; Registration compares two independent sets of variables. Lookup binds only
 ; the registered pattern and treats the caller's own variables as fixed types.
-%RoleBinding = &type { variable: ptr(%Generic), value: ptr(%Type) }
-%RoleMatch = &type { data: ptr(%RoleBinding), len: i64, overlap: i1 }
+%RoleBinding = &struct { variable: ptr(%Generic), value: ptr(%Type) }
+%RoleMatch = &struct { data: ptr(%RoleBinding), len: i64, overlap: i1 }
 
 ; A saved subtree may be the very same node inside a recursive generic call.
 define private ptr(%Type) @builtin.lookup(&ref %RoleMatch ~match, ptr(%Generic) %variable) {

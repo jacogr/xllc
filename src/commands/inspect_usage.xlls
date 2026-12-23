@@ -187,7 +187,7 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 }
 
 ; Both projections distinguish a source spelling from its eventual LLVM owner.
-%UsageDetail = &type { name: %Str, kind: %Str, reason: %Str, target: %Span, member: i64, declaration: i64 }
+%UsageDetail = &struct { name: %Str, kind: %Str, reason: %Str, target: %Span, member: i64, declaration: i64 }
 
 ; Direct edges identify the shortest provenance without serializing closures.
 define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %Decl ~item, &ref %Str ~reason) {

@@ -3,8 +3,8 @@
 
 &const Expected = 42
 
-%Box = &type { n: i32, p: ptr(i32), text: %Text }
-%Text = &type { data: ptr(&const i8), len: i64 }
+%Box = &struct { n: i32, p: ptr(i32), text: %Text }
+%Text = &struct { data: ptr(&const i8), len: i64 }
 
 ; Infer T from a writable or protected pointer without changing the caller.
 &generic T

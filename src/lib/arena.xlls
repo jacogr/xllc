@@ -5,8 +5,8 @@
 &import <stdlib.h> { @realloc, @free }
 
 ; The header and every payload occupy multiples of eight bytes.
-%Arena.Block = &type { previous: ptr(%Arena.Block), used: i64, size: i64 }
-%Arena = &type { head: ptr(%Arena.Block) }
+%Arena.Block = &struct { previous: ptr(%Arena.Block), used: i64, size: i64 }
+%Arena = &struct { head: ptr(%Arena.Block) }
 
 ; Prepend one block, leaving all earlier addresses stable until destruction.
 define private i1 @arena.grow(&ref %Arena ~arena, i64 %bytes) {

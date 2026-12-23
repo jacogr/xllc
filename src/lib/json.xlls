@@ -6,7 +6,7 @@
 
 ; The caller pairs containers and discards the writer after any failure.
 ; Input slices must not alias the growable output allocation.
-%Json = &type { buffer: %Buffer, pending: i1 }
+%Json = &struct { buffer: %Buffer, pending: i1 }
 
 ; Only a preceding complete value needs a separator. Keys and opening
 ; delimiters leave their first child ready to begin without a comma.

@@ -13,14 +13,14 @@ Start with allocator and collection routines. Keep the LLVM type and calling con
 
 ```llvm
 &generic T
-%Array = &type {
+%Array = &struct {
 	data: ptr(T),
 	len: i64,
 	cap: i64
 }
 
 &generic K, V
-%Map = &type {
+%Map = &struct {
 	keys: ptr(K),
 	values: ptr(V),
 	hashes: ptr(i64),

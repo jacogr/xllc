@@ -90,7 +90,7 @@ define internal void @receive(i1 %ok) {
 }
 
 ; A receiver combines an entry transfer with a success-only transfer.
-%Queue = &type { calls: i32 }
+%Queue = &struct { calls: i32 }
 
 ; Count actual invocations separately from preparation attempts.
 define internal !void @queue.push(&ref %Queue ~q, &own %Resource ~a, &take %Resource ~b, i32 %value, i1 %ok) {

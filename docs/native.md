@@ -25,7 +25,7 @@ Keep the ordered declaration collection, stable arena payloads and shared module
 Keep inline roots and arena-backed children. The proposed records use the following field order.
 
 ```llvm
-%Type = &type {
+%Type = &struct {
     kind: i32, has_variables: i1, scalable: i1, readonly: i1,
     span: %Span, llvm: %Str,
     identity: ptr(%TypeDef), variable: ptr(%Generic),
@@ -33,7 +33,7 @@ Keep inline roots and arena-backed children. The proposed records use the follow
     children: ptr(%Type), len: i64,
     sequence: ptr(%TypeSequence)
 }
-%TypeSequence = &type { count: %Span, extent: %Str }
+%TypeSequence = &struct { count: %Span, extent: %Str }
 ```
 
 Add Variable. Named applications reuse Named with ordered children. Opaque pointers have zero children, annotated pointers, views and fixed arrays have one. Keep packed wrappers distinguishable from ordinary one-member aggregates, for example with a distinct wrapper kind. Only counted sequences need the extra record. Preserve the source base-name span when parsing applications before lookup. Compare extents by normalized resolved value. On arm64 Darwin, LLVM 22.1.8 measured the inline root at 128 bytes before L0 and 80 bytes after L0 using `&sizeof(%Type)`. Counted sequences use a separate 40-byte record. The proposed root above includes future fields and measured 96 bytes. These measurements describe compiler records on this host. LLVM determines target layout.

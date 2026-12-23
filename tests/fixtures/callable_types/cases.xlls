@@ -6,7 +6,7 @@
   ; body
 
 ; case statement stored
-%Bad = &type { stored: %Fn }
+%Bad = &struct { stored: %Fn }
 
 ; case statement parameter
 declare void @bad(%Fn)

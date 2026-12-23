@@ -19,7 +19,7 @@ define internal i1 @alias.prepare(&ref %Type.Parser ~parser, &ref %Module ~modul
 	&if icmp eq i32 ~def/state, &Alias::Resolved { &ret true }
 	; Re-entering a target through a pointer is still a definition cycle.
 	&if icmp eq i32 ~def/state, &Alias::Resolving {
-		&ret @resolve.conflict(~parser/diagnostics[], %site, ~module/data[~def/decl]/name_span, &s"alias_cycle", &s"cyclic type alias", &s"break the alias chain with a named &type and use a pointer for recursive fields")
+		&ret @resolve.conflict(~parser/diagnostics[], %site, ~module/data[~def/decl]/name_span, &s"alias_cycle", &s"cyclic type alias", &s"break the alias chain with a named &struct and use a pointer for recursive fields")
 	}
 	; Bound the live expansion stack even for a long acyclic forward chain.
 	&if icmp uge i64 ~parser/alias_depth, &Substitution.MaxDepth {

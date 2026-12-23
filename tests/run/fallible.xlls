@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Token = &type { value: i32, eof: i1 }
+%Token = &struct { value: i32, eof: i1 }
 
 ; A physical success status must not replace the false payload.
 define internal !i1 @flag() {

@@ -7,17 +7,17 @@
 &import <stdlib.h> { @free }
 
 ; An empty site denotes an unmarked physical source.
-%BindingIdentity = &type { ecosystem: %Str, key: %Str, site: %Span }
+%BindingIdentity = &struct { ecosystem: %Str, key: %Str, site: %Span }
 ; Borrow stable input views and own only line starts. The site records the
 ; first source inclusion, which can differ from the first input request.
-%Source = &type { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, pending: i1, binding: %BindingIdentity }
+%Source = &struct { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, pending: i1, binding: %BindingIdentity }
 ; Each active directive owns a half-open site. Its file is the source ID.
 ; Binding edges record marked includes without granting ordinary visibility.
 &enum SourceEdge { Include, Import, Binding }
-%SourceEdge = &type { site: %Span, target: i32, kind: i32 }
-%SourceEdges = &type { data: ptr(%SourceEdge), len: i64, cap: i64 }
+%SourceEdge = &struct { site: %Span, target: i32, kind: i32 }
+%SourceEdges = &struct { data: ptr(%SourceEdge), len: i64, cap: i64 }
 ; File IDs are zero-based unsigned i32 indices independent of input order.
-%Sources = &type { data: ptr(%Source), len: i64, cap: i64, edges: %SourceEdges }
+%Sources = &struct { data: ptr(%Source), len: i64, cap: i64, edges: %SourceEdges }
 
 ; Append in discovery order, independently of first inclusion and target visits.
 define internal i1 @sources.edge(&ref %Sources ~files, %Span %site, i32 %target, i32 %kind) {

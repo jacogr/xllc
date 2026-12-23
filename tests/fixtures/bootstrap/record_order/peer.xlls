@@ -3,7 +3,7 @@
 
 &include "root.xlls"
 
-%Peer = &type { node: ptr(%Node) }
+%Peer = &struct { node: ptr(%Node) }
 
 ; Selecting a field needs the concrete record even through an opaque pointer.
 define internal i32 @read(&ref %Node ~node) {

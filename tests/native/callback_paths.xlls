@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Handler = &alias ptr(i32 (i32))
-%Event = &type { handle: %Handler }
-%Table = &type { initial: %Event, events: [2 x %Event] }
+%Event = &struct { handle: %Handler }
+%Table = &struct { initial: %Event, events: [2 x %Event] }
 @order = internal global i32 0
 
 ; Dots in the index expression belong to its own call.

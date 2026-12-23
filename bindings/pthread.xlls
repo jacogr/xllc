@@ -32,12 +32,12 @@ declare %Pthread @pthread_self()
 
 ; Initialize once at a stable address. Never copy or inspect the storage.
 &cfg(os = "darwin") {
-	%PthreadRwlock = &type { storage: [25 x i64] }
-	%PthreadRwlockAttr = &type { storage: [3 x i64] }
+	%PthreadRwlock = &struct { storage: [25 x i64] }
+	%PthreadRwlockAttr = &struct { storage: [3 x i64] }
 }
 &cfg(os = "linux") {
-	%PthreadRwlock = &type { storage: [7 x i64] }
-	%PthreadRwlockAttr = &type { storage: i64 }
+	%PthreadRwlock = &struct { storage: [7 x i64] }
+	%PthreadRwlockAttr = &struct { storage: i64 }
 }
 
 ; Initialize a private attribute object before supplying it to a lock.

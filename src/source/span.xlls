@@ -4,7 +4,7 @@
 &include "source.xlls"
 &include "../lib/str.xlls"
 
-%Location = &type { line: i64, column: i64 }
+%Location = &struct { line: i64, column: i64 }
 
 ; Borrow bytes until sources are destroyed, independently of descriptor growth.
 define internal %Str @span.bytes(&ref %Sources ~files, %Span %span) {

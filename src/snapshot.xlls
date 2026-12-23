@@ -5,24 +5,24 @@
 &include "module/module.xlls"
 
 ; Only reports retain committed function data and assembler metadata.
-%FunctionStats = &type {
+%FunctionStats = &struct {
 	name: %Str, site: %Span, output_start: i64, header: i64, allocations: i64, prologue: i64,
 	body: i64, literal_bytes: i64, temporaries: i64, labels: i64
 }
 ; Only canonical path strings are owned here. Clang reads the object and archive contents.
-%LinkFiles = &type { data: ptr(%Str), len: i64, paths: %Index }
+%LinkFiles = &struct { data: ptr(%Str), len: i64, paths: %Index }
 ; Build planning is separate from the record of actual tool invocations.
-%BuildPlan = &type { emit: %Str, optimization: %Str, level: ptr(i8), clang: %Buffer, selection: %Str, sdk: %Str,
+%BuildPlan = &struct { emit: %Str, optimization: %Str, level: ptr(i8), clang: %Buffer, selection: %Str, sdk: %Str,
 	verbose: i1, flags: ptr(ptr), flagCount: i64, links: ptr(ptr(i8)), linkCount: i64, files: %LinkFiles }
 ; Only owned paths may be removed. The complete name may still be prospective.
-%Artifact = &type { owned: ptr(i8), complete: ptr(i8) }
-%Workspace = &type { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, assembled: %Artifact, compiled: %Artifact, linked: %Artifact, product: %Str, published: i1 }
+%Artifact = &struct { owned: ptr(i8), complete: ptr(i8) }
+%Workspace = &struct { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, assembled: %Artifact, compiled: %Artifact, linked: %Artifact, product: %Str, published: i1 }
 ; Arguments borrow invocation-lifetime strings. Count excludes the null terminator.
-%Invocation = &type {
+%Invocation = &struct {
 	stage: %Str, input: %Str, output: %Str, stderrPath: ptr(i8), local: [12 x ptr], argv: ptr(ptr), count: i64,
 	kind: i32, code: i32, operation: i32
 }
-%RunReport = &type {
+%RunReport = &struct {
 	workspace: %Workspace,
 	plan: %BuildPlan,
 	enabled: i1, path: ptr(i8), command: ptr(i8), source: ptr(i8), output: ptr(i8),
@@ -31,14 +31,14 @@
 }
 
 ; Aggregate fields are owned numbers. No source or worker pointers survive cleanup.
-%ArenaStats = &type { blocks: i64, used: i64, reserved: i64, slack: i64, largest: i64 }
-%EmissionStats = &type {
+%ArenaStats = &struct { blocks: i64, used: i64, reserved: i64, slack: i64, largest: i64 }
+%EmissionStats = &struct {
 	details: ptr(%RunReport), present: i1, output: i64, capacity: i64, mappings: i64, literals: i64, literal_bytes: i64,
 	functions: i64, header: i64, allocations: i64, prologue: i64, body: i64,
 	function_literals: i64, temporaries: i64, labels: i64, largest: i64,
 	peak_used: i64, peak_reserved: i64, peak_scratch: i64
 }
-%Snapshot = &type {
+%Snapshot = &struct {
 	files: i64, bytes: i64, lines: i64, fragments: i64, diagnostics: i64,
 	declarations: i64, kinds: [&Decl::Count x i64], definitions: i64, parameters: i64, symbols: i64,
 	entries: i64, slots: i64, permanent: %ArenaStats, messages: %ArenaStats, emission: %EmissionStats

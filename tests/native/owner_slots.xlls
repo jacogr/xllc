@@ -77,7 +77,7 @@ define internal void @finish(ptr(%Resource) %base) {
 	&ret
 }
 
-%Pointers = &type { local: ptr(%Resource), external: ptr(%Resource) }
+%Pointers = &struct { local: ptr(%Resource), external: ptr(%Resource) }
 
 ; The borrowed field must not contaminate an independent backing pointer.
 define internal void @aliases(ptr(%Resource) %base) {

@@ -89,7 +89,7 @@ define internal i1 @is_pointer(i32 %kind) {
 
 ### Logical statements
 
-A physical newline ends an extended statement except inside balanced expression delimiters `()`, `[]`, `<>` or aggregate `{}`, or after a significant `,` or `=`. Ignore intervening comments and blank lines. Indentation has no meaning. The structural `{` of a function or control header ends the header and opens a scope. Keep it on the final line of the logical header. Read a complete `&type` body as a field list.
+A physical newline ends an extended statement except inside balanced expression delimiters `()`, `[]`, `<>` or aggregate `{}`, or after a significant `,` or `=`. Ignore intervening comments and blank lines. Indentation has no meaning. The structural `{` of a function or control header ends the header and opens a scope. Keep it on the final line of the logical header. Read a complete `&struct` body as a field list.
 
 Allow multiline definitions, declarations, argument lists, calls, conditions, assignments, nested instructions and aggregate constants under these rules. Permit a single trailing comma in an XLLC-managed parameter list, shorthand call or named field list. Reject missing elements between commas. Native LLVM lists retain their own grammar. Do not join lines solely because an opcode looks incomplete. Extended strings stay on one physical line.
 
@@ -123,7 +123,7 @@ member      = upperName [ "=" decimal ]
 symbol      = upperName { "." upperName }
 constantUse = "&" (symbol | upperName "::" upperName)
 qualified   = name "::" global
-typeDef     = namedType "=" "&type" "{" fields "}"
+typeDef     = namedType "=" "&struct" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
@@ -207,21 +207,21 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 ## Types, fields and indexing
 
 ```llvm
-%Str = &type {
+%Str = &struct {
 	data: ptr(i8),
 	len: i64
 }
 
-%Buffer = &type {
+%Buffer = &struct {
 	data: ptr(i8),
 	len: i64,
 	cap: i64
 }
 ```
 
-An `&type` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
+A `&struct` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
 
-Declare a fixed generic header with `&generic T` before a named `&type`. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
+Declare a fixed generic header with `&generic T` before a named `&struct`. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
 
 A module-level `%Word = &alias i32` gives a type another spelling. Place `&generic` before an alias to declare a template. Supply all template arguments, even when the target is a header that supports bare use.
 
@@ -229,7 +229,7 @@ A module-level `%Word = &alias i32` gives a type another spelling. Place `&gener
 %Links = &alias %Array(%Link(%Node))
 &generic T
 %Link = &alias ptr(T)
-%Node = &type { next: %Link(%Node), value: i32 }
+%Node = &struct { next: %Link(%Node), value: i32 }
 ```
 
 Module aliases may refer to later declarations. They introduce no LLVM layout or symbol. Type checking, field access and layout queries use the resolved target. A recursive field can point to its named struct as above. An alias chain that returns to itself, even through a pointer, is invalid.
@@ -255,7 +255,7 @@ Field selections substitute arguments in declaration order. On a bare receiver, 
 | `ptr(i32 (ptr, ptr))` | `ptr` | Function pointer with no element stride |
 | `ptr(T)` | `ptr` | Use the pointer value as the base, advancing by elements of lowered `T` |
 | `[N x T]` | `[N x lowered(T)]` | GEP through the array object with leading zero and element index |
-| `%T` | `%T` | Named fields if declared with `&type` |
+| `%T` | `%T` | Named fields if declared with `&struct` |
 | `%Box(T)` | `%Box` | Select fields with the supplied argument substituted |
 
 Annotations are legal in managed type positions. Erase them recursively, including arrays containing annotated pointers. Every array requires a count, including in reference parameters. For a sequence of unknown length use `ptr(T)` and a separate length or a library slice. A pointer alone carries no bounds or lifetime guarantee.
@@ -284,7 +284,7 @@ The final object determines the operation. Read it for a value, store into it fo
 
 Pass an aggregate as `%Token %token` and select fields at the point of use. Both compilers reject the former `&unpack` parameter marker and statement. A name such as `%token.span` always denotes a single LLVM identifier.
 
-A typed aggregate SSA value supports field reads. Given `%Token = &type { span: %Span }` and `%Span = &type { file: i32, start: i32 }`, the definition `%n = %token/span/start` emits `%n = extractvalue %Token %token, 0, 1`. Each use extracts its own value. Bind the result on its incoming path before using it in a phi node. A native instruction with an unknown result type needs an annotation on the definition.
+A typed aggregate SSA value supports field reads. Given `%Token = &struct { span: %Span }` and `%Span = &struct { file: i32, start: i32 }`, the definition `%n = %token/span/start` emits `%n = extractvalue %Token %token, 0, 1`. Each use extracts its own value. Bind the result on its incoming path before using it in a phi node. A native instruction with an unknown result type needs an annotation on the definition.
 
 At a managed operand boundary a parenthesized type and name or path can take a field or index suffix. For example, `(%Cell %opaque[~i])/n` selects the field in storage without loading a complete record. Write through it with `(ptr(%Cell) %opaque)[~i]/n = 42`. A pointer slot supplies its value once before the next index runs. A grouped SSA aggregate such as `(%Cell %result)/n` still uses extraction. The group requires an explicit type and a suffix. Calls and instructions cannot serve as grouped roots.
 
@@ -297,7 +297,7 @@ A function type consists of a result followed by a parenthesized list of unnamed
 ```llvm
 %Compare = &alias i32 (ptr, ptr)
 %Comparator = &alias ptr(%Compare)
-%Hooks = &type { compare: %Comparator, flush: ptr(void ()) }
+%Hooks = &struct { compare: %Comparator, flush: ptr(void ()) }
 ```
 
 Repeated declarations compare the result, the ordered parameter types and passing modes, and the variadic tail. For instance `ptr(i32(ptr,ptr))` agrees with `%Comparator`. Preserve `&const` and `&ref` on unnamed parameters, including nested annotations. A final `...` denotes a variadic tail. Use `()` for zero arguments.
@@ -525,7 +525,7 @@ The native compiler accepts `&builtin destroy` immediately before a function dec
 
 ```llvm
 &generic T
-%Box = &type { data: ptr(T) }
+%Box = &struct { data: ptr(T) }
 
 &builtin destroy
 &generic T

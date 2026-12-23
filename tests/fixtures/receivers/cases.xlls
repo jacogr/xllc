@@ -3,8 +3,8 @@
 
 ; template
 
-%Cell = &type { value: i32 }
-%Other = &type { value: i32 }
+%Cell = &struct { value: i32 }
+%Other = &struct { value: i32 }
 declare void @cell.write(&ref %Cell)
 declare void @cell.consume(%Cell)
 declare void @cell.pointer(ptr(%Cell))

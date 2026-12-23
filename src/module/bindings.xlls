@@ -12,20 +12,20 @@
 
 ; A pointer value and its pointee are distinct cells. A field projection
 ; stays stable across separate address calculations and binding growth.
-%Origin = &type { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1 }
-%RawOrigin = &type { key: %Str, cell: %Origin, next: ptr(%RawOrigin) }
-%Projection = &type { key: i64, child: ptr(%Origin), other: ptr(%Origin), next: ptr(%Projection) }
-%LifetimeUse = &type { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
+%Origin = &struct { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1 }
+%RawOrigin = &struct { key: %Str, cell: %Origin, next: ptr(%RawOrigin) }
+%Projection = &struct { key: i64, child: ptr(%Origin), other: ptr(%Origin), next: ptr(%Projection) }
+%LifetimeUse = &struct { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
 
 ; A slot and a borrowed address have the same object-level interface.
-%Storage = &type { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, base: ptr(%Origin), origin: ptr(%Origin) }
-%Binding = &type { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, origin: ptr(%Origin) }
-%Bindings = &type { data: ptr(%Binding), len: i64, cap: i64 }
+%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, base: ptr(%Origin), origin: ptr(%Origin) }
+%Binding = &struct { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, origin: ptr(%Origin) }
+%Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }
 
 ; Condition SSA names remain reserved after their successful body ends.
 &enum Definition { Typed, Outcome }
-%Definition = &type { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, scope: %Span, origin: ptr(%Origin) }
-%Definitions = &type { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
+%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, scope: %Span, origin: ptr(%Origin) }
+%Definitions = &struct { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
 ; Borrow a descriptor only until the next binding mutation.
 define internal ptr(%Binding) @bindings.find(&ref %Bindings ~bindings, %Str %name) {

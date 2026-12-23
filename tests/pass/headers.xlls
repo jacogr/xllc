@@ -7,7 +7,7 @@ define ptr(%Node) @first(ptr(ptr(%Node)) %links) {
 	ret ptr %node
 }
 
-%Node = &type {
+%Node = &struct {
 	next: ptr(%Node),
 	links: [2 x ptr(ptr(%Node))],
 	tag: i8,

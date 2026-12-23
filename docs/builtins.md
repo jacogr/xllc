@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **37 named operations**. The first column lists each spelling once. The native compiler recognizes all of them. The [Python bootstrap](bootstrap.md) recognizes 25 in a smaller set of contexts. **Both** identifies a shared spelling. Python may support only some of the examples. **Native** means Stage 2 only.
+XLLC has **38 named operations**. The first column lists each spelling once. The native compiler recognizes all of them. The [Python bootstrap](bootstrap.md) recognizes 26 in a smaller set of contexts. **Both** identifies a shared spelling. Python may support only some of the examples. **Native** means Stage 2 only.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -28,7 +28,8 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 |---|---|---|
 | `&const` | Both | `&const Limit = 64` defines a literal. Native code also uses `&const T ~x` for a read-only borrow and `ptr(&const T)` for a protected pointee. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. |
-| `&type` | Both | `%Pair = &type { left: i32, right: i32 }` declares fields. `&type(%Pair)` inserts an LLVM type spelling. |
+| `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
+| `&type` | Both | `&type(%Pair)` inserts an LLVM type spelling. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. |
 | `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. |

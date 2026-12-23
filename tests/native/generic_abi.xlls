@@ -3,7 +3,7 @@
 
 ; One fixed representation suffices even with a dependent annotation.
 &generic T
-%Header = &type { data: ptr(T), count: i64 }
+%Header = &struct { data: ptr(T), count: i64 }
 
 ; The output address precedes ordinary inputs, including a direct integer.
 &generic T, Spare

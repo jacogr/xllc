@@ -39,6 +39,8 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 ## Language changes
 
+Declare managed records with `%Name = &struct { field: Type }`. Keep `&type(T)` for type substitution. Run `make test TEST=native_types` for layouts and `make test TEST=native_expand_fields` for field access.
+
 Write `%Name = &alias Type` at module and function scope. Run `make test TEST=native_local_aliases` for lexical scope, shadowing and SSA name reuse.
 
 Check the [built-in identifier index](docs/builtins.md) before introducing an `&` spelling. When a form changes, update the index, its stage coverage and the matching language reference in the same PR.

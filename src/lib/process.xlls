@@ -12,10 +12,10 @@
 ; The caller zero-initializes the result and owns stderr across repeated runs.
 &enum Process { Exited, Signaled, Failed }
 &enum ProcessOp { None, Temporary, Descriptor, Duplicate, Flags, Fork, Wait, Seek, Read, Close, Input, Output, Error, Release, Exec, Resolve, Write, Flush }
-%Process.Result = &type { kind: i32, code: i32, operation: i32, stderr: %Buffer }
+%Process.Result = &struct { kind: i32, code: i32, operation: i32, stderr: %Buffer }
 
 ; The private launch record uses three native i32 words without padding.
-%Process.Launch = &type { magic: i32, operation: i32, error: i32 }
+%Process.Launch = &struct { magic: i32, operation: i32, error: i32 }
 &const Process.Magic = 1481395267
 
 ; Preserve the first failure if subsequent cleanup also fails.

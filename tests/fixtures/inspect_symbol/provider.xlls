@@ -1,11 +1,11 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Node = &type { n: i32 }
+%Node = &struct { n: i32 }
 %Alias = &alias %Node
 %Native = type opaque
 &generic T
-%Box = &type { item: ptr(T) }
+%Box = &struct { item: ptr(T) }
 &generic T
 %Wrap = &alias ptr(%Box(T))
 %Outer = &alias %Wrap(%Alias)

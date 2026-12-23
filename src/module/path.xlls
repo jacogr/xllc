@@ -25,7 +25,7 @@
 
 ; Only the last selection may use an independent element type. A write
 ; carries its unevaluated RHS so known paths keep ordinary assignment rules.
-%Path.Context = &type { element: ptr(%Type), write: ptr(%Span), discover: i1 }
+%Path.Context = &struct { element: ptr(%Type), write: ptr(%Span), discover: i1 }
 
 ; Inspect the next byte without consuming the surrounding instruction.
 define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
@@ -402,7 +402,7 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	}
 	; Scalar and anonymous types have no managed field table.
 	&if icmp eq ptr ~typ/identity, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_base", &s"expected named struct storage", &s"select a field on an &type object")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_base", &s"expected named struct storage", &s"select a field on a &struct object")
 	}
 	; A native type has an identity but no source field names.
 	&if ~typ/identity[]/native {

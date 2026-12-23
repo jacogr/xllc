@@ -11,12 +11,12 @@
 
 ; A live file ID and zero-based half-open byte range [start, end).
 ; Callers provide 0 <= start <= end <= file length, including empty EOF spans.
-%Span = &type { file: i32, start: i64, end: i64 }
+%Span = &struct { file: i32, start: i64, end: i64 }
 
 ; Retain only symlink spellings, in encounter order alongside the input IDs.
-%RequestedPath = &type { path: %Str, after: i64 }
+%RequestedPath = &struct { path: %Str, after: i64 }
 ; Borrow both argv strings. Only depfile names a publication destination.
-%Requests = &type { depfile: ptr(i8), dep_target: ptr(i8), data: ptr(%RequestedPath), len: i64, cap: i64, paths: %Index }
+%Requests = &struct { depfile: ptr(i8), dep_target: ptr(i8), data: ptr(%RequestedPath), len: i64, cap: i64, paths: %Index }
 
 ; Examine each prefix before any lexical simplification. In particular a
 ; directory link followed by .. can leave the requesting directory.
@@ -75,12 +75,12 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 }
 
 ; Own immutable allocations independently of the movable descriptor array.
-%Input = &type { path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1, builtin: i1 }
+%Input = &struct { path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1, builtin: i1 }
 ; Uses survive descriptor growth and preserve the original expression for pass 2.
-%EmbedUse = &type { site: %Span, input: i64, terminated: i1 }
-%Embeds = &type { data: ptr(%EmbedUse), len: i64, cap: i64 }
+%EmbedUse = &struct { site: %Span, input: i64, terminated: i1 }
+%Embeds = &struct { data: ptr(%EmbedUse), len: i64, cap: i64 }
 ; The path index borrows owned keys and records first-request order.
-%Inputs = &type { requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index }
+%Inputs = &struct { requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index }
 
 ; Record every use independently of the first request and first inclusion.
 define internal i1 @inputs.embed(&ref %Inputs ~inputs, i64 %input, %Span %site, i1 %terminated) {

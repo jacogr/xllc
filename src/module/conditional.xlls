@@ -21,7 +21,7 @@
 &const Control.MaxDepth = 64
 
 ; Recursive statement walks borrow the innermost active loop or null.
-%Loop = &type { continued: %Span, join: ptr(%OwnerJoin), cleanup: ptr(%Cleanup), header: %Str, exit: %Str }
+%Loop = &struct { continued: %Span, join: ptr(%OwnerJoin), cleanup: ptr(%Cleanup), header: %Str, exit: %Str }
 
 ; Generated labels reopen a block without participating in native region checks.
 define internal i1 @block.label(&ref %FunctionEmitter ~work, %Str %name, %Span %site) {

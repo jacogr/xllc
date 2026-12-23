@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Node = &type { n: i32 }
+%Node = &struct { n: i32 }
 %Alias = &alias %Node
 define i32 @read(i32 %arg) { &ret %arg }
 define i32 @sample(&ref i32 ~arg, i1 %flag) {

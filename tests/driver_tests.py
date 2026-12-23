@@ -45,7 +45,7 @@ def native_optimized():
 	with tempfile.TemporaryDirectory(dir=build, prefix="optimized ") as folder:
 		base = Path(folder).resolve()
 		src = base / "layout.xlls"
-		src.write_text("""%Padded = &type { small: i8, big: i64 }
+		src.write_text("""%Padded = &struct { small: i8, big: i64 }
 define i64 @size() {
 	&ret &sizeof(%Padded)
 }
@@ -174,7 +174,7 @@ def native_codegen():
 		src = base / "layout.xlls"
 		src.write_text("""; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
-%Padded = &type { small: i8, big: i64 }
+%Padded = &struct { small: i8, big: i64 }
 ; An internal helper should disappear when optimization folds the padded size.
 define internal i64 @padded_size() {
 	&ret &sizeof(%Padded)

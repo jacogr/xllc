@@ -6,13 +6,13 @@
 ; libc owns the contents. Initialize in place and destroy once without copying.
 &cfg(os = "darwin") {
 	; Both Darwin typedefs hold a single opaque pointer.
-	%SpawnAttr = &type { storage: ptr }
-	%SpawnFileActions = &type { storage: ptr }
+	%SpawnAttr = &struct { storage: ptr }
+	%SpawnFileActions = &struct { storage: ptr }
 }
 &cfg(os = "linux") {
 	; Reserve aligned storage for the two glibc records on arm64 and x86-64.
-	%SpawnAttr = &type { storage: [42 x i64] }
-	%SpawnFileActions = &type { storage: [10 x i64] }
+	%SpawnAttr = &struct { storage: [42 x i64] }
+	%SpawnFileActions = &struct { storage: [10 x i64] }
 }
 
 ; Launch a path with optional actions and attributes and two null-terminated vectors.

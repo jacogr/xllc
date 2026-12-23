@@ -3,8 +3,8 @@
 
 ; Resolve the dotted owner through an unrelated alias.
 %Cell = &alias %Data.Cell
-%Data.Cell = &type { value: i32 }
-%Group = &type { current: %Cell, cells: [2 x %Cell] }
+%Data.Cell = &struct { value: i32 }
+%Group = &struct { current: %Cell, cells: [2 x %Cell] }
 
 ; Update the caller's object through a direct reference.
 define void @data.cell.set(&ref %Data.Cell ~cell, i32 %value) {

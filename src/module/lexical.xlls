@@ -6,7 +6,7 @@
 
 ; Transient facts for one statement. The preceding spelling is enough to
 ; recognize a label or potential SSA annotation when its colon arrives.
-%Lexical = &type { local_depth: i64, candidate: i1, previous: %Str }
+%Lexical = &struct { local_depth: i64, candidate: i1, previous: %Str }
 
 ; Only linkage keywords can override implicit external linkage.
 define internal i1 @lexical.linkage(%Str %word) {
