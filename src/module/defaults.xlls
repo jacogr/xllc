@@ -33,7 +33,7 @@ define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %
 		}
 		; The scanner has already bounded the complete quoted token.
 		&if icmp eq i8 %word/data[&(sub i64 %word/len, 1)], '"' {
-			&ret select i1 &(icmp eq i8 %word/data[1], 's'), i32 &Default::Slice, i32 &Default::String
+			&ret select i1 &(@literal.terminated(%word)), i32 &Default::String, i32 &Default::Slice
 		}
 		%key = @str.slice(%word, 1, %word/len)
 		%id = @module.find_literal(~module, %key)

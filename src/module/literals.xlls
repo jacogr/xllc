@@ -41,10 +41,15 @@ define internal i64 @literal.request(&ref %Module ~module, %Span %site) {
 	&ret @index.find(~module/requests, @module.site_key(~key, %site))
 }
 
+; Only an explicit z selects a pointer for a scanned inline string.
+define internal i1 @literal.terminated(%Str %word) {
+	&ret icmp eq i8 %word/data[1], 'z'
+}
+
 ; Decode named inline bytes once, while retaining the authored token separately.
 define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, %Str %word) {
 	~bytes/input = -1
-	~bytes/terminated = icmp ne i8 %word/data[1], 's'
+	~bytes/terminated = @literal.terminated(%word)
 	; Keep a relative slot until discovery has loaded every imported input.
 	~bytes/slot = ~ctx/module/inline_count
 	~ctx/module/inline_count = add i64 ~ctx/module/inline_count, 1

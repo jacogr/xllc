@@ -20,7 +20,6 @@
 ; Validate the original LLVM escapes and count payload bytes before adding the
 ; terminator. The source spelling itself can then be copied without recoding.
 define private i1 @constant.string(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Str ~out) {
-	%slice = icmp eq i8 %word/data[1], 's'
 	%start = select i1 &(icmp eq i8 %word/data[1], '"'), i64 2, i64 3
 	%end = sub i64 %word/len, 1
 	~len: i64
@@ -37,7 +36,7 @@ define private i1 @constant.string(&ref %FunctionEmitter ~work, %Span %site, %St
 	&try @buffer.append(~work/scratch, &s"\5C00\22\0A")
 	; Publish backing storage only with a successful definition.
 	&try @section.generated(~work/literals, @buffer.view(~work/scratch), %site)
-	&ret @constant.operand(~work, ~name, ~len, &(xor i1 %slice, true), ~out)
+	&ret @constant.operand(~work, ~name, ~len, @literal.terminated(%word), ~out)
 }
 
 ; Leave the initializer open for validated source text or escaped binary bytes.

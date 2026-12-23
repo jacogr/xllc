@@ -88,7 +88,7 @@ See [owned bindings](language.md#owned-bindings), [transferring arguments](langu
 | Form | Meaning |
 |---|---|
 | `&(add i32 %x, 1)`, `&(@read())` | Materialize a nested instruction or call once. There is no keyword between the sigil and the opening parenthesis. |
-| `&"hi"`, `&z"hi"`, `&s"hi"` | Use `&z"hi"` for a terminated pointer and `&s"hi"` for a slice. Bare inline bytes still default to a pointer. File bytes default to a slice. Use `&embed z"file"` for a terminated file pointer. |
+| `&"hi"`, `&z"hi"`, `&s"hi"` | Both stages treat bare inline and file bytes as slices. The optional `s` makes this explicit. Use `&z"hi"` or `&embed z"file"` for a terminated pointer. |
 | `&Limit`, `&Buffer.InitialCapacity`, `&State::Ready` | User-defined constants and enum members start with an uppercase letter. A namespace can qualify the entire reference, as in `lexer::&Token::Identifier`. |
 
 ## Consistency checks for changes

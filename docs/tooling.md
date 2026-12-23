@@ -70,6 +70,8 @@ Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate s
 
 ## Native executables
 
+Run `make test TEST=bootstrap_embed` to compare inline and file byte forms in both stages. For a managed pointer mismatch, change the byte source to `&z"hello"` or `&embed z"file"`. A bare literal and its explicit `s` form both produce a slice.
+
 The [installed example](getting-started.md) uses `&z"hello"` for `strlen` and an explicit `z` prefix on the `printf` format. Run `make test TEST=native_installed_bindings` to check the [package consumer](../tools/verify_package.py) with an explicit application header and separately compiled object.
 
 Run `xllc build main.xlls -O2 -o main` to produce a host executable. Add objects and libraries in dependency order, for example `--link-input helper.o -Llib -lmathhelper`. The driver runs Clang separately for code generation and linking. On Darwin, export `SDKROOT="$(xcrun --show-sdk-path)"` if Clang cannot locate the system libraries. See [output and tool selection](driver.md#output-and-tool-selection) for explicit formats and link arguments.

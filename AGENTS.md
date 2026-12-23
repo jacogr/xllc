@@ -41,7 +41,7 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 ## Language changes
 
-Write `&z"hello"` for a terminated pointer and `&s"hello"` for a slice. Use `&embed z"file"` for a terminated file pointer. Check generated source and the [installed example](docs/getting-started.md) when changing byte syntax.
+Write `&"hello"` or `&s"hello"` for a slice and `&z"hello"` for a terminated pointer. A pointer destination cannot convert a slice. Use `&embed z"file"` for a terminated file pointer. Check generated source and the [installed example](docs/getting-started.md) when changing byte syntax.
 
 Use `&operand(value)` to emit a complete LLVM type and value inside a native instruction. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`. Run `make test TEST=native_materialized_operands` for placement and evaluation order.
 

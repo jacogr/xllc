@@ -46,7 +46,9 @@ define i64 @literals() {
 	%b = sub i64 &sizeof(&s"abc"), &sizeof({ ptr, i64 })
 	%c = add i64 &sizeof(&Byte), &sizeof(42)
 	%d = add i64 %a, %b
-	&ret add i64 %c, %d
+	%delta = sub i64 &sizeof(&"abc"), &sizeof(&s"abc")
+	%total = add i64 %d, %delta
+	&ret add i64 %c, %total
 }
 
 ; The explicit type argument must forward the original caller's layout.
