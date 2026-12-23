@@ -495,7 +495,7 @@ def native_inspect_symbol():
 		symbol("@store", "global", b"internal global @store")
 		symbol("%Native", "type", b"%Native = type opaque")
 		symbol('ns::%"Node"', "type", b"field n: i32")
-		alias = symbol("ns::%Outer", "alias", b"&alias %Outer = %Wrap(%Alias)\n  canonical ptr(%Box(%Node))")
+		alias = symbol("ns::%Outer", "alias", b"%Outer = &alias %Wrap(%Alias)\n  canonical ptr(%Box(%Node))")
 		if alias["canonical"] != "ptr(%Box(%Node))" or alias["target"]["arguments"][0]["name"] != "%Alias":
 			# The written argument retains its own identity alongside the expanded type.
 			sys.exit(f"wrong nested alias: {alias}")

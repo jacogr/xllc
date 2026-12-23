@@ -57,7 +57,7 @@ define void @f() {
   ~b/n = 2
 
 ; case statement alias-store
-  &alias %Input = ptr(&const i32)
+  %Input = &alias ptr(&const i32)
   ~alias: %Input = %p
   ~alias[] = 1
 

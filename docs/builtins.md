@@ -29,7 +29,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&const` | Both | `&const Limit = 64` defines a literal. Native code also uses `&const T ~x` for a read-only borrow and `ptr(&const T)` for a protected pointee. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. |
 | `&type` | Both | `%Pair = &type { left: i32, right: i32 }` declares fields. `&type(%Pair)` inserts an LLVM type spelling. |
-| `&alias` | Both | `%Word = &alias i32` names a type. The native function-local form is `&alias %Word = i32`. |
+| `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. |
 | `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. |
 | `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. |

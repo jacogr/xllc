@@ -5,7 +5,7 @@
 %Alias = &alias %Node
 define i32 @read(i32 %arg) { &ret %arg }
 define i32 @sample(&ref i32 ~arg, i1 %flag) {
- &alias %Local = i32
+ %Local = &alias i32
  ~x: %Local = 1
  ~z = @read(~x)
  ~z = 12
@@ -16,7 +16,7 @@ define i32 @sample(&ref i32 ~arg, i1 %flag) {
  &if %flag {
   ~tmp: %Local = %known
  } &else {
-  &alias %Local = ptr(%Alias)
+  %Local = &alias ptr(%Alias)
   ~tmp: %Local = null
  }
  &ret ~z

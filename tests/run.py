@@ -4736,6 +4736,7 @@ def check_type_rejection(driver, source, case, body, code, site, *, position=Non
 	if origin and not matches(error["related"]["location"], *origin):
 		# A later declaration or conflicting argument must not replace the first origin.
 		sys.exit(f"{source}: {case}: expected earlier {origin} in\n{body}got {error}")
+	return error
 
 
 def native_nested_inference():
@@ -4829,6 +4830,7 @@ def native_local_aliases():
 	path = Path("tests/native/local_aliases.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	if (b"&alias" in ir or b"%increment = add i16 %Shared, 1" not in ir or
+			b"%Element = add i32 20, 22" not in ir or
 			b"call i64 @width(i64 %xllc.size.1, i64 %xllc.align.1)" not in ir):
 		# Local types are transparent and never rename a same-spelled SSA use.
 		sys.exit("native_local_aliases: lost native spelling or binder identity")
@@ -4844,9 +4846,9 @@ def native_local_aliases():
 
 	source = build / "local-alias-cases.xlls"
 	# Force growth after capturing an outer type, then reuse the inner table slots.
-	chain = "".join(f" &alias %A{i} = %A{i - 1}\n" for i in range(1, 96))
-	source.write_text("define i64 @large() {\n &alias %A0 = i32\n &if true {\n" + chain +
-		" %saved: %A95 = add i32 1, 2\n }\n &alias %A1 = i8\n &ret &sizeof(&typeof(%saved))\n}\n")
+	chain = "".join(f" %A{i} = &alias %A{i - 1}\n" for i in range(1, 96))
+	source.write_text("define i64 @large() {\n %A0 = &alias i32\n &if true {\n" + chain +
+		" %saved: %A95 = add i32 1, 2\n }\n %A1 = &alias i8\n &ret &sizeof(&typeof(%saved))\n}\n")
 	grown = subprocess.check_output([driver, "expand", source], timeout=15)
 	if b"getelementptr (i32, ptr null, i32 1)" not in grown:
 		# The function-wide annotation outlives the arm that provided its alias.
@@ -4854,23 +4856,28 @@ def native_local_aliases():
 
 	# The inner duplicate has three earlier matching spellings, only one is its declaration.
 	positions = {
-		"inner-duplicate": (16, 9), "duplicate": (14, 8), "quoted-duplicate": (14, 8), "after-label": (16, 8),
-		"native-name": (13, 8), "alias-name": (13, 8), "generic-name": (13, 8), "generic-alias": (13, 8),
+		"old-prefix": (13, 1), "alias-only": (14, 25),
+		"inner-duplicate": (16, 2), "duplicate": (14, 1), "quoted-duplicate": (14, 1), "after-label": (16, 1),
+		"native-name": (13, 1), "alias-name": (13, 1), "generic-name": (13, 1), "generic-alias": (13, 1),
 		"self-reference": (13, 13), "forward-reference": (13, 17), "raw-query": (13, 21),
-		"local-parameter": (13, 10), "generic-binder": (13, 1), "dynamic-array": (14, 10),
+		"local-parameter": (13, 3), "generic-binder": (13, 1), "dynamic-array": (14, 10),
 		"sibling-arm": (13, 41), "loop-scope": (14, 5),
 	}
 	origins = {
-		"inner-duplicate": ("%A", (15, 9)), "duplicate": ("%A", (13, 8)),
-		"quoted-duplicate": ('%"A"', (13, 8)), "after-label": ("%A", (13, 8)),
+		"inner-duplicate": ("%A", (15, 2)), "duplicate": ("%A", (13, 1)),
+		"quoted-duplicate": ('%"A"', (13, 1)), "after-label": ("%A", (13, 1)),
 		"native-name": ("%Native", (2, 1)), "alias-name": ("%Word", (3, 1)),
 		"generic-name": ("%Box", (5, 1)), "generic-alias": ("%Link", (7, 1)),
-		"alias-arguments": ("%A", (13, 8)),
+		"alias-arguments": ("%A", (13, 1)),
 	}
 	inputs, expected = rejection_cases("native_local_aliases", Path("tests/fixtures/local_aliases"))
 	for name, body in inputs.items():
 		# Reject unresolved targets at the declaration even if nobody uses them.
-		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
+		error = check_type_rejection(driver, source, name, body, *expected[name],
+			position=positions.get(name), origin=origins.get(name))
+		if name == "old-prefix" and "%Name = &alias Type" not in error["help"]:
+			# Direct authors to the accepted form even when the target itself is valid.
+			sys.exit(f"native_local_aliases: missing prefix correction: {error}")
 
 
 def native_type_substitution():
@@ -5650,8 +5657,8 @@ def native_result_bindings():
 		(named, "&if %v = @opt() {}\n%p = call fastcc %v @val()"),
 		(named, "&if %v = @opt() {}\ncall void @sink(%v\n zeroinitializer)"),
 		(named, "&if %v = @opt() {}\n%p = alloca %v\n%x = load %v, ptr %p\ncall void @sink(%v %x)"),
-		("", "&alias %v = i32\n&if %v = @opt() {}\n~n: %v = 2"),
-		("", "&if %v = @opt() {}\n&alias %v = i32\n%p = alloca &type(%v)"),
+		("", "%v = &alias i32\n&if %v = @opt() {}\n~n: %v = 2"),
+		("", "&if %v = @opt() {}\n%v = &alias i32\n%p = alloca &type(%v)"),
 	):
 		# Type declarations and type operands must not reserve or consume a value.
 		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")
@@ -5661,7 +5668,7 @@ def native_result_bindings():
 		(named, "&if %v = @opt() {}\n%n = add i32 %v, 1"),
 		(named, "&if %v = @opt() {}\n%n = add i32 1, %v"),
 		(named, "&if %v = @opt() {} &else {\n%n = add i32 1, %v\n&ret 1\n}"),
-		("", "&alias %v = i32\n&if %v = @opt() {}\n%n = add i32 %v, 1"),
+		("", "%v = &alias i32\n&if %v = @opt() {}\n%n = add i32 %v, 1"),
 	):
 		# A like-named type never authorizes a raw use outside the success block.
 		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")
@@ -6377,7 +6384,7 @@ def native_aliases():
 	if (nodes["kind"] != "alias" or nodes["name"] != "%Nodes" or "fields" in nodes
 			or target["name"] != "%Pointers" or selected(data, target) != "%Pointers(%Record)"
 			or target["llvm"] != "%Array" or record["llvm"] != "%Node" or selected(data, record) != "%Record"
-			or b"&alias %Nodes = %Pointers(%Record)" not in subprocess.check_output([driver, "inspect", path], timeout=15)):
+			or b"%Nodes = &alias %Pointers(%Record)" not in subprocess.check_output([driver, "inspect", path], timeout=15)):
 		# Both renderers must retain written targets even after forward resolution.
 		sys.exit(f"native_aliases: lost source identity: {nodes}")
 

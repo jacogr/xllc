@@ -19,72 +19,82 @@ ret void
 }
 
 ; case statement inner-duplicate
-&alias %A = i32
+%A = &alias i32
 &if true {
- &alias %A = ptr(%A)
- &alias %A = i8
+ %A = &alias ptr(%A)
+ %A = &alias i8
 }
 
 ; case statement duplicate
-&alias %A = i32
-&alias %A = i8
+%A = &alias i32
+%A = &alias i8
 
 ; case statement quoted-duplicate
-&alias %"A" = i32
-&alias %A = i8
+%"A" = &alias i32
+%A = &alias i8
 
 ; case statement after-label
-&alias %A = i32
+%A = &alias i32
 br label %next
 next:
-&alias %A = i8
+%A = &alias i8
 
 ; case statement native-name
-&alias %Native = i32
+%Native = &alias i32
 
 ; case statement alias-name
-&alias %Word = i32
+%Word = &alias i32
 
 ; case statement generic-name
-&alias %Box = i32
+%Box = &alias i32
 
 ; case statement generic-alias
-&alias %Link = i32
+%Link = &alias i32
 
 ; case statement self-reference
-&alias %A = %A
+%A = &alias %A
 
 ; case statement forward-reference
-&alias %A = ptr(%B)
-&alias %B = i32
+%A = &alias ptr(%B)
+%B = &alias i32
 
 ; case statement missing-template
-&alias %A = ptr(%Missing(i32))
+%A = &alias ptr(%Missing(i32))
 
 ; case statement raw-query
-&alias %A = &typeof(%raw)
+%A = &alias &typeof(%raw)
 
 ; case statement trailing-token
-&alias %A = ptr(i32 garbage)
+%A = &alias ptr(i32 garbage)
 
 ; case statement local-parameter
-&alias %A(T) = ptr(T)
+%A(T) = &alias ptr(T)
 
 ; case statement generic-binder
 &generic U
-&alias %A = ptr(U)
+%A = &alias ptr(U)
 
 ; case statement alias-arguments
-&alias %A = i32
+%A = &alias i32
 ~x: %A(i16)
 
 ; case statement dynamic-array
-&alias %A = T
+%A = &alias T
 ~x: [2 x %A]
 
 ; case statement sibling-arm
-&if true { &alias %A = i8 } &else { ~x: %A }
+&if true { %A = &alias i8 } &else { ~x: %A }
 
 ; case statement loop-scope
-&while false { &alias %A = i8 }
+&while false { %A = &alias i8 }
 ~x: %A
+
+; case statement old-prefix
+&alias %Element = i32
+
+; case statement missing-target
+%Element = &alias
+
+; case statement alias-only
+%Element = &alias i32
+%Value = &alias &typeof(%Element)

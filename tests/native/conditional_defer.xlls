@@ -80,13 +80,13 @@ define internal !i32 @nested(i1 %ok) {
 
 ; Replaying a second selected exit must use the registration-time alias.
 define internal !void @shadow(i1 %early) {
-	&alias %Width = i16
+	%Width = &alias i16
 	&defer(success) @record(&(trunc i64 &sizeof(%Width) to i32))
 	; Consume the first saved expansion on the earlier return.
 	&if %early { &ret }
 	; The later expansion must ignore the shadowing alias.
 	&if true {
-		&alias %Width = i64
+		%Width = &alias i64
 		&ret
 	}
 	&fail

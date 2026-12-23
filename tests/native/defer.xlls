@@ -34,13 +34,13 @@ define internal void @width(&ref i64 ~out, i64 %size) {
 
 ; Exercise both the first expansion and a later replay under a different alias.
 define internal void @shadow(&ref i64 ~out, i1 %first) {
-	&alias %Width = i16
+	%Width = &alias i16
 	&defer @width(&addr(~out), &sizeof(%Width))
 	; A sibling exit must leave the outer registration active.
 	&if %first { &ret }
 	; The inner alias must never affect the pending call.
 	&if true {
-		&alias %Width = i64
+		%Width = &alias i64
 		&ret
 	}
 	&ret
