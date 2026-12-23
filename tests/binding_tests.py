@@ -644,10 +644,12 @@ def check_binding_annotations(abi, functions):
 			item = functions[name + suffix]
 			if item["return"]["spelling"] != result or [p["type"]["spelling"] for p in item["parameters"]] != inputs:
 				sys.exit(f"native_c_bindings: changed calendar storage for {name}{suffix}")
-	# Keep waitpid compatible with existing raw status slots while typing the new wait output.
-	for name, slot, spelling in (("wait", 0, "ptr(i32)"), ("waitpid", 1, "ptr")):
-		if functions[name]["parameters"][slot]["type"]["spelling"] != spelling:
-			sys.exit(f"native_c_bindings: changed child status storage for {name}")
+	# LLVM erases the difference between an ordinary pointer and a reference to a pointer.
+	for name, slot, spelling in (("wait", 0, "ptr(i32)"), ("waitpid", 1, "ptr"),
+			("execvp", 0, "ptr"), ("execvp", 1, "ptr")):
+		arg = functions[name]["parameters"][slot]
+		if arg["mode"] != "ordinary" or arg["type"]["spelling"] != spelling:
+			sys.exit(f"native_c_bindings: changed process argument for {name} slot {slot}")
 	for name, slot, spelling in (("gettimeofday", 0, "ptr(%Timeval)"), ("gettimeofday", 1, "ptr"),
 			("getitimer", 1, "ptr(%Itimerval)"), ("setitimer", 1, "ptr(&const %Itimerval)"),
 			("setitimer", 2, "ptr(%Itimerval)"), ("utimes", 0, "ptr(&const i8)"),
