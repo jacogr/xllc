@@ -83,9 +83,9 @@ Native `build` accepts one nonempty `--dep-target TARGET` with `--depfile PATH` 
 
 Keep `make verify` a bare comparison of existing stage-2 and final bitcode. Never rebuild a mismatch. CI Build runs `make STATS=1` then `make verify`. All other checks belong to CI Test.
 
-Use the three ordinary executables in `native_fixpoint`. Compare compiler text across generations within each provider, distinct provider inventories, bitcode, representative behavior, diagnostics and output preservation. Keep evidence paths distinct by generation. Benchmark the verified final binary with fingerprints and workload evidence local to each benchmark run.
+Use the three ordinary executables in `native_fixpoint`. Compare compiler text across generations using one explicit binding directory, resolved header paths and ordered sources, bitcode, representative behavior, diagnostics and output preservation. Keep evidence paths distinct by generation. Benchmark the verified final binary with fingerprints and workload evidence local to each benchmark run.
 
-In `native_reproduction`, independently assemble stage 1 expansion with external llvm-as under equivalent input naming, tool settings and disk bindings. Demonstrate equivalence before removing redundant generation links. Preserve cross-generation coverage until reviewed. Consolidate clean source-only checks into `native_development`, including no prior binary, one Python translation, all three linked versions, unchanged builds, configuration changes and failed retries. Retire the separate A/B recipe, its record consumers and `make bootstrap` together.
+In `native_reproduction`, independently assemble stage 1 expansion with external llvm-as under equivalent input naming, tool settings and explicit bindings. Demonstrate equivalence before removing redundant generation links. Preserve cross-generation coverage until reviewed. Consolidate clean source-only checks into `native_development`, including no prior binary, one Python translation, all three linked versions, unchanged builds, configuration changes and failed retries. Retire the separate A/B recipe, its record consumers and `make bootstrap` together.
 
 ## T1 · Runner contract
 

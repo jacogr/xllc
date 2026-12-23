@@ -53,12 +53,12 @@ def compare_generations(out, *, native, emit=print):
 	first, second = out / "a.ll", out / "b.ll"
 	commands = []
 
-	# Isolate both providers from any override in the calling shell.
-	embedded = os.environ.copy()
-	embedded.pop("XLLC_BINDINGS_DIR", None)
+	# Isolate explicit registrations from any override in the calling shell.
+	env = os.environ.copy()
+	env.pop("XLLC_BINDINGS_DIR", None)
 	directory = str(Path(binding_args[1]).resolve())
 
-	def run(*args, check=True, env=embedded, stdin=None):
+	def run(*args, check=True, stdin=None):
 		"""Retain the actual argument order and show tool diagnostics on failure."""
 		commands.append(list(map(str, args)))
 		result = subprocess.run(args, env=env, stdin=stdin, capture_output=True, timeout=120)
@@ -67,9 +67,9 @@ def compare_generations(out, *, native, emit=print):
 			sys.exit(f"{label}: {args} failed: {result.stderr.decode(errors='replace')}")
 		return result
 
-	def expand(driver, source, target, options=()):
+	def expand(driver, source, target):
 		"""Keep generated text on disk for byte comparison and failure diagnosis."""
-		result = run(driver, "expand", source, *options)
+		result = run(driver, "expand", source, *binding_args)
 		if result.stderr or not result.stdout:
 			# A missing module must never reuse an earlier run's successful output.
 			sys.exit(f"{label}: unexpected output from {driver}: {result.stderr!r}")
@@ -84,13 +84,36 @@ def compare_generations(out, *, native, emit=print):
 				min(len(before), len(after)))
 			sys.exit(f"{label}: {left} and {right} first differ at byte {offset}")
 
+	# Match every angle import to its explicit registration, even for renamed files.
+	def inputs(driver):
+		"""Collect actual sources and reject fallback headers before hashing inputs."""
+		inventory = json.loads(run(driver, "inspect", "--bindings", *binding_args, "--json").stdout)["bindings"]
+		registered = {row["key"]: row["origin"] for row in inventory if row["registration"] == "cli"}
+		module = json.loads(run(driver, "inspect", root, *binding_args, "--json").stdout)
+		sources = module["sources"]
+		headers = {}
+		for entry in module["imports"]:
+			# Quoted module imports have no catalogue key.
+			if "header" not in entry:
+				continue
+			key = entry["header"]
+			path = sources[entry["provider_source"]]
+			if registered.get(key) != path:
+				# Matching IR cannot prove the compiler used the requested tree.
+				sys.exit(f"{label}: {driver} used {path} for <{key}> outside explicit registrations")
+			headers[key] = path
+		if not headers:
+			# The compiler itself always needs host declarations.
+			sys.exit(f"{label}: {driver} reported no compiler headers")
+		return sources, headers
+
 	# A failed rerun must never leave a previous successful comparison on display.
 	(out / "record.json").unlink(missing_ok=True)
 	if native:
 		# Verify both translations with the configured bindings before invoking either compiler.
 		compare(b.with_suffix(".bc"), c.with_suffix(".bc"))
 		fingerprints = {name: digest(path) for name, path in generations.items()}
-	expand(a, root, first, binding_args)
+	expand(a, root, first)
 	if not native:
 		# Match the driver's unnamed input and stdout while bypassing its assembler wrapper.
 		external = out / "external.bc"
@@ -98,30 +121,20 @@ def compare_generations(out, *, native, emit=print):
 			external.write_bytes(run(assembler, "-o", "-", stdin=source).stdout)
 		# Keep both files available on failure. Never relink or replace the shipping stage.
 		compare(external, b.with_suffix(".bc"))
-	expand(b, root, second, binding_args)
+	expand(b, root, second)
 	compare(first, second)
-	# Compaction drops header comments. Compare exact IR within each provider.
-	expand(a, root, out / "a.embedded.ll")
-	expand(b, root, out / "b.embedded.ll")
-	compare(out / "a.embedded.ll", out / "b.embedded.ll")
-
-	# Match selected source identities by logical key even if a provider was renamed.
-	inventory = json.loads(run(a, "inspect", "--bindings", *binding_args, "--json").stdout)["bindings"]
-	keys = {row["origin"]: row["key"] for row in inventory if row["registration"] == "cli"}
-	sources = json.loads(run(a, "inspect", root, *binding_args, "--json").stdout)["sources"]
-	other = json.loads(run(b, "inspect", root, "--json").stdout)["sources"]
-	headers = [keys[path][:-2] + ".xlls" for path in sources if path in keys]
-	if not headers or headers != [path.removeprefix("builtin/") for path in other if path.startswith("builtin/")]:
-		# Equal output alone cannot establish that the explicit providers were selected.
-		sys.exit(f"{label}: explicit and embedded header inventories differ")
+	sources, headers = inputs(a)
+	for driver in ((b, c) if native else (b,)):
+		# Compare the full ordered source graph as well as the key-to-path mapping.
+		if inputs(driver) != (sources, headers):
+			sys.exit(f"{label}: {a} and {driver} selected different compiler inputs")
 	revision = None
 	if shutil.which("git"):
 		# Source archives can lack repository metadata even with git installed.
 		revision = run("git", "rev-parse", "HEAD", check=False).stdout.decode().strip() or None
 	record = {
 		"revision": revision, "bootstrap_sha256": digest(bootstrap),
-		"bindings": {"directory": directory, "headers": headers,
-			"embedded_sha256": digest(out / "b.embedded.ll")},
+		"bindings": {"directory": directory, "headers": headers},
 		"sources": [{"path": os.path.relpath(path), "sha256": digest(Path(path))} for path in sources],
 		"python": sys.version, "target": run(*link, "-print-target-triple").stdout.decode().strip(),
 		"tools": {}, "commands": commands, "fixtures": {},
@@ -138,10 +151,8 @@ def compare_generations(out, *, native, emit=print):
 		record["generations"] = {name: {"path": str(path), "sha256": fingerprints[name]}
 			for name, path in generations.items()}
 		third = out / "c.ll"
-		expand(c, root, third, binding_args)
+		expand(c, root, third)
 		compare(second, third)
-		expand(c, root, out / "c.embedded.ll")
-		compare(out / "b.embedded.ll", out / "c.embedded.ll")
 		record["c_sha256"] = digest(third)
 		verify_native_builds(run, out, generations, lli, record["fixtures"])
 		for name, path in generations.items():
@@ -189,7 +200,7 @@ def compare_generations(out, *, native, emit=print):
 		for generation, driver in (("stage-1", a), ("stage-2", b)):
 			# Both generations must independently produce externally valid IR.
 			text = out / f"{path.stem}.{generation}.ll"
-			expand(driver, path, text, binding_args if driver == a else ())
+			expand(driver, path, text)
 			assembled = text.with_suffix(".bc")
 			run(assembler, text, "-o", assembled)
 			if expected is None:
@@ -210,7 +221,7 @@ def compare_generations(out, *, native, emit=print):
 		' &ret @array.reserve(&addr(~data), &addr(~cap), 0, 1, 1)\n}\n')
 	for driver in (a, b):
 		# Neither generation may silently erase the nested pointee annotation.
-		result = run(driver, "expand", bad, check=False)
+		result = run(driver, "expand", bad, *binding_args, check=False)
 		if result.returncode != 1 or result.stdout or b"error[invalid_reference_argument]" not in result.stderr:
 			# Reject a missing include or an unrelated expansion failure.
 			sys.exit(f"{label}: missing slot mismatch from {driver}: {result}")
@@ -226,7 +237,7 @@ def verify_native_builds(run, out, drivers, lli, fixtures):
 			# Require fresh output even if a previous run left valid bitcode behind.
 			target = out / f"{name}.{generation}.bc"
 			target.unlink(missing_ok=True)
-			result = run(driver, "build", source, "-o", target)
+			result = run(driver, "build", source, *binding_args, "-o", target)
 			if result.stdout or result.stderr:
 				# A successful build has no diagnostic output.
 				sys.exit(f"native_fixpoint: noisy build from {driver}: {result}")
@@ -247,7 +258,7 @@ def verify_native_builds(run, out, drivers, lli, fixtures):
 			# Failure must preserve old output rather than publishing a partial module.
 			target = out / f"{code}.{generation}.bc"
 			target.write_bytes(b"previous")
-			result = run(driver, "build", source, "-o", target, check=False)
+			result = run(driver, "build", source, *binding_args, "-o", target, check=False)
 			prefix = f"{source.resolve()}:{position}: error[{code}]: ".encode()
 			if (result.returncode != 1 or result.stdout or not result.stderr.startswith(prefix)
 					or target.read_bytes() != b"previous"):
