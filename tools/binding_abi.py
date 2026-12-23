@@ -94,7 +94,8 @@ MATH_MACROS = """fpclassify isfinite isinf isnan isnormal signbit
 # Protect the shipped subset independently of the files under review. Other
 # reviewed names can be added without changing the runner or its tests.
 REQUIRED = {
-	"time.h": "clock clock_gettime clock_getres timespec_get".split(),
+	"time.h": """clock clock_gettime clock_getres timespec_get time difftime
+		gmtime localtime gmtime_r localtime_r mktime strftime""".split(),
 	"fcntl.h": ["open", "fcntl"],
 	"unistd.h": "read write dup dup2 close fsync lseek".split(),
 	"math.h": [name + suffix for name in MATH for suffix in ("", "f")],
@@ -130,6 +131,9 @@ def probe_header(header):
 	if header in ("time.h", "fcntl.h"):
 		# Keep Darwin's full SDK profile including F_GETPATH.
 		prefix = "#ifdef __linux__\n#define _POSIX_C_SOURCE 200809L\n#endif\n"
+	if header == "time.h":
+		# glibc uses public tm_gmtoff and tm_zone spellings under its default extensions.
+		prefix += "#ifdef __linux__\n#define _DEFAULT_SOURCE 1\n#endif\n"
 	return prefix + f"#include <{header}>\n"
 
 

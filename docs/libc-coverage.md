@@ -341,6 +341,21 @@ a 16-byte timespec aligned to 8 bytes with signed long fields at offsets
 The [consumer](../tests/native/c_bindings.xlls) uses a named record and checks
 a monotonic read without requiring the clock to advance.
 
+### Calendar conversions
+
+Darwin arm64 and glibc Linux arm64 and x86-64 use signed 64-bit time_t.
+All three have a 56-byte struct tm aligned to 8 bytes. The layout probe
+checks all eleven fields against the SDK, including tm_gmtoff at offset 40
+and tm_zone at 48. The glibc probe enables `_DEFAULT_SOURCE` to see these
+extension names. The binding protects the zone string on both hosts even
+though the Darwin header spells the pointer as `char *`.
+
+Darwin Clang emits explicit underscore prefixes for mktime and strftime.
+Both glibc architectures use the public names. The consumer converts zero
+epoch seconds with gmtime_r and passes the returned alias to strftime.
+The static and reentrant asctime and ctime variants are omitted in favor
+of bounded formatting.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.
