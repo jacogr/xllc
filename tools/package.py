@@ -16,7 +16,7 @@ import tempfile
 
 
 def platform_name(system, machine):
-	"""Use the native Test matrix names, including Linux's aarch64 spelling."""
+	"""Use the native Build matrix names, including Linux's aarch64 spelling."""
 	host = (system.lower(), {"aarch64": "arm64"}.get(machine, machine))
 	if host not in (("linux", "x86_64"), ("linux", "arm64"), ("darwin", "arm64")):
 		# Never label another architecture as a supported native binary.
