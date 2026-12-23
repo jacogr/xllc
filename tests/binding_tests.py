@@ -331,6 +331,15 @@ def native_web_bindings():
 				sys.exit(f"web bindings expected {failure!r}: {result}")
 			return result.stderr
 
+		# A web key may begin with two hyphens and still select one marker and its exact bytes.
+		option = work / "api"
+		option.write_text("&binding web <--dom>\ndeclare i32 @read_dom()\n")
+		query = [driver, "inspect", "--bindings", "-Iapi", "-Itree", "--dom"]
+		rows = json.loads(run(query, "--json"))["bindings"]
+		if (rows != [{"key": "--dom", "origin": str(option), "ecosystem": "web", "range": [0, 20]}]
+				or run(query, "--source") != option.read_bytes()):
+			sys.exit(f"web binding filter lost option-shaped key: {rows}")
+
 		inspect = [driver, "inspect", "--bindings", "-Itree"]
 		rows = json.loads(run(inspect, "--json"))["bindings"]
 		found = [(row["key"], row["ecosystem"]) for row in rows if row["key"].startswith("web/")]

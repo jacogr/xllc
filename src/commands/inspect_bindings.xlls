@@ -67,7 +67,6 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 
 ; Emit an empty inventory unless the caller supplied registrations.
 define private i1 @bindings.render(&ref %Context ~ctx, &ref %Json ~out, %Str %key, i1 %json, i1 %source) {
-	&try @registry.load(~ctx, true)
 	; Diagnostics and rows share a single response.
 	&if %json {
 		&try @json.object(~out)
@@ -115,13 +114,20 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 	~invalid: i1 = ~ctx/report/enabled
 	; A source request requires a key and raw output excludes JSON.
 	&if or i1 &(icmp ugt i32 %count, 4), &(and i1 %source, &(icmp ne i32 %count, 4)) { ~invalid = true }
-	; Recognize extra flags even when they occupy the key position.
-	&if icmp uge i64 ~key/len, 2 {
-		; A legal header stem may itself start with two hyphens.
-		&if @str.equal(@str.slice(~key, 0, 2), &s"--") {
+	; A registered web key can look like an option, so validate its spelling after discovery.
+	&if !~invalid {
+		; Report registration errors before interpreting a possible key.
+		&if !@registry.load(~ctx, true) {
+			@report.output(~ctx, %json, false, true)
+			&ret &Status.Failure
+		}
+		; Preserve usage errors for extra switches and lookup errors for C header names.
+		&if icmp uge i64 ~key/len, 2 {
 			%suffix = @str.slice(~key, &(sub i64 ~key/len, 2), ~key/len)
-			; Extra switches have no header suffix.
-			&if !@str.equal(%suffix, &s".h") { ~invalid = true }
+			; Only option-shaped keys without the C suffix require disambiguation.
+			&if and i1 &(@str.equal(@str.slice(~key, 0, 2), &s"--")), &(xor i1 &(@str.equal(%suffix, &s".h")), true) {
+				~invalid = icmp eq ptr &(@registry.find(~ctx/imports/files, ~key)), null
+			}
 		}
 	}
 	~status: i32 = &Status.Failure
