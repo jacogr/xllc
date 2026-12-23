@@ -26,7 +26,11 @@ def runner_context():
 		source.write_text("import os, pathlib\npathlib.Path('out').write_text(os.environ['CASE'])\n")
 		# Use an actual executable under a spaced path without requiring a native build.
 		(root / "custom compiler").symlink_to(sys.executable)
-		settings = {**env, "COMPILER": "./custom compiler", "LLVM_BIN": "tool chain", "CASE": "default"}
+		(root / "tool chain").mkdir()
+		(root / "tool chain/clang").symlink_to(sys.executable)
+		settings = {**env, "COMPILER": "./custom compiler", "LLVM_BIN": "tool chain",
+			"CLANG": "tool chain/clang", "CASE": "default"}
+		fallback = Config(root, {**settings, "CLANG": ""})
 		config = Config(root, settings)
 		settings.clear()
 		check.assertEqual(config.compiler, root / "custom compiler")
@@ -59,6 +63,17 @@ def runner_context():
 		check.assertRaises(ValueError, run.group, "sample", fixture)
 		check.assertRaises(ValueError, group.case, "FIRST")
 		check.assertFalse((root / "build").exists())
+
+		# The native driver executes a nonempty CLANG verbatim from the case cwd.
+		check.assertEqual(config.tools["clang"], root / "tool chain/clang")
+		check.assertEqual(config.env["CLANG"], str(config.tools["clang"]))
+		check.assertEqual(fallback.env["CLANG"], "")
+		check.assertEqual(fallback.tools["clang"], config.tools["clang"])
+		for selection in (config, fallback):
+			# Exercise the override and LLVM_BIN fallback as single executable paths.
+			clang = selection.env["CLANG"] or selection.tools["clang"]
+			subprocess.run([clang, "-B", "-c", "pass"], cwd=cases[0].cwd, env=selection.env,
+				timeout=selection.compile_timeout, check=True)
 
 		for case in cases:
 			# Defer all reads until both writers finish so an overwrite is observable.

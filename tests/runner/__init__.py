@@ -50,10 +50,16 @@ class Config:
 		for name in ("llvm-as", "opt", "lli", "clang"):
 			# A bootstrap-only selection need not have every native tool installed.
 			value = str(Path(env.get("LLVM_BIN", "")) / name)
-			tool = command(env.get("CLANG", value) if name == "clang" else value)
+			if name == "clang" and env.get("CLANG"):
+				# The native driver treats the entire override as one executable path.
+				value = env["CLANG"]
+			tool = command(value)
 			if tool is not None:
 				# Never silently substitute a checkout file for a missing PATH command.
 				tools[name] = tool
+		if env.get("CLANG") and "clang" in tools:
+			# Preserve empty and absent overrides so the driver reports its fallback.
+			env["CLANG"] = str(tools["clang"])
 		object.__setattr__(self, "root", root)
 		object.__setattr__(self, "_compiler", command(env.get("COMPILER", "build/xllc")))
 		object.__setattr__(self, "native", root / "build/xllc")
@@ -85,7 +91,12 @@ def _fresh(path):
 
 @dataclass(frozen=True, eq=False)
 class Run:
-	"""Own one fresh tree and reserve group names during planning."""
+	"""Own one fresh tree and reserve group names during planning.
+
+	The coordinator must access run.work before dispatching independent groups
+	and group.cases before dispatching siblings. First access to cached_property
+	can race. Each case then owns its private directories on a single worker.
+	"""
 
 	config: Config
 	_groups: set = field(default_factory=set, init=False, repr=False)
