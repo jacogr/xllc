@@ -27,8 +27,8 @@ define internal i1 @catalogue.stem(%Str %key) {
 	&ret xor i1 ~empty, true
 }
 
-; Validate the complete angle key without allocating a provider path.
-define internal i1 @binding.key(%Str %key) {
+; Validate a C header key without allocating a provider path.
+define internal i1 @binding.header(%Str %key) {
 	; Require a stem before the literal header suffix.
 	&try icmp ugt i64 %key/len, 2
 	%end = sub i64 %key/len, 2
@@ -73,7 +73,16 @@ define internal i1 @binding.parse(%Str %line, &ref %BindingIdentity ~identity) {
 	&try icmp eq i8 %line/data[~pos], '<'
 	&try icmp eq i8 %line/data[%end], '>'
 	~identity/key = @str.slice(%line, &(add i64 ~pos, 1), %end)
-	&ret @binding.key(~identity/key)
+	; Web keys may also be suffix-free. A shared spelling still conflicts with C.
+	&if @str.equal(~identity/ecosystem, &s"web") {
+		&if @catalogue.stem(~identity/key) { &ret true }
+	}
+	&ret @binding.header(~identity/key)
+}
+
+; Prefix discovery and full-source validation accept the same ecosystems.
+define internal i1 @binding.supported(%Str %name) {
+	&ret or i1 &(@str.equal(%name, &s"c")), &(@str.equal(%name, &s"web"))
 }
 
 ; Publish only a complete identity, retaining its original diagnostic span.
@@ -81,11 +90,11 @@ define internal i1 @binding.record(&ref %Source ~src, &ref %Diagnostics ~items, 
 	~identity: %BindingIdentity = zeroinitializer
 	; Attribute grammar failures to the entire marker.
 	&if !@binding.parse(%line, ~identity) {
-		&ret @diagnostics.error(~items, %site, &s"invalid_binding", &s"invalid binding declaration", &s"use &binding c <name.h>")
+		&ret @diagnostics.error(~items, %site, &s"invalid_binding", &s"invalid binding declaration", &s"use &binding c <name.h> or &binding web <web/dom>")
 	}
-	; Only C has a provider today.
-	&if !@str.equal(~identity/ecosystem, &s"c") {
-		&ret @diagnostics.error(~items, %site, &s"unsupported_binding_ecosystem", &s"unsupported binding ecosystem", &s"use c")
+	; Both ecosystems share the same logical lookup table.
+	&if !@binding.supported(~identity/ecosystem) {
+		&ret @diagnostics.error(~items, %site, &s"unsupported_binding_ecosystem", &s"unsupported binding ecosystem", &s"use c or web")
 	}
 	~identity/site = %site
 	~src/binding = ~identity
@@ -121,5 +130,5 @@ define internal i1 @binding.probe(&ref %Sources ~files, &ref %Diagnostics ~items
 	}
 	; Unmarked targets continue through the ordinary include walker.
 	&if !%required { &ret true }
-	&ret @diagnostics.error(~items, ~site, &s"missing_binding", &s"missing binding declaration", &s"start the file with &binding c <name.h>")
+	&ret @diagnostics.error(~items, ~site, &s"missing_binding", &s"missing binding declaration", &s"start the file with &binding c <name.h> or &binding web <web/dom>")
 }

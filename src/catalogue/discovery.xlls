@@ -86,8 +86,8 @@ define internal i1 @discovery.scan(ptr(%FILE) %stream, &ref %Buffer ~line, &ref 
 	; Defer malformed marker diagnostics to the full scanner.
 	&if !@binding.parse(@buffer.view(~line), ~parsed) { &ret true }
 	; Unsupported ecosystems also need a located diagnostic.
-	&if !@str.equal(~parsed/ecosystem, &s"c") { &ret true }
-	~identity/ecosystem = &s"c"
+	&if !@binding.supported(~parsed/ecosystem) { &ret true }
+	~identity/ecosystem = ~parsed/ecosystem
 	~identity/key = ~parsed/key
 	&ret true
 }

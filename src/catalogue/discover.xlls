@@ -197,7 +197,7 @@ define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
 	~row[]/site = %site
 	; Locate malformed syntax at the full physical directive.
 	&if !@imports.parse(~row[], @span.bytes(~ctx/sources, %site)) {
-		&ret @diagnostics.error(~ctx/diagnostics, %site, &s"invalid_import", &s"invalid import", &s"use &import <stdlib.h> as libc or &import \22file.xlls\22 { @name }")
+		&ret @diagnostics.error(~ctx/diagnostics, %site, &s"invalid_import", &s"invalid import", &s"use &import <web/dom> { @name } or &import \22file.xlls\22 { @name }")
 	}
 	; A missing alias distinguishes braces, including the empty form.
 	&if icmp eq i64 ~row[]/namespace/len, 0 {

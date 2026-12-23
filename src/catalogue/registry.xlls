@@ -53,7 +53,8 @@ define internal i1 @registry.resolve(&ref %Context ~ctx, &ref %BindingFile ~file
 	&try @binding.probe(~ctx/sources, ~ctx/diagnostics, ~id, true)
 	%actual = ~ctx/sources/data[&(zext i32 ~id to i64)]/binding
 	; Never associate the discovered key with a different declaration.
-	&if !@str.equal(~file/identity/key, %actual/key) {
+	%same = @str.equal(~file/identity/ecosystem, %actual/ecosystem)
+	&if xor i1 &(and i1 %same, &(@str.equal(~file/identity/key, %actual/key))), true {
 		&ret @diagnostics.error(~ctx/diagnostics, %actual/site, &s"changed_binding", &s"binding changed during discovery", &s"keep the binding marker stable and retry")
 	}
 	~file/identity = %actual
@@ -72,7 +73,7 @@ define private i1 @registry.conflict(&ref %Context ~ctx, &ref %BindingFile ~prio
 	~item/primary = ~other/identity/site
 	~item/related = ~prior/identity/site
 	~item/note = &s"first registered here"
-	~item/help = &s"supply only one file per header key"
+	~item/help = &s"supply only one file per binding key"
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	; The two canonical paths identify different providers.
@@ -129,6 +130,7 @@ define private i1 @registry.scan(&ref %Context ~ctx, %Str %path, i1 %required) {
 	; Missing or malformed declarations require the normal full-source diagnostic.
 	&if icmp eq i64 ~record/identity/key/len, 0 { &ret @registry.resolve(~ctx, ~record) }
 	; The next candidate reuses the marker buffer.
+	&try @discovery.copy(~ctx/arena, ~record/identity/ecosystem)
 	&try @discovery.copy(~ctx/arena, ~record/identity/key)
 	&ret @registry.publish(~ctx, ~record, %size)
 }

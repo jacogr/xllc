@@ -15,20 +15,23 @@
 %BindingKeys = &struct { first: ptr(%BindingKey) }
 
 ; Insert the complete key in byte order, independently of filesystem traversal order.
-define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %prefix, %Str %stem) {
+define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %prefix, %Str %stem, %Str %suffix) {
 	~node: ptr(%BindingKey) = @arena.alloc(~arena, 1, &sizeof(%BindingKey))
-	; The two suffix bytes and terminator fit after a filesystem-sized path.
+	; Registered keys are complete. Only legacy disk entries need a suffix.
 	&try icmp ne ptr ~node, null
 	%end = add i64 %prefix/len, %stem/len
-	~name: ptr(i8) = @arena.alloc(~arena, &(add i64 %end, 3), 1)
+	%len = add i64 %end, %suffix/len
+	~name: ptr(i8) = @arena.alloc(~arena, &(add i64 %len, 1), 1)
 	; Do not link a partially constructed node.
 	&try icmp ne ptr ~name, null
 	; The top-level directory has no prefix storage.
 	&if icmp ne i64 %prefix/len, 0 { @memcpy(~name, %prefix/data, %prefix/len) }
 	@memcpy(&addr(~name[%prefix/len]), %stem/data, %stem/len)
-	@memcpy(&addr(~name[%end]), &z".h", 3)
+	; Avoid reading an absent suffix.
+	&if icmp ne i64 %suffix/len, 0 { @memcpy(&addr(~name[%end]), %suffix/data, %suffix/len) }
+	~name[%len] = 0
 	~node[]/key/data = ~name
-	~node[]/key/len = add i64 %end, 2
+	~node[]/key/len = %len
 	~prior: ptr(%BindingKey) = null
 	~next: ptr(%BindingKey) = ~keys/first
 	; Sort by key, including the suffix and slash in nested names.
@@ -135,7 +138,7 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 				&continue
 			}
 		}
-		&try @bindings.insert(~ctx/arena, ~keys, %prefix, %stem)
+		&try @bindings.insert(~ctx/arena, ~keys, %prefix, %stem, &s".h")
 		; A selected leaf completes the probe without visiting any more siblings.
 		&if %single { &ret true }
 	}
@@ -144,7 +147,7 @@ define private i1 @bindings.walk(&ref %Context ~ctx, &ref %BindingKeys ~keys, %S
 
 ; Copy a validated identity into the same terminated key list used by disk discovery.
 define private i1 @bindings.add_key(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %key) {
-	&ret @bindings.insert(~arena, ~keys, zeroinitializer, @str.slice(%key, 0, &(sub i64 %key/len, 2)))
+	&ret @bindings.insert(~arena, ~keys, zeroinitializer, %key, zeroinitializer)
 }
 
 ; Combine base and registered names without touching the declarations of either.
@@ -188,7 +191,7 @@ define private i1 @bindings.shadow(&ref %Context ~ctx, %Str %key, %Str %relative
 }
 
 ; Keep the original three fields first in both projections.
-define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, i64 %size, i1 %registered, i1 %shadow, i1 %json) {
+define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, i64 %size, %Str %ecosystem, i1 %registered, i1 %shadow, i1 %json) {
 	%registration = select i1 %registered, %Str &s"cli", %Str &s"base"
 	; Structured output preserves path boundaries and byte counts.
 	&if %json {
@@ -196,7 +199,7 @@ define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, i64 %s
 		&try @json.field.string(~out, &s"key", %key)
 		&try @json.field.unsigned(~out, &s"bytes", %size)
 		&try @json.field.string(~out, &s"origin", %origin)
-		&try @json.field.string(~out, &s"ecosystem", &s"c")
+		&try @json.field.string(~out, &s"ecosystem", %ecosystem)
 		&try @json.field.string(~out, &s"registration", %registration)
 		&try @json.field.boolean(~out, &s"shadows_base", %shadow)
 		&ret @json.end_object(~out)
@@ -206,7 +209,9 @@ define private i1 @bindings.row(&ref %Json ~out, %Str %key, %Str %origin, i64 %s
 	&try @buffer.append_decimal(~out/buffer, %size)
 	&try @buffer.append_byte(~out/buffer, 9)
 	&try @buffer.append(~out/buffer, %origin)
-	&try @buffer.append(~out/buffer, &s"\09c\09")
+	&try @buffer.append_byte(~out/buffer, 9)
+	&try @buffer.append(~out/buffer, %ecosystem)
+	&try @buffer.append_byte(~out/buffer, 9)
 	&try @buffer.append(~out/buffer, %registration)
 	%flag = select i1 %shadow, %Str &s"\09true\0A", %Str &s"\09false\0A"
 	&ret @buffer.append(~out/buffer, %flag)
@@ -221,10 +226,6 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 	~path: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~path)
 	%embedded = icmp eq i64 ~ctx/imports/directory/len, 0
-	; Never reach the filesystem with an invalid component.
-	&if !@catalogue.header(%key, %embedded, ~path) {
-		&ret @imports.header_error(~ctx, zeroinitializer, &s"unknown_header", &s"unknown header key", &s"select a valid header")
-	}
 	; Metadata uses the discovery length. Only raw output needs the immutable body.
 	&if icmp ne ptr ~replacement, null {
 		; Raw retrieval has no provenance fields and needs no base lookup.
@@ -235,21 +236,28 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 			&ret @buffer.append(~out/buffer, ~ctx/sources/data[%id]/bytes)
 		}
 		~shadow: i1 = false
-		; The transition base still reports shadowing.
-		&try @bindings.shadow(~ctx, %key, @buffer.view(~path), ~shadow)
+		; Only a C-shaped key can shadow a transitional base header.
+		&if @binding.header(%key) {
+			&try @catalogue.header(%key, %embedded, ~path)
+			&try @bindings.shadow(~ctx, %key, @buffer.view(~path), ~shadow)
+		}
 		%entry = @index.find(~ctx/imports/files/keys, %key)
 		%size = ~ctx/imports/files/entries/data[%entry]/size
 		; Never render an unavailable legacy byte count as an unsigned length.
 		&if icmp slt i64 %size, 0 {
 			&ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, ~replacement[]/path)
 		}
-		&ret @bindings.row(~out, %key, ~replacement[]/path, %size, true, ~shadow, %json)
+		&ret @bindings.row(~out, %key, ~replacement[]/path, %size, ~replacement[]/identity/ecosystem, true, ~shadow, %json)
+	}
+	; Derive filenames only for unregistered C headers.
+	&if !@catalogue.header(%key, %embedded, ~path) {
+		&ret @imports.header_error(~ctx, zeroinitializer, &s"unknown_header", &s"unknown header key", &s"select a valid header")
 	}
 	; Borrow immutable compacted bytes directly from the generated table.
 	&if %embedded {
 		; Raw source preserves embedded zeros and the final newline.
 		&if %source { &ret @buffer.append(~out/buffer, ~bytes) }
-		&ret @bindings.row(~out, %key, @buffer.view(~path), ~bytes/len, false, false, %json)
+		&ret @bindings.row(~out, %key, @buffer.view(~path), ~bytes/len, &s"c", false, false, %json)
 	}
 	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~ctx/inputs)
@@ -260,7 +268,7 @@ define private i1 @bindings.item(&ref %Context ~ctx, &ref %Json ~out, %Str %key,
 	&ref ~input: %Input = ~ctx/inputs/data[~id]
 	; Preserve the full disk payload for a selected source.
 	&if %source { &ret @buffer.append(~out/buffer, ~input/bytes) }
-	&ret @bindings.row(~out, %key, ~input/path, ~input/bytes/len, false, false, %json)
+	&ret @bindings.row(~out, %key, ~input/path, ~input/bytes/len, &s"c", false, false, %json)
 }
 
 ; Buffer the complete response so a registration or lookup error publishes no partial list.
