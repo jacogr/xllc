@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This is the delivery plan for [the bindings track](https://github.com/jacogr/xllc/issues/435). The [installed catalogue reference](bindings.md) describes the embedded provider and disk override. The goal is to move just the executable, import a header and build. LLVM and the target libraries remain external prerequisites.
 
+The [X1–X14 extraction plan](extraction.md) supersedes the embedded distribution goal for future work. Keep the existing catalogue in place through X12.
+
 ## Delivery
 
 | Step | Requires | Deliverable |
