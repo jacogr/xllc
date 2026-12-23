@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <netdb.h> { %Addrinfo, @getaddrinfo, @freeaddrinfo, @getnameinfo, &AI_NUMERICHOST, &AI_NUMERICSERV, &NI_NUMERICHOST, &NI_NUMERICSERV }
+&import <pthread.h> { %Pthread, @pthread_create, @pthread_join }
 &import <arpa/inet.h> { @inet_pton, @inet_ntop, &INET_ADDRSTRLEN, &INET6_ADDRSTRLEN }
 &import <sys/socket.h> { &AF_INET, &AF_INET6, &AF_UNIX, &SOCK_STREAM, &SOL_SOCKET, &SO_TYPE, @socketpair, @getsockopt }
 &import <sys/stat.h> { @futimens, @utimensat }
@@ -22,6 +23,12 @@
 &import <float.h> { &FLT_TRUE_MIN, &DBL_TRUE_MIN }
 &import <limits.h> { &LLONG_MAX, &ULLONG_MAX }
 &import <errno.h> { @errno_location, &EILSEQ }
+
+; Publish a value in caller storage before returning its address.
+define internal ptr @worker(ptr %data) {
+	store i32 42, ptr %data
+	&ret %data
+}
 
 ; Convert a numeric loopback address without opening a socket or resolving a name.
 define internal i32 @loopback(i32 %family, ptr(&const i8) %text, ptr(&const) %bytes, i64 %length, i32 %capacity, i64 %count) {
@@ -44,6 +51,20 @@ define internal i32 @loopback(i32 %family, ptr(&const i8) %text, ptr(&const) %by
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; The runner supplies a fresh path and its private parent directory.
 	&if icmp ne i32 %argc, 3 { &ret 27 }
+	; Keep the argument alive until the join completes.
+	~thread: %Pthread
+	~slot: i32 = 0
+	~result: ptr = null
+	%start = @pthread_create(&addr(~thread), null, @worker, &addr(~slot))
+	; A failed start creates no join obligation.
+	&if icmp ne i32 %start, 0 { &ret 110 }
+	%joined = @pthread_join(~thread, &addr(~result))
+	; Only a successful join supplies a result and synchronizes the write.
+	&if icmp ne i32 %joined, 0 { &ret 111 }
+	; The returned pointer must be the same slot.
+	&if icmp ne ptr ~result, &addr(~slot) { &ret 112 }
+	; Check the worker write after the synchronization point.
+	&if icmp ne i32 ~slot, 42 { &ret 113 }
 	; Compare both loopback representations with their literal network bytes.
 	%ipv4 = @loopback(&AF_INET, &"127.0.0.1", &"\7F\00\00\01", 4, &INET_ADDRSTRLEN, 10)
 	&if icmp ne i32 %ipv4, 0 { &ret %ipv4 }

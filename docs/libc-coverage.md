@@ -528,6 +528,18 @@ flags and ten error numbers. The consumer uses numeric flags in both
 directions, formats the port of a loopback address, releases the result
 list and checks the caller-owned service string.
 
+## B13 thread lifecycle
+
+`python3 tools/bindings-audit.py --header pthread.h --suggest` compares
+the active thread interfaces. Darwin arm64 uses a pointer for `pthread_t`.
+Both glibc targets use unsigned long. Each handle is eight bytes with
+eight-byte alignment. `pthread_attr_t` takes 64 bytes on Darwin and Linux
+arm64 and 56 bytes on Linux x86-64, so it remains opaque.
+
+`make test TEST=native_c_bindings` checks the native callback type and
+join output pointer before LLVM erases their pointees. A worker writes to
+caller storage and returns its address. The caller checks both after join.
+
 ## B0 pilot for string.h
 
 See the [suggestion plan](binding-suggestions.md) for proposed declaration generation and independent ABI checks.

@@ -746,6 +746,17 @@ def check_binding_annotations(abi, functions):
 		arg = item["parameters"][slot - 1] if slot else None
 		if (arg and arg["mode"] != "ordinary") or (arg["type"] if arg else item["return"])["spelling"] != spelling:
 			sys.exit(f"native_c_bindings: changed resolver pointer for {name} slot {slot}")
+	for name, types in {"pthread_create": ["ptr(%Pthread)", "ptr(&const %PthreadAttr)", "ptr(ptr (ptr))", "ptr"],
+			"pthread_join": ["%Pthread", "ptr(ptr)"], "pthread_detach": ["%Pthread"],
+			"pthread_equal": ["%Pthread", "%Pthread"]}.items():
+		# Require ordinary handles, a typed callback and the optional join result slot.
+		params = functions[name]["parameters"]
+		if ([p["type"].get("spelling", p["type"].get("name")) for p in params] != types
+				or any(p["mode"] != "ordinary" for p in params)):
+			sys.exit(f"native_c_bindings: changed thread contract for {name}")
+	if functions["pthread_self"]["return"].get("name") != "%Pthread":
+		# Use the common handle alias even on the integer ABI.
+		sys.exit("native_c_bindings: changed thread identity")
 	# Addresses and option payloads vary by family or option. Length slots are socklen_t.
 	for name, slots in {"socketpair": {3: "ptr([2 x i32])"}, "bind": {1: "ptr(&const)"}, "connect": {1: "ptr(&const)"},
 			"accept": {1: "ptr", 2: "ptr(i32)"}, "getsockname": {1: "ptr", 2: "ptr(i32)"},
@@ -937,6 +948,10 @@ def native_c_bindings():
 			# Preserve the legacy hostent deferrals.
 			if ("netdb.h", name) not in skips:
 				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
+		for name in ("pthread_attr_init", "pthread_attr_destroy", "pthread_exit", "pthread_cancel"):
+			# Preserve the attribute and cancellation deferrals.
+			if ("pthread.h", name) not in skips:
+				sys.exit(f"native_c_bindings: {host} missing {name} deferral")
 		for name in ("sendmsg", "recvmsg"):
 			# Require an explicit deferral until the message records are available.
 			if ("sys/socket.h", name) not in skips:
@@ -982,6 +997,9 @@ def native_c_bindings():
 				if item["kind"] == "function":
 					source = Path(doc["sources"][item["source"]])
 					actual[selected(source.read_bytes(), item)] = source
+			# Attribute storage is private and varies between glibc architectures.
+			if not any(item["name"] == "%PthreadAttr" and item.get("rhs") == "opaque" for item in doc["declarations"]):
+				sys.exit("native_c_bindings: expected opaque thread attributes")
 			# Conversion state has different native storage on Darwin and glibc.
 			if not any(item["name"] == "%Mbstate" and item.get("rhs") == "opaque" for item in doc["declarations"]):
 				sys.exit("native_c_bindings: expected opaque conversion state")
@@ -1083,8 +1101,8 @@ def native_c_bindings():
 				# The runtime probe must exercise both scalar calling conventions.
 				if abi["linker_name"](name) not in refs:
 					sys.exit(f"native_c_bindings: missing math reference {name}")
-			# Darwin supplies math through libSystem. Linux needs libm after both inputs.
-			libraries = ["-lm"] if host == "linux" else []
+			# Darwin supplies both through libSystem. Keep Linux libraries after both inputs.
+			libraries = ["-lm", "-pthread"] if host == "linux" else []
 			subprocess.run([*link, obj, work / "all.bc", *libraries, "-o", app], check=True, timeout=30)
 			# A private directory and deterministic child umask allow an exclusive create and reopen.
 			path = work / "descriptor input"
