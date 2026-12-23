@@ -9,7 +9,7 @@ This document defines the user-facing Stage 2 language. The [Python bootstrap](b
 
 See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](extensions.md). The grammar includes experimental native [access and ownership](ownership.md) facilities. The [bootstrap contract](bootstrap.md) defines the smaller subset available to compiler sources.
 
-See the [storage migration](storage-operands.md) for the design and migration examples.
+For a first edit, see [From LLVM IR to XLLC](from-llvm.md). See the [storage migration](storage-operands.md) for the design and migration examples.
 
 ## Source and compatibility
 
@@ -629,6 +629,8 @@ Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Defe
 
 ### Owned bindings
 
+**Experimental native support.** The next three sections cover automatic destruction, transfer and external storage. The Python bootstrap does not implement these operations. Prefer [explicit cleanup](#lexical-cleanup) for ordinary programs. See the [ownership design](ownership.md) for validation limits.
+
 Use `&own ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&own %Resource`, `&own !%Resource` or `&own ?%Resource`. A fresh mutable binding then acquires the successful result automatically. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
 ```llvm
@@ -802,10 +804,10 @@ Stage 2 preserves ordinary LLVM functions byte for byte. In mixed functions pres
 | Metadata and attributes | Apply [compile-time constants](#compile-time-constants) to unquoted tokens wherever the resulting literal is valid. Preserve the surrounding native syntax. Never insert prerequisites for metadata or attributes. |
 | Assembly strings, quoted names and other quoted contents | Copy verbatim, including apparent constant names. Eligible ordinary operands outside the quotes retain their own policy. |
 
-LLVM validates native operand types, constant requirements, dominance and ABI restrictions. `expand` alone does not certify valid LLVM. These policies bound what XLLC introduces. For example, `phi i32 [ &Status.Ok, %ok ], [ 1, %failed ]` can substitute an integer, while `~value` in the same position would require a load.
+LLVM validates native operand types, constant requirements, dominance and ABI restrictions. `expand` alone does not certify valid LLVM. These policies bound what XLLC introduces. For example, `phi i32 [ &Status::Ok, %ok ], [ 1, %failed ]` can substitute an integer, while `~value` in the same position would require a load.
 
 ## Diagnostics
 
 Report the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures.
 
-Stage 1 need only fail fast on translation failures with a basic reason and location when available. Stage 2 must show source context and how to fix the problem from its first milestone. Starting in I12a, use `file:line:column: error[code]: message` for located native errors. See [diagnostic requirements](tooling.md#diagnostics) and [diagnostic codes](tooling.md#diagnostic-codes).
+Python reports the first translation or assembler failure. Native located errors use `file:line:column: error[code]: message` with source context and corrective guidance. See [diagnostics](tooling.md#diagnostics) and [diagnostic codes](tooling.md#diagnostic-codes).

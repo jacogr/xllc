@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [language specification](language.md) defines native behaviour. Apply the [bootstrap contract](bootstrap.md) to Python. These are implementation boundaries for the permanent Python bootstrap and the self-hosted native compiler. Keep LLVM as the parser and verifier of the emitted instructions. XLLC needs a scanner, explicit type information and local control-flow bookkeeping. It does not need an expression AST, target layout engine or general instruction result inference.
 
-The [proposed type and ABI design](extensions.md#type-representation-and-passes) extends these passes in later work. The current expansion milestones retain their existing scope. See the [native extension architecture](native.md) and [delivery and adoption plan](native-plan.md) for the later changes.
+See [native lowering](native.md) for type matching and ABI decisions, [extension design](extensions.md#type-representation-and-passes) for alternatives and [delivery history](native-plan.md) for adoption gates.
 
 ## Code comments
 
@@ -272,7 +272,7 @@ The [C design](bindings.md#discovery-and-lowering) separates catalogue lookup by
 
 ## Tool boundary
 
-Use a shared internal path from source to LLVM text to `llvm-as`. The Python executable exposes **only `build`**. It returns bitcode through the requested output file. Native Stage 2 exposes the [command and diagnostic contracts](tooling.md). Its `inspect` stops after declaration collection, `expand` after emission and `check` after verification without a persistent artifact. Through V4, Make orchestrates optimization and linking. D adds native driver support without changing the source-only bootstrap.
+Python exposes only `build` and assembles the translated text into bitcode. Native [commands](tooling.md#stage-2) share module preparation. Plain `inspect` collects interfaces. Focused symbol queries can lower one definition, while usage and reference queries examine bodies across the module. `expand` publishes text, `check` verifies it without a persistent artifact and `build` invokes the [native driver](driver.md) for the requested format.
 
 Stage 2 builds diagnostics from source spans and related declarations before choosing a terminal or JSON renderer. Keep an association between generated fragments and source spans through entry-block reordering. Stage 1 fails fast with the original assembler error or a basic translation error, located when available.
 

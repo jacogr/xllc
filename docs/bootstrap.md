@@ -112,7 +112,7 @@ For example, Python may lower two incompatible pointer annotations to `ptr` on i
 ## Evidence of completion
 
 1. Build the small valid fixtures and execute the relevant programs without optimization. Check driver failures without requiring a Python negative-language suite.
-2. Once native sources exist, build and link intermediate A using Python's bitcode. Exercise the build path and check that A emits native cleanup when adopted.
-3. Build and link final B with A. Run native conformance tests with B and confirm it can rebuild. Compare **A's and B's** expanded IR for the same source and settings byte for byte. Python's generated IR may differ in naming and instruction sequence.
+2. Use Python to produce the first native executable A. Run A with the maintained disk bindings to produce B.
+3. Build the shipping executable with B using embedded bindings. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
 
-The first check is the initial Stage 1 delivery gate. The remaining checks establish self-hosting once Stage 2 exists. See the [milestones](implementation.md#stage-1--python-bootstrap).
+See [the build sequence](README.md#bootstrap-contract) and [original milestones](implementation.md#stage-1--python-bootstrap).

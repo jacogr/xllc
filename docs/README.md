@@ -3,53 +3,57 @@ Copyright (c) 2026 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# XLLC bootstrap design
+# XLLC documentation
 
-XLLC source files use `.xlls` and extend textual LLVM IR. Write ordinary LLVM for the computation and use XLLC for storage, addressing, calls and structured control flow. The expansion is readable `.ll` that can be assembled by an unmodified `llvm-as`.
+XLLC extends textual LLVM IR. Start with an existing module or build a small program, then use `expand` to see what the compiler generated.
 
-The [implementation plan](implementation.md) tracks the Python bootstrap and native compiler. The bootstrap extensions cover [boolean propagation](language.md#boolean-propagation), [source inclusion](language.md#source-inclusion) and [compile-time constants](language.md#compile-time-constants).
+## Start here
 
-| Document | What to review |
+| I want to… | Read |
 |---|---|
-| [Build and test plan](testing-plan.md) | T0–T5 delivery order, review gates, fixture conventions and runner ownership |
-| [Extension plan for review](implementation.md#extension-plan-for-review) | Python scope, completed G4 and G6 reviews and the R5 decision and G11 pilot |
-| [Native delivery and adoption](native-plan.md) | Linked V, S, L, O, F, P, D, C and R work with prerequisites |
-| [Native extension architecture](native.md) | Pass boundaries, types, inference, calls, slots and reuse |
-| [External declaration catalogues](bindings.md) | File-local imports, export aliases, shared symbols and explicit linking |
-| [Extending libc coverage](libc-coverage.md) | Header batches, host ABI checks and coverage accounting |
-| [Shared opaque handles](opaque-handles.md) and [binding suggestions](binding-suggestions.md) | Shared type identity and Clang-assisted declarations |
-| [Storage operand plan](storage-operands.md) | Y10–Y16, explicit addresses, borrowing, typed paths and view retirement |
-| [Callable signature plan](callable-plan.md) | Y9, FP1–FP8, decision record, open questions and review points |
-| [Driver, reporting and performance](driver.md) | Output selection, tool invocations, saved artifacts, statistics and benchmarks |
-| [Inputs and named bytes](inputs.md) | Ownership, dependency files, embedding and shared globals |
-| [Type and operand queries](queries.md) | Discovery, local aliases and explicit LLVM substitutions |
-| [G9 pilot](g9-pilot.md) | Append parity, inference boundaries and the original G9 decision |
-| [G6 collection pilot](g6-pilot.md) | Aliased collection growth, parity and Python cost |
-| [G4 allocation and growth pilot](g4-pilot.md) | Typed wrapper comparisons, failure checks, translator cost and scope recommendation |
-| [Proposed language extensions](extensions.md) | Generic ABI, inference, calls, receivers, traits and examples |
-| [Cleanup and ownership design](ownership.md) | Ordinary lexical cleanup and experimental native features |
-| [Python bootstrap](bootstrap.md) | Minimal translation contract, controlled source conventions and completion criteria |
-| [Language specification](language.md) | Source syntax, meaning, diagnostics and the boundary with LLVM |
-| [Architecture](architecture.md) | Declaration index and body expansion, binding and storage resolution, control flow and output |
-| [Tooling](tooling.md) | Build-only Python bootstrap, native commands, diagnostic quality and Make targets |
-| [Examples](examples.md) | Complete source modules with corresponding LLVM IR and expected behaviour |
-| [Implementation plan](implementation.md) | Dependencies, acceptance tests, self-hosting and deferred work |
+| Build from source and run my first program | [Getting started](getting-started.md) and [tested hosts and tools](getting-started.md#hosts-and-tools) |
+| Try an extension in existing LLVM IR | [From LLVM IR to XLLC](from-llvm.md) |
+| Look up a spelling or check feature status | [Quick reference](from-llvm.md#quick-reference) and [language specification](language.md) |
+| See a whole program alongside its LLVM IR | [Worked examples](examples.md) |
+| Use a packaged compiler | [Native archives](distribution.md) |
+
+## Reference
+
+- The [command reference](tooling.md#stage-2) covers expansion, verification, builds and inspection. For a failing command, see [diagnostics](tooling.md#diagnostics) and [source ranges](tooling.md#ranges-and-diagnostics).
+- [Inspect a symbol](tooling.md#symbol-inspection), [find references](tooling.md#function-type-and-literal-references) or [review dependencies](tooling.md#cross-file-usage-and-import-suggestions).
+- [Modules and visibility](modules.md), [host guards and embedded assets](inputs.md) and [installed libc bindings](bindings.md#installed-libc-bindings) explain how source files fit together.
+- [Calling C and working with the ABI](from-llvm.md#calling-c) covers pointer annotations, callbacks and layout. See [output selection and linking](driver.md#output-and-tool-selection) for build flags.
+- [Type queries](queries.md), [lexical cleanup](language.md#lexical-cleanup) and [native LLVM compatibility](language.md#native-llvm-compatibility) describe the boundaries of expansion.
+
+## Compiler contributors
+
+Read [repository conventions](../AGENTS.md) and [build and test commands](tooling.md#keep-make-small) first. Use the [benchmark guide](bench.md) to compare changes. For header work, see [coverage](libc-coverage.md), [Clang suggestions](binding-suggestions.md) and [opaque handles](opaque-handles.md).
+
+The [architecture](architecture.md) describes the two passes. [Native implementation](native.md) covers type matching, layout and lowering. [Inspection internals](inspect.md) describes the original declaration and diagnostic design. [Cleanup and ownership](ownership.md) records experimental native work and its limits.
 
 ## Bootstrap contract
 
-**Stage 1** is the small Python bootstrap compiler. Its only command is `build`, producing bitcode for the native build. **Stage 2** is the native compiler written in XLLC, used both by users and to rebuild itself. Stage numbers identify the implementations. Rebuilding Stage 2 does not create another product stage.
+**Stage 1** is the [Python translator](bootstrap.md) used for the compiler's own source. Its only command is `build`. **Stage 2** is the native XLLC implementation. The numbered build directories identify successive executables of that implementation.
 
-```text
-Stage 2 source ── bootstrap (Python) ──► build/stage-1/xllc (A)
-same source    ── build/stage-1/xllc ─► build/stage-2/xllc (B)
-same source    ── build/stage-2/xllc ─► build/xllc (distributed)
-make verify    ── compare build/stage-2/xllc.bc with build/xllc.bc
-```
+| Translator | Output executable |
+|---|---|
+| Python bootstrap | `build/stage-1/xllc` (A) |
+| A with disk bindings | `build/stage-2/xllc` (B) |
+| B with embedded bindings | `build/xllc` (shipping compiler) |
 
-The [G11 plan](bootstrap.md#g11-ordinary-lexical-cleanup) requires ordinary deferred calls to execute inside A. Both native builds must emit full cleanup for their input programs. Stage 2 can eventually accept more than Stage 1 as long as its own sources remain bootstrappable. The earlier `llmacro.py` prototype is useful for regression cases. Its syntax and behaviour do not define XLLC.
+All three generations start from `src/xllc.xlls`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
 
 ## Scope
 
-Use UTF-8 input, a single module and a 64-bit host for the initial libc workload. Slice lengths remain `i64` independently of the host. Python translates valid bootstrap inputs. Stage 2 owns language validation, general compatibility, inspection and actionable diagnostics. Compare behaviour across implementations and emitted text across successive native builds.
+The bootstrap targets 64-bit hosts. Use UTF-8 source and one composed LLVM module. Slice lengths use `i64`.
 
-See [code comments](architecture.md#code-comments) for the documentation required on every function and branch in both languages.
+The current native language and CLI references above describe the shipped compiler. Plans and pilot reports below include older syntax, proposed interfaces and decisions that were later revised.
+
+| Area | Plans and historical evidence |
+|---|---|
+| Build and testing | [T0–T5 delivery and review gates](testing-plan.md) |
+| Compiler delivery | [Original milestones](implementation.md), [native delivery and adoption](native-plan.md) |
+| Syntax and modules | [Field and enum migration](syntax.md), [module adoption](module-plan.md), [embedded bindings](bindings-plan.md) |
+| Types and ABI | [Extension design](extensions.md), [storage migration](storage-operands.md), [callable signatures](callable-plan.md) |
+| Generic pilots | [Allocation](g4-pilot.md), [collection headers](g6-pilot.md), [append and inference](g9-pilot.md) |
+| Cleanup pilots | [Incoming parameters](r7-pilot.md), [failure returns](p4-failure-returns.md), [cleanup tails](p5-cleanup-tails.md) |

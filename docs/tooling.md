@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion reports and fixture discovery. The commands below describe the current workflow.
 
+[Native commands](#stage-2) · [Inspection JSON](#inspection-json) · [Diagnostics](#diagnostics) · [Make targets](#keep-make-small)
+
 ## Stage 1
 
 The [Python bootstrap](bootstrap.md) has **one command**.
@@ -15,14 +17,14 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](input
 
 ```sh
 make build/version.txt build/bindings.xlls
-python3 bootstrap/xllc.py build src/xllc.xlls -o build/xllc.bc
+python3 bootstrap/xllc.py build src/xllc.xlls -o build/bootstrap-example.bc
 ```
 
 Expand one root and its included sources into a single module and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
 ## Stage 2
 
-The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, objects and executables. The following commands are the initial user and agent interface.
+The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, objects and executables. Start with `check` to validate a module or `expand` to read the generated instructions.
 
 | Invocation | Contract |
 |---|---|
@@ -41,11 +43,13 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
 | `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type and symbolic literal references and enclosing declarations |
 
-Provide `--help` and `--version` on the native driver. Keep stdout suitable for pipelines, send human diagnostics to stderr and return zero only on success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
+Use `xllc --help` for options and `xllc --version` for the installed version. Human diagnostics go to stderr. A zero exit status indicates success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
-Native `expand` currently passes ordinary LLVM through byte for byte. It shares source loading and interface validation with `inspect`, then stages the entire module before writing stdout or opening the destination. Translation errors leave existing output files unchanged. Expansion does not invoke LLVM or verify the IR. It composes includes, substitutes constants and enum members in unquoted operands, lowers named fields and erases external declaration annotations. Definitions support pointer and SSA annotations, mutable parameter copies, reference parameters, trailing parameter commas and typed SSA field selection. Entry setup preserves implicit and explicit entry blocks. Expansion discards failed definitions and continues collecting errors at later functions. An unresolved literal reports `unknown_symbolic_literal` at its use site. Scalar declarations hoist slots to entry while keeping initialization and assignments in place. Scalar reads, addresses and snapshots work in ordinary instructions. Nested `&(...)` instructions materialize operands from left to right with a limit of 64 active materialization calls. Keep extended instructions on separate logical lines. Native `phi` inputs require direct values, and switch cases, metadata and attributes require constants. Conditional arms, loop bodies and local bindings establish [lexical regions](language.md#native-branches-and-lexical-regions). Native branches and all switch targets must stay in the same region. Indirect and exceptional transfers across managed scopes require a separate native function. Conditionals and loops share a nesting limit of 64 levels. `&break` and `&continue` target the nearest loop. In an `i1` function, `&try` evaluates its condition once and returns false on failure. Reads, writes and addresses support annotated pointer paths and fixed arrays. Index widths follow the [language rules](language.md#types-fields-and-indexing). Named field selections use declaration order. Local `&ref` captures the supplied address once and allows explicit reinterpretation. Fixed-arity shorthand calls and `&ret` use the resolved function signature. Use `&(@f(...))` to materialize a shorthand call inside a native instruction. Variadic and attribute-sensitive calls still require explicit LLVM. [Byte literals and slices](language.md#strings-and-characters) work in functions and global initializers. Native expansion appends private backing arrays in encounter order. Set the intended target layout before optimizing [allocation sizes](language.md#allocation-size).
+`expand` preserves ordinary LLVM text and lowers extensions into a single module before publishing output. It does not invoke LLVM. Translation failures leave existing output untouched. Use [check](#native-verification) to verify the result. For source rules, see [native instruction compatibility](language.md#native-llvm-compatibility), [storage paths](language.md#types-fields-and-indexing) and [control-flow boundaries](language.md#native-branches-and-lexical-regions).
 
-Inspection reads the same interface table used by calls. Include constant and enum member names, values and locations in both formats. Retain original type annotations, field order, parameter names and modes, return types and declaration locations. Distinguish declarations from definitions. Report effective LLVM function linkage in text and JSON, including default `external` when omitted. Preserve source order and include `private` helpers. For source globals, show the original name and location plus the storage kind, linkage and declaration status when known. Omit initializers and generated backing globals. A well-delimited body containing an invalid expression should not prevent inspection. Report structural or header errors that prevent collecting interfaces. Inspection does not certify that the module builds.
+Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals and loops share a nesting limit of 64. Use explicit LLVM for variadic and attribute-sensitive calls. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
+
+Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#function-type-and-literal-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 
 On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build src/xllc.xlls -o build/main.bc --depfile build/main.d`.
 
@@ -307,7 +311,6 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 |---|---|
 | `make` or `make build` | Build both numbered stages and the distributable `build/xllc` from the selected host root |
 | `make verify` | Compare existing stage-2 and final bitcode byte for byte. Missing or different files fail without rebuilding |
-| `make check` | Validate compiler source without native linking. With Python, build bitcode under `build/`. With an explicitly selected native compiler use its `check` command |
 | `make test` | Run shared fixtures through the final compiler by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
 | `make build/bindings.xlls` | Generate the host header table, compacted sources and active omission list |
 | `make bootstrap` | Rebuild the independent A/B test pair under `build/bootstrap/` |
@@ -320,7 +323,7 @@ On a clean checkout, Python emits `build/stage-1/xllc.bc`. After each translatio
 
 Python reads the maintained headers in `bindings/`. Make sets `XLLC_BINDINGS_DIR` to that absolute directory when stage 1 builds stage 2, then unsets it when stage 2 builds the final executable. Run `make verify` to compare disk and embedded output. The benchmark uses disk headers so it can independently hash the workload.
 
-Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. The planned `make check` target remains separate from the native `check` command.
+Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, partial rebuilds and compiler selection. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls`.
 
 When `build/stage-1/xllc.d` is missing, Make rebuilds the full chain. When only `build/stage-2/xllc.d` is missing, Make reuses stage 1 and rebuilds stage 2 and the final compiler. Use `make -q` to check whether a rebuild is due.
 
@@ -381,12 +384,13 @@ A separate master-only Linux x86-64 Test job installs LLVM 23 from the [versione
 
 ## Shared tests
 
-One dependency-free `tests/run.py` invokes the selected compiler's `build` command. Use a small set of ordinary `.xlls` modules. Keep include-only helpers outside fixture discovery. No language-level `&test` or `&assert` is required.
+[The test runner](../tests/run.py) selects registered groups by name substring. Run `make test TEST=native_cli` for the native command interface. The [fixture migration](testing-plan.md) describes changes in progress. Use the existing group registration until each group migrates.
 
 | Directory | Expected result |
 |---|---|
 | `tests/pass/` | Successful assembly, with focused structural checks only where useful |
-| `tests/fail/` | Stage 2 only. Require a nonzero exit, relevant source location, clear reason and actionable guidance |
+| `tests/fixtures/` | Group inputs and tables of expected execution results and diagnostic selections |
+| `tests/native/` | Native compiler programs and probes used by the Python checks |
 | `tests/run/` | Execute bitcode with `lli` and check the expected exit status or output |
 
 Share valid bootstrap programs and execution checks. Test basic driver and assembler failure propagation separately. Do not require Python to validate arbitrary native LLVM mixtures or reject every invalid XLLC input. Stage 2 owns broader compatibility and negative cases. Follow the [comment requirements](architecture.md#code-comments) in the runner and fixtures.

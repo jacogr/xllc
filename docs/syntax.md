@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Y · Field selection, enum members and namespaces
 
-This is the migration contract ahead of module visibility (M). The [language reference](language.md) describes the current spellings. Earlier forms below document the migration only. Both compilers use the same field and enum spellings. There is no compatibility mode.
+This record covers the syntax migration that preceded [module visibility](modules.md). The [language reference](language.md) describes the current spellings. Earlier forms below document the migration only. Both compilers use the same field and enum spellings. There is no compatibility mode.
 
 ## Reading the syntax
 
@@ -19,7 +19,7 @@ This is the migration contract ahead of module visibility (M). The [language ref
 | `&len(~array)`, `~buffer/len` | Fixed length query and declared field respectively |
 | `&Token::Identifier`, `&Diagnostic.MaxFacts` | Enum member and standalone dotted constant respectively |
 | `libc::@malloc` | Namespace followed by a complete function name |
-| `lexer::%Token`, `lexer::&Token::Identifier` | Future M references to a type and an enum member |
+| `lexer::%Token`, `lexer::&Token::Identifier` | Namespace-qualified references to a type and an enum member |
 
 Only the boundary before a selected field changes. Keep LLVM dots inside names, the final receiver dot before an operation, and existing explicit indexing and dereference. A dot never implicitly extracts an SSA field. A receiver call still uses the canonical receiver type and existing passing rules. No special fields such as a built-in `len` property.
 

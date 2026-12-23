@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native type queries and operands
 
-These are planned native extensions (L9d–g). Use isolated fixtures until the [adoption gates](native-plan.md) permit a feature in compiler source. Extend the [two traversal modes](native.md#matching-and-completion). Keep LLVM responsible for opcode selection and verification.
+The native compiler supports [layout and length queries](language.md#local-type-and-length-queries) and [explicit LLVM type substitutions](language.md#explicit-native-types). This note describes their [implementation](native.md#matching-and-completion). Compiler sources still need the [bootstrap subset](bootstrap.md).
 
 ## One discovery path
 
