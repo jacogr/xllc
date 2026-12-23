@@ -6806,10 +6806,24 @@ def _development(job, *, recovery):
 
 	driver = root / "build/xllc"
 	trace = root / "python.args"
-	expected = ["bootstrap/xllc.py", "build", str(source), "-I", "bindings", "-o", "build/stage-1/xllc.bc"]
+	catalogue = Path(env["BINDINGS_DIR"])
+	registry = bootstrap_api().BindingRegistry(None)
+	registry.discover(str(catalogue))
+	errno_header = registry.headers[b"errno.h"]
+	expected = ["bootstrap/xllc.py", "build", str(source), "-I", str(catalogue), "-o", "build/stage-1/xllc.bc"]
 	intermediate = root / "build/stage-1/xllc"
 	stage2 = root / "build/stage-2/xllc"
 	settings = root / "build/settings"
+
+	def probe_name(stem):
+		"""Reserve a fixture spelling independent of both filenames and registered keys."""
+		name = stem
+		index = 0
+		while os.path.lexists(catalogue / (name + ".xlls")) or (name + ".h").encode() in registry.headers:
+			# A renamed provider or an unrelated alias can occupy either spelling.
+			index += 1
+			name = f"{stem}_{index}"
+		return name
 
 	def selection():
 		"""Exercise clean selector probes and the nested native Make invocation."""
@@ -6991,7 +7005,7 @@ exec make "$@"
 
 		# Keep one end-to-end CLI depfile as a byte-exact check on the inventory probe.
 		translation = subprocess.run([sys.executable, "bootstrap/xllc.py", "build", source,
-			"-I", "bindings", "-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
+			"-I", str(catalogue), "-o", "build/parity.bc", "--depfile", python_deps], cwd=root, env=env, capture_output=True, timeout=120)
 		if translation.returncode:
 			# Report the isolated translator's output through the coordinator.
 			sys.exit(f"native_development: {translation}")
@@ -7004,7 +7018,7 @@ exec make "$@"
 		def parity(*, baseline=False):
 			"""Rediscover the isolated bootstrap graph without reassembling unused bitcode."""
 			paths = {}
-			stage.read_module(root / source, paths, registrations=[str(root / "bindings")])
+			stage.read_module(root / source, paths, registrations=[str(catalogue)])
 			rule = stage.make_rule("build/parity.bc", paths)
 			if baseline:
 				# Check the CLI output before any later edit replaces it.
@@ -7021,13 +7035,17 @@ exec make "$@"
 				# Both disk translations must track the same files.
 				sys.exit("native_development: compiler dependency inventories differ")
 			# Both graphs must depend on the actual registered file.
-			if not any(path.endswith(b"/bindings/errno.xlls") for path in native_files[1]):
+			if stage.make_word(str(errno_header)).encode() not in native_files[1]:
 				sys.exit("native_development: missing disk dependency for errno.h")
 
 		parity(baseline=True)
 		# Membership changes must invalidate the build even at the previous timestamp.
-		added = root / "bindings/new.xlls"
-		added.write_text("&binding c <new.h>\ndeclare void @added()\n")
+		name = probe_name("new")
+		added = catalogue / (name + ".xlls")
+		prerequisite = stage.make_word(str(added)).encode()
+		# Never overwrite an existing provider or follow a copied symlink.
+		with added.open("x") as stream:
+			stream.write(f"&binding c <{name}.h>\ndeclare void @added()\n")
 		stamp = driver.stat().st_mtime_ns
 		os.utime(added, ns=(stamp, stamp))
 		query(1)
@@ -7035,13 +7053,13 @@ exec make "$@"
 		parity()
 		for graph in (python_deps, native_deps):
 			# Both translators track the candidate even before its first import.
-			if b"/bindings/new.xlls" not in graph.read_bytes():
+			if prerequisite not in graph.read_bytes():
 				sys.exit(f"native_development: missing candidate in {graph}")
 		added.unlink()
 		rebuild()
 		parity()
 		query(0)
-		if b"/bindings/new.xlls" in python_deps.read_bytes() + native_deps.read_bytes():
+		if prerequisite in python_deps.read_bytes() + native_deps.read_bytes():
 			# Depfile fallback rules must allow retirement of the missing input.
 			sys.exit("native_development: deleted header remained in dependency graph")
 
@@ -7051,7 +7069,7 @@ exec make "$@"
 		make("-q", "-W", str(unrelated))
 		unrelated.unlink()
 		# A maintained header edit must invalidate the build even without an asset change.
-		probe = subprocess.run([*args, "-q", "-W", str(root / "bindings/errno.xlls")], cwd=root, env=env, capture_output=True, timeout=15)
+		probe = subprocess.run([*args, "-q", "-W", str(errno_header)], cwd=root, env=env, capture_output=True, timeout=15)
 		if probe.returncode != 1:
 			# Make must see the real prerequisite as well as its fallback rule.
 			sys.exit("native_development: ignored maintained header edit")
@@ -7162,13 +7180,14 @@ exec $REAL_CLANG "$@"
 		# A relative alias must retain one provider. Discovery skips the nested directory link.
 		probe_tree = root / "probe headers"
 		probe_tree.mkdir()
-		(probe_tree / "probe.xlls").write_text("&binding c <build_probe.h>\ndeclare void @build_probe()\n")
+		probe_key = probe_name("build_probe") + ".h"
+		(probe_tree / "probe.xlls").write_text(f"&binding c <{probe_key}>\ndeclare void @build_probe()\n")
 		(probe_tree / "alias.xlls").symlink_to("probe.xlls")
 		(probe_tree / ".hidden").mkdir()
 		shutil.copyfile(probe_tree / "probe.xlls", probe_tree / ".hidden/duplicate.xlls")
 		(probe_tree / "nested").symlink_to(".hidden")
 		# Copy both trees the same way, keeping the probe separate from arbitrary provider names.
-		selected = config.root / config.env.get("BINDINGS_DIR", "bindings")
+		selected = Path(config.binding_args[1])
 		for folder, name in ((selected, "catalogue"), (probe_tree, "probe")):
 			# Dereferencing would duplicate the file and recurse through the directory link.
 			shutil.copytree(folder, headers / name, symlinks=True)
@@ -7179,7 +7198,7 @@ exec $REAL_CLANG "$@"
 		provider = headers / "probe/probe.xlls"
 		alias = headers / "probe/alias.xlls"
 		with (root / alternate).open("a") as stream:
-			stream.write("\n&import <build_probe.h> { @build_probe }\n")
+			stream.write(f"\n&import <{probe_key}> {{ @build_probe }}\n")
 		# Build all three generations from source against the relocated catalogue.
 		make("clean")
 		if (root / "build").exists():
@@ -7197,7 +7216,7 @@ exec $REAL_CLANG "$@"
 		_, graph = dependencies(root / "build/xllc.d", b"build/xllc")
 		if (option not in settings.read_text().splitlines() or word(str(provider)).encode() not in graph
 				or word(str(alias)).encode() not in graph or not alias.samefile(provider)
-				or word(str(root / "bindings/errno.xlls")).encode() in graph):
+				or word(str(errno_header)).encode() in graph):
 			# Only the selected tree may supply binding dependencies.
 			sys.exit("native_development: incorrect selected binding prerequisites")
 		# Run the shipping fixpoint against these binaries and the same external inputs.
@@ -7214,7 +7233,7 @@ exec $REAL_CLANG "$@"
 			sys.exit(f"native_development: relocated fixpoint failed: {result.stderr!r}")
 		evidence = json.loads((root / "build/fixpoint/record.json").read_text())["bindings"]
 		paths = evidence["headers"]
-		if (evidence["directory"] != str(headers) or paths.get("build_probe.h") != str(provider)
+		if (evidence["directory"] != str(headers) or paths.get(probe_key) != str(provider)
 				or any(not Path(path).is_relative_to(headers) or word(path).encode() not in graph
 					for path in paths.values())):
 			# An embedded or checkout provider must not satisfy the relocated build.
@@ -7224,7 +7243,7 @@ exec $REAL_CLANG "$@"
 		provider.parent.rename(saved)
 		query(1, switch, option)
 		failed = subprocess.run([*args, switch, option], cwd=root, env=env, capture_output=True, timeout=120)
-		if not failed.returncode or b"unknown_header" not in failed.stderr or b"<build_probe.h>" not in failed.stderr or settings.exists():
+		if not failed.returncode or b"unknown_header" not in failed.stderr or f"<{probe_key}>".encode() not in failed.stderr or settings.exists():
 			# Missing registrations must reach the translator and invalidate the completion record.
 			sys.exit(f"native_development: ignored missing binding: {failed}")
 		saved.rename(provider.parent)

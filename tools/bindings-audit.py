@@ -17,6 +17,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/bindings-audit"
 BOOTSTRAP = runpy.run_path(str(ROOT / "bootstrap/xllc.py"))
+selected_headers = runpy.run_path(str(ROOT / "tools/bindings.py"))["selected_headers"]
 ABI = runpy.run_path(str(ROOT / "tools/binding_abi.py"))
 PILOTS = ABI["PILOTS"]
 REVIEWED = PILOTS["string.h"]
@@ -657,7 +658,7 @@ def redirect_case(clang, flags, header, name):
 		# Ask the selected headers and the active binding independently for the physical symbol.
 		native = subprocess.run([clang, *flags, "-x", "c", "-S", "-emit-llvm", "-", "-o", "-"],
 			input=source, text=True, capture_output=True, check=True).stdout
-		public, _, expanded = binding(ROOT / f"bindings/{header}.xlls")
+		public, _, expanded = binding(selected_headers()[f"{header}.h"])
 		symbol = public[name]
 		line = next(line for line in expanded.splitlines() if line.strip().startswith("declare ") and f" {symbol}(" in line)
 	except (KeyError, StopIteration, ValueError, OSError, subprocess.CalledProcessError):
@@ -795,7 +796,6 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		else:
 			# Unimplemented work remains missing.
 			missing.append(name)
-	inventory = runpy.run_path(str(ROOT / "tools/bindings.py"))["inventory"]
 	scope = sample[0] if sample is not None else {"ctype.h": "ISO C11 7.4 functions", "wctype.h": "ISO C11 7.30 functions",
 		"wchar.h": "ISO C11 7.29 wide functions",
 		"mach/mach_time.h": "Darwin uptime tick sampling",
@@ -819,7 +819,7 @@ def audit(clang, path, *, suggest=False, header="string.h", sample=None):
 		"signal.h": "Signal delivery and handler registration",
 		"sys/wait.h": "POSIX child status collection"}[header]
 	report = dict(header=header, scope=scope, host=host, bound=bound,
-		unreviewed_headers=sorted(set(inventory(ROOT / "bindings")) - {header}),
+		unreviewed_headers=sorted(set(selected_headers()) - {header}),
 		skipped=skipped, missing=missing, stale_skips=stale, conflicts=conflicts,
 		unreviewed=sorted((visible | public.keys() | skips.keys()) - set(names) - set(stale)),
 		counts=dict(reviewed=len(names), bound=len(bound), skipped=len(skipped), missing=len(missing),
@@ -897,7 +897,7 @@ def main():
 		# The native probe needs Mach declarations from the Darwin SDK.
 		parser.error("mach/mach_time.h requires a Darwin host")
 	WORK.mkdir(parents=True, exist_ok=True)
-	path = args.binding or ROOT / "bindings" / Path(args.header).with_suffix(".xlls")
+	path = args.binding or selected_headers()[args.header]
 	report = audit(args.clang, path, suggest=args.suggest, header=args.header)
 	output = json.dumps(report, indent=2, sort_keys=True) + "\n"
 	(WORK / ("suggestions.json" if args.suggest else "report.json")).write_text(output)

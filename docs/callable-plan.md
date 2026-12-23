@@ -60,7 +60,7 @@ LLVM 22 folded record strides from the expanded compiler IR for Darwin arm64, Li
 
 Before Y16, a scratch compiler at `f497337` counted 981 original function allocations and 42 shallow import copies during self-expansion. An estimated 168-byte pointer owner sharing all imported signatures would reduce the copied payload from 16,464 to 7,056 bytes. With a separate 232-byte signature for each original, total function and signature payload would fall from 401,016 to 399,456 bytes at the cost of 981 extra arena requests and an indirection. These estimates exclude arena slack and do not measure elapsed time. The trait fixture had four slots in two arrays and four dispatch copies involving six parameters.
 
-On Darwin arm64, `build/xllc expand src/xllc.xlls -I bindings --stats` compared Y16 at `927637a` with FP1. Permanent arena use rose from 1,712,152 to 1,716,088 bytes (449 to 451 blocks), peak worker use from 74,408 to 74,536 bytes, and expanded IR from 3,784,727 to 3,808,709 bytes. The changed compiler source includes two more functions. Eight representative inputs produced byte-identical expanded IR and inspection JSON. The query callback still takes three pointers.
+On Darwin arm64, `build/xllc expand src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --stats` compared Y16 at `927637a` with FP1. Permanent arena use rose from 1,712,152 to 1,716,088 bytes (449 to 451 blocks), peak worker use from 74,408 to 74,536 bytes, and expanded IR from 3,784,727 to 3,808,709 bytes. The changed compiler source includes two more functions. Eight representative inputs produced byte-identical expanded IR and inspection JSON. The query callback still takes three pointers.
 
 ### FP2 signature operations
 

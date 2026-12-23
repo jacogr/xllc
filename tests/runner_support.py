@@ -135,7 +135,6 @@ def source_build(root, *, source=compiler_root, environ=None):
 	"""Prepare a source-only Make fixture and trace each Python invocation."""
 	shutil.copyfile("Makefile", root / "Makefile")
 	shutil.copytree("src", root / "src")
-	shutil.copytree("bindings", root / "bindings")
 	(root / "tools").mkdir()
 	shutil.copy("tools/build-info.sh", root / "tools/build-info.sh")
 	(root / "bootstrap").mkdir()
@@ -151,8 +150,10 @@ exec "$INTERPRETER" "$@"
 	env = dict(os.environ if environ is None else environ)
 	env["PATH"] = str(root) + os.pathsep + env["PATH"]
 	env["INTERPRETER"] = sys.executable
-	# This private tree has its own maintained headers and no external configuration.
-	env.pop("BINDINGS_DIR", None)
+	# Exercise the selected tree without modifying it or relying on a checkout-local copy.
+	headers = root.parent / "test headers"
+	shutil.copytree(env.get("BINDINGS_DIR", "bindings"), headers, symlinks=True)
+	env["BINDINGS_DIR"] = str(headers)
 	# A source archive has no .git and must not inherit the parent checkout's revision.
 	env["XLLC_BUILD_VERSION"] = "261219.1114-2e5445d"
 	# The outer Make has already applied host SDK flags. Pass them through once.

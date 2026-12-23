@@ -980,6 +980,17 @@ def native_installed_bindings():
 		driver = smoke(installed.parent.parent, "0.0." + (build / "version.txt").read_text().strip(), work)
 		cwd = work / "unrelated"
 		cwd.mkdir()
+		# No project or catalogue needs to accompany the installed compiler.
+		inventory = subprocess.check_output([driver, "inspect", "--bindings", "--json"], cwd=cwd, env=env, timeout=15)
+		if json.loads(inventory) != {"success": True, "diagnostics": [], "bindings": []}:
+			sys.exit(f"native_installed_bindings: unexpected initial inventory {inventory}")
+		plain = cwd / "plain.xlls"
+		plain.write_text("define i32 @main() { &ret 42 }\n")
+		subprocess.run([driver, "build", plain, "-o", "plain"], cwd=cwd, env=env, check=True, timeout=30)
+		result = subprocess.run([cwd / "plain"], cwd=cwd, capture_output=True, timeout=15)
+		if result.returncode != 42 or result.stdout or result.stderr:
+			# Check execution independently of the linker's exit status.
+			sys.exit(f"native_installed_bindings: standalone execution failed {result}")
 		check_installed_registrations(driver, cwd, env)
 
 		# An old installation or cwd catalogue must not silently supply a header.

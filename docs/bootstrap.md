@@ -13,7 +13,7 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](input
 
 ```sh
 make build/version.txt
-python3 bootstrap/xllc.py build src/xllc.xlls -I bindings -o build/a.bc --depfile build/a.d
+python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" -o build/a.bc --depfile build/a.d
 ```
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.

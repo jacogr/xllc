@@ -40,11 +40,12 @@ export LLVM_BIN="$(brew --prefix llvm)/bin"
 export SDKROOT="$(xcrun --show-sdk-path)"
 ```
 
-Check both tools, then build. The [Python bootstrap](bootstrap.md) gets you started without a previous copy of xllc.
+Check both tools, then build. To use an external catalogue, export its absolute path as `BINDINGS_DIR` before running these commands. The [Python bootstrap](bootstrap.md) gets you started without a previous copy of xllc.
 
 ```sh
 "$LLVM_BIN/llvm-as" --version
 "$LLVM_BIN/clang" --version
+export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/bindings}"
 make build
 build/xllc --version
 ```
@@ -56,7 +57,6 @@ Install under `build/stage` so you can try the compiler without writing to the s
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
 export PATH="$PWD/build/stage/opt/xllc/bin:$PATH"
-export BINDINGS_DIR="$PWD/bindings"
 command -v xllc
 ```
 

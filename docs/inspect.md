@@ -13,8 +13,8 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [OS guards](inputs.md#ho
 
 ```sh
 make
-build/xllc inspect src/xllc.xlls -I bindings
-build/xllc inspect src/xllc.xlls -I bindings --json
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}"
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --json
 ```
 
 For fallible and optional functions, text inspection includes the result marker. JSON adds `outcome` (`fallible` or `optional`) and `return_range` covering the complete marked result. The nested `return` describes the payload alone. Hidden output and layout parameters stay outside the source parameter list.
