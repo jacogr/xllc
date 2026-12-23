@@ -31,7 +31,7 @@ Use ordinary unquoted named LLVM identifiers for annotated SSA names and shortha
 
 ### Source inclusion
 
-The planned [`&binding c <name.h>` directive](bindings-plan.md#user-binding-registration) lets a marked include register a header for explicit import.
+A marked include or `-I` registers a [logical binding key](bindings.md#logical-binding-keys). Write `&binding c <name.h>` or `&binding web <web/dom>` in the provider. Import the exact key in angle brackets, as in `&import <web/dom> { @dom_text }`. Quoted names such as `&import "dom.xlls" { @dom_text }` resolve physical source paths. Bare names are invalid.
 
 `&include` composes one module from a root file and its dependencies. By convention each file lists its own dependencies at the top.
 

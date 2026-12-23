@@ -299,6 +299,70 @@ def bootstrap_bindings():
 			sys.exit(f"bootstrap_bindings: unprotected marked include {result}")
 
 
+def native_web_bindings():
+	"""Use the same synthetic catalogue for both drivers and native inspection."""
+	driver = (build / "xllc").resolve()
+	with tempfile.TemporaryDirectory(dir=build, prefix="web-") as directory:
+		work = Path(directory).resolve()
+		tree = work / "tree"
+		tree.mkdir()
+		provider = tree / "unrelated.xlls"
+		provider.write_text("&binding web <web/dom>\ndeclare i32 @physical()\n&export @physical as @dom_text\n")
+		other = tree / "z.xlls"
+		other.write_text("&binding c <web/dom.h>\n&binding invalid\n")
+		root = work / "main.xlls"
+		use = "&import <web/dom> { @dom_text }\n@address = constant ptr @dom_text\n"
+
+		def run(command, *args, failure=None):
+			"""Require the expected diagnostic instead of a later assembler failure."""
+			result = subprocess.run([*command, *args], cwd=work, capture_output=True, timeout=15)
+			if failure is None:
+				if result.returncode:
+					sys.exit(f"web bindings failed: {result}")
+				return result.stdout
+			if result.returncode != 1 or failure not in result.stderr:
+				sys.exit(f"web bindings expected {failure!r}: {result}")
+			return result.stderr
+
+		inspect = [driver, "inspect", "--bindings", "-Itree"]
+		rows = json.loads(run(inspect, "--json"))["bindings"]
+		found = [(row["key"], row["ecosystem"]) for row in rows if row["key"].startswith("web/")]
+		if found != [("web/dom", "web"), ("web/dom.h", "c")]:
+			sys.exit(f"web bindings changed keys or ecosystems: {found}")
+		if (run(inspect, "web/dom", "--source") != provider.read_bytes()
+				or b"\tweb\tcli\tfalse" not in run(inspect, "web/dom")):
+			sys.exit("web bindings lost raw source or text metadata")
+
+		# The quoted path and the logical key can have identical bytes.
+		(work / "web").mkdir()
+		(work / "web/dom").write_text("declare void @local()\n")
+		for command in ([driver, "build"], [sys.executable, Path(bootstrap).resolve(), "build"]):
+			# The second marker in the unused C provider must stay unloaded.
+			args = [*command, root, "-o", "result.bc"]
+			for flags in (["-Itree"], ["-I", provider], []):
+				root.write_text(use + ('' if flags else '&include "tree/unrelated.xlls"\n'))
+				run(args, *flags)
+				ir = run([llvm / "llvm-dis"], "result.bc", "-o", "-")
+				if b"@address = constant ptr @physical" not in ir:
+					sys.exit(f"web bindings lost selection: {ir!r}")
+			root.write_text('&import "web/dom" { @local }\n@local_addr = constant ptr @local\n' + use)
+			run(args, "-Itree")
+			root.write_text(use.replace("web/dom", "web/DOM"))
+			run(args, "-Itree", failure=b"unknown_header")
+			root.write_text(use.replace("<web/dom>", "web/dom"))
+			error = run(args, "-Itree", failure=b"&import <web/dom>")
+			if b'&import "file.xlls"' not in error:
+				sys.exit(f"bare import lacks physical path guidance: {error!r}")
+			root.write_text("@plain = global i32 0\n")
+			conflict = work / "conflict"
+			conflict.write_text("&binding web <web/dom.h>\n")
+			error = run(args, "-Itree", "-Iconflict", failure=b"duplicate_binding")
+			if not all(os.fsencode(path) in error for path in (other, conflict)):
+				sys.exit(f"web conflict lacks both origins: {error!r}")
+			conflict.write_text("&binding web <web/../dom>\n")
+			run(args, "-Iconflict", failure=b"invalid_binding")
+
+
 def native_binding_directories():
 	"""Check native discovery against the bootstrap contract and actual Make rebuilds."""
 	driver = (build / "xllc").resolve()

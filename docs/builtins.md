@@ -13,7 +13,7 @@ Count a word once even when it has several uses. [Literal prefixes, nesting and 
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&binding` | Both | `&binding c <stdio.h>` identifies a catalogue on its first meaningful line. See the [registration plan](bindings-plan.md#user-binding-registration) for changes to lookup. |
+| `&binding` | Both | Use `&binding c <stdio.h>` or `&binding web <web/dom>` on a catalogue’s first meaningful line. See [logical binding keys](bindings.md#logical-binding-keys). |
 | `&cfg` | Both | `&cfg(os = "linux") { … }` selects module statements by host. A single include can follow the guard directly. |
 | `&include` | Both | `&include "types.xlls"` composes a source relative to its requester. |
 | `&import` | Both | `&import <stdio.h> { @puts }` selects names. Native code also supports `as io` for namespace access. |

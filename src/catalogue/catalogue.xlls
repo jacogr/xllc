@@ -125,7 +125,7 @@ define internal i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 ; Map each nonempty ASCII header component to the same relative disk stem.
 define internal i1 @catalogue.header(%Str %key, i1 %builtin, &ref %Buffer ~path) {
 	; Metadata and lookup accept the same portable keys.
-	&try @binding.key(%key)
+	&try @binding.header(%key)
 	%end = sub i64 %key/len, 2
 	; Use one virtual spelling for source reports, diagnostics and inventory queries.
 	&if %builtin { &try @buffer.append(~path, &s"builtin/") }

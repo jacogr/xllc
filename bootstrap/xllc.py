@@ -1997,19 +1997,21 @@ _selection = re.compile(rb'[@%](?:"[^"]*"|[-a-zA-Z_.$][-\w.$]*|[0-9]+)|&[A-Z]\w*
 
 
 # A header key is a portable relative path, independent of the host filesystem.
-_header = re.compile(rb'(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\.h')
+_stem = rb'(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+'
+_header = re.compile(_stem + rb'\.h')
+_web_key = re.compile(_stem + rb'(?:\.h)?')
 _binding = re.compile(rb'&binding[ \t]+([-\w.$]+)[ \t]+<([^>\r\n]+)>(?=[ \t\r]*(?:;|\n|$))')
 
 
 def parse_binding(line, path, start, offset=0):
 	"""Validate the same marker grammar for a prefix probe and full source validation."""
 	match = _binding.match(line, start)
-	if not match or not _header.fullmatch(match[2]):
+	if not match or not (_web_key if match[1] == b"web" else _header).fullmatch(match[2]):
 		# Include the original byte offset even when reading just one line.
-		raise ValueError(f"{path}: invalid_binding at byte {offset + start}: use &binding c <name.h>")
-	if match[1] != b"c":
+		raise ValueError(f"{path}: invalid_binding at byte {offset + start}: use &binding c <name.h> or &binding web <web/dom>")
+	if match[1] not in (b"c", b"web"):
 		# An unknown ecosystem cannot silently select C.
-		raise ValueError(f"{path}: unsupported_binding_ecosystem at byte {offset + start}: use c")
+		raise ValueError(f"{path}: unsupported_binding_ecosystem at byte {offset + start}: use c or web")
 	return match[1], match[2], slice(offset + start, offset + match.end())
 
 
@@ -2049,7 +2051,7 @@ class BindingRegistry:
 		if not identity:
 			# Explicit files cannot silently become ordinary helper files.
 			if required:
-				raise ValueError(f"{path}: missing_binding: start the file with &binding c <name.h>")
+				raise ValueError(f"{path}: missing_binding: start the file with &binding c <name.h> or &binding web <web/dom>")
 			return False
 		_, key, site = identity
 		prior = self.headers.setdefault(key, path)
@@ -2125,7 +2127,8 @@ def import_file(source, first, last, path, headers):
 	match = re.fullmatch(rb'&import[ \t]+(?:"([^"\r\n\x00]+)"|<([^>]+)>)[ \t]+', source[first.start:last.start])
 	if not match or source[last.start:last.start + 1] != b"{":
 		# Namespace imports remain outside the bootstrap subset.
-		raise ValueError(f"{path}: expected an import with explicit braces at byte {first.start}")
+		raise ValueError(f'{path}: expected an import with explicit braces at byte {first.start}: '
+				'use &import <web/dom> { @name } or &import "file.xlls" { @name }')
 	names = []
 	for entry in spans(source, last.start + 1, last.stop - 1, b","):
 		# Validate syntax even for names that require no rewriting.
@@ -2144,12 +2147,14 @@ def import_file(source, first, last, path, headers):
 			raise ValueError(f"{path}: expected relative import path: {child}")
 		return os.path.join(path.parent, child), ()
 	key = match[2]
-	if not _header.fullmatch(key):
-		# Validate every component before constructing or opening a path.
-		raise ValueError(f"{path}: invalid header key at byte {first.start}")
 	if key in headers:
 		# Explicit providers replace the whole header before the transitional fallback.
 		return str(headers[key]), names
+	if not _header.fullmatch(key):
+		# Only legacy C headers can fall back to a checkout path.
+		if _web_key.fullmatch(key):
+			raise ValueError(f"{path}: unknown_header at byte {first.start}: register <{key.decode()}>")
+		raise ValueError(f"{path}: invalid header key at byte {first.start}")
 	bindings = Path(__file__).resolve().parent.parent / "bindings"
 	return os.path.join(bindings, key[:-2].decode("ascii") + ".xlls"), names
 

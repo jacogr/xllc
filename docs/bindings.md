@@ -452,11 +452,34 @@ Run `make test TEST=native_embedded_bindings` for cache, activation, source rang
 
 Run `make test TEST=native_c_bindings` with a matched LLVM toolchain. The test compares reviewed symbols and signatures with the host C headers, checks declaration locations and links all active functions. The [host probe](../tests/native/c_bindings.xlls) exercises character imports, memory operations, errno and variadic conversions before printing `42`.
 
+## Logical binding keys
+
+A provider declares one ecosystem and one key on its first meaningful line.
+For example, save this interface as `interface.xlls`.
+
+```llvm
+&binding web <web/dom>
+declare void @dom_text(i32, ptr, i32)
+```
+
+A consumer can select it with `&import <web/dom> { @dom_text }` and
+`-I interface.xlls`. A marked include also registers the key. Both stages
+match the bytes inside the brackets exactly. The component separator is
+`/`. Each component contains one or more ASCII letters, digits, underscores
+or hyphens. C keys require a final `.h`. Web keys may include that suffix.
+`web/dom`, `web/DOM` and `web/dom.h` are three distinct keys.
+
+The ecosystem belongs to the provider. Two registered files claiming
+the same key conflict even across ecosystems. No path normalization or
+suffix inference applies to registered keys. Use quotes to import a
+relative source path. The web marker supplies declarations only.
+The consumer still supplies the implementation and target toolchain.
+
 ## Registering application headers
 
 With a native compiler, you can add a header or replace one installed header without maintaining a copy of the full inventory. The following project uses two functions from a local library and `CHAR_BIT` from the embedded `<limits.h>`. Start in an empty project directory with `xllc`, Clang and `llvm-ar` on your path and `XLLC_BINDINGS_DIR` unset.
 
-Save the first interface as `acme`. Its first non-comment, nonblank line declares the identity. Use exactly one unconditional `&binding c <key.h>` per registered file. Only C headers are supported. The filename is independent of the key.
+Save the first interface as `acme`. Its first non-comment, nonblank line declares the identity. Use one unconditional `&binding c <key.h>` per C interface. The filename is independent of the key.
 
 ```llvm
 &binding c <funky.h>
@@ -508,7 +531,7 @@ To supply interfaces at build time, **remove the two include lines** and keep th
 
 For a tree of application headers, run `xllc inspect --bindings -I vendor --json` and pass the same `-I vendor` to the build. Discovery descends into visible directories and considers regular `.xlls` files, including file symlinks. It skips nested directory links, special entries and unmarked helpers. An explicit directory link is followed. Overlapping trees share registrations. An invalid initial marker or a broken candidate link fails discovery even when the key is unused.
 
-The compiler scans the initial marker and reads the full file on demand. A changed key produces `changed_binding`. Keep the marker stable during compilation and retry.
+The compiler scans the initial marker and reads the full file on demand. A changed key or ecosystem produces `changed_binding`. Keep the marker stable during compilation and retry.
 
 ```sh
 xllc inspect main.xlls -I acme -Ioutput.xlls --json
@@ -649,7 +672,7 @@ define ptr @allocate(i64 %bytes) {
 }
 ```
 
-Use standalone module-scope directives. Angle brackets select a shipped target-aware binding by header key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. An `&export @physical as @local` directive replaces a public name in the provider interface and preserves its LLVM spelling. Private and internal names cannot be exported. A nested import never contributes to that public interface.
+Use standalone module-scope directives. Angle brackets select a registered binding or a shipped header by key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. An `&export @physical as @local` directive replaces a public name in the provider interface and preserves its LLVM spelling. Private and internal names cannot be exported. A nested import never contributes to that public interface.
 
 Every eligible declaration is exposed under its physical name by default. `&export @physical as @local` replaces only that entry. It refers to the declaration's original name regardless of order. Other declarations retain their default names. In the example `foo::@create` refers to `@foo_create`, `foo::@foo_version` remains available, and `foo::@foo_create` is unavailable. Diagnose unknown mapping targets, contradictory mappings and collisions with default names. Do not generate wrappers, LLVM aliases, renamed definitions or symbol mangling. Namespace imports require qualified lookup.
 
