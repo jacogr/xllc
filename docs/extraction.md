@@ -44,6 +44,13 @@ Use a small `%StringSet` containing `%Array(%Str)` and the existing `%Index`. Re
 
 Look up duplicates before any required growth. Reserve descriptor capacity before inserting a new key into the index. Publish the descriptor and length only after success. No fallible work follows publication. Duplicate inserts preserve the first backing bytes and ID even at capacity.
 
+[The string set](../src/lib/string_set.xlls) starts zero-initialized.
+Use `@string_set.insert` for immutable bytes and `@string_set.intern` for
+a temporary view with caller-supplied arena storage. Both return the first
+zero-based ID or -1 on failure. Iterate `items/data` up to `items/len`.
+Failure can leave spare capacity or consume arena space without adding a key.
+Call `@string_set.destroy` before releasing the arena or borrowed storage.
+
 For depfile builds, record prerequisites once in encounter order in a dedicated set. Retire positional merging of symlink requests. Keep separate instances for linker reporting and Make dependencies. A file discovered, imported and linked contributes one canonical prerequisite. The report still lists explicit canonical link inputs in first argument order. The actual linker receives all arguments, including repeats, in command order. Preserve existing output collision checks, including candidate paths.
 
 1. Keep the requested root first and mandatory, followed by its canonical target if symlinked.

@@ -2,12 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "typed.xlls"
+&import "../../../src/lib/array.xlls" { %Array }
 &include "../../../src/module/bindings.xlls"
 &import <stdlib.h> { @free }
 
 ; Keep both concrete production headers available for a side-by-side comparison.
-&generic T
-%Array = &struct { data: ptr(T), len: i64, cap: i64 }
 %Pilot.Bindings = &alias %Array(%Binding)
 %Pilot.Definitions = &alias %Array(%Definition)
 
