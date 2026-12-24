@@ -90,13 +90,14 @@ parent-alias	exit	1
 parent-alias	json	alias.json		{"failed_stage":"publish","diagnostics":[{"code":"output_is_source"}],"invocations":[]}
 parent-alias	same	via/file.bc	{dir}/../answer.v1.xlls
 
-# A final symlink is unsafe even when its target is unrelated to the input.
-leaf-alias	run	["cp","{dir}/../failures/type.xlls","original"]
+# Replacing a directory symlink would hide the input beneath it.
+leaf-alias	run	["mkdir","original"]
+leaf-alias	run	["cp","{dir}/../answer.v1.xlls","original/main.xlls"]
 leaf-alias	run	["ln","-s","original","alias.bc"]
-leaf-alias	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","alias.bc","--report","result.json"]
+leaf-alias	run	["{xllc}","build","alias.bc/main.xlls","-o","alias.bc","--report","result.json"]
 leaf-alias	exit	1
 leaf-alias	json	result.json		{"diagnostics":[{"code":"output_open_failed"}],"invocations":[]}
-leaf-alias	same	original	{dir}/../failures/type.xlls
+leaf-alias	same	alias.bc/main.xlls	{dir}/../answer.v1.xlls
 leaf-alias	run	["readlink","alias.bc"]
 leaf-alias	eq	stdout	"original\n"
 
