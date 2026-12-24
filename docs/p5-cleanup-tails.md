@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # P5 · Ordinary cleanup tails
 
-**Retain [P4](p4-failure-returns.md) after the [P5 review](https://github.com/jacogr/xllc/issues/339).** Repeated ordinary cleanup now occurs in the compiler. Sharing saved 620 bytes of unoptimized object text in a self-build, but added 192 bytes at direct `-O2` and increased the size of every cleanup entry. Revisit only if ordinary cleanup volume or generated code costs change materially.
+**Retain [P4](p4-failure-returns.md) after the [P5 review](https://github.com/jacogr/xllc/issues/339).** Both prototypes removed 40 duplicate failure blocks. The self-built compiler shrank at `-O0` and grew at all five optimized settings. Sharing complete stacks simplified the generated failure paths but required extra state in the emitter. Revisit only if ordinary cleanup volume or generated code costs change materially.
 
 ## Remeasurement at 927de96
 
@@ -20,24 +20,49 @@ Two clean builds from `927de96` used Python 3.14.2 and LLVM/Clang 22.1.8 on macO
 
 ### Separating output savings from implementation cost
 
-Rows pair the emitter with the source it compiled. Sizes are bytes. Direct object columns measure Mach-O `__TEXT` after compiling the indicated bitcode with Clang. Compare rows 1 and 2 for the same workload, 1 and 3 for the gross cost of implementing the cache, and 1 and 4 for the net self-build result.
+The full prototype reused shorter tails as well as identical stacks. With P4 compiling both source trees, implementing the cache added 5,723 IR bytes and 1,456 bitcode bytes. Compiling the same P4 workload with the two emitters saved 2,753 IR bytes and 944 bitcode bytes. The full prototype compiling itself therefore grew by 2,970 IR bytes and 512 bitcode bytes relative to P4’s self-build.
 
-| Emitter | Compiler source | IR | Bitcode | Direct `-O0` | Direct `-O2` |
-|---|---|---:|---:|---:|---:|
-| P4 | P4 | 4,165,690 | 1,334,704 | 632,407 | 613,737 |
-| P5 | P4 | 4,162,937 | 1,333,760 | 631,255 | 613,685 |
-| P4 | P5 | 4,171,413 | 1,336,160 | 632,939 | 613,981 |
-| P5 | P5 | 4,168,660 | 1,335,216 | 631,787 | 613,929 |
+| Emitter | Compiler source | IR bytes | Bitcode bytes |
+|---|---|---:|---:|
+| P4 | P4 | 4,165,690 | 1,334,704 |
+| Full | P4 | 4,162,937 | 1,333,760 |
+| P4 | Full | 4,171,413 | 1,336,160 |
+| Full | Full | 4,168,660 | 1,335,216 |
 
-Direct `-O2` saved 52 bytes on identical inputs. The cache implementation cost 244 bytes before sharing, leaving a net increase of 192 bytes. Adding a label and definition flag before the filter grew `%Cleanup` from 432 to 448 bytes, measured by compiling a one-entry GEP with the arm64 target layout. The benchmark’s separate optimized IR and `-O0` backend path reduced matched compiler text from 1,091,249 to 1,090,961 bytes. Its optimized IR fell from 11,099,171 to 11,096,629 bytes and bitcode from 2,533,712 to 2,533,120 bytes.
+Adding a label and definition flag before the filter grew `%Cleanup` from 432 to 448 bytes. The first probe folded a one-entry GEP in raw IR without the arm64 data layout and reported 384 and 400 bytes. Compiling that probe with target Clang at both `-O0` and `-O2` confirmed the corrected sizes. The increase was 16 bytes in either calculation.
+
+The benchmark’s separate optimized IR and `-O0` backend path reduced matched compiler text from 1,091,249 to 1,090,961 bytes. Its optimized IR fell from 11,099,171 to 11,096,629 bytes and bitcode from 2,533,712 to 2,533,120 bytes.
 
 Fixture bitcode fell from 4,416 to 4,160 bytes and raw text from 1,916 to 1,676 bytes. Optimized text stayed at 8 bytes. Exposing the three cleanup functions as in the original pilot reduced direct `-O2` text from 296 to 264 bytes. A separate port of the experiment to `7277a88` reproduced identical 2,873,650-byte compiler IR across 98 matched inputs. Each historical fixture expansion matched its current counterpart byte for byte.
+
+### Sharing only complete stacks
+
+A second private variant kept P4’s empty-stack return and remembered one nonempty stack per function. It keyed that target by the newest registration, whose predecessor chain is fixed. On a miss it checked the chain for owners and filters before reserving a label. A nested call could define that label before the outer guard resumed. Caching a different eligible stack displaced the previous target. This variant never searched for a shorter tail or branched to one.
+
+Both variants produced byte-identical IR and bitcode on the common compiler workload. The complete-stack variant’s self-build added 1,451 IR bytes and kept the same bitcode size as P4. The fixture distinguished them. Sharing complete stacks alone emitted 35 calls, 51 labels, 27 conditional and four unconditional branches, 599 mappings, 8,029 IR bytes and 4,240 bitcode bytes. It returned 42 in all six modes.
+
+The smaller change added 29 lines and removed three across two files. The full pilot added 47 and removed 11. Sharing only complete stacks kept `%Cleanup` at 432 bytes but grew `%FunctionEmitter` from 1,104 to 1,128 bytes. It avoided suffix selection and kept the existing failure body. It still required a second target, eligibility checks and separate tracking of reserved and emitted labels alongside P4. Keeping P4 alone avoids those extra states.
+
+### Direct code generation across modes
+
+Each row measures Mach-O `__TEXT` in bytes using the same bitcode inputs and Clang `-c` with the indicated flag. The matched change is common to both variants. Gross is the cost of compiling each variant’s source with P4. Net is the observed change when each variant compiled itself. All changes are relative to P4 compiling its own source.
+
+| Mode | P4 | Matched change | Full gross | Full net | Complete stacks gross | Complete stacks net |
+|---|---:|---:|---:|---:|---:|---:|
+| `-O0` | 632,407 | -1,152 | +532 | -620 | +436 | -716 |
+| `-O1` | 617,329 | -36 | +136 | +100 | +320 | +284 |
+| `-O2` | 613,737 | -52 | +244 | +192 | +284 | +232 |
+| `-O3` | 662,137 | -16 | +240 | +224 | +316 | +300 |
+| `-Os` | 404,949 | -16 | +220 | +204 | +340 | +324 |
+| `-Oz` | 369,353 | -88 | +224 | +136 | +272 | +184 |
+
+At direct `-O2`, the full implementation cost 244 bytes and sharing saved 52 bytes, leaving a net increase of 192 bytes. The smaller source change cost 284 bytes and saved the same 52 bytes. Only `-O0` recovered the implementation cost for either variant. The optimized compiler gained too little from merging duplicate blocks to justify either cache.
 
 ### Checks and timing
 
 All raw and optimized fixture runs returned 42. The raw and optimized compilers built from the common source reproduced P4 IR. Cleanup inspection matched for all 23 candidates. Focused checks covered nested propagation into a pending target, owner fallback, conditional defers, result publication and source mappings for a deferred operand and a later guard.
 
-Separate wall-time samples replayed the benchmark’s expand and build commands six times per emitter, alternating which ran first and checking each output against the benchmark bytes. Medians and ranges in milliseconds overlap. These measurements establish no speed advantage.
+Separate wall-time samples replayed the benchmark’s expand and build commands six times per emitter, alternating which ran first and checking each output against the benchmark bytes. The table reports median wall times and ranges in milliseconds for P4 and the full prototype. The ranges overlap. We did not time execution of the resulting programs.
 
 | Input | P4 expand | P5 expand | P4 build | P5 build |
 |---|---:|---:|---:|---:|
