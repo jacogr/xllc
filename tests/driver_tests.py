@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 
+from checks.cli import usage_vectors
 from runner_support import build, llvm
 
 
@@ -817,7 +818,7 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 				if trace.read_bytes() or report.read_bytes() != b"old" or not result.stderr.startswith(b"xllc: error"):
 					# No invocation line belongs to an unexecuted plan.
 					sys.exit(f"native_forward: late rejection: {result}")
-				return
+				return result.stderr
 			doc = json.loads(report.read_bytes())
 			tools = doc["invocations"]
 			lines = result.stderr.splitlines()
@@ -870,10 +871,12 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 					"-Wl,-o,escape", "-Wl,--output=escape", "-Wl,@opts", "-Wl,extra.o", "-Wl,-shared"):
 				# Neither phase may redirect output, change the product or add untracked inputs.
 				invoke(src, prefix + value, "-o", out, status=2)
-		for args in (["--verbose"], ["--clang-arg", "-g"], ["--link-arg", "-s"],
-				["--emit=bc", "--clang-arg=-g"], ["--emit=obj", "--link-arg=-s"]):
+		for line, code, args in usage_vectors("native_forward"):
 			# Missing equals signs, duplicate verbosity and unused phases are usage errors.
-			invoke(src, *args, status=2)
+			stderr = invoke(src, *args, status=2)
+			if not stderr.startswith(f"xllc: error[{code}]: ".encode()):
+				# A different usage error could hide an unrecognized forwarding option.
+				sys.exit(f"native_forward: native_forward.tsv:{line}: expected {code} for {args}, got {stderr!r}")
 		if out.read_bytes() != original or (base / "escape").exists():
 			# Rejected output overrides cannot escape staging.
 			sys.exit("native_forward: rejected arguments altered output")
