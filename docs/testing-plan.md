@@ -77,3 +77,15 @@ The four areas can proceed independently after the review. The estimates guide s
 Keep all T6 cases within the [existing fixture format](tooling.md#add-an-ordinary-case). Leave the Python runner unchanged. For T6h run the full suite, the [clean external rehearsal](tooling.md#external-binding-rehearsal) and `make verify`. Check Linux and Darwin results on master. Record timing and remaining risks alongside the final review.
 
 Nightly recovery and retention, package corruption, incremental build fault injection, benchmark accounting, dynamic loading and a successful external Wasm link remain separate work. The previous runner's internal registration and scheduling tests can stay retired.
+
+### T6h review at [203181e](https://github.com/jacogr/xllc/tree/203181e/tests)
+
+The suite grew from 674 to 921 cases with no changes to the runner. The [first review](https://github.com/jacogr/xllc/issues/900#issuecomment-8043103340) reconciled all 163 missing rows by family and case. The combined audit confirmed all 62 exact code tokens, the primary source sites and 65 related locations. Changing an expectation in a scratch copy of each diagnostic group failed the selected case.
+
+The remaining 84 cases cover ownership and traits (25), inspection and expansion (25), assets and dependencies (16) and driver, ABI and bootstrap boundaries (18). Repeated commands exercise different private inputs, check freshness after a change or compare preserved outputs. Each case can run independently.
+
+[Linux CI](https://github.com/jacogr/xllc/actions/runs/51651304989) exposed a Darwin-specific assumption in `driver/boundaries/leaf-alias`. [The repair](https://github.com/jacogr/xllc/pull/916) checks that publishing over a directory symlink fails and leaves the source beneath it accessible. A symlink to an unrelated regular file can legitimately be replaced.
+
+On Darwin arm64 with LLVM 22.1.8 and three workers, all 921 cases passed locally in 33.14 s and in the clean external bindings rehearsal in 35.10 s, excluding builds. Both bitcode comparisons passed. [All nine master jobs passed](https://github.com/jacogr/xllc/actions/runs/51652203550), including Darwin arm64, Linux arm64 and Linux x86_64 with the default LLVM and LLVM 23.
+
+The current guide selectors resolve. Historical pilot reports retain their original commands. The coverage boundaries above still apply. Keep release recovery in the [nightly track](https://github.com/jacogr/xllc/issues/909) and exercise external toolchains and build faults separately where their prerequisites can be controlled.
