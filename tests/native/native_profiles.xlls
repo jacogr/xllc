@@ -1,0 +1,42 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../src/source/profile.xlls"
+&include "../../src/lib/file.xlls"
+&import <string.h> { @strlen }
+
+; Apply the loader's default again to catch opaque profiles inheriting host fields.
+define private i1 @test.profile(ptr %arg) {
+	~name: %Str
+	~name/data = %arg
+	~name/len = @strlen(%arg)
+	~normalized: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~normalized)
+	~target: %TargetProfile = zeroinitializer
+	@profile.default(~target)
+	&try @profile.resolve(~target, ~name, ~normalized)
+	@profile.default(~target)
+	; Separate all five fields, including empty native and opaque values.
+	&try @file.write_all(1, ~target/triple)
+	&try @file.write_all(1, &"\09")
+	&try @file.write_all(1, ~target/os)
+	&try @file.write_all(1, &"\09")
+	&try @file.write_all(1, ~target/arch)
+	&try @file.write_all(1, &"\09")
+	&try @file.write_all(1, ~target/pointer_width)
+	&try @file.write_all(1, &"\09")
+	&try @file.write_all(1, ~target/layout)
+	&ret @file.write_all(1, &"\0A")
+}
+
+; Exercise internal profiles without exposing new command-line selections.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	~i: i64 = 1
+	; Resolve every input independently in argument order.
+	&while icmp ult i64 ~i, &(zext i32 %argc to i64) {
+		; Fail the probe on allocation or stream errors.
+		&if !@test.profile(%argv[~i]) { &ret 1 }
+		~i = add i64 ~i, 1
+	}
+	&ret 0
+}
