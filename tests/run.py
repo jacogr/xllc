@@ -40,6 +40,7 @@ from checks.operands import native_expand_operands, native_expand_paths
 from checks.target_profiles import native_profiles, native_target_guards, native_target_header
 from checks.owner_contracts import check_owner_api
 from checks.results import native_result_bindings, native_result_producers, native_result_propagation
+from checks.selective import native_selective
 from execution_tests import execute_fixtures
 from module_tests import (
 	native_imports, native_managed_access, native_managed_visibility, native_mixed, native_operand_access, native_visibility,
@@ -1812,90 +1813,6 @@ def native_mixed_headers():
 				and doc["sources"][row["target_source"]] == str(left)]
 			if lowered.encode() not in ir or actual != sites or len(doc["usage"]) != len(sites):
 				sys.exit(f"native_mixed_headers: incorrect header or provenance {ir!r} {doc['usage']}")
-
-
-def native_selective():
-	"""Resolve public selections after discovery and keep each requester isolated."""
-	driver = build / "xllc"
-	with tempfile.TemporaryDirectory(dir=build, prefix="selections ") as folder:
-		work = Path(folder).resolve()
-		root = work / "root.xlls"
-		api = work / "api.xlls"
-		other = work / "other.ll"
-		child = work / "child.xlls"
-		leaf = work / "leaf.ll"
-		leaf.write_text('declare ptr(i8) @physical(ptr(i8))\ndeclare void @idle()\ndeclare void @hidden()\n')
-		(work / "middle.ll").write_text('&include "leaf.ll"\n')
-		api.write_text('&include "middle.ll"\n&export @physical as @use\n')
-		other.write_text('declare ptr(i8) @"physical"(ptr(i8))\n&export @physical as @use\n')
-		choice = '&import "api.xlls" { @use, @idle, @use }\n'
-		duplicate = '&import "other.ll" { @use }\n'
-		body = """@callback = constant ptr @use
-define ptr(i8) @run(ptr(i8) %p) {
-  %v = call ptr @use(ptr %p)
-  &ret @use(%p)
-}
-"""
-		root.write_text(body + choice + duplicate + '&import "api.xlls" {}\n')
-		ir = subprocess.check_output([driver, "expand", root], timeout=15)
-		compile_ir(ir, work / "out.bc", timeout=15)
-		# Repeated imports select once and an unused explicit selection still emits.
-		if (ir.count(b"call ptr @physical(") != 2 or b"constant ptr @physical" not in ir
-				or ir.count(b"declare ptr @physical(ptr)") != 1 or ir.count(b"declare void @idle()") != 1
-				or b"@use" in ir or b"@hidden" in ir):
-			sys.exit(f"native_selective: unexpected expansion {ir!r}")
-		empty = inspect_json(root)["imports"][-1]
-		# The last registration remains an independent empty row.
-		if empty["selections"] or empty["bindings"] or empty["symbols"]:
-			sys.exit(f"native_selective: nonempty dependency {empty}")
-		root.write_text('&import "api.xlls" {}\n')
-		# No candidate is active merely because the provider is reachable.
-		if subprocess.check_output([driver, "expand", root], timeout=15).strip():
-			sys.exit("native_selective: empty registration activated a prototype")
-		root.write_text(choice + '&import "api.xlls" as ns\n@a = global ptr ns::@use\n@b = global ptr @use\n')
-		usage = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)["usage"]
-		# Registration entries and the unused @idle selection supply no operand sites.
-		if ([(row["kind"], selected(root.read_bytes(), row)) for row in usage] != [("namespace", "ns::@use"), ("selective", "@use")]
-				or usage[0]["candidate"] != usage[1]["candidate"] or usage[1]["range"][0] != root.read_bytes().rindex(b"@use")):
-			sys.exit(f"native_selective: wrong selection provenance {usage}")
-		root.write_text('&import "api.xlls" { @physical }\n')
-		# An override must hide the original physical spelling.
-		if inspect_json(root, 1)["diagnostics"][0]["code"] != "missing_import_export":
-			sys.exit("native_selective: selected hidden export")
-		other.write_text("declare ptr(i32) @physical(ptr(i32))\n&export @physical as @use\n")
-		# A common lowered prototype does not resolve an unqualified ambiguity.
-		for source in (choice + duplicate, duplicate + choice, choice + "declare ptr(i8) @use(ptr(i8))\n"):
-			root.write_text(source)
-			error = inspect_json(root, 1)["diagnostics"][0]
-			# Include the original declaration and a remedy for the selection.
-			if error["code"] != "ambiguous_import" or not error["related"] or "namespaces" not in error["help"]:
-				sys.exit(f"native_selective: ambiguous selection {error}")
-		root.write_text(choice + '&import "other.ll" as words\n@word = constant ptr words::@use\n' + body)
-		subprocess.run([driver, "check", root], check=True, timeout=15)
-		# Selecting one alias must not make its physical name compete with another.
-		other.write_text("declare void @x()\ndeclare void @y()\n&export @x as @y\n&export @y as @x\n")
-		root.write_text('&import "other.ll" { @x, @y }\n@a = global ptr @x\n@b = global ptr @y\n')
-		swapped = subprocess.check_output([driver, "expand", root], timeout=15)
-		# Both references must be substituted once using the final exposed keys.
-		if b"@a = global ptr @y\n@b = global ptr @x" not in swapped:
-			sys.exit(f"native_selective: swapped aliases {swapped!r}")
-		# Neither an including parent, an included child nor a sibling inherits @use.
-		include = '&include "child.xlls"\n'
-		(work / "sibling.xlls").write_text(body)
-		child.write_text(choice + "@local = global ptr @use\n")
-		root.write_text(include + "@outside = global ptr @use\n")
-		unmapped = subprocess.check_output([driver, "expand", root], timeout=15)
-		# The alias is unknown outside the child. Leave unknown native names to LLVM.
-		if b"@local = global ptr @physical" not in unmapped or b"@outside = global ptr @use" not in unmapped:
-			sys.exit(f"native_selective: inherited alias {unmapped!r}")
-		for parent, nested in ((include + body, choice), (choice + include, body),
-				(include + '&include "sibling.xlls"\n', choice)):
-			root.write_text(parent)
-			child.write_text(nested)
-			result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
-			# Native operands cannot implicitly grant shorthand access.
-			if result.returncode != 1 or b"error[unknown_function]" not in result.stderr or result.stdout:
-				sys.exit(f"native_selective: leaked registration {result}")
 
 
 def native_candidates():
