@@ -13,6 +13,9 @@ For publication add request (sha and version). See tests/suite/nightly/requests/
 ci records the master push run fields and digests by package filename.
 verification binds the native results by platform to that SHA and digest map.
 Omit verification before the native jobs and omit both on verified retries.
+
+maintain --dry-run --repo OWNER/REPO previews current maintenance with GETs
+only. Add --snapshot to include the observed plan input (including drafts).
 """
 
 import hashlib
@@ -219,9 +222,14 @@ def finalize():
 	maintain()
 
 
+def release_pages(api):
+	"""Read every release page, including private drafts visible to the caller."""
+	return json.loads(gh("api", api + "/releases?per_page=100", "--paginate", "--slurp"))
+
+
 def inventory():
-	"""Fetch every release, including private drafts left by interrupted uploads."""
-	pages = json.loads(gh("api", API + "/releases?per_page=100", "--paginate", "--slurp"))
+	"""Index the workflow inventory by tag."""
+	pages = release_pages(API)
 	return {item["tag_name"]: item for page in pages for item in page}
 
 
@@ -570,7 +578,142 @@ def plan(snapshot):
 	return {"action": "done"}
 
 
+def local_git(*args):
+	"""Query existing history without fetching missing objects or following replacements."""
+	try:
+		return subprocess.run(["git", "--no-replace-objects", *args], stdout=subprocess.PIPE,
+			stderr=subprocess.DEVNULL, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+	except FileNotFoundError:
+		# A standalone preview can still use the repository compare API.
+		return None
+
+
+def comparison(api, base, tip, local, calls):
+	"""Compare two distinct full commits, falling back when local evidence is incomplete."""
+	if local:
+		# Check the likely older commit first. Exit 1 is conclusive only with full history.
+		for older, newer, status in ((base, tip, "ahead"), (tip, base, "behind")):
+			# Check both directions before concluding that two commits diverged.
+			result = local_git("merge-base", "--is-ancestor", older, newer)
+			if result is None or result.returncode not in (0, 1):
+				# Missing objects and Git failures require independent evidence.
+				break
+			if result.returncode == 0:
+				# This ordered pair proves strict descent.
+				return status
+		else:
+			# Neither commit reaches the other in the complete local history.
+			return "diverged"
+	calls["compare"] += 1
+	status = gh("api", api + f"/compare/{base}...{tip}?per_page=1", "--jq", ".status")
+	if status not in ("ahead", "behind", "diverged"):
+		# Never treat an unavailable or inconsistent comparison as divergence.
+		raise ValueError(f"unresolved ancestry for {base}...{tip}")
+	return status
+
+
+def collect_history(api, verified, pending, calls):
+	"""Find a possible head in one pass, then confirm dominance and compare pending work."""
+	if not verified:
+		# No commit can supersede pending work yet.
+		return {}
+	probe = local_git("rev-parse", "--is-shallow-repository")
+	local = probe is not None and probe.returncode == 0 and probe.stdout.strip() == b"false"
+	facts = {}
+	forks = {}
+	commits = iter(verified)
+	head = next(commits)
+	for other in commits:
+		# Each comparable commit either becomes the head or is proven older.
+		status = comparison(api, other, head, local, calls)
+		if status == "ahead":
+			# The running candidate is newer.
+			facts.setdefault(head, []).append(other)
+		elif status == "behind":
+			# The challenger also dominates all predecessors of the former head.
+			facts.setdefault(other, []).append(head)
+			head = other
+		else:
+			# A later merge may yet dominate both sides of a fork.
+			forks[other] = head
+	for other, previous in forks.items():
+		# Only unresolved forks need a second comparison against a changed head.
+		if previous != head and comparison(api, other, head, local, calls) == "ahead":
+			# The shared planner will reject any remaining unproven predecessor.
+			facts.setdefault(head, []).append(other)
+	for item in pending:
+		# Pending releases can be retired only on proof of strict supersession.
+		sha = item["target_commitish"]
+		if comparison(api, sha, head, local, calls) == "ahead":
+			# Neither a newer nor a divergent candidate can displace the verified head.
+			facts.setdefault(head, []).append(sha)
+	return facts
+
+
+def collect(api, calls):
+	"""Read the pointer and public identities by exact asset ID and tag, without CI."""
+	calls["releases"] = 1
+	pages = release_pages(api)
+	calls["releases"] = len(pages)
+	releases = [item for page in pages for item in page]
+	pointer = None
+	tags = {}
+	for item in releases:
+		# Fetch evidence only for the pointer and versioned producer releases.
+		tag = item["tag_name"]
+		if tag == "nightly" and item["assets"]:
+			# An observed absence permits repair. A failed download must stop it.
+			check_pointer(item)
+			asset, = item["assets"]
+			calls["pointer"] += 1
+			data = subprocess.check_output(["gh", "api", api + "/releases/assets/" + str(asset["id"]),
+				"-H", "Accept: application/octet-stream"])
+			if not re.fullmatch(rb"[^\r\n]+\n", data):
+				# A populated pointer must contain exactly one complete version line.
+				raise ValueError("invalid nightly pointer bytes")
+			pointer = data[:-1].decode("ascii")
+		elif not item["draft"] and producer_version(tag, item):
+			# The rolling tag is independent of the selected release commit.
+			calls["tags"] += 1
+			tags[tag] = gh("api", api + "/git/ref/tags/" + tag, "--jq", ".object.sha")
+	verified, pending, _ = candidates(releases, tags)
+	return {"releases": releases, "pointer": pointer, "tags": tags,
+		"ancestry": collect_history(api, verified, pending, calls)}
+
+
+def preview():
+	"""Keep read-only maintenance independent of event metadata and live dispatch."""
+	import argparse
+
+	parser = argparse.ArgumentParser(prog="nightly.py maintain", allow_abbrev=False)
+	parser.add_argument("--dry-run", action="store_true", required=True)
+	parser.add_argument("--repo", required=True)
+	parser.add_argument("--snapshot", action="store_true")
+	args = parser.parse_args(sys.argv[2:])
+	if not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", args.repo):
+		# Require an explicit owner and repository for all API paths.
+		parser.error("expected OWNER/REPO")
+	calls = dict(releases=0, pointer=0, tags=0, compare=0)
+	try:
+		snapshot = collect("repos/" + args.repo, calls)
+		report = {"decision": plan(snapshot), "calls": calls, "pointer": snapshot["pointer"]}
+		if args.snapshot:
+			# Include draft metadata only when explicitly requested for offline replay.
+			report["snapshot"] = snapshot
+	except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError) as error:
+		# Incomplete evidence must never fall through to a workflow operation.
+		print(json.dumps({"error": str(error), "calls": calls}))
+		return 1
+	print(json.dumps(report))
+	return 0
+
+
 if __name__ == "__main__":
+	if sys.argv[1:2] == ["maintain"]:
+		# The preview never loads a build or dispatches a workflow entry point.
+		sys.dont_write_bytecode = True
+		sys.exit(preview())
+
 	if sys.argv[1:2] == ["plan"]:
 		# Offline snapshots can never enter workflow dispatch or write bytecode.
 		sys.dont_write_bytecode = True
