@@ -5,7 +5,6 @@
 
 import json
 import os
-import re
 from pathlib import Path
 import shlex
 import shutil
@@ -14,52 +13,8 @@ import sys
 import tempfile
 
 from checks.cli import usage_vectors
+from checks.verification import invalid_dominance
 from runner_support import build, clang_args, llvm
-
-
-def invalid_dominance():
-	"""Return parseable IR rejected only by the verifier."""
-	# The branch to join can bypass the only definition of %v.
-	return (b"define i32 @f(i1 %c) {\nentry:\n br i1 %c, label %left, label %join\n"
-		b"left:\n %v = add i32 40, 2\n br label %join\njoin:\n ret i32 %v\n}\n")
-
-
-def clang_ir():
-	"""Check the real Clang IR reader across verification and every product kind."""
-	valid = b"define i32 @main() { ret i32 42 }\n"
-	syntax = b"define i32 @main() { ret i32 }\n"
-	dominance = invalid_dominance()
-	# Darwin wraps the bitcode header. Other hosts emit the raw signature.
-	bitcode = (b"BC\xc0\xde", b"\xde\xc0\x17\x0b")
-	o0 = ("-O0", "-c", "-emit-llvm", "-Xclang", "-disable-llvm-passes")
-	for mode, flags in (
-		("check", (*o0, "-Xclang", "-emit-llvm-only")),
-		("bitcode", o0),
-		("bitcode", ("-O2", "-c", "-emit-llvm")),
-		("text", ("-O2", "-S", "-emit-llvm")),
-		("object", ("-O0", "-c")),
-		("assembly", ("-O0", "-S")),
-	):
-		# Every emission mode must reject broken IR before running transformations.
-		cmd = [*clang_args(), "-x", "ir", "-", "-Xclang", "-v", *flags, "-o", "-"]
-		for source, diagnostic in ((valid, None), (syntax, b"<stdin>:1:30: error:"), (dominance, b"does not dominate")):
-			# The same invocation supplies the frontend identity and any rejection.
-			result = subprocess.run(cmd, input=source, capture_output=True, timeout=15)
-			if not re.search(rb"(?m)^clang -cc1 version [0-9]+\.", result.stderr):
-				# SDK warnings can precede the banner.
-				sys.exit(f"missing frontend identity for {cmd}: {result.stderr!r}")
-			if diagnostic:
-				# Reject a crash, option error or partial bitcode.
-				if result.returncode != 1 or result.stdout or diagnostic not in result.stderr:
-					# Keep the rejecting command and the actual diagnostic together.
-					sys.exit(f"expected {diagnostic!r} from {cmd}: {result.stderr!r}")
-				continue
-			if result.returncode or bool(result.stdout) != (mode != "check"):
-				# Only verification consumes the module without serializing an artifact.
-				sys.exit(f"unexpected output for {cmd}: {result.stdout[:16]!r}, {result.stderr!r}")
-			if mode == "bitcode" and not result.stdout.startswith(bitcode):
-				# Textual LLVM output would corrupt a bitcode consumer.
-				sys.exit(f"missing bitcode signature for {cmd}: {result.stdout[:16]!r}")
 
 
 def write_tool(path, script, *, mode):
