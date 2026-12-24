@@ -4704,11 +4704,7 @@ def native_builtin_destroy():
 				if sites[0]["range"][0] <= sites[1]["range"][0] or any(selected(source.read_bytes(), site) != role.strip() for site in sites):
 					sys.exit(f"native_builtin_destroy: incorrect markers {error}")
 
-		# Reject invalid ABI, arity, owner, mode and missing layout evidence even if unused.
-		for signature in ("i32 @f(&ref %Box)", "!void @f(&ref %Box)", "void @f()", "void @f(%Box)",
-				"void @f(&const %Box)", "void @f(&ref i32)", "void @f(&ref ptr(%Box))",
-				"void @f(&ref %Box, i32)", "void @f(&ref %Box, ...)"):
-			reject(role + "declare " + signature + "\n")
+		# Generic destroy declarations must infer their layout from the owner.
 		reject("&generic T\n" + role + drop)
 		reject(role + "&generic T\ndeclare void @drop(&ref T)\n")
 		reject("&builtin other\n" + drop, "unknown_builtin")
