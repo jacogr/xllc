@@ -1,0 +1,37 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Raw callers provide both table values. Preserve index effects, nested captures and cleanup order.
+boundary	run	["{xllc}","build","{dir}/boundary.xlls","-o","boundary.bc"]
+boundary	run	["{lli}","boundary.bc"]
+boundary	run	["{opt}","-O3","boundary.bc","-o","optimized.bc"]
+boundary	run	["{lli}","optimized.bc"]
+
+# The branch must dominate even the slot address. The unrelated first table is mandatory.
+explicit	run	["{xllc}","expand","{dir}/boundary.xlls","--function","@explicit"]
+explicit	count	stdout	1	"call i64 @index()"
+explicit	count	stdout	1	"icmp ne ptr"
+explicit	contains	stdout	"icmp ne ptr %xllc.impl.1, null\n\tbr i1 %xllc.6, label %xllc.if.1, label %xllc.if.2\nxllc.if.1:\n\t%xllc.7 = getelementptr ptr, ptr %xllc.impl.1, i64 0"
+explicit	contains	stdout	"getelementptr ptr, ptr %xllc.impl.0, i64 0"
+
+# Keep the move guard independent. Neither a moved nor a provisional owner invokes a hook.
+automatic	run	["{xllc}","expand","{dir}/boundary.xlls","--function","@automatic"]
+automatic	count	stdout	1	"load i1, ptr"
+automatic	count	stdout	1	"icmp ne ptr %xllc.impl.0, null"
+automatic	run	["{xllc}","inspect","{dir}/boundary.xlls","--symbol","@automatic","--json"]
+automatic	json	stdout	/symbol/cleanup/events/4	{"kind":"return","steps":[{"action":3,"state":"possibly_moved"},{"action":2,"state":"direct"},{"action":1,"state":"moved"}]}
+automatic	run	["{xllc}","expand","{dir}/boundary.xlls","--function","@consume"]
+automatic	absent	stdout	"load i1, ptr"
+automatic	contains	stdout	"icmp ne ptr %xllc.impl.0, null"
+automatic	run	["{xllc}","expand","{dir}/boundary.xlls","--function","@reject"]
+automatic	absent	stdout	"icmp ne ptr"
+automatic	absent	stdout	"getelementptr ptr"
+
+missing-trait	run	["{xllc}","check","{dir}/missing-trait.xlls","--json"]
+missing-trait	exit	1
+missing-trait	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[333,345]},"related":{"location":{"range":[141,147]}}}]
+
+# A fresh predecessor after the hook remains valid for either table value.
+phi	run	["{xllc}","build","{dir}/phi.xlls","-o","phi.bc"]
+phi	run	["{opt}","-passes=verify","-disable-output","phi.bc"]
+phi	run	["{lli}","phi.bc"]
