@@ -116,7 +116,7 @@ def sample(directory, root, fixed, llvm, expected, binding_args):
 		sizes[label] = {"bitcode": bitcode.stat().st_size, "object": obj.stat().st_size,
 			"executable": exe.stat().st_size}
 
-	# Python invokes llvm-as internally. Its wall time is deliberately inclusive.
+	# Python invokes Clang internally. Its wall time is deliberately inclusive.
 	python_bc = directory / "python.bc"
 	run("python_build", sys.executable, "bootstrap/xllc.py", "build", root, *binding_args, "-o", python_bc)
 	compile_and_link("python", python_bc)

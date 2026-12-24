@@ -16,7 +16,9 @@ make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/a.bc --depfile build/a.d
 ```
 
-`build` is the only command. Read one root and its dependencies as one module, expand it in memory and invoke `llvm-as` to produce bitcode. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.
+`build` is the only command. Read one root and its dependencies as one module, expand it in memory and send the expanded IR to Clang on stdin. The bootstrap requests native O0 bitcode with LLVM passes disabled. It rejects active authored target triples and data layouts before compilation so Clang cannot silently replace them. Raw expansion preserves these directives. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.
+
+Select one executable with `CLANG`, then `LLVM_BIN/clang`, then `clang` on `PATH`. The [toolchain requirements](tooling.md#clang-ir-verification) apply to the actual compilation. Successful builds are quiet. Failed compilations retain Clang’s stderr, including the frontend banner and any SDK warnings. A direct `-o -` streams the validated bitcode to stdout. File builds stage the complete product beside its destination. With `--depfile`, use a file destination and publish the rule before the bitcode, restoring the prior rule if the final rename fails.
 
 Python resolves literal `&embed` paths relative to their containing file during the include walk and records each dependency. Both `&embed "file"` and `&embed s"file"` use slice literals with the exact byte count, including embedded zeros. For [build metadata](tooling.md#compiler-version), `&embed z"file"` retains the zero-terminated pointer form. Byte queries remain native features.
 
@@ -108,7 +110,7 @@ Reserve `%xllc.` for generated locals, `xllc.` for generated labels and `@.xllc.
 | Annotations and scopes | Track information needed to lower valid source | Enforce known compatibility, visibility and duplicate rules |
 | Unknown fields and unusable calls | Fail when expansion cannot proceed | Explain the error, declaration and correction |
 | Raw LLVM | Preserve supported source patterns | Preserve ordinary input, protect native contexts and handle collisions |
-| Diagnostics | Fail fast, preserve assembler errors | Actionable source context from the first milestone, recovery where practical |
+| Diagnostics | Fail fast, preserve Clang diagnostics | Actionable source context from the first milestone, recovery where practical |
 | Interface | Build only | [Native commands and diagnostics](tooling.md#stage-2) |
 
 For example, Python may lower two incompatible pointer annotations to `ptr` on invalid input. The native compiler must reject a known mismatch in an ordinary assignment. Use an explicit pointer interpretation when a local reference needs a different pointee type.

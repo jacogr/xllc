@@ -36,7 +36,7 @@ ROOT_PREREQUISITE := $(call prerequisite,$(XLLC_ROOT))
 tool_path = $(shell path=$$(command -v "$(1)" 2>/dev/null) && test -f "$$path" && printf '%s' "$$path")
 PYTHON_TOOL := $(call tool_path,python3)
 ASSEMBLER_TOOL := $(call tool_path,$(if $(LLVM_BIN),$(LLVM_BIN)/)llvm-as)
-CLANG_TOOL := $(call tool_path,$(firstword $(CLANG)))
+CLANG_TOOL := $(call tool_path,$(CLANG))
 
 # The first target owns the three translations and links, even under parallel Make.
 # All three translations register the same explicit tree.
@@ -49,9 +49,9 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	@mkdir -p build/stage-1 build/stage-2
 	@$(RM) build/settings build/fixpoint/record.json build/reproduction/record.json
 	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-1/xllc.bc
-	$(CLANG) $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
+	"$$CLANG" $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
 	build/stage-1/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
-	$(CLANG) $(LDFLAGS) build/stage-2/xllc.bc -o build/stage-2/xllc
+	"$$CLANG" $(LDFLAGS) build/stage-2/xllc.bc -o build/stage-2/xllc
 	build/stage-2/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/xllc.bc$(NATIVE_STATS)
 	# Publish a complete executable first and mark the generation current last.
 	set -e; \
@@ -59,7 +59,7 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	trap 'rm -f "$$binary" "$$settings"' EXIT; \
 	trap 'exit 1' HUP INT TERM; \
 	settings=$$(mktemp build/settings.XXXXXX); \
-	$(CLANG) $(LDFLAGS) build/xllc.bc -o "$$binary"; \
+	"$$CLANG" $(LDFLAGS) build/xllc.bc -o "$$binary"; \
 	$(WRITE_SETTINGS) > "$$settings"; \
 	test ! -d build/xllc && test ! -d build/settings || exit 1; \
 	mv -f "$$binary" build/xllc; \
@@ -76,7 +76,7 @@ WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=
 	$(call quote,checkout=$(CURDIR)) $(call quote,root=$(XLLC_ROOT)) $(call quote,BINDINGS_DIR=$(BINDINGS_DIR)) \
 	$(call quote,LLVM_BIN=$(LLVM_BIN)) \
 	$(call quote,CLANG=$(CLANG)) $(call quote,LDFLAGS=$(LDFLAGS)) $(call quote,python=$(PYTHON_TOOL)) \
-	$(call quote,assembler=$(ASSEMBLER_TOOL)) $(call quote,clang=$(CLANG_TOOL))
+	bootstrap=clang $(call quote,assembler=$(ASSEMBLER_TOOL)) $(call quote,clang=$(CLANG_TOOL))
 
 # Never load absolute prerequisites from a different checkout or incomplete build.
 # Verification and cleanup work even if the previous graph is unreadable.
