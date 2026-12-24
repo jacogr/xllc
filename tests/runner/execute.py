@@ -10,6 +10,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from subprocess import CompletedProcess
 
+from .ir import scopes
 from .legacy import owner
 from .pointers import MISSING
 from .operations import Operations, decode, project_bindings
@@ -134,18 +135,27 @@ def _program(job, task, cases):
 	"""Prepare the selected union once, then isolate each dependent execution."""
 	work = job.records
 	first = task.profiles[0]
-	ops = Operations(job, cases[first.name], line=first.line)
+	# Replaying a shared report failure must select a member that requests IR.
+	owner = next((p for p in task.profiles if p.ir), first)
+	ops = Operations(job, cases[owner.name], line=owner.line)
 	program = optimized = None
 	# All selected modes share this preparation, including optional optimization.
 	with job.measure("prepare", f"/programs/{task.program}"):
 		try:
-			source = _source(ops.case, first)
-			ir = ops.expand(source, cwd=work)
+			source = _source(ops.case, owner)
+			report = work / "expansion.json"
+			flags = ("--report", report) if owner.ir else ()
+			expansion = ops.expansion(source, *flags, cwd=work)
+			ir = expansion.stdout
 			(work / "program.ll").write_bytes(ir)
+			if flags:
+				# Validate one complete report before publishing the shared program.
+				document = decode(report.read_bytes())
+				index = scopes(ir, document)
 			program = ops.assemble(ir, work / "program.bc", cwd=work)
 		except (SystemExit, Exception) as exc:
 			# Every mode requires the same assembled program. Report the cause once.
-			yield _failure(first, f"programs/{task.program} preparation", exc)
+			yield _failure(owner, f"programs/{task.program} preparation", exc)
 
 		owner = task.optimizer
 		if program is not None and owner is not None:
@@ -158,9 +168,13 @@ def _program(job, task, cases):
 				yield _failure(owner, f"programs/{task.program} optimization", exc)
 
 	for profile in task.profiles:
-		# Only executable products are shared. Writable state belongs to this case.
+		# Share the expansion and compiled products. Isolate writable runtime state.
 		ops = Operations(job, cases[profile.name], line=profile.line)
-		for mode, status, path in (("run", profile.exit, program), ("run-o2", profile.optimized, optimized)):
+		modes = [("run", profile.exit, program), ("run-o2", profile.optimized, optimized)]
+		if profile.ir:
+			# Check the expansion first, including for assembly-only cases.
+			modes.insert(0, ("ir", 0, program))
+		for mode, status, path in modes:
 			# Each mode can succeed, fail or be blocked independently.
 			if status is None:
 				# Do not run a mode merely because another member requested it.
@@ -171,7 +185,15 @@ def _program(job, task, cases):
 				continue
 			try:
 				with job.measure("case", f"/{profile.name} {mode}"):
-					result = _runtime(ops, profile, source, ir, path, mode == "run-o2", status)
+					if mode == "ir":
+						# Validate the unoptimized expansion once, independently of runtime modes.
+						for assertion in profile.ir:
+							# Preserve manifest order when reporting the first mismatch.
+							assertion.verify(ir, index)
+						result = Result(source, work, expansion, document, ir, program)
+					else:
+						# Only runtime modes need a private working directory and inputs.
+						result = _runtime(ops, profile, source, ir, path, mode == "run-o2", status)
 			except (SystemExit, Exception) as exc:
 				# A failing execution cannot invalidate another mode or sibling.
 				yield _failure(profile, mode, exc)

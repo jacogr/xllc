@@ -110,9 +110,13 @@ class Operations:
 
 	def expand(self, source: str | Path, *flags: str, **options) -> bytes:
 		"""Use the native frontend even when shared builds use the bootstrap."""
+		return self.expansion(source, *flags, **options).stdout
+
+	def expansion(self, source: str | Path, *flags: str, **options) -> CompletedProcess:
+		"""Retain the original invocation for validators inspecting a program's IR."""
 		path = self._source(source)
 		options.setdefault("stderr", b"")
-		return self.run("expand", [self.config.native, "expand", path, *self.bindings, *flags], inputs=[path], **options).stdout
+		return self.run("expand", [self.config.native, "expand", path, *self.bindings, *flags], inputs=[path], **options)
 
 	def compile_bc(self, source: str | Path, output: Path, **options) -> Path:
 		"""Only the common build interface accepts the selected compiler."""

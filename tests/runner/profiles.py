@@ -12,6 +12,7 @@ import re
 
 from .documents import Document, ROWS, resolve_document
 from .fixture_io import CaseIO, FILE_FIELDS, STREAMS, relative, resolve_io
+from .ir import ROWS as IR_ROWS, literals
 from .ranges import Sources
 
 
@@ -33,6 +34,7 @@ class Profile:
 	io: CaseIO
 	document: Document | None
 	bindings: bool = False
+	ir: tuple = ()
 
 	@property
 	def stdout(self):
@@ -138,6 +140,10 @@ def _profile(folder, name, line, props, blocks, sources):
 		raise ValueError("multiple driver profiles")
 	error = props.get("error", ())
 	command = commands[0] if commands else ("expand" if error else "program")
+	ir = tuple(sorted(literals(props), key=lambda row: row.line))
+	if ir and command != "program":
+		# Only a program owns a complete, successful module expansion.
+		raise ValueError("IR assertions require a program")
 	machine = command in ("inspect", "check")
 	status = _exit(props.get("exit"))
 	optimized = _exit(props.get("exit-o2"))
@@ -168,10 +174,15 @@ def _profile(folder, name, line, props, blocks, sources):
 	document = resolve_document(folder, name, props, io, path, sources)
 	if status is None and optimized is None:
 		# Runtime expectations imply an ordinary successful execution.
-		if io.stdout is None and io.stderr is None and not io.final and not document:
+		if io.stdout is not None or io.stderr is not None or io.final or document:
+			# Only runtime outputs imply execution, even alongside IR assertions.
+			status = 0
+		elif not ir:
 			# Inputs alone do not describe an observable result.
 			raise ValueError("case has no expectation")
-		status = 0
+		elif "args" in props or "stdin" in props or (folder / f"{name}.stdin").exists() or io.initial:
+			# Reject inputs that would silently go unused in an assembly-only case.
+			raise ValueError("runtime inputs require an execution mode")
 	if (machine or error) and io.stdout is not None:
 		# The command already owns JSON framing or stdout silence.
 		raise ValueError("diagnostic output cannot have a raw stdout expectation")
@@ -182,7 +193,7 @@ def _profile(folder, name, line, props, blocks, sources):
 	if command != "driver":
 		# Only a raw command can omit its source.
 		source = _source(folder, name, props.get("source", (None,))[0], blocks)
-	return Profile(name, line, source, command, args, status, optimized, error, io, document, "bindings" in props)
+	return Profile(name, line, source, command, args, status, optimized, error, io, document, "bindings" in props, ir)
 
 
 def profiles(manifest, requested):
@@ -198,8 +209,8 @@ def profiles(manifest, requested):
 			# The discovery pass already checks duplicate standalone declarations.
 			continue
 		key, *args = fields
-		if key in ROWS:
-			# Multiple assertions may filter the same collection on different lines.
+		if key in ROWS or key in IR_ROWS:
+			# Repeated assertions retain their original table lines.
 			props.setdefault(key, []).append((line, tuple(args)))
 			continue
 		if key in FILE_FIELDS and len(args) == FILE_FIELDS[key]:

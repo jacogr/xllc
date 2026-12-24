@@ -114,6 +114,13 @@ def _check_profiles(config, registered, write, check):
 	for rows, message in (
 		("a", "no expectation"),
 		("a\targs\t[]", "no expectation"),
+		('a\tcheck\na\tir-absent\t*\t"x"', "require a program"),
+		('a\tir-contains\t@f/unknown\t"x"', "invalid IR scope"),
+		('a\tir-count\t@f\t-1\t"x"', "invalid IR count"),
+		('a\tir-count\t*\t"x"', "wrong field count"),
+		('a\tir-absent\t*\t[]', "empty IR literal"),
+		('a\tir-contains\t*\t[true]', "array of bytes"),
+		('a\tir-contains\t*\t"x"\na\targs\t["unused"]', "runtime inputs"),
 		("a\texit\t0", "missing or unsafe source"),
 		("a\tsource\t../bad\na\texit\t0", "unsafe fixture path"),
 		("a\texit\t0\na\texit\t1", "duplicate exit"),
@@ -144,6 +151,10 @@ def _check_profiles(config, registered, write, check):
 	check.assertEqual((first.name, first.source, first.exit, first.optimized), ("b", b"raw\x00", None, 2))
 	check.assertEqual(first.args, ("", "$x *", "a\tb"))
 	check.assertEqual(second.source, b"start\r\n  \xff\r\nend\r\n")
+	# A runtime output still requests execution alongside a literal assertion.
+	write("zeta/cases.tsv", 'a\tir-contains\t@"name/with slash"/header\t"define"\na\tstdout\t""\n')
+	profile, = selected()
+	check.assertEqual((profile.exit, profile.ir[0].scope), (0, '@"name/with slash"/header'))
 	write("zeta/a.xlls", "ambiguous")
 	with check.assertRaisesRegex(SystemExit, "ambiguous file"):
 		selected()

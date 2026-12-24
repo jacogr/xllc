@@ -477,11 +477,28 @@ The runner passes `-I` and the absolute `BINDINGS_DIR` to that case’s compiler
 
 Run `make test TEST=string_set` for the [ordered string set](extraction.md#ordered-paths-and-lifetimes) in ordinary and optimized builds. The fixture checks duplicate IDs at both growth thresholds, scratch reuse and failed publication. Run `make test TEST=generic_reserve` when changing the shared `%Array` header.
 
+### Literal IR expectations
+
+Use tab-separated rows like the [traversal checks](../tests/fixtures/native_expand_paths/traversal/cases.tsv) to search the unoptimized bytes of a program.
+
+```tsv
+grouped	ir-count	*	4	"call i64 @index("
+grouped	ir-absent	@read	"load %Cell,"
+grouped	ir-contains	@write/body	"extractvalue %Array "
+grouped	exit	42
+```
+
+Select the whole module with `*` or a unique definition by its exact reported name. Append `/header`, `/allocations`, `/prologue` or `/body` for one emission section. Empty sections are valid. Missing or ambiguous definitions and invalid byte ranges fail even for absence checks.
+
+Supply a nonempty JSON string or byte array. Matches are literal and non-overlapping, including in strings and comments. Use `ir-count` for an exact decimal count, `ir-contains` for at least one match and `ir-absent` for none. Keep instruction and ordering checks in Python.
+
+IR rows alone request expansion and assembly. Add `exit` and `exit-o2` to run both modes from that same assembly. Runtime outputs still imply ordinary execution when neither mode is specified. Driver profiles cannot use IR rows. With `KEEP=1`, inspect `program.ll` and `expansion.json` in the shared program directory.
+
 ### Fixture validators
 
-Add a sibling [validate.py](../tests/fixtures/native_expand_paths/traversal/validate.py) when assertions need results across cases. No registration is required. Discovery only checks for the file. Selecting `make test TEST=native_expand_paths/traversal/opaque` announces and runs the entire group as one job. After every case succeeds, the runner loads the module and calls `validate(ctx, results)` once while the files are still available.
+Add a sibling [validate.py](../tests/fixtures/native_expand_paths/traversal/validate.py) for ordering checks or assertions across cases. No registration is required. Discovery only checks for the file. Selecting `make test TEST=native_expand_paths/traversal/opaque` announces and runs the entire group as one job. After every case succeeds, the runner loads the module and calls `validate(ctx, results)` once while the files are still available.
 
-Use `ctx.fixture`, `ctx.work` and `ctx.config` for the fixture directory, job directory and runner configuration. Results are keyed first by case in manifest order, then by stage (`run`, `run-o2` or the command name). Each result exposes `source`, `cwd`, the completed `process` with captured bytes and the decoded `document` when parsed (otherwise `runner.pointers.MISSING`). For example, `results["grouped"]["run"].ir` holds the expanded bytes used to assemble the executed `program` path. Inspect these products without invoking the compiler again.
+Use `ctx.fixture`, `ctx.work` and `ctx.config` for the fixture directory, job directory and runner configuration. Results are keyed first by case in manifest order, then by stage (`ir`, `run`, `run-o2` or the command name). Each result exposes `source`, `cwd`, the completed `process` with captured bytes and the decoded `document` when parsed (otherwise `runner.pointers.MISSING`). For example, `results["opaque"]["ir"].ir` holds the expanded bytes used for assembly and its `document` holds the expansion report. Inspect these products without invoking the compiler again.
 
 Return `None` on success or raise an exception describing the mismatch. A validation failure retains the group's artifacts and reports a whole-group replay command. Use `KEEP=1` to retain successful jobs too.
 
