@@ -5,13 +5,12 @@
 
 import os
 from pathlib import Path
-import runpy
+import re
 import shlex
 import subprocess
 import sys
 import tempfile
 
-from binding_tests import check_binding_abi
 from rejection_tests import rejections
 from runner_support import build, llvm, report, selected
 
@@ -200,14 +199,47 @@ def native_callback_paths():
 				sys.exit(f"native_callback_paths: missing static references: {calls}")
 
 
+def check_callback_abi(clang, expanded):
+	"""Check the two erased callbacks against the host without a catalogue checkout."""
+	flags = [*clang, "-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
+	if sys.platform == "darwin":
+		# Use the same SDK as the executable link.
+		sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+		flags.extend(["-isysroot", sdk])
+	names = ("qsort", "bsearch")
+	probe = "#include <stdlib.h>\n" + "".join(f"__typeof__(&{n}) probe_{n} = &{n};\n" for n in names)
+	ir = subprocess.check_output(flags, input=probe, text=True, timeout=30)
+	symbols = dict(re.findall(r"^@probe_(\w+) = .*?ptr (@[^, ]+)", ir, re.M))
+
+	def signature(text, symbol):
+		"""Retain the return type and each ABI slot after stripping pointer attributes."""
+		text = re.sub(r"\s+(?:noundef|nocapture|readonly|writeonly|noalias|nonnull)\b", "", text)
+		match = re.search(rf"^declare (ptr|void) {re.escape(symbol)}\(((?:ptr|i64)(?:,\s*(?:ptr|i64))*)\)(?: #\d+)?$", text, re.M)
+		if not match:
+			# Unsupported attributes must fail even when both declarations have them.
+			sys.exit(f"native_callback_pilot: unsupported or missing declaration {symbol}")
+		return match[1], tuple(re.split(r",\s*", match[2]))
+
+	for name in names:
+		# Darwin can suppress the usual object symbol prefix explicitly.
+		target = symbols[name]
+		physical = target[1:].strip('"')
+		if physical.startswith(r"\01"):
+			physical = physical[3:]
+		elif sys.platform == "darwin":
+			physical = "_" + physical
+		expected = "_" + name if sys.platform == "darwin" else name
+		if physical != expected or signature(ir, target) != signature(expanded, "@" + name):
+			sys.exit(f"native_callback_pilot: unexpected symbol or signature for {name} ({target})")
+
+
 def native_callback_pilot():
 	"""Check the typed wrapper against actual libc symbols and independent host prototypes."""
 	driver = build / "xllc"
 	path = Path("tests/native/callback_pilot.xlls")
 	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
 	expanded = subprocess.check_output([driver, "expand", path], text=True, timeout=15)
-	check_binding_abi(runpy.run_path("tools/binding_abi.py"), clang,
-		{"stdlib.h": {"qsort": "@qsort", "bsearch": "@bsearch"}}, expanded)
+	check_callback_abi(clang, expanded)
 
 	# LLVM erases the comparator prototype and access on the key and search base.
 	library = path.with_name("callback_library.xlls")

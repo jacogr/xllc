@@ -187,7 +187,7 @@ Quoted LLVM text, comments and ampersands at the end of slice payloads are data.
 
 Follow [the completed storage migration](storage-operands.md#delivery-and-migration) and [callable work](callable-plan.md). Use [the inventory](https://github.com/jacogr/xllc/pull/695) as the baseline. Schedule this track after the [UB5 installed consumer](https://github.com/jacogr/xllc/issues/680) to avoid two concurrent migrations of the binding catalogue. That sequencing is a coordination choice. The syntax itself has no dependency on registration flags.
 
-[Libc coverage](libc-coverage.md) and [test runner work](testing-plan.md) can continue. Coordinate changes to the same header, generator or fixture with its current owner. Refresh open batches after the record and string changes. Keep one owner for each test as it moves out of Python. Neither track needs to finish first. Preserve existing ownership gates and deferred work.
+[Libc coverage](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/libc-coverage.md) and [test runner work](testing-plan.md) can continue. Coordinate changes to the same header, generator or fixture with its current owner. Refresh open batches after the record and string changes. Keep one owner for each test as it moves out of Python. Neither track needs to finish first. Preserve existing ownership gates and deferred work.
 
 | Step | Needs | Deliverable |
 |---|---|---|

@@ -88,7 +88,7 @@ Reuse the existing path walk for discovery, queries and emission. Resolve the ro
 | [Y15](https://github.com/jacogr/xllc/issues/518) | Y14 | Support postfix paths on grouped typed operands |
 | [Y16](https://github.com/jacogr/xllc/issues/519) | Y15 | Finish address migration and retire `[T]` views |
 
-Keep Python build-only. Implement the subset used by compiler sources before adopting it. Keep [full bootstrap read-only support](https://github.com/jacogr/xllc/issues/335) deferred. Each step must build from source without a previous executable. Y9 changes spelling alone. The [S2 audit work](binding-suggestions.md#delivery) can proceed independently after Y9.
+Keep Python build-only. Implement the subset used by compiler sources before adopting it. Keep [full bootstrap read-only support](https://github.com/jacogr/xllc/issues/335) deferred. Each step must build from source without a previous executable. Y9 changes spelling alone. The [S2 audit work](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/binding-suggestions.md#delivery) can proceed independently after Y9.
 
 **Review after Y13.** Check actual callers with `inspect --refs` and inspect the expanded addresses. Migrate ambiguous bindings while both compilers still understand explicit addresses.
 

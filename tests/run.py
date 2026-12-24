@@ -19,7 +19,6 @@ from binding_tests import (
 	native_catalogue, native_catalogue_report, native_catalogue_link,
 	bootstrap_bindings, native_binding_metadata,
 )
-from libc_tests import native_c_bindings
 from discovery_tests import runner_discovery
 from document_tests import runner_documents
 from job_tests import runner_jobs, runner_schedule
@@ -7808,7 +7807,6 @@ def registered():
 			include_missing, constants, constants_errors, shared=True
 		),
 		*groups(native_cli, native=True),
-		*groups(native_c_bindings, native=True, bindings=True),
 		*groups(
 			native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes,
 			native_inspect_bindings, native_explicit_bindings, native_installed_bindings, native=True

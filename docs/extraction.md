@@ -123,6 +123,8 @@ Use the same relocated smoke test for native archives and downloaded nightlies. 
 
 ## X10–X14 · Cutover and extraction
 
+The [migration record](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/migration.md) maps the former `native_c_bindings` group, both native consumers, 22 audit cases, repeat string audit, suggestion and measurement tools to their independent checks. The compiler retains registration, metadata, process, package and installation tests. Its callback pilot compares qsort and bsearch with the host C declarations directly. The [source build](tooling.md#source-bootstrap) works with the pinned gitlink or a separate catalogue.
+
 1. **X10** removes implicit resolution in both stages. Retire `XLLC_BINDINGS_DIR`, disk overrides and embedded fallback. Update diagnostics, snapshots, help, README, agent commands, references and release guidance together. An unregistered header suggests `-I FILE`, `-I DIRECTORY` or a marked include. Show a missing export against the selected provider.
 2. **X11** removes the generated include and its Make prerequisite together, plus compaction, virtual catalogue support and obsolete tests. Preserve ordinary `&embed`, version information and independent compiler coverage.
 3. **X12** rehearses extraction with no in-tree catalogue or generated leftovers in an isolated source tree. Run clean Make, verification, tests, reproduction and package checks against a separate directory with spaces. Check an installed compiler with zero registrations and an ordinary standalone input. Compare bitcode at a fixed version after editing an unused declaration.

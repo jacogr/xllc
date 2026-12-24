@@ -82,10 +82,12 @@ export LLVM_BIN="$(brew --prefix llvm)/bin"
 export SDKROOT="$(xcrun --show-sdk-path)"
 ```
 
+Clone with `git clone --recurse-submodules https://github.com/jacogr/xllc.git` or run `git submodule update --init --recursive` in an existing checkout. See [source archives and offline builds](docs/tooling.md#source-bootstrap).
+
 From the repository root, build the compiler and add it to your current shell. If you keep the bindings elsewhere, export their absolute path as `BINDINGS_DIR` first.
 
 ```sh
-export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/bindings}"
+export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/vendor/ll-libc/bindings}"
 make build
 export PATH="$PWD/build:$PATH"
 xllc --version
@@ -123,7 +125,7 @@ xllc build sum.xlls -I "$BINDINGS_DIR" -O2 -o sum.o
 | What does this module declare? | `xllc inspect sum.xlls -I "$BINDINGS_DIR"` |
 | What are the locals and outgoing calls in this function? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --symbol @sum` |
 | Where is this function used? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --refs @sum` |
-| Which files does the compiler use? | `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --usage` |
+| Which files does the compiler use? | `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --usage` |
 
 Try the last command from the repository root. Add `--stats` to a build for phase timings, or run `make test` to exercise the compiler and verify that it can rebuild itself.
 
