@@ -58,7 +58,6 @@ jobs:
       - name: Show native host and toolchain
         run: |
           uname -sm
-          "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
       - name: Build stage 1, stage 2 and the final compiler
         run: make STATS=1 2>&1
@@ -106,7 +105,6 @@ jobs:
       - name: Show native host and preinstalled toolchain
         run: |
           uname -sm
-          "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
       - name: Run make test JOBS=${{ matrix.workers }} with external bindings
         id: tests
@@ -150,7 +148,6 @@ jobs:
           sudo apt-get install -y --no-install-recommends llvm-23 clang-23
       - name: Show test toolchain
         run: |
-          "$LLVM_BIN/llvm-as" --version
           "$LLVM_BIN/clang" --version
       - id: tests
         env:

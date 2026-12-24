@@ -17,6 +17,7 @@ import time
 
 from reproduction import compiler_root, digest, generations, native_fixpoint
 from runner import Config
+from runner.operations import ir_command
 
 
 def instructions(path):
@@ -92,7 +93,7 @@ def medians(rows):
 	return median(rows)
 
 
-def sample(directory, root, fixed, llvm, expected, binding_args):
+def sample(directory, root, fixed, expected, binding_args):
 	"""Run identical external and native operations, retaining all original reports."""
 	directory.mkdir()
 	driver = generations["final"]
@@ -154,8 +155,8 @@ def sample(directory, root, fixed, llvm, expected, binding_args):
 		# Stdin prevents per-sample paths from changing the optimized module header.
 		run("optimize", *link, "-O2", "-S", "-emit-llvm", "-x", "ir", "-", "-o", optimized, stdin=source)
 	with optimized.open("rb") as source:
-		# Assemble the exact optimized text whose instructions are counted below.
-		run("optimized_assemble", llvm / "llvm-as", "-o", optimized_bc, stdin=source)
+		# Compile the exact optimized text whose instructions are counted below.
+		run("optimized_compile", *ir_command(link[0], optimized_bc), stdin=source)
 	compile_and_link("optimized", optimized_bc)
 	for label, path in (("raw", raw), ("optimized", optimized)):
 		# Keep artifact bytes separate from static instruction counts.
@@ -194,7 +195,6 @@ def main():
 		sys.exit("bench: BENCH_RUNS must be at least 2")
 	root = Path(os.environ.get("BENCH_ROOT") or compiler_root)
 	binding_args = Config(Path.cwd()).binding_args
-	llvm = Path(os.environ.get("LLVM_BIN", ""))
 	# Benchmark the same physical header inputs as Python so each hash can be verified.
 	base = Path("build/bench")
 	base.mkdir(exist_ok=True)
@@ -214,7 +214,7 @@ def main():
 	results = []
 	for index in range(repeats):
 		# A fresh directory prevents any sample from accepting old artifacts.
-		result = sample(out / str(index + 1), root, fixed, llvm, expected, binding_args)
+		result = sample(out / str(index + 1), root, fixed, expected, binding_args)
 		if results and result["structure"] != results[0]["structure"]:
 			# Reject input drift, unstable expansion and inconsistent structural totals.
 			raise ValueError(f"bench: sample {index + 1} differs from first sample")

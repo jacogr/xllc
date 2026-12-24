@@ -5,13 +5,12 @@
 &include "lib/process.xlls"
 &include "invocation.xlls"
 &include "lib/timing.xlls"
-&import <errno.h> { &ENOMEM }
 &import <stdio.h> { %FILE, @fwrite, @fclose, @tmpfile, @fileno, @fseek, @fflush, &SEEK_SET }
 &import <stdlib.h> { @getenv }
 &import <string.h> { @strlen }
 
-; Zero-initialize before first use. Both buffers survive until reuse or destruction.
-%Assembler.Result = &struct { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1, verbose: i1, noticeFailed: i1 }
+; Zero-initialize before first use. Borrow executable and selection from the plan. The caller owns captured stderr.
+%IR.Result = &struct { executable: %Buffer, selection: %Str, process: %Process.Result, elapsed: %Duration, invoked: i1, verbose: i1, noticeFailed: i1 }
 
 ; Keep the exact attempted executable for later diagnostics, excluding its trailing NUL.
 define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~selection) {
@@ -44,11 +43,11 @@ define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~sele
 }
 
 ; Commit the entire IR before handing the borrowed input descriptor to execvp.
-define private void @ir.invoke(ptr(%FILE) %stream, ptr(ptr) %argv, i64 %count, %Str %stage, %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
+define private void @ir.invoke(ptr(%FILE) %stream, ptr(ptr) %argv, i64 %count, %Str %stage, %Str %ir, i32 %output, i32 %clock, &ref %IR.Result ~result) {
 	; Empty modules may use a null data pointer.
 	&if icmp ne i64 %ir/len, 0 {
 		%written = @fwrite(%ir/data, 1, %ir/len, %stream)
-		; Never assemble a partial module.
+		; Never compile a partial module.
 		&if icmp ne i64 %written, %ir/len {
 			@process.fail(~result/process, &ProcessOp::Write, @system.errno())
 			&ret
@@ -84,26 +83,12 @@ define private void @ir.invoke(ptr(%FILE) %stream, ptr(ptr) %argv, i64 %count, %
 	&ret
 }
 
-; Borrow the output fd for discard or a pending file. The caller owns publication.
-define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
+; Feed a complete expanded module to one driver invocation and capture its stderr.
+define internal i1 @ir.run(ptr(ptr) %argv, i64 %count, %Str %stage, %Str %ir, i32 %output, i32 %clock, &ref %IR.Result ~result) {
 	~result/invoked = false
 	~result/noticeFailed = false
 	@process.reset(~result/process)
 	~result/elapsed = zeroinitializer
-	; Resolve before acquiring the input stream so failures retain the attempted path.
-	&if !@tool.resolve(~result/executable, &s"llvm-as", ~result/selection) {
-		@process.fail(~result/process, &ProcessOp::Resolve, &ENOMEM)
-		&ret false
-	}
-	~argv: [4 x ptr] = zeroinitializer
-	~argv[0] = ~result/executable/data
-	~argv[1] = &z"-o"
-	~argv[2] = &z"-"
-	&ret @ir.run(&addr(~argv[0]), 3, &"assemble", %ir, %output, %clock, ~result)
-}
-
-; Feed a complete expanded module to one driver invocation and capture its stderr.
-define internal i1 @ir.run(ptr(ptr) %argv, i64 %count, %Str %stage, %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	; A closed output must not become the temporary input when tmpfile reuses its fd.
 	&try @process.validate(%output, &ProcessOp::Output, ~result/process)
 	%stream = @tmpfile()
@@ -120,11 +105,4 @@ define internal i1 @ir.run(ptr(ptr) %argv, i64 %count, %Str %stage, %Str %ir, i3
 	; Only a normal zero exit with successful cleanup permits publication.
 	&try icmp eq i32 ~result/process/kind, &Process::Exited
 	&ret icmp eq i32 ~result/process/code, 0
-}
-
-; Release retained diagnostics and the executable name on every caller exit.
-define internal void @assembler.destroy(&ref %Assembler.Result ~result) {
-	@buffer.destroy(~result/process/stderr)
-	@buffer.destroy(~result/executable)
-	&ret
 }

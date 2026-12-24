@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "lib/platform.xlls"
-&include "assembler.xlls"
+&include "ir_stream.xlls"
 &include "cli.xlls"
 &include "context.xlls"
 &include "commands/sidecar.xlls"

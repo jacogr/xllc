@@ -172,9 +172,9 @@ def _program(job, task, cases):
 					# Validate one complete report before publishing the shared program.
 					document = decode(report.read_bytes())
 					index = scopes(ir, document)
-				program = ops.assemble(ir, work / "program.bc", cwd=work)
+				program = ops.compile_ir(ir, work / "program.bc", cwd=work)
 		except (SystemExit, Exception) as exc:
-			# Every mode requires the same assembled program. Report the cause once.
+			# Every mode requires the same compiled program. Report the cause once.
 			yield _failure(owner, f"programs/{task.program} preparation", exc)
 
 		owner = task.optimizer
@@ -192,7 +192,7 @@ def _program(job, task, cases):
 		ops = Operations(job, cases[profile.name], line=profile.line)
 		modes = [("run", profile.exit, program), ("run-o2", profile.optimized, optimized)]
 		if profile.ir:
-			# Check the expansion first, including for assembly-only cases.
+			# Check the expansion first, including for compile-only cases.
 			modes.insert(0, ("ir", 0, program))
 		for mode, status, path in modes:
 			# Each mode can succeed, fail or be blocked independently.

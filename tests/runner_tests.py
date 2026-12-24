@@ -289,13 +289,15 @@ def check_host_layout(job):
 	case = job.group.case("layout")
 	ops = Operations(job, case)
 	ir = (job.group.fixture / "fixtures/runner/host_layout.ll").read_bytes()
-	program = ops.assemble(ir, Path("raw.bc"))
+	program = ops.compile_ir(ir, Path("raw.bc"))
 	ops.execute(program, status=42, stdout=b"", stderr=b"")
 	optimized = ops.optimize(program, Path("host.bc"))
 	ops.execute(optimized, optimized=True, status=42, stdout=b"", stderr=b"")
 	# Do not execute a deliberately different ABI on the host JIT.
 	layout = b'target datalayout = "e-i64:32"'
-	explicit = ops.assemble(layout + b"\n" + ir, Path("explicit.bc"))
+	explicit = case.work / "explicit.bc"
+	ops.run("explicit-layout", [job.group.config.tools["opt"], "-passes=verify", "-o", explicit],
+		stdin=layout + b"\n" + ir)
 	preserved = ops.optimize(explicit, Path("preserved.bc"))
 	config = job.group.config
 	result = job.run("verify-layout", [config.tools["llvm-dis"], preserved, "-o", "-"],
@@ -314,7 +316,7 @@ def runner_operations(job):
 	first = ops.compile_bc(source, case.work / "selected.bc")
 	ops.execute(first, status=42, stdout=b"", stderr=b"")
 	ir = ops.expand("run/plain.xlls")
-	program = ops.assemble(ir, case.work / "plain.bc")
+	program = ops.compile_ir(ir, case.work / "plain.bc")
 	ops.execute(program, status=42, stdout=b"", stderr=b"")
 	optimized = ops.optimize(program, Path("optimized.bc"))
 	check.assertEqual(optimized, case.work / "optimized.bc")

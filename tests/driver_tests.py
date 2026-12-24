@@ -146,9 +146,9 @@ define i32 @main() {
 					# The final destination must never reach the host tool.
 					sys.exit(f"native_optimized: wrong stages: {doc}")
 				if suffix == "ll":
-					# Execute the verified round trip through llvm-as.
+					# Execute the verified round trip without replacing the module layout.
 					bc = base / "checked.bc"
-					subprocess.run([llvm / "llvm-as", output, "-o", bc], check=True)
+					subprocess.run([llvm / "opt", "-passes=verify", output, "-o", bc], check=True)
 				else:
 					# Clang emitted binary bitcode directly.
 					bc = output
@@ -456,7 +456,7 @@ def native_target_expand():
 		# LLVM text and bitcode readers can differ when a legacy layout is upgraded.
 		output.write_bytes(ir)
 		bc = work / "out.bc"
-		subprocess.run([llvm / "llvm-as", output, "-o", bc], check=True, timeout=15)
+		subprocess.run([llvm / "opt", "-passes=verify", output, "-o", bc], check=True, timeout=15)
 		for path in (output, bc):
 			folded = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", path, "-o", "-"], timeout=15)
 			if (re.findall(rb"ret i64 (\d+)", folded) != [b"4", b"16", b"32", b"64"]

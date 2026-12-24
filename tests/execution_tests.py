@@ -7,18 +7,19 @@ import subprocess
 import sys
 
 from runner.legacy import executions
+from runner.operations import compile_ir
 from runner_support import build, llvm
 
 
 def execute_fixture(group, source, program, expected):
-	"""Expand once and ask the selected LLVM tools to assemble and run those bytes."""
+	"""Expand once and ask the selected LLVM tools to compile and run those bytes."""
 	context = f"{group}: {source}"
 	try:
 		result = subprocess.run([build / "xllc", "expand", source], capture_output=True, timeout=15)
 		if result.returncode or result.stderr:
 			# Even a successful expansion must stay silent on stderr.
 			sys.exit(f"{context} expansion exited {result.returncode}: {result.stderr!r}")
-		subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+		compile_ir(result.stdout, program)
 		status = subprocess.run([llvm / "lli", program], timeout=10).returncode
 	except (OSError, subprocess.SubprocessError) as exc:
 		# Include the original fixture when LLVM only sees the intermediate file.

@@ -205,7 +205,7 @@ def _profile(folder, name, line, props, blocks, sources):
 			# Inputs alone do not describe an observable result.
 			raise ValueError("case has no expectation")
 		elif "args" in props or "stdin" in props or (folder / f"{name}.stdin").exists() or io.initial:
-			# Reject inputs that would silently go unused in an assembly-only case.
+			# Reject inputs that would silently go unused in a compile-only case.
 			raise ValueError("runtime inputs require an execution mode")
 	if (machine or error) and io.stdout is not None:
 		# The command already owns JSON framing or stdout silence.

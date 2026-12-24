@@ -1,15 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../../src/assembler.xlls"
+&include "../../src/ir_stream.xlls"
 &import <errno.h> { &ENOENT }
 &import <fcntl.h> { @fcntl }
-&import <signal.h> { @raise, &SIGTERM }
-&import <string.h> { @strcmp }
 &import <unistd.h> { @close }
 
 ; Expose the result to the harness without imposing a production diagnostic format.
-define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Result ~result) {
+define private i32 @test.stream(%Str %ir, ptr(ptr) %command, i64 %count, &ref %IR.Result ~result) {
 	; Close the first available high descriptor so tmpfile could reuse it.
 	%unused = call i32 (i32, i32, ...) @fcntl(i32 1, i32 0, i32 3)
 	; A failed probe cannot exercise descriptor reuse.
@@ -17,10 +15,10 @@ define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Resul
 	; Release the probe before checking the invalid output path.
 	&if icmp ne i32 &(@close(%unused)), 0 { &ret 93 }
 	; Invalid output must fail before staging can alias the borrowed descriptor.
-	&if @assembler.run(%ir, %unused, 0, &addr(~result)) { &ret 94 }
+	&if @ir.run(%command, %count, &"compile", %ir, %unused, 0, &addr(~result)) { &ret 94 }
 	; Ensure the failed operation survives in the reusable result.
 	&if icmp ne i32 ~result/process/operation, &ProcessOp::Output { &ret 95 }
-	%ok = @assembler.run(%ir, 1, 0, &addr(~result))
+	%ok = @ir.run(%command, %count, &"compile", %ir, 1, 0, &addr(~result))
 	; Both the staged input and private capture stream must be released.
 	%next = call i32 (i32, i32, ...) @fcntl(i32 1, i32 0, i32 3)
 	; Close the probe even when the previous call leaked a descriptor.
@@ -31,8 +29,6 @@ define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Resul
 	%flags = call i32 (i32, i32, ...) @fcntl(i32 1, i32 1)
 	; A closed descriptor could lose a pending file or make publication fail.
 	&if icmp slt i32 %flags, 0 { &ret 80 }
-	; Require the attempted executable spelling even on launch failure.
-	&if icmp ne i32 &(@strcmp(~result/executable/data, %expected)), 0 { &ret 81 }
 	; Preserve every diagnostic byte without adding prefixes or a terminator.
 	&if !@file.write_all(2, @buffer.view(&addr(~result/process/stderr))) { &ret 82 }
 	; Verify both the boolean result and the underlying process status.
@@ -57,25 +53,20 @@ define private i32 @test.assemble(%Str %ir, ptr %expected, &ref %Assembler.Resul
 	&ret 126
 }
 
-; The harness supplies a source path, expected executable and a borrowed stdout sink.
+; The harness supplies a source path, a command and a borrowed stdout sink.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	; The same executable can stand in for llvm-as through a symlink.
-	&if icmp ne i32 %argc, 3 { &ret 88 }
-	; Confirm the exact tool arguments before terminating by signal.
-	&if icmp eq i32 &(@strcmp(%argv[1], &z"-o")), 0 {
-		; No output filename should be passed through the wrapper.
-		&if icmp ne i32 &(@strcmp(%argv[2], &z"-")), 0 { &ret 89 }
-		@raise(&SIGTERM)
-		&ret 90
-	}
+	; Pass the remaining null-terminated command vector to the shared stream.
+	&if icmp ult i32 %argc, 3 { &ret 88 }
+	%count = sub i64 &(zext i32 %argc to i64), 2
+	%command = getelementptr ptr, ptr %argv, i64 2
 	~module: %Buffer = zeroinitializer
-	~result: %Assembler.Result = zeroinitializer
+	~result: %IR.Result = zeroinitializer
 	~status: i32 = 91
 	; Avoid invoking the wrapper when fixture setup itself failed.
 	&if icmp eq i32 &(@file.read(%argv[1], &addr(~module))), &File::Ok {
-		~status = @test.assemble(@buffer.view(&addr(~module)), %argv[2], &addr(~result))
+		~status = @test.stream(@buffer.view(&addr(~module)), %command, %count, &addr(~result))
 	}
-	@assembler.destroy(&addr(~result))
+	@buffer.destroy(&addr(~result/process/stderr))
 	@buffer.destroy(&addr(~module))
 	&ret ~status
 }
