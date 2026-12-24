@@ -358,11 +358,27 @@ def inventory_object(pairs):
 	return fields
 
 
+def valid_version(sha, version):
+	"""Apply the build-info.sh version and clock rules to all offline identities."""
+	from datetime import datetime
+
+	if (not re.fullmatch(r"[0-9a-f]{40}", sha)
+			or not re.fullmatch(r"0\.0\.[0-9]{6}\.[0-9]{4}-" + sha[:7], version)):
+		# Never compare or publish a short commit or mismatched version.
+		return False
+	try:
+		datetime.strptime(version[4:15], "%y%m%d.%H%M")
+	except ValueError:
+		# A well-shaped version can still name an impossible minute.
+		return False
+	return True
+
+
 def check_publication_time(value):
 	"""Accept only valid UTC seconds in GitHub's sortable timestamp format."""
 	from datetime import datetime
 
-	if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value):
+	if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value or ""):
 		# Alternate precisions or offsets would break lexical ordering.
 		raise ValueError("invalid publication time")
 	try:
@@ -410,9 +426,17 @@ def candidates(releases, tags):
 				raise ValueError("unexpected nightly release identity")
 			continue
 		sha = item["target_commitish"]
+		if not valid_version(sha, version):
+			# A release must have been eligible for publication under the same identity.
+			raise ValueError("invalid nightly version")
+		if not item["draft"]:
+			# Promotion changes only the title. Require a sortable date before it happens.
+			check_publication_time(item.get("published_at"))
+		elif item.get("published_at") is not None:
+			# A private upload cannot already have a publication timestamp.
+			raise ValueError("unexpected draft publication time")
 		if item["name"] == "Nightly " + version and not item["draft"]:
-			# GitHub UTC timestamps sort lexically, with release ID breaking ties.
-			check_publication_time(item["published_at"])
+			# Only a public verified release can anchor maintenance.
 			verified[sha] = item
 		elif item["name"] == "Pending native checks " + version:
 			# Private uploads may still be incomplete.
@@ -468,10 +492,9 @@ def publication(snapshot, sha, version, item):
 			# A private upload cannot have public evidence or take over an existing ref.
 			raise ValueError("unexpected public evidence for private candidate")
 		if item:
-			# Interrupted private uploads must still be unpublished.
+			# Interrupted private uploads can resume with a subset of the CI files.
 			assets = item["assets"]
-			if (item.get("published_at") is not None or not isinstance(assets, list)
-					or len({a["name"] for a in assets}) != len(assets)
+			if (not isinstance(assets, list) or len({a["name"] for a in assets}) != len(assets)
 					or any(a["name"] not in digests or a["digest"] != digests[a["name"]] for a in assets)):
 				# Reject duplicate, unrelated or changed draft assets before resuming.
 				raise ValueError("invalid nightly draft assets")
@@ -492,22 +515,14 @@ def publication(snapshot, sha, version, item):
 
 def requested_action(snapshot, head, history, verified, pending):
 	"""Resolve the requested tag and commit before reading any transient CI facts."""
-	from datetime import datetime
-
 	request = snapshot["request"]
 	if set(request) != {"sha", "version"}:
 		# The version uniquely determines the tag. Reject competing identities.
 		raise ValueError("invalid nightly request")
 	sha, version = request["sha"], request["version"]
-	if (not re.fullmatch(r"[0-9a-f]{40}", sha)
-			or not re.fullmatch(r"0\.0\.[0-9]{6}\.[0-9]{4}-" + sha[:7], version)):
-		# Never compare or publish a short commit or mismatched version.
+	if not valid_version(sha, version):
+		# A request must be usable as a producer record in the next snapshot.
 		raise ValueError("invalid nightly request")
-	try:
-		datetime.strptime(version[4:15], "%y%m%d.%H%M")
-	except ValueError:
-		# Match the version clock accepted by build-info.sh.
-		raise ValueError("invalid nightly request") from None
 	tag = "nightly-" + version
 	item = verified.get(sha) or next((i for i in pending if i["target_commitish"] == sha), None)
 	tag_owner = next((i for i in snapshot["releases"] if i["tag_name"] == tag), None)

@@ -144,3 +144,28 @@ failed-matrix	run	["python3","{root}/tools/nightly.py","plan","{dir}/failed-matr
 failed-matrix	exit	1
 failed-matrix	json	stdout		{"action":"error","error":"invalid nightly verification evidence"}
 failed-matrix	eq	stderr	""
+
+invalid-head	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-head.json"]
+invalid-head	exit	1
+invalid-head	json	stdout		{"action":"error","error":"invalid nightly version"}
+invalid-head	eq	stderr	""
+
+invalid-pending	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-pending.json"]
+invalid-pending	exit	1
+invalid-pending	json	stdout		{"action":"error","error":"invalid nightly version"}
+invalid-pending	eq	stderr	""
+
+invalid-request	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-request.json"]
+invalid-request	exit	1
+invalid-request	json	stdout		{"action":"error","error":"invalid nightly request"}
+invalid-request	eq	stderr	""
+
+unpublished	run	["python3","{root}/tools/nightly.py","plan","{dir}/unpublished.json"]
+unpublished	exit	1
+unpublished	json	stdout		{"action":"error","error":"invalid publication time"}
+unpublished	eq	stderr	""
+
+published-draft	run	["python3","{root}/tools/nightly.py","plan","{dir}/published-draft.json"]
+published-draft	exit	1
+published-draft	json	stdout		{"action":"error","error":"unexpected draft publication time"}
+published-draft	eq	stderr	""
