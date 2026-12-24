@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module annotation
+declare ptr @alloc(i64)
+declare fastcc i32 @native(i32)
+define i32 @read(&ref i32 ~v) { &ret ~v }
+define i32 @use(i32 %x) {
+ %p: ptr(i32) = @alloc(4)
+ %y = call fastcc i32 @native(i32 %x)
+ %p[] = %y
+ &ret @read(%p)
+}
