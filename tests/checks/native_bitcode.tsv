@@ -1,0 +1,7 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Expected bitcode path	JSON argv
+named.o	["-o", "named.o", "-O0", "{source}", "--emit", "bc"]
+result.custom	["{source}", "--emit=bc", "-o", "result.custom"]
+literal.bc	["-O0", "{source}", "-o", "literal.bc"]
+--stats	["{source}", "-o", "--stats", "--emit=bc"]
