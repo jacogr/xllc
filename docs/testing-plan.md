@@ -41,7 +41,10 @@ The [external bindings plan](extraction.md) records the split. The [libc checks]
 | [T4a](https://github.com/jacogr/xllc/issues/664) | Separate binding inventory data from independent ABI and tool probes | T1k |
 | [T4b](https://github.com/jacogr/xllc/issues/665) | Consolidate binding smoke fixtures and remove redundant libc tests | T4a |
 | [T5a1](https://github.com/jacogr/xllc/issues/814) | Migrate bootstrap examples and scanner list inputs alongside T2b | T2a, T3c |
-| [T5a](https://github.com/jacogr/xllc/issues/666) | Finish the runner split and retire unused legacy paths | T1m, T2b, T3d, T4b, T5a1 |
+| [T5a2](https://github.com/jacogr/xllc/issues/831) | Extract multi-file import and inspection fixtures | T2a, T5a1 |
+| [T5a3](https://github.com/jacogr/xllc/issues/832) | Extract ownership, trait and result contract fixtures | T2a, T3c, T5a1 |
+| [T5a4](https://github.com/jacogr/xllc/issues/833) | Share repeated preparation and compiler calls | T5a2 and T5a3 pilot reviews |
+| [T5a](https://github.com/jacogr/xllc/issues/666) | Finish the runner split and retire unused legacy paths | T1m, T2b, T3d, T4b, T5a1–T5a4 |
 | [T5b](https://github.com/jacogr/xllc/issues/667) | Review test maintenance and publish the contributor workflow | T5a |
 
 **Review points**
@@ -225,5 +228,46 @@ Use raw, non-overlapping literal occurrences in the single expanded module. Sele
 **T4.** Use maintained catalogues and independent ABI evidence. Keep controlled audit-tool cases, representative lowering, access, import and link coverage. Remove mirrored inventories, total-count assertions and redundant libc behaviour tests. Avoid a test per binding.
 
 **T5a1.** Start with the [inventory of 33 run_example calls](https://github.com/jacogr/xllc/issues/666#issuecomment-8025094628). The [generic pilot](tooling.md#bootstrap-examples) checks the repeated Python expansion and runs Python-built bitcode. Preserve each remaining example’s builder, binding registrations, streams, timeouts and selector when migrating in batches. Move scanner list inputs and expected byte slices into fixtures while keeping the direct scanner call independent of any compiler build. Record the remaining procedural checks and their reasons on [T5a](https://github.com/jacogr/xllc/issues/666). T2b owns rejection, inspection and driver migrations.
+
+### T5a2–T5a4 · Remaining fixture work
+
+Separate inputs, expectations, preparation and procedural checks within each
+group. An existing Python validator can compare related outputs while its
+sources and expected values live in fixtures. Judge reuse by whether the next
+equivalent case needs only fixture edits. Shared infrastructure can initially
+add Python. There is no per-PR line-count target.
+
+T5a2 and T5a3 can proceed independently alongside T2b. Coordinate changes to
+shared functions before editing. T2b retains its active rejection tables, CLI
+vectors and driver presets. Each selector has one owner.
+
+| Pilot | Move into fixtures | Keep procedural where needed |
+|---|---|---|
+| T5a2 · `native_inspect` | Root and child sources, stable declaration expectations | Tool-free environment, self-inspection, dependency identities and text/JSON agreement |
+| T5a3 · `native_owner_contracts` | Imported API examples, expected codes, spellings and ranges | Provider changes and checking that even a dormant declaration reports the right file and annotation |
+
+Review each pilot before extending its family. Compare submitted bytes, source
+relationships, selectors, prerequisites, invocation counts, deadlines and
+diagnostic locations. Demonstrate a fixture-only addition and a deliberately
+incorrect expectation that fails. Record repeated setup for T5a4.
+
+- T5a2 can then cover imports, selective visibility, opaque declarations and
+  usage. Keep relative paths intact and stage mutable trees privately.
+- T5a3 can then cover results, witnesses, traits, owned bindings, moves,
+  parameters and slots. Retain cleanup ordering and conditional transfer
+  evidence. Keep ownership semantics unchanged.
+
+**T5a4 starts after both pilot reviews.** The wider migrations can continue.
+Measure repeated work and try one shared preparation pattern with two real
+consumers. Reuse existing contexts, operations and program preparation only
+within one isolation boundary with identical inputs, tools, modes, flags,
+environment, working-directory semantics and bindings. Preserve intentional
+repeat expansion, independent reproduction, mutations and failure injection.
+
+Review command traces, elapsed time, selector plans, serial and parallel
+results and isolated failure replay before extending reuse. Keep writable
+outputs separate. If no safe duplicate exists, record why and stop there.
+Avoid global caches and new fixture syntax. Each batch records its remaining
+procedural owners and reasons on [T5a](https://github.com/jacogr/xllc/issues/666).
 
 **T5.** Retire unused readers and central lists after migration. Keep remaining Python beside fixtures or in domain modules according to ownership. Compare total maintained Python, meaningful coverage, subprocess counts, wall time and reproduction quality. Demonstrate a new ordinary case requiring only fixture changes. Publish the contributor workflow and record deferred work.
