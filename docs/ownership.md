@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This is a compiler design reference. [Ordinary lexical cleanup](#ordinary-lexical-cleanup) is available in both the Python bootstrap and native XLLC. The [R7 review](r7-pilot.md) retained one explicit cleanup in `@edits.incoming`.
 
-**Experimental native support.** The native compiler implements protected views, ownership transfers and automatic destruction. These remain outside the Python bootstrap and the compiler's own source conventions. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
+**Experimental native support.** The native compiler implements protected views, ownership transfers and automatic destruction. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports only local destruction of explicitly owned, zero-initialized concrete values. Compiler adoption is a separate decision. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
 
 Access controls operations through a path. Ownership assigns responsibility for release. Neither guarantees the lifetime of every alias. The compiler checks managed transfers during expansion, before LLVM assembly. A registration identifies the destructor independently of its function name. The library remains responsible for releasing the right resources and preserving any views it promises to keep alive.
 
@@ -104,7 +104,7 @@ The hook gives the operation its meaning. The single writable reference identifi
 
 | Step | Scope | Gate |
 |---|---|---|
-| [MS4a](https://github.com/jacogr/xllc/issues/928) after H1 | Support the [bootstrap subset](bootstrap.md#ms4a-planned-local-cleanup) and compare destructor identity and order across stages. | Keep compiler sources unchanged. |
+| [MS4a](https://github.com/jacogr/xllc/issues/928) after H1 | Support the [bootstrap subset](bootstrap.md#ms4a-local-cleanup) and compare destructor identity and order across stages. | Keep compiler sources unchanged. |
 | [Level 1](https://github.com/jacogr/xllc/issues/404) in parallel | Use [proven availability](native-plan.md#planned-conditional-cleanup-and-inspection) at each exit. Retain flag allocation and updates. | Compare matched inputs before and after. Keep the baseline if benefits do not justify the change. |
 | [MS4b](https://github.com/jacogr/xllc/issues/929) after MS4a and MS1–3 | Register the existing buffer destructor and change only `@include.guard` to `&own ~normalized: %Buffer = zeroinitializer`. Remove its explicit defer. | Check success, failed selectors and early propagation. Verify destruction once per acquisition. Build all three generations and use `make verify` to compare stage 2 and final bitcode. |
 | [MS4c](https://github.com/jacogr/xllc/issues/930) after MS4b and the Level 1 decision | Compare source clarity, diagnostics, expansion, optimized IR, object size and build cost. | Record a decision before expanding to any other non-transferring scratch locals. |

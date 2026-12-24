@@ -95,6 +95,10 @@ def index_module(source):
 	for first, last in boundaries(source, 0, len(source), b"\n"):
 		# The final balanced group is a body only after a managed header.
 		kind = source[first]
+		hook = bool(items and items[-1]["kind"] == b"&hook")
+		if hook and kind not in (b"declare", b"define"):
+			# No intervening declaration can inherit this registration.
+			raise ValueError("&hook destroy requires an ordinary function")
 		full = header = slice(first.start, last.stop)
 		body = None
 		if kind.startswith(b"@"):
@@ -133,10 +137,17 @@ def index_module(source):
 					raise ValueError(f"missing body at byte {first.start}")
 				header = slice(first.start, last.start)
 				body = last
+		elif kind == b"&hook":
+			# Only the standalone concrete destruction marker is supported.
+			if [source[part] for part in pieces(source, first.stop, last.stop)] != [b"destroy"]:
+				raise ValueError("expected &hook destroy")
 		elif kind not in (b"declare", b"&generic"):
 			# Metadata, attributes and directives pass through verbatim.
 			continue
-		items.append(dict(kind=kind, name=source[first], full=full, header=header, body=body))
+		items.append(dict(kind=kind, name=source[first], full=full, header=header, body=body, hook=hook))
+	if items and items[-1]["kind"] == b"&hook":
+		# A marker at EOF has no receiver to register.
+		raise ValueError("missing function after &hook destroy")
 	return items
 
 
@@ -191,6 +202,7 @@ class Types:
 		self.cache = {}
 		self.constructors = {}
 		self.aliases = {}
+		self.destructors = {}
 
 	def template(self, name):
 		"""Resolve each alias definition once, stopping at named struct identity."""
@@ -378,12 +390,18 @@ def parameter(source, span, ordinal, types):
 	"""Separate the incoming ABI from the binding needed at function entry."""
 	parts = pieces(source, span.start, span.stop)
 	mode = b"ssa"
+	if source[parts[0]] in (b"&own", b"&take"):
+		# The bootstrap cannot transfer ownership into a parameter.
+		raise ValueError("unsupported owning parameter")
 	if source[parts[0]] == b"&unpack":
 		# Keep the ordinary by-value aggregate and select fields at each use.
 		raise ValueError("removed &unpack parameter: use %Type %name and %name/field")
 	if source[parts[0]] == b"&ref":
 		# References alone change the incoming pointer ABI.
 		mode = source[parts.pop(0)]
+		if not parts:
+			# A reference must identify its storage type.
+			raise ValueError("missing &ref type")
 	name = incoming = b""
 	if len(parts) > 1 and source[parts[-1]].startswith((b"%", b"~")):
 		# A lone named type in a declaration is an unnamed argument.
@@ -423,6 +441,9 @@ def collect_signature(source, item, types):
 	if i < 2 or i + 1 == len(parts) or not source[parts[i + 1]].startswith(b"("):
 		# Avoid interpreting unrelated groups as parameter lists.
 		raise ValueError(f"incomplete signature at byte {header.start}")
+	if any(source[part] == b"&own" for part in parts[:i]):
+		# An owning result would need caller-side adoption.
+		raise ValueError("unsupported owning result")
 	params = parts[i + 1]
 	first = i - 1
 	if source[parts[i - 1]].startswith(b"(") and (
@@ -523,7 +544,10 @@ def collect(source, types):
 	layouts = {}
 	for item in items:
 		# Globals stay raw until literal substitution is available.
-		if item["kind"] == b"&generic":
+		if item["kind"] == b"&hook":
+			# The following function keeps its ordinary ABI.
+			item["lowered"] = b""
+		elif item["kind"] == b"&generic":
 			# The directive supplies ordered variables for the following declaration.
 			header = item["header"]
 			item["lowered"] = b""
@@ -547,6 +571,8 @@ def collect(source, types):
 				# Only named headers support an erased application.
 				types.constructors[item["name"]] = tuple(layouts)
 			layouts = {}
+	# Only concrete record names survive alias resolution as hook identities.
+	concrete = {item["name"] for item in items if item["kind"] in (b"&struct", b"type") and not item.get("layouts")}
 	for item in items:
 		# Resolve interfaces against the complete constructor table.
 		if item["kind"] == b"&alias":
@@ -559,6 +585,18 @@ def collect(source, types):
 		elif item["kind"] in (b"declare", b"define"):
 			# Definitions and external declarations share the same call lookup.
 			collect_signature(source, item, types)
+			if item["hook"]:
+				# Validate even unused registrations before lowering any owner.
+				args = item["args"]
+				if (item["layouts"] or not item["eligible"] or item["fallible"] or
+						item["result"].source != b"void" or len(args) != 1 or
+						args[0]["mode"] != b"&ref" or args[0]["type"].source not in concrete):
+					raise ValueError("expected ordinary void &hook destroy with one concrete &ref receiver")
+				receiver = args[0]["type"].source
+				if receiver in types.destructors:
+					# Aliases of the same record share a single registration.
+					raise ValueError(f"duplicate destroy hook for {receiver!r}")
+				types.destructors[receiver] = item["name"]
 			prior = calls.get(item["name"])
 			if prior and (any(prior["extensions"]) or any(item["extensions"])) and (
 					prior["extensions"] != item["extensions"] or prior["eligible"] != item["eligible"]):
@@ -1699,6 +1737,13 @@ class Function:
 		# A compact body can end immediately after the final operand.
 		self.terminate(b"\n\tbr label %" + label)
 
+	def defer(self, site, when=None):
+		"""Capture the current slots and SSA types for a reached cleanup."""
+		if self.native_edge:
+			# A preceding branch could skip the registration.
+			raise ValueError("native branch across &defer")
+		self.deferred.append((when, site, self.storage.copy(), self.ssa.copy()))
+
 	def cleanup(self, mark=0, outcome=b"success"):
 		"""Replay a suffix without consuming registrations needed by sibling paths."""
 		if len(self.deferred) == mark:
@@ -1845,10 +1890,24 @@ class Function:
 			if not site:
 				# Blocks and control transfers cannot be replayed as ordinary calls.
 				raise ValueError("expected a direct or receiver call after &defer")
-			if self.native_edge:
-				# A preceding branch could skip the registration.
-				raise ValueError("native branch across &defer")
-			self.deferred.append((when, site, self.storage.copy(), self.ssa.copy()))
+			self.defer(site, when)
+		elif op == b"&own":
+			# Only a fresh, explicitly typed zero state has unconditional cleanup.
+			words = [text[part] for part in parts]
+			if (len(words) != 6 or not re.fullmatch(rb"~\w+", words[1]) or words[2] != b":" or
+					not words[3].startswith(b"%") or words[4:] != [b"=", b"zeroinitializer"]):
+				raise ValueError("expected &own ~name: %Type = zeroinitializer")
+			name = words[1]
+			if name in self.storage:
+				# Rebinding could overwrite a pending cleanup's receiver.
+				raise ValueError(f"duplicate local {name!r}")
+			receiver = self.types.get(words[3]).source
+			target = self.types.destructors.get(receiver)
+			if not target:
+				# An ordinary function name alone confers no cleanup role.
+				raise ValueError(f"missing destroy hook for {receiver!r}")
+			self.body.append(self.statement(text, parts[1:]))
+			self.defer((target, b"(" + name + b")", None))
 		elif op == b"&if":
 			# All elif and else arms share the same logical statement.
 			self.conditional(text, parts)
