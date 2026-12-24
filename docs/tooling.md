@@ -509,11 +509,38 @@ Unzip the artifact and inspect `tar -tf test-failures.tar`. Extract into an empt
 
 ## Shared tests
 
-[The test runner](../tests/run.py) selects registered groups by name substring. Run `make test TEST=native_cli` for the native command interface. The [fixture migration](testing-plan.md) describes changes in progress. Use `make -s test LIST=1` to list names or `make -s test TEST=native_module PLAN=1 COMPILER=bootstrap/xllc.py` to see selected names and their Make targets. Both views leave the build tree untouched. Unmatched filters fail before preparation.
+[The test runner](../tests/run.py) selects registered groups by name substring. Run `make test TEST=native_cli` for the native command interface. Use `make -s test LIST=1` to list names or `make -s test TEST=native_module PLAN=1 COMPILER=bootstrap/xllc.py` to see selected names and their Make targets. Both views leave the build tree untouched. Unmatched filters fail before preparation.
 
 Use `make -s test LIST=cases` to see qualified selectors. For example, `make test TEST=native_expand_calls/borrowing/pointer-slot` selects the registered owner and runs it once, including its cross-case assertions. Existing Python groups run as a unit and announce member selections. Exact qualified names take precedence over substring matches.
 
-The runner scans `tests/fixtures` in directory order before requesting Make targets. Register a legacy table with `legacy(check)` in `registered()`, add `execute=True` for an execution table and supply the directory names explicitly for exceptional mappings. A new `cases.tsv` gets its selector from the relative directory. The owning procedure consumes each legacy table once from the discovery snapshot. Keep custom preparation and multi-command procedures in [checks](../tests/checks/operands.py).
+### Add an ordinary case
+
+Find a fixture with the same preparation and expected behavior. Add a new name to its `cases.tsv` and keep any new sources and expectations beside it. For a new group, create a directory under `tests/fixtures/` with its own `cases.tsv` outside other groups. Its relative directory is the selector. Discovery handles ordinary native cases without a Python registration or Make change.
+
+For example, [runner/shared/main.xlls](../tests/fixtures/runner/shared/main.xlls) returns the argument count. To catch a dropped empty argument, append these two rows to [its manifest](../tests/fixtures/runner/shared/cases.tsv) using literal tabs. The executable name and one empty argument give an exit status of two.
+
+```tsv
+empty	args	[""]
+empty	exit	2
+```
+
+```sh
+make -s test TEST=runner/shared/empty LIST=cases
+make -s test TEST=runner/shared/empty PLAN=1
+make test TEST=runner/shared/empty
+```
+
+To test the assertion, temporarily change the expected exit to `1`. Look for `expected exit 1, got 2` in the reported [failure directory](#preparation-and-replay). Read `failure.txt` for the selector and Make command and `commands.txt` for the actual arguments and working directories. Restore `2` and run the recorded Make command from the repository root with `KEEP=1`. The replay prepares fresh inputs. Remove both example rows after the exercise.
+
+### Choose the owner
+
+- Use [manifest rows](#case-profiles) for a program, command, diagnostic or literal expectation. Add a [validator](#fixture-validators) when the assertion needs ordering or relationships across results. Reuse the captured products. A validator makes the group the unit of replay.
+- Put custom setup, filesystem mutations, independent ABI evidence and ordered command histories in the relevant [checks domain](../tests/checks/__init__.py). Declare [prerequisites and scheduling](#preparation-and-replay) there. The entry point selects and dispatches the composed registrations.
+- Extend [the runner](../tests/runner/) when multiple owners need the same mechanism and existing profiles or validators cannot express it. Show a fixture-only follow-up case and a wrong expectation that fails. Check discovery, focused replay and isolation before sharing preparation.
+
+### Case profiles
+
+The runner scans `tests/fixtures` in directory order before requesting Make targets. Register a legacy table with `legacy(check)` in `registered()`, add `execute=True` for an execution table and supply the directory names explicitly for exceptional mappings. A new `cases.tsv` gets its selector from the relative directory. The owning procedure consumes each legacy table once from the discovery snapshot. Keep custom preparation and multi-command procedures in [checks](../tests/checks/).
 
 When a Python check still consumes `execute.tsv`, use `legacy_execution(check, *extra)` to move its primary rejection cases into `tests/fixtures/<check>/rejections/cases.tsv`. Additional diagnostic folders stay with the procedure. For example, `TEST=native_expand_paths/opaque-index` selects the original rejection, `TEST=native_expand_paths/paths` selects the execution owner and `TEST=native_expand_paths/rejections` runs the rejection table alone. The unqualified filter selects both owners and existing subgroups.
 
