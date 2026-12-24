@@ -8,7 +8,7 @@ import tempfile
 from unittest import TestCase
 
 from runner import Config
-from runner.discovery import legacy
+from runner.discovery import legacy, legacy_execution
 from runner.legacy import case_diagnostics, owner as bind_tables
 from runner.plan import bootstrap_fixture, groups, plan, resolve
 
@@ -130,6 +130,27 @@ def runner_discovery():
 		(root / "zeta/main.xlls").unlink()
 
 		_check_profiles(config, registered, write, check)
+
+		# Transfer only diagnostics. Keep execution and exceptional tables with Python.
+		split = tuple(groups(legacy_execution(native_sample, "extra"), native=True))
+		(root / "sample/diagnostics.tsv").unlink()
+		with check.assertRaisesRegex(SystemExit, "missing registered fixture"):
+			plan(config, split, "zeta")
+		write("native_sample/rejections/cases.tsv", "bad\tstderr-error\twrong_arity\n")
+		write("native_sample/rejections/bad.xlls", "invalid")
+		rejected, retained = plan(config, split, "native_sample")
+		check.assertCountEqual(rejected.members + retained.members, procedural.members)
+		check.assertEqual([t.path.name for t in retained.legacy], ["diagnostics.tsv", "execute.tsv"])
+		one, = resolve(plan(config, split, "native_sample/bad"))
+		check.assertEqual([p.name for p in one.profiles], ["bad"])
+		check.assertEqual(one.manifest.selector("bad"), "native_sample/bad")
+		for selector in retained.members:
+			# No execution selector may also schedule the rejection fixture.
+			selected, = plan(config, split, selector)
+			check.assertIs(selected.check, native_sample)
+		write("native_sample/rejections/cases.tsv", "example\tstderr-error\twrong_arity\n")
+		with check.assertRaisesRegex(SystemExit, "ambiguous selector"):
+			plan(config, split, "zeta")
 
 
 def _check_profiles(config, registered, write, check):

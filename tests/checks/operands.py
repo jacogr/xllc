@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from execution_tests import execute_fixture, execute_fixtures
-from rejection_tests import cases as rejection_cases, check_rejections, check_type_rejection, rejections
+from rejection_tests import cases as rejection_cases, check_type_rejection, rejections
 from runner_support import bootstrap, build, llvm, run_example
 
 
@@ -190,7 +190,6 @@ def native_expand_paths():
 		# The SSA root already supplies the first address of the two-level path.
 		sys.exit(f"native_expand_paths: wrong dereference depth: {read!r}")
 	source = build / "paths-negative.xlls"
-	check_rejections("native_expand_paths", driver, source)
 
 	# Exercise the generated nesting limit without a long literal fixture.
 	(body, code) = (b'ret i32 ' + b'%p[' * 80 + b'0' + b']' * 80, b'expression_depth')

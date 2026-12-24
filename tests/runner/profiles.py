@@ -277,7 +277,7 @@ def profiles(manifest, requested):
 				raise ValueError(f"{output}: orphaned expectation")
 	for name, (line, props) in values.items():
 		# Dictionary insertion order is the manifest execution order.
-		if requested and f"{manifest.name}/{name}" not in requested:
+		if requested and manifest.selector(name) not in requested:
 			# Do not load sources for unrelated members.
 			continue
 		try:

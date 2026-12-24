@@ -122,6 +122,11 @@ def groups(*checks, native=False, shared=False, assets=(), context=False, parall
 			isolated=isolated, barrier=barrier, bindings=bindings)
 
 
+def _native_fixture(manifest):
+	"""Plan the same native jobs for independent and transferred tables."""
+	return Spec(None, True, False, (NATIVE,), manifest=manifest, members=manifest.selectors, parallel=True)
+
+
 def plan(config, registered, selection):
 	"""Resolve selected builds without probing or creating any generated inputs."""
 	registered = tuple(registered)
@@ -131,7 +136,8 @@ def plan(config, registered, selection):
 	except (OSError, ValueError) as exc:
 		# Invalid ownership must fail even when filtering would hide the conflict.
 		sys.exit(f"fixture discovery failed: {exc}")
-	available = {manifest.name: manifest for manifest in manifests}
+	available = {manifest.name: manifest for manifest in manifests if not manifest.parent}
+	rejections = {manifest.parent: manifest for manifest in manifests if manifest.parent}
 	items = []
 	for spec in registered:
 		# A bootstrap fixture is discovered normally but owns its original selector position.
@@ -143,17 +149,16 @@ def plan(config, registered, selection):
 					# A duplicate registration consumes the same manifest twice.
 					sys.exit(f"missing or duplicate bootstrap fixture: {spec.bootstrap}")
 				continue
-			members = tuple(f"{manifest.name}/{name}" for name in manifest.members)
-			items.append(replace(spec, manifest=manifest, members=members))
+			items.append(replace(spec, manifest=manifest, members=manifest.selectors))
 			continue
+		if spec.name in rejections:
+			# List the original diagnostic selectors before the retained execution rows.
+			items.append(_native_fixture(rejections[spec.name]))
 		# Keep discovery order across multiple tables belonging to one Python owner.
 		tables = tuple(owned.get(spec.name, ()))
 		names = tuple(name for table in tables for name in table.selectors)
 		items.append(replace(spec, members=names, legacy=tables))
-	for manifest in available.values():
-		# Directory selectors are relative to the fixture root, independent of Python names.
-		members = tuple(f"{manifest.name}/{name}" for name in manifest.members)
-		items.append(Spec(None, True, False, (NATIVE,), manifest=manifest, members=members, parallel=True))
+	items.extend(_native_fixture(manifest) for manifest in available.values())
 	qualified = "/" in selection
 	exact = qualified and any(selection == spec.name or selection in spec.members for spec in items)
 
