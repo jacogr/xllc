@@ -222,4 +222,4 @@ Keep errors actionable from I1. I5 centralizes rendering as soon as source locat
 
 ## Build and tests
 
-Use Make to translate the root with the Python bootstrap and link the bitcode with clang. Keep the executable at `build/xllc`. Keep `make test` running the existing bootstrap suite and add focused native checks through the existing runner. Small standalone programs under `tests/native/` can include the routines they exercise. Use the native CLI for end-to-end inspection tests. No separate library build or test language is needed.
+Run `make build` and use the local executable at `build/xllc`. Add focused command fixtures for [module inspection](../tests/suite/modules) and complete native programs for [internal operations](../tests/suite/internals).

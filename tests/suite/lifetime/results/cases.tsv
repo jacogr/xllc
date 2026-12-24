@@ -22,6 +22,10 @@ nested-try	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
 nested-try	run	["{lli}","optimized.bc"]
 nested-try	exit	42
 
+loop-try	run	["python3","{bootstrap}","build","{dir}/try.xlls","-I","{bindings}","-o","bootstrap.bc"]
+loop-try	run	["{lli}","bootstrap.bc"]
+loop-try	exit	42
+loop-try	eq	stderr	""
 loop-try	run	["{xllc}","build","{dir}/try.xlls","-o","program.bc"]
 loop-try	run	["{lli}","program.bc"]
 loop-try	exit	42

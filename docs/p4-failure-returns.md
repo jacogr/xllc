@@ -13,7 +13,7 @@ A boolean guard reserves its failure target before evaluating its condition. A n
 
 Each branch retains its own source location. Every propagation still splits flow and checks provisional transfers. The first failure block supplies the location for the shared return. A nonempty cleanup stack always gets a fresh target and inline cleanup. Explicit failure, ordinary returns and loop transfers keep their existing paths. Python is unchanged.
 
-The [execution fixture](../tests/native/shared_failure.xlls) distinguishes nested failure, enclosing comparison failure, two exits with a pending defer, a negated guard after that scope and success. Counters check evaluation and cleanup. The caller checks that failures preserve an output sentinel. The expansion test also checks the number of returns in a second function. LLVM assembly verifies label definitions and SSA dominance.
+The [execution fixture](../tests/suite/lifetime/results/shared_failure.xlls) distinguishes nested failure, enclosing comparison failure, two exits with a pending defer, a negated guard after that scope and success. Counters check evaluation and cleanup. The caller checks that failures preserve an output sentinel. The expansion test also checks the number of returns in a second function. LLVM assembly verifies label definitions and SSA dominance.
 
 ## Matched measurement
 

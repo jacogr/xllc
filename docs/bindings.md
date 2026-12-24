@@ -30,7 +30,7 @@ The former `XLLC_BINDINGS_DIR` override has no effect. Neither the executable lo
 
 An unregistered key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
 
-Run `make test TEST=native_explicit_bindings` for cache, activation, source ranges, reports and depfiles. Run `make test TEST=native_installed_bindings` to stage the executable and link a consumer outside the checkout with a local header and its implementation. The test also rejects implicit lookup and runs the [local archive example](#registering-application-headers) through both registration methods.
+Run `make test TEST=modules/bindings` for explicit registration. The [local archive example](#registering-application-headers) shows how a caller links a separate implementation.
 
 From the compiler root, run `make -C vendor/ll-libc abi XLLC="$PWD/build/xllc"` after building the compiler to check the pinned declarations against the host SDK.
 
@@ -151,7 +151,7 @@ In the libc repository, start every `.xlls` file under `bindings/` with one unco
 
 For the maintained inventory, match the key to its relative path with `.h` replacing `.xlls`. Update both on rename. The [maintained inventory check](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/tools/bindings.py) rejects duplicate keys and ASCII case collisions. Registration itself uses the declared key independently of the filename.
 
-Run `make test TEST=native_binding_metadata` for marker placement, exact ranges and diagnostics in both stages. Use `make test TEST=native_development` for build dependencies.
+Run `make test TEST=modules/bindings/inventory` for marker ranges and canonical registration.
 
 ## Testing disk catalogues
 
@@ -159,7 +159,7 @@ The [internal loader](../src/catalogue/catalogue.xlls) opens the registered file
 
 Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
 
-Run `make test TEST=native_catalogue` to build the [loader probe](../tests/native/catalogue.xlls) with both compilers. It exercises plain external LLVM declarations, including variadic functions, and applies `&export` mappings after collection. The probe calls the loader directly.
+The [imports fixture](../tests/suite/modules/imports) exercises declaration activation and forwarding exports.
 
 ## Inspecting imports
 
@@ -178,7 +178,7 @@ Quoted paths resolve relative to the file containing the import and need no envi
 
 Inspection lists each selected physical function alongside ordinary declarations. A compatible explicit declaration or external definition supplies the function directly. Expansion appends missing declarations in first-use order and preserves the original LLVM spelling. Unused exports reserve no module names. Use qualified names only as operands. A global callback such as `@release` above selects its target just like a call.
 
-Use `make test TEST=native_imports` to check lookup and visibility. Run `make test TEST=native_import_calls` to execute the [host example](../tests/native/import_calls.xlls) and check ABI conflicts and diagnostic locations. Use explicit native LLVM calls for variadic functions. Run `make test TEST=native_catalogue_link` to exercise archive ordering and executable publication.
+Use `make test TEST=modules` for lookup and visibility. Use explicit native LLVM calls for variadic functions.
 
 ## Using a library
 
@@ -291,7 +291,7 @@ The build supplies the implementation. Remove legacy `&link` and `&link file` di
 
 Repeated imports, shared declarations and callback addresses have no effect on the link command. Put each archive after the objects that reference it. Repeat libraries where the host linker requires another search. Inspection, checking and non-executable builds need no implementation archive.
 
-Successful inspection includes an [ordered import inventory](tooling.md#import-inventory). Each registration shows how many exports are available and which names the source actually uses. Follow the binding locations to the first qualified reference, original LLVM declaration, explicit mapping and selected module declaration. A provider with no selected names still has a registration. Run `make test TEST=native_inspect_imports` to check text and JSON navigation.
+Successful inspection includes an [ordered import inventory](tooling.md#import-inventory). Each registration shows how many exports are available and which names the source actually uses. Follow the binding locations to the first qualified reference, original LLVM declaration, explicit mapping and selected module declaration. A provider with no selected names still has a registration.
 
 For example, the following fields summarize the allocator registration when a callback takes the address of `free` before a call to `malloc`. The full row also includes the current export count, source ranges, the provider source and individual bindings.
 
@@ -299,7 +299,7 @@ For example, the following fields summarize the allocator registration when a ca
 {"source":0,"namespace":"libc","header":"stdlib.h","symbols":["free","malloc"]}
 ```
 
-[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation. Run `make test TEST=native_catalogue_report` to compare source inventories and Make dependencies.
+[Reports and depfiles](inputs.md#reports-and-make) record every on-disk catalogue and included fragment read, even when unused. [Command reports](driver.md#version-2-command-reports) list explicit object and archive dependencies in `link_inputs` and retain the actual link invocation.
 
 ## Packaging comparison
 
@@ -316,7 +316,7 @@ The disk probe loaded `stdlib.xlls` through the catalogue loader. The prototype 
 | Deployment and consumer inputs | Install the bindings directory. Consumers read and track the canonical leaf, so an edit takes effect on the next invocation | The probe works after deletion of the leaf and adds no consumer file. Updating it requires rebuilding and redistributing the binary |
 | Diagnostics | A missing file fails lookup. The parser names the physical file | The parser names `builtin/v1/stdlib.xlls`. A malformed export produces the same `unknown_export` at line 2, column 9 after rebuilding |
 
-The [slice fixture](../tests/fixtures/inventory/table.xlls) continues to exercise ordinary embedded assets independently of header registration.
+The [slice fixture](../tests/suite/assets/table.xlls) continues to exercise ordinary embedded assets independently of header registration.
 
 ### Measurements
 

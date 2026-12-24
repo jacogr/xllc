@@ -22,7 +22,7 @@ Select one executable with `CLANG`, then `LLVM_BIN/clang`, then `clang` on `PATH
 
 Python resolves literal `&embed` paths relative to their containing file during the include walk and records each dependency. Both `&embed "file"` and `&embed s"file"` use slice literals with the exact byte count, including embedded zeros. For [build metadata](tooling.md#compiler-version), `&embed z"file"` retains the zero-terminated pointer form. Byte queries remain native features.
 
-In aggregate initializers, mark closed managed types explicitly with `&typeof(%Alias)` or `&typeof(%Span(i8))`. Python substitutes their LLVM representation and preserves unmarked LLVM function types. Only the native compiler discovers value types from function-local inputs. See the [nested constant fixture](../tests/fixtures/bootstrap/embed/nested/data.xlls).
+In aggregate initializers, mark closed managed types explicitly with `&typeof(%Alias)` or `&typeof(%Span(i8))`. Python substitutes their LLVM representation and preserves unmarked LLVM function types. Only the native compiler discovers value types from function-local inputs. See the [constant inventory](../tests/suite/assets/table.xlls).
 
 The [G track](implementation.md#extension-plan-for-review) starts with recursive types and generic layouts. G4 and G6 reviews retained the pilots. The [G9 decision](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retains G1–G9. [F0](inputs.md#host-guards) adds only OS-guarded includes for the shared compiler root. The [optional Make depfile](inputs.md#reports-and-make) reuses the Python include walk and adds no language features. Keep B1–B11 as the baseline for live sources until each [adoption gate](native-plan.md#compiler-adoption-r) passes. Python may keep its own scratch storage until exit.
 
@@ -38,7 +38,7 @@ Repeat `-I PATH` or `-IPATH` on Python `build`. Relative arguments start in the 
 
 An active marked include in the root’s ordinary include graph registers its key before angle lookup, even for an earlier import. It contributes no declarations on its own. Aliases, overlaps and repeated arguments share one canonical registration. Distinct canonical paths claiming the same key fail with `duplicate_binding`, including hard links. See [Make dependencies](inputs.md#reports-and-make) for the recorded paths.
 
-An active `&export @physical as @logical` in a header maps selected `@logical` tokens in the importing file to `@physical`. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [isolated two-host fixture](../tests/fixtures/bootstrap/headers/main.xlls).
+An active `&export @physical as @logical` in a header maps selected `@logical` tokens in the importing file to `@physical`. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [import fixtures](../tests/suite/modules/imports).
 
 The translator consumes one leading `private` or `internal` on managed `&struct`, `&alias`, `&const` and `&enum` declarations. Native LLVM linkage stays intact. Visibility enforcement, namespace lookup, declaration activation, ABI coalescing and traits remain outside this subset. Keep compiler sources within the [shared subset](modules.md#bootstrap-and-boundaries).
 
@@ -54,7 +54,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 ## Bootstrap, intermediate and final
 
-Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=native_development` to exercise this sequence in two independent source trees and [native reproduction](tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
+Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=selfhost` for [native reproduction](tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
 
 The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers remain separate, deferred decisions.
 
@@ -75,7 +75,7 @@ The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in 
 
 For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and automatic ownership remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
 
-Run `make test TEST=native_conditional_defer` to compare the observable output of [the controlled fixture](../tests/fixtures/bootstrap/conditional_defer.xlls) built by Python and both numbered executables. This checks execution independently of compiler reproduction. Compiler adoption remains a separate review.
+Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable output of [the controlled fixture](../tests/suite/lifetime/cleanup/conditional_defer.xlls) built by Python and the native driver.
 
 ## Keep the implementation small
 

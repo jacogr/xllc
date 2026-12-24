@@ -53,7 +53,7 @@ timing	absent	stderr	"collect"
 
 # Source map spans must survive worker teardown and module assembly.
 scalar	run	["{xllc}","build","{dir}/native_scalar.xlls","-I","{bindings}","-o","probe.bc"]
-scalar	run	["cp","{dir}/data/scalar.xlls","."]
+scalar	run	["cp","{dir}/../language/scalar.xlls","."]
 scalar	run	["{lli}","probe.bc"]
 scalar	eq	stderr	""
 

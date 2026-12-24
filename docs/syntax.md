@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Y · Syntax migrations
 
+Historical record. Paths and commands below refer to the suite at the time. For current cases, see the [fixture guide](tooling.md#shared-tests).
+
 This record covers the syntax migration that preceded [module visibility](modules.md). The [language reference](language.md) describes the current spellings. Earlier forms below document the migration only. Both compilers use the same field and enum spellings. There is no compatibility mode.
 
 See [Y17–Y23](#y17y23) for the next migration of declarations, queries and byte literals.

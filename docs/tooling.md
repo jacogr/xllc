@@ -17,14 +17,14 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 | Check or build bitcode, LLVM text, assembly or an object | [Supported Clang](#clang-ir-verification) with the required target support. Check and each build use one IR invocation. |
 | Build a native executable | Clang compiles an object and runs a separate link. Provide the host linker and development files or SDK. |
 | Bootstrap from a checkout | Git with the pinned submodule, GNU Make, Python 3 and the native executable toolchain. See [source archives](#source-bootstrap) for offline inputs. |
-| Run the full test suite | Add matching `lli` for execution, `opt` for verification and optimization, `llvm-dis` for bitcode inspection and `llvm-ar` for archive fixtures. The target checks exercise AArch64, x86-64 and WebAssembly. Darwin checks also use `xcrun` and `otool`. |
+| Run the full test suite | Add matching `lli`, `opt` and `llvm-dis`. The target checks exercise native and WebAssembly support. Darwin uses `xcrun` for SDK selection. |
 | Run `make bench` | Add `lli` for the prerequisite [fixpoint checks](#native-fixpoint). |
 
 Set `CLANG` to a single executable or use `LLVM_BIN` to select a directory containing `clang` and any developer tools. Unset both to use `PATH`. The compiler takes `CLANG` first. The suite also uses `LLVM_BIN` or `PATH` for its independent tools. See the [migration measurements](bench.md#clang-migration) for command counts and costs.
 
 ## Clang IR verification
 
-Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The Python bootstrap and native O0 bitcode builds each use one Clang invocation with LLVM passes disabled. Native check uses the verification mode. All [native build outputs](driver.md#output-and-tool-selection) compile directly from expanded IR. Only executables require a second Clang invocation for linking.
+Run `make test TEST=driver/failures` for compiler diagnostics and publication failures. Run `make test TEST=selfhost` to compare independently compiled IR with stage-2 bitcode.
 
 For the [Clang migration](clang-plan.md), require upstream Clang 21 or later or a verified Apple build. Apple build `clang-2100.4.1.1` passed on Darwin arm64. Qualify Apple builds by their build identifier independently of upstream major versions. Use the `clang -cc1 version` banner from `-Xclang -v` on the actual IR command. Allow preceding SDK warnings and retain the complete diagnostic stream. Reject an unknown or unsupported identity before publishing output. Do not query a separate version, cache a result or retry with another backend.
 
@@ -39,9 +39,9 @@ make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/bootstrap-example.bc
 ```
 
-Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](bootstrap.md#controlled-imports). Both stages reject unregistered keys. Run `make test TEST=bootstrap_bindings` to check registration, conflicts and depfiles without building a native driver.
+Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](bootstrap.md#controlled-imports). Both stages reject unregistered keys.
 
-The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Use `make test TEST=bootstrap_clang` for tool selection, direct output, stdout and paired publication. Run `make test TEST=assembly_error` for parser and verifier diagnostics. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
+The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
 ## Stage 2
 
@@ -72,34 +72,34 @@ Use `xllc --help` for options and `xllc --version` for the installed version. Hu
 
 Use `build/xllc expand src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --function @cli.expand -o build/cli-expand.ll` to examine a single definition. The root and all interfaces must pass the first pass. The command uses the same authored name lookup as `inspect --symbol`, then lowers only the selected body. Errors in unrelated bodies can therefore stay local. An ambiguous name, a missing symbol or a declaration without a body fails before publication. The two option pairs may appear in either order.
 
-Run `build/xllc expand tests/native/materialized_operands.xlls --function @dispatch` to trace `&operand` evaluation. Each index calls `@advance` once. The first argument loads the indexed value, the second takes its address, and the final counter load observes both calls.
+Run `build/xllc expand tests/suite/language/materialized_operands.xlls --function @dispatch` to trace `&operand` evaluation. Each index calls `@advance` once. The first argument loads the indexed value, the second takes its address, and the final counter load observes both calls.
 
 The fragment contains only the definition, ending at its closing brace. It can refer to globals, types, declarations, literal storage and generated adapters omitted from the output. Generated names may differ from full expansion. Use ordinary `expand` for a complete module. A focused `-o` refuses input paths and replaces the destination by rename after a successful write.
 
-Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals and loops share a nesting limit of 64. Use explicit LLVM for variadics and unsupported ABI attributes. Run `make test TEST=native_extensions` for direct narrow integer calls with `zeroext` or `signext`, imported aliases and callback rejection. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
+Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals and loops share a nesting limit of 64. Use explicit LLVM for variadics and unsupported ABI attributes. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
 
 ## Explicit targets
 
-Use `--target=TRIPLE` once on a source command or supply a [root triple](inputs.md#host-guards). Omit both for native defaults. The CLI uses the same name syntax as exact guards and rejects `--target=native`. For example, `build/xllc build tests/native/callable_types.xlls --target=x86_64-linux-gnu -o build/linux-profile.o` selects `x86_64-unknown-linux-gnu` for a relocatable object.
+Use `--target=TRIPLE` once on a source command or supply a [root triple](inputs.md#host-guards). Omit both for native defaults. The CLI uses the same name syntax as exact guards and rejects `--target=native`. For example, `build/xllc build tests/suite/callbacks/callable_types.xlls --target=x86_64-linux-gnu -o build/linux-profile.o` selects `x86_64-unknown-linux-gnu` for a relocatable object.
 
-For ARM64 macOS, check and build require version 11 or later. Inspection and expansion can still select older versions. Check and build use the normalized triple for both LLVM IR and Clang. Clang reports unsupported backends through `clang_failed` without a separate probe. Unexpected triple overrides produce `target_mismatch`. Forwarded platform overrides and `--clang-arg=-w` on explicit targets are rejected because blanket suppression can hide retargeting. Use `--emit=obj` for foreign output. Executables require a [compatible native profile](driver.md#output-and-tool-selection). Run `make test TEST=native_target_driver` to check target propagation, deployment and output preservation.
+For ARM64 macOS, check and build require version 11 or later. Inspection and expansion can still select older versions. Check and build use the normalized triple for both LLVM IR and Clang. Clang reports unsupported backends through `clang_failed` without a separate probe. Unexpected triple overrides produce `target_mismatch`. Forwarded platform overrides and `--clang-arg=-w` on explicit targets are rejected because blanket suppression can hide retargeting. Use `--emit=obj` for foreign output. Executables require a [compatible native profile](driver.md#output-and-tool-selection).
 
-Use `build/xllc inspect tests/native/callable_types.xlls --target=wasm32-unknown-unknown --report build/wasm-profile.json --json` to inspect a module under the [Wasm guards](inputs.md#host-guards). The version 2 sidecar includes a `target` object with string fields `triple`, `os`, `arch`, `pointer_width` and `layout`. Implicit native selection leaves `triple` and `layout` empty. The [initial root header](inputs.md#host-guards) can also select a target before any guard runs. The static Wasm layout uses the LLVM 21+ ABI with 128-bit alignment for `i128`. Inspection needs no backend probe, SDK or configuration file.
+Use `build/xllc inspect tests/suite/callbacks/callable_types.xlls --target=wasm32-unknown-unknown --report build/wasm-profile.json --json` to inspect a module under the [Wasm guards](inputs.md#host-guards). The version 2 sidecar includes a `target` object with string fields `triple`, `os`, `arch`, `pointer_width` and `layout`. Implicit native selection leaves `triple` and `layout` empty. The [initial root header](inputs.md#host-guards) can also select a target before any guard runs. The static Wasm layout uses the LLVM 21+ ABI with 128-bit alignment for `i128`. Inspection needs no backend probe, SDK or configuration file.
 
-Use `build/xllc expand tests/native/callable_types.xlls --target=wasm32-unknown-unknown -o build/wasm-profile.ll --report build/wasm-expand.json` to emit a complete module without invoking LLVM. Standalone LLVM expansion preserves authored header bytes, including repeated assignments and line endings. A CLI target can supply a missing triple. For composed input with a selected triple, expansion moves matching directives from active sources to the header and supplies missing known values. Opaque profiles preserve authored layouts without inventing one. Function output ranges include the header in their byte offsets. A focused `--function` expansion still emits only the definition.
+Use `build/xllc expand tests/suite/callbacks/callable_types.xlls --target=wasm32-unknown-unknown -o build/wasm-profile.ll --report build/wasm-expand.json` to emit a complete module without invoking LLVM. Standalone LLVM expansion preserves authored header bytes, including repeated assignments and line endings. A CLI target can supply a missing triple. For composed input with a selected triple, expansion moves matching directives from active sources to the header and supplies missing known values. Opaque profiles preserve authored layouts without inventing one. Function output ranges include the header in their byte offsets. A focused `--function` expansion still emits only the definition.
 
-Decode LLVM string escapes before comparing normalized triples and checking authored layouts byte for byte against known layouts. Conflicts produce `target_mismatch` and malformed target assignments produce `invalid_target_directive`. Repeated directives in composed input produce `duplicate_target_directive` with both locations. Standalone binding discovery rejects the option. Register any needed interfaces explicitly with `-I`. Run `make test TEST=native_target` for selection and `make test TEST=native_target_expand` for layout and diagnostics. Run `make test TEST=native_target_guards` for exact matching and `unavailable_target_property` diagnostics on opaque profiles. Run `make test TEST=native_target_header` for source selection, raw bytes and compilation preflight.
+Decode LLVM string escapes before comparing normalized triples and checking authored layouts byte for byte against known layouts. Conflicts produce `target_mismatch` and malformed target assignments produce `invalid_target_directive`. Repeated directives in composed input produce `duplicate_target_directive` with both locations. Standalone binding discovery rejects the option. Register any needed interfaces explicitly with `-I`.
 
 To verify and compile a freestanding module with Clang 21+ and a WebAssembly backend, run
 
 ```sh
-build/xllc check tests/native/callable_types.xlls --target=wasm32-unknown-unknown
-build/xllc build tests/native/callable_types.xlls --target=wasm32-unknown-unknown -O2 -o build/wasm-profile.o
+build/xllc check tests/suite/callbacks/callable_types.xlls --target=wasm32-unknown-unknown
+build/xllc build tests/suite/callbacks/callable_types.xlls --target=wasm32-unknown-unknown -O2 -o build/wasm-profile.o
 ```
 
-Choose `.bc`, `.ll`, `.s` or `.o` for bitcode, LLVM text, assembly or a relocatable object. All optimization levels use the selected layout and triple. For these outputs, the Wasm driver invokes Clang once without host SDK or deployment flags. The object has no startup files or linked libc. Native executable requests for Wasm, including the default build without a suffix or format, fail before tool launch. The CLI option triggers this check before loading the module. A source triple triggers it during root header selection. Forwarded target overrides are rejected. Run `make test TEST=native_target_compile` for ABI, backend and publication checks.
+Choose `.bc`, `.ll`, `.s` or `.o` for bitcode, LLVM text, assembly or a relocatable object. All optimization levels use the selected layout and triple. For these outputs, the Wasm driver invokes Clang once without host SDK or deployment flags. The object has no startup files or linked libc. Native executable requests for Wasm, including the default build without a suffix or format, fail before tool launch. The CLI option triggers this check before loading the module. A source triple triggers it during root header selection. Forwarded target overrides are rejected.
 
-To call a host function from Wasm, give the declaration an explicit module and field name. The following module imports `env.inc` and requests the export `result`. The [direct call rules](language.md#functions-and-direct-calls) apply. Run `make test TEST=native_wasm_interface` to check shorthand and source aliases.
+To call a host function from Wasm, give the declaration an explicit module and field name. The following module imports `env.inc` and requests the export `result`. The [direct call rules](language.md#functions-and-direct-calls) apply. Run `make test TEST=driver/wasm` to check shorthand and source aliases.
 
 ```llvm
 declare i32 @host(i32) "wasm-import-module"="env" "wasm-import-name"="inc"
@@ -113,7 +113,7 @@ build/xllc build build/answer.xlls --target=wasm32-unknown-unknown -O2 -o build/
 node -e 'const m = new WebAssembly.Module(require("fs").readFileSync("build/answer.wasm")); console.log(new WebAssembly.Instance(m, {env: {inc: n => n + 1}}).exports.result())'
 ```
 
-Expect `42`. The normal `make test TEST=native_wasm_link` check uses a controlled link step and requires neither Node.js nor LLD.
+Expect `42`. The `driver/wasm` fixtures check object generation and link arguments without requiring a successful Wasm link.
 
 Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#function-type-and-literal-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 
@@ -127,9 +127,9 @@ Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate s
 
 ## Native executables
 
-Run `make test TEST=bootstrap_embed` to compare inline and file byte forms in both stages. For a managed pointer mismatch, change the byte source to `&z"hello"` or `&embed z"file"`. A bare literal and its explicit `s` form both produce a slice.
+For a managed pointer mismatch, change the byte source to `&z"hello"` or `&embed z"file"`. A bare literal and its explicit `s` form both produce a slice.
 
-The [installed example](getting-started.md) uses `&z"hello"` for `strlen` and an explicit `z` prefix on the `printf` format. Run `make test TEST=native_installed_bindings` to check the [package consumer](../tools/verify_package.py) with an explicit application header and separately compiled object.
+The [installed example](getting-started.md) uses `&z"hello"` for `strlen` and an explicit `z` prefix on the `printf` format.
 
 Run `xllc build main.xlls -O2 -o main` to produce a host executable. Add objects and libraries in dependency order, for example `--link-input helper.o -Llib -lmathhelper`. The driver runs Clang separately for code generation and linking. On Darwin, export `SDKROOT="$(xcrun --show-sdk-path)"` if Clang cannot locate the system libraries. See [output and tool selection](driver.md#output-and-tool-selection) for explicit formats and link arguments.
 
@@ -205,9 +205,9 @@ For a managed record, `build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vend
 
 Use `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
 
-Run `build/xllc inspect tests/native/callable_types.xlls --symbol %Visit --json` to follow a [function pointer](language.md#function-types). The alias's `target.element` has `kind` equal to `function`. Its `return`, `parameters` and `variadic` fields use the declaration schema. Follow `parameters[0].type.element` to reach the inner function. Each fixed parameter has a source `range`, `mode` and `type`. A distinct lowered operand appears as `abi`. The ellipsis has no parameter row. Function types have no declaration name, linkage or body. Named references stop at their written occurrence. Inspect the named alias to follow its target.
+Run `build/xllc inspect tests/suite/callbacks/callable_types.xlls --symbol %Visit --json` to follow a [function pointer](language.md#function-types). The alias's `target.element` has `kind` equal to `function`. Its `return`, `parameters` and `variadic` fields use the declaration schema. Follow `parameters[0].type.element` to reach the inner function. Each fixed parameter has a source `range`, `mode` and `type`. A distinct lowered operand appears as `abi`. The ellipsis has no parameter row. Function types have no declaration name, linkage or body. Named references stop at their written occurrence. Inspect the named alias to follow its target.
 
-Run `build/xllc inspect tests/native/callable_types.xlls --symbol %Comparator` to see the canonical spelling `ptr(i32 (ptr, ptr))`. Unsupported native fragments retain `kind` equal to `native`. Inventory inspection describes the authored contract. Run `build/xllc check tests/native/callback_contracts.xlls --json` to validate managed uses. Run `build/xllc check tests/native/callback_mismatches.xlls --json` for deliberately incompatible examples. Each `incompatible_callback` diagnostic identifies the use, the declaration and both signatures when available. A [callback contract](language.md#callback-contracts) with a pointer parameter cannot promise a live borrow, even with matching LLVM pointer types.
+Run `build/xllc inspect tests/suite/callbacks/callable_types.xlls --symbol %Comparator` to see the canonical spelling `ptr(i32 (ptr, ptr))`. Unsupported native fragments retain `kind` equal to `native`. Inventory inspection describes the authored contract. Run `build/xllc check tests/suite/callbacks/callback_contracts.xlls --json` to validate managed uses. Run `build/xllc check tests/suite/callbacks/callback_mismatches.xlls --json` for deliberately incompatible examples. Each `incompatible_callback` diagnostic identifies the use, the declaration and both signatures when available. A [callback contract](language.md#callback-contracts) with a pointer parameter cannot promise a live borrow, even with matching LLVM pointer types.
 
 Use `--stats` or `--report PATH` to measure the selected worker. A successful definition commits one function. The reported `output_range` starts at byte zero of the staged definition. Expansion bytes describe that definition, with deferred literal bytes counted separately. Literal numbering starts at one for this definition, so generated names and byte counts can be shorter than in a full expansion. No final module is written, no reference replay runs and no LLVM tool is invoked. Plain `inspect` remains available to read interfaces without expanding any body.
 
@@ -225,11 +225,11 @@ A selected definition adds `scope_range` to named parameters and a source-ordere
 
 Scope ranges are half-open byte offsets inside the enclosing braces. Named parameters and ordinary SSA definitions use the whole function body. Mutable bindings use their lexical body and condition results use the successful arm. Use `name_range` to distinguish repeated names in separate arms. Reassignments add no row. SSA coverage is sparse. Inspection retains existing annotations and inferred types and omits native results with no type fact. It does not infer a type from an LLVM opcode.
 
-Run `build/xllc inspect tests/native/callback_inference.xlls --symbol %Compare --json` to see the alias binder and both borrowed occurrences of `T`. Select `%Words` to see its concrete canonical signature. Select `@invoke` for the enclosing function's type parameter and the indirect call. [Generic callback aliases](language.md#generic-callback-aliases) add no hidden layout operands to that call.
+Run `build/xllc inspect tests/suite/callbacks/callback_inference.xlls --symbol %Compare --json` to see the alias binder and both borrowed occurrences of `T`. Select `%Words` to see its concrete canonical signature. Select `@invoke` for the enclosing function's type parameter and the indirect call. [Generic callback aliases](language.md#generic-callback-aliases) add no hidden layout operands to that call.
 
-Run `build/xllc inspect tests/native/callback_calls.xlls --symbol @main --json` to compare [indirect calls](language.md#indirect-calls) through `~slot` with the direct `@replace` call and the `read` receiver. Both uses of the same slot have `kind` equal to `indirect` and omit `target` because its contents can change between calls.
+Run `build/xllc inspect tests/suite/callbacks/callback_calls.xlls --symbol @main --json` to compare [indirect calls](language.md#indirect-calls) through `~slot` with the direct `@replace` call and the `read` receiver. Both uses of the same slot have `kind` equal to `indirect` and omit `target` because its contents can change between calls.
 
-Run `build/xllc inspect tests/native/callback_paths.xlls --symbol @indexed --json` to see the entire `%callbacks[@next.index()]` selection as one indirect site. Its range encloses the separate direct call to `@next.index`. Use `build/xllc inspect tests/native/callback_paths.xlls --refs @next.index --json` to find that static reference.
+Run `build/xllc inspect tests/suite/callbacks/callback_paths.xlls --symbol @indexed --json` to see the entire `%callbacks[@next.index()]` selection as one indirect site. Its range encloses the separate direct call to `@next.index`. Use `build/xllc inspect tests/suite/callbacks/callback_paths.xlls --refs @next.index --json` to find that static reference.
 
 A selected definition also has a `calls` array of outgoing sites in source order. Each row gives the callee’s `range` and `spelling`, its `kind` (`direct`, `receiver`, `trait`, `native` or `indirect`), its result `use` (`ordinary`, `condition`, `guard` or `propagate`) and a `deferred` flag. Receiver ranges select the operation alone. A deferred expression appears once even when several exits run it. Known targets include a `target` object with the original declaration source, name, ranges and inline signature. Trait methods identify the declaring `trait` and zero-based `slot`. Callee bodies are never traversed recursively. Use `--refs` for inbound references.
 
@@ -243,7 +243,7 @@ The JSON `cleanup.actions` array assigns one-based IDs in registration order. Ea
 
 `cleanup.events` records static decisions in compiler traversal order. An exit has an `outcome` and ordered `steps` for the selected registrations leaving scope, newest first. An outcome of `success` or `failure` can have an empty sequence if every registration is skipped. A dynamic boolean return with only unconditional cleanup uses `either` for its shared sequence. Owner transitions omit `outcome`. Each step references its `action`. A `direct` defer runs if that exit is reached. For owners, `available`, `moved` and `possibly_moved` describe the compiler's state at that site. The emitted guard still tests the live flag. A fallthrough points at the closing brace. Return, failure, absence, failed propagation, break and continue retain their own source ranges. Scopes with no registrations to exit add no steps.
 
-Run `xllc inspect tests/native/boolean_defer.xlls --symbol @dynamic --json` to see both possible outcomes of one boolean return. The two return events share a source range. Both use the same registration IDs and only the selected steps differ. The nested argument has a separate `try_failure` range. A successful `!i1` or `?i1` return has outcome `success` even when its payload is `false`.
+Run `xllc inspect tests/suite/lifetime/ownership/boolean_defer.xlls --symbol @dynamic --json` to see both possible outcomes of one boolean return. The two return events share a source range. Both use the same registration IDs and only the selected steps differ. The nested argument has a separate `try_failure` range. A successful `!i1` or `?i1` return has outcome `success` even when its payload is `false`.
 
 Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take`) leaves cleanup active if a later argument fails. An unconditional transfer commits at `transfer_entry`. A conditional transfer commits at `accept_success` and leaves the caller responsible on rejection. Moves, reactivation and changed join states also reference the original ID. Events can describe mutually exclusive paths or repeated loop bodies. They do not predict runtime counts.
 
@@ -387,7 +387,7 @@ Use one Makefile, the Python standard library and the [tools for the selected ta
 |---|---|
 | `make` or `make build` | Build both numbered stages and the distributable `build/xllc` from the selected host root |
 | `make verify` | Compare existing stage-2 and final bitcode byte for byte. Missing or different files fail without rebuilding |
-| `make test` | Run shared fixtures through the final compiler by default. Use `TEST=buffer` for a subset or `COMPILER=bootstrap/xllc.py` to run shared builds through Python |
+| `make test` | Build and run the [command fixtures](#shared-tests). Select with `TEST=language/buffer`. |
 | `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc`. |
 | `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
 | `make bench` | Verify the shipping compiler and [measure repeated workloads](bench.md) |
@@ -401,13 +401,13 @@ Make passes `-I "$BINDINGS_DIR"` to Python and both native translations. The def
 
 Only explicit registrations supply headers. Run `make verify` to compare the two native translations without rebuilding.
 
-Python-specific tests, including the generic pilots and Clang diagnostic forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, recovery, graph parity and compiler selection. The recovery test copies the selected tree to a temporary directory with spaces, adds a header unique to the test and runs a clean build and fixpoint. It checks each required provider against the native depfile before exercising removal and recovery. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` or substitute the selected tree.
+Each manifest names its tools. `COMPILER=/absolute/path/to/xllc` overrides the native driver in rows using `{xllc}`. Bootstrap commands and the three build products used for reproduction remain independent.
 
 Run `make -q` to check freshness without writing files. A missing intermediate, graph or settings record, changed settings or stale inputs trigger all three translations and links. Make invalidates settings before rebuilding and replaces the final executable only after linking succeeds. Settings are published last. After a failure, retry with `make`. Use `make verify` for comparison alone, including after a suspected mismatch.
 
 ### Inspect the active bindings
 
-A native module can register a file by including it from the root or an ordinary included source. If `vendor/api.xlls` starts with `&binding c <funky.h>`, an active `&include "vendor/api.xlls"` registers that header throughout the module. Each requester still needs its own `&import <funky.h> { @funky }`. The import can precede the include. A marked include grants access to neither declarations nor trait implementations. Use an empty import such as `&import <cell.h> {}` for implementation access alone. Run `make test TEST=native_binding_includes` and `make test TEST=native_witness_access` to check these cases.
+A native module can register a file by including it from the root or an ordinary included source. If `vendor/api.xlls` starts with `&binding c <funky.h>`, an active `&include "vendor/api.xlls"` registers that header throughout the module. Each requester still needs its own `&import <funky.h> { @funky }`. The import can precede the include. A marked include grants access to neither declarations nor trait implementations. Use an empty import such as `&import <cell.h> {}` for implementation access alone.
 
 Use `-I PATH` or `-IPATH` with native module `inspect`, `expand`, `check` and `build`. Repeat it for files and directories in argument order. Each path is absolute or relative to the invocation directory. A file starts with one unconditional `&binding c <name.h>` after comments and blank lines. Its filename can differ from the key. Repeated flags and aliases for one canonical file coalesce. Distinct files claiming one key are errors.
 
@@ -415,7 +415,7 @@ A directory contributes regular `*.xlls` files in full relative path byte order.
 
 Each key has one provider. Missing exports fail against that file. Quoted imports remain relative to their requester. Build depfiles track explicit files, every visited directory and every candidate, including helpers that could gain a marker. Only fully loaded providers have source IDs and content hashes in reports. Supply the implementation separately when linking. The [installed consumer guide](bindings.md#registering-application-headers) shows how to link an archive and track registration changes with Make. Standalone `inspect --bindings` sees registrations from explicit files and trees. Use module inspection for registrations from active includes.
 
-To check module selection with a known file, run `build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --symbol @cli.run --json`. Run `make test TEST=native_binding_files` for precedence, lazy loading and dependency tracking.
+To check module selection with a known file, run `build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --symbol @cli.run --json`.
 
 Use a header key such as `stdio.h` or `sys/wait.h` without angle brackets. The command needs neither an input module nor LLVM. It does not parse declarations. Use these commands from the checkout.
 
@@ -465,11 +465,11 @@ and nightly packages ship without a catalogue.
 
 Run `make build LLVM_BIN=/path/to/llvm/bin` from the repository root, followed by `make verify`. A clean checkout needs only Python and the host toolchain to start the [three-generation build](#keep-make-small). No prebuilt XLLC executable is required.
 
-Run `make test TEST=native_development` for two independent source trees. Each checks clean bootstrap filters, one Python translation per cold build, all three executable versions and bitcode equality. Use `TEST=native_development_graph` for compiler selection, no-op builds and dependency changes or `TEST=native_development_recovery` for link and include failures, retries, binding directory changes and missing providers, and root or version changes. With multiple workers these two checks can start alongside serial procedures after the last selected hard barrier. Each uses a private copy of the compiler source and the runner’s environment snapshot. An absolute or relative `XLLC_ROOT` must resolve under the checkout’s `src/` directory. Each check retains its own artifacts and replay command on failure. The [external reproduction test](#native-expansion-reproduction) checks Clang bitcode independently.
+For a clean build with an external catalogue, use the rehearsal below.
 
 ### External binding rehearsal
 
-From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script archives the source without the submodule, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations, including package, installed consumer, fixpoint and independent Clang reproduction checks.
+From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script archives the source without the submodule, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations.
 
 For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6/docs/migration.md) owns the string audit, measurements and ABI probes.
 
@@ -479,19 +479,9 @@ cd build/rehearsal/source
 build/xllc inspect src/xllc.xlls -I "$BINDINGS_DIR" --usage --json
 ```
 
-### Standalone compiler checks
-
-Run `make test TEST=native_standalone` to check the selected compiler root and every filesystem source in its active `inspect --usage --json` inventory. Each file must pass `xllc check` as its own entry point, including Clang verification. The test also checks each root’s usage report for inaccessible references, including cross-file private access and dependencies supplied only by siblings. Recursive includes are supported. No active compiler source currently requires a fragment exception.
-
-The summary reports the host, root count and number of usage groups in the full compiler. Run on both Darwin and Linux to cover their respective platform selections. Each run checks virtual headers through their importers and excludes embedded data. This group runs in `make test` and therefore in `CI / Test` on master. Incremental builds and `CI / Build` skip it.
-
 ### Native fixpoint
 
-Run `make test TEST=native_fixpoint LLVM_BIN=/path/to/llvm/bin` to check the ordinary build. The test compares existing stage-2 and final bitcode before running stage 1 (A), stage 2 (B) and the final compiler (C). All three must emit identical compiler text using the same explicit `BINDINGS_DIR` as the build. Each compiler inspects its registrations and module imports. Every required key must resolve to its registered file, and all generations must report the same ordered sources and header paths. A missing registration fails the check.
-
-Each generation builds and executes control, include and storage examples. Each must reject invalid source and invalid LLVM IR at the expected locations without replacing earlier output. The fixture filenames distinguish `stage-1`, `stage-2` and `final` even though the executables share a basename.
-
-Inspect `build/fixpoint/a.ll`, `b.ll` and `c.ll` at the first differing byte. A successful comparison writes `build/fixpoint/record.json` with compiler fingerprints, sources, tools, commands and fixture results. The `bindings.directory` field records the resolved directory and `bindings.headers` maps each required logical key to its actual provider path. A rebuild or new comparison invalidates the previous record. Each [benchmark](bench.md) keeps a separate copy of the verification evidence inside its own run.
+Run `make test TEST=selfhost KEEP=1`. The three shipping generations expand the same source with the same catalogue. Compare the results as bytes, then pass the first expansion through Clang directly. The resulting bitcode must match stage 2 and the final compiler. Inspect `first.ll`, `second.ll` and `final.ll` under the retained working directory.
 
 On pull requests and master pushes, the Linux x86-64 `CI / Build / Verify` job runs `make STATS=1` from checkout and then `make verify`. Both native compilations print statistics when they run. The separate verification step compares `build/stage-2/xllc.bc` and `build/xllc.bc` without modifying either. Keep fixture runs and all test groups in `CI / Test`.
 
@@ -505,173 +495,52 @@ The additional master-only Linux x86-64 Test job installs LLVM 23 from the [vers
 
 Linux jobs use `make test JOBS=4`. Darwin uses `make test JOBS=3`. If that step fails with retained groups, download `test-failures-<platform>` from the workflow run within three days. The separate LLVM 23 job uses `test-failures-linux-x86_64-llvm23`. These names stay outside the package verifier's `xllc-*` selection.
 
-Unzip the artifact and inspect `tar -tf test-failures.tar`. Extract into an empty directory to preserve the failed groups under `build/tests/<run>/<group>/`. Start with `failure.txt` for the failing stage and a fresh Make replay. See [preparation and replay](#preparation-and-replay) for command records and raw streams. The [archive helper](../tools/test-failures.sh) keeps links and file modes intact and excludes successful groups. A failure before the runner retains a group leaves only the job log.
+Unzip the artifact and inspect `tar -tf test-failures.tar`. Extract into an empty directory. Each `failure.txt` starts with a selector. Replay from a matching checkout with `make test TEST=<selector> KEEP=1`. Paths in the recorded command refer to the original machine.
 
 ## Shared tests
 
-[The test runner](../tests/run.py) selects registered groups by name substring. Run `make test TEST=native_cli` for the native command interface. Use `make -s test LIST=1` to list names or `make -s test TEST=native_module PLAN=1 COMPILER=bootstrap/xllc.py` to see selected names and their Make targets. Both views leave the build tree untouched. Unmatched filters fail before preparation.
-
-Use `make -s test LIST=cases` to see qualified selectors. For example, `make test TEST=native_expand_calls/borrowing/pointer-slot` selects the registered owner and runs it once, including its cross-case assertions. Existing Python groups run as a unit and announce member selections. Exact qualified names take precedence over substring matches.
+[The runner](../tests/run.py) discovers every `cases.tsv` under [tests/suite](../tests/suite). Each case has a private working directory. Commands in that case run in order, and independent cases can run concurrently. Output is reported in discovery order.
 
 ### Add an ordinary case
 
-Find a fixture with the same preparation and expected behavior. Add a new name to its `cases.tsv` and keep any new sources and expectations beside it. For a new group, create a directory under `tests/fixtures/` with its own `cases.tsv` outside other groups. Its relative directory is the selector. Discovery handles ordinary native cases without a Python registration or Make change.
-
-For example, [runner/shared/main.xlls](../tests/fixtures/runner/shared/main.xlls) returns the argument count. To catch a dropped empty argument, append these two rows to [its manifest](../tests/fixtures/runner/shared/cases.tsv) using literal tabs. The executable name and one empty argument give an exit status of two.
+Place the complete source and any input files next to the manifest. Use literal tabs. For example, [the diamond fixture](../tests/suite/diamond) checks cyclic includes and a shared filename containing a space. A minimal execution case looks like this.
 
 ```tsv
-empty	args	[""]
-empty	exit	2
+answer	run	["{xllc}","build","{dir}/main.xlls","-o","out.bc"]
+answer	run	["{lli}","out.bc"]
+answer	exit	42
 ```
 
-```sh
-make -s test TEST=runner/shared/empty LIST=cases
-make -s test TEST=runner/shared/empty PLAN=1
-make test TEST=runner/shared/empty
-```
+The first column names a case. Keep its rows contiguous. Each `run` begins a new command. The remaining rows apply to that command. Blank lines and lines beginning with `#` are ignored. Commands are argument arrays with no shell interpolation. Expect exit zero by default, empty input and unconstrained output.
 
-To test the assertion, temporarily change the expected exit to `1`. Look for `expected exit 1, got 2` in the reported [failure directory](#preparation-and-replay). Read `failure.txt` for the selector and Make command and `commands.txt` for the actual arguments and working directories. Restore `2` and run the recorded Make command from the repository root with `KEEP=1`. The replay prepares fresh inputs. Remove both example rows after the exercise.
+| Row | Remaining columns |
+|---|---|
+| `run` | JSON array of strings |
+| `exit`, `timeout` | Integer status or positive deadline in seconds (default 60 per command) |
+| `env` | Variable name and JSON string |
+| `stdin`, `stdin-file` | JSON string or path to raw bytes |
+| `eq`, `contains`, `absent` | Stream or file, then a JSON string encoded as UTF-8 |
+| `count` | Stream or file, occurrence count and JSON string |
+| `same` | Two streams or files to compare byte for byte |
+| `exists`, `missing` | Path |
+| `json` | Stream or file, JSON Pointer, expected JSON value. An empty pointer selects the root. Objects require the listed fields recursively. Arrays require exact order and length. |
 
-### Choose the owner
-
-- Use [manifest rows](#case-profiles) for a program, command, diagnostic or literal expectation. Add a [validator](#fixture-validators) when the assertion needs ordering or relationships across results. Reuse the captured products. A validator makes the group the unit of replay.
-- Put custom setup, filesystem mutations, independent ABI evidence and ordered command histories in the relevant [checks domain](../tests/checks/__init__.py). Declare [prerequisites and scheduling](#preparation-and-replay) there. The entry point selects and dispatches the composed registrations.
-- Extend [the runner](../tests/runner/) when multiple owners need the same mechanism and existing profiles or validators cannot express it. Show a fixture-only follow-up case and a wrong expectation that fails. Check discovery, focused replay and isolation before sharing preparation.
-
-### Case profiles
-
-The runner scans `tests/fixtures` in directory order before requesting Make targets. Register a legacy table with `legacy(check)` in `registered()`, add `execute=True` for an execution table and supply the directory names explicitly for exceptional mappings. A new `cases.tsv` gets its selector from the relative directory. The owning procedure consumes each legacy table once from the discovery snapshot. Keep custom preparation and multi-command procedures in [checks](../tests/checks/).
-
-When a Python check still consumes `execute.tsv`, use `legacy_execution(check, *extra)` to move its primary rejection cases into `tests/fixtures/<check>/rejections/cases.tsv`. Additional diagnostic folders stay with the procedure. For example, `TEST=native_expand_paths/opaque-index` selects the original rejection, `TEST=native_expand_paths/paths` selects the execution owner and `TEST=native_expand_paths/rejections` runs the rejection table alone. The unqualified filter selects both owners and existing subgroups.
-
-The [shared program](../tests/fixtures/runner/shared/cases.tsv) and [independent cases](../tests/fixtures/runner/profiles/cases.tsv) run directly from their manifests. Use literal tabs between the case name, property and values. The first occurrence sets the order. A bare name needs an external expectation such as `standalone.stdout`. The runner reads `<case>.stdout` and `<case>.stderr` as exact bytes. Unspecified program streams must be empty.
-
-Run `make test TEST=runner/shared/other` to execute just one member. The runner resolves a fixture-relative `source`, then `main.xlls`, then either `<case>.xlls` or a named statement or module in `cases.xlls`. Real files keep their original paths. Only snippets are written to private case directories. An `exit` row runs the ordinary program and `exit-o2` runs the optimized one. Supply both for both executions. Stream or file expectations alone imply ordinary exit zero.
-
-Use `args` for program arguments or put an optional JSON array of strings after `driver`, `inspect`, `check`, `expand` or `build`. A leading `{fixtures}/` resolves to the fixture directory. Raw `driver` passes the array directly to XLLC. Other commands insert the source first. Inspect and check append `--json` and validate the machine response. Run `make test TEST=runner/profiles/bad` for an `error` row that checks a single expansion rejection by code and selected text. An explicit command such as `check` can also take an `error` row.
-
-A case opts into project bindings with one value-free row, as in [string_set](../tests/fixtures/string_set/cases.tsv). Use literal tabs.
-
-```tsv
-ordered	bindings
-ordered	exit	0
-ordered	exit-o2	0
-```
-
-The runner passes `-I` and the absolute `BINDINGS_DIR` to that case’s compiler operation. Relative directories start at the checkout. Cases without the row receive no implicit flags. A raw `driver` row owns its entire argument vector and cannot use the preset. Programs with different binding selections get separate preparations even when they name the same source.
-
-Run `make test TEST=string_set` for the [ordered string set](extraction.md#ordered-paths-and-lifetimes) in ordinary and optimized builds. The fixture checks duplicate IDs at both growth thresholds, scratch reuse and failed publication. Run `make test TEST=generic_reserve` when changing the shared `%Array` header.
-
-### Bootstrap examples
-
-Run `make test TEST=generic/generic KEEP=1` for the [generic ABI fixture](../tests/fixtures/generic/cases.tsv). Its `bootstrap_fixture("generic")` registration keeps the group serial and independent of the native executable and `COMPILER`. Use the usual program rows. Only the module scope `*` is available for literal IR checks because Python emits no section report.
-
-The runner reads the source once for the IR checks, expands it twice with the same Python translator and requires identical bytes. Inspect those bytes in `programs/0/program.ll`. The separate `build` invocation produces `program.bc` for execution. By default this also uses Python. With `bootstrap_fixture("constants", shared=True)` the [constant checks](../tests/fixtures/constants/cases.tsv) still inspect the repeated Python expansion, while `COMPILER` builds the bitcode. Only a local builder requires the native Make target. Cases sharing a source and binding selection share this preparation. With no stream assertions, bootstrap examples check the exit status alone. Set `stderr` to `""` to require silence on both streams.
-
-### Literal IR expectations
-
-Use tab-separated rows like the [traversal checks](../tests/fixtures/native_expand_paths/traversal/cases.tsv) to search the unoptimized bytes of a program.
-
-```tsv
-grouped	ir-count	*	4	"call i64 @index("
-grouped	ir-absent	@read	"load %Cell,"
-grouped	ir-contains	@write/body	"extractvalue %Array "
-grouped	exit	42
-```
-
-Select the whole module with `*` or a unique definition by its exact reported name. Append `/header`, `/allocations`, `/prologue` or `/body` for one emission section. Empty sections are valid. Missing or ambiguous definitions and invalid byte ranges fail even for absence checks.
-
-Supply a nonempty JSON string or byte array. Matches are literal and non-overlapping, including in strings and comments. Use `ir-count` for an exact decimal count, `ir-contains` for at least one match and `ir-absent` for none. Keep instruction and ordering checks in Python.
-
-IR rows alone request expansion and compilation. Add `exit` and `exit-o2` to run both modes from the same bitcode. Runtime outputs still imply ordinary execution when neither mode is specified. Driver profiles cannot use IR rows. With `KEEP=1`, inspect `program.ll` and `expansion.json` in the shared program directory.
-
-### Fixture validators
-
-Add a sibling [validate.py](../tests/fixtures/native_expand_paths/traversal/validate.py) for ordering checks or assertions across cases. No registration is required. Discovery only checks for the file. Selecting `make test TEST=native_expand_paths/traversal/opaque` announces and runs the entire group as one job. After every case succeeds, the runner loads the module and calls `validate(ctx, results)` once while the files are still available.
-
-Use `ctx.fixture`, `ctx.work` and `ctx.config` for the fixture directory, job directory and runner configuration. Results are keyed first by case in manifest order, then by stage (`ir`, `run`, `run-o2` or the command name). Each result exposes `source`, `cwd`, the completed `process` with captured bytes and the decoded `document` when parsed (otherwise `runner.pointers.MISSING`). For example, `results["opaque"]["ir"].ir` holds the expanded bytes used for assembly and its `document` holds the expansion report. Inspect these products without invoking the compiler again.
-
-Return `None` on success or raise an exception describing the mismatch. A validation failure retains the group's artifacts and reports a whole-group replay command. Use `KEEP=1` to retain successful jobs too.
-
-### Byte and file expectations
-
-Use `make test TEST=runner/io/binary KEEP=1` to see the [binary fixture](../tests/fixtures/runner/io/cases.tsv) in separate `run` and `run-o2` directories. Both start with the same input and initial files. The runner compares exact bytes and reports the first differing offset, starting at zero.
-
-- Write `stdin`, `stdout` or `stderr` followed by a tab and a JSON string or array of bytes. Strings use UTF-8. An empty string or `[]` means zero bytes. Keep tabs and newlines escaped inside JSON.
-- Alternatively use `<case>.stdin`, `<case>.stdout` or `<case>.stderr`. A case input replaces the shared `stdin` file, including when empty. Without input the command receives EOF. Each stream has at most one case definition.
-- Use `initial PATH VALUE` to seed a file before each run and `unchanged PATH` to compare its final bytes with that seed. Use tabs between fields. Run `make test TEST=runner/profiles/preserve` to check a rejected expansion preserves the original output.
-- For a driver snippet with `initial` files, the runner writes `source.xlls` beside those files so relative includes and embeds resolve in the case directory. Reserve that name for the snippet. Real source paths and shared program builds keep their original locations.
-- Use `file PATH VALUE` or a file under `<case>.files/` to compare output bytes. The runner checks nested files and allows extra outputs. Use `exists PATH` for a regular file and `absent PATH` to forbid any entry. Give each path one final expectation. Paths must stay inside the working directory. Run `make test TEST=runner/shared/publish` to check both IR and report publication.
-
-### Plain expansion errors
-
-Use a standalone `stderr-error` row for a failure that must be observed with plain `expand SOURCE`. The [binding cases](../tests/fixtures/native_expand_bindings/cases.tsv) require exit 1, empty stdout and the literal `error[CODE]` anywhere on stderr within 15 seconds. The command writes no report. Use `error` for report and range checks.
-
-Separate the name, `stderr-error` and code with tabs. Only a fixture-relative `source` row may accompany the preset. Real files keep all bytes. For a generated snippet, one final line ending separates the case from the next marker or end of file. Leave an extra line ending to include one in the submitted bytes.
-
-### JSON expectations
-
-Run `make test TEST=runner/shared/symbols` for an inspect response and `make test TEST=runner/profiles/broken` for a diagnostic. JSON rows normally read stdout. Machine commands keep their framing, exit and diagnostic checks. An `error` row on expand or build makes its rejection report available to the same assertions while requiring silent stdout.
-
-Select a generated file with `document PATH`, as in [the publish case](../tests/fixtures/runner/shared/cases.tsv). The file replaces stdout as the JSON source. Ordinary stdout checks still apply. Give the selected destination either structural checks or a raw byte expectation. All JSON rows share one parse of the document. Duplicate object keys and nonstandard numbers fail.
-
-Use literal tabs between the fields below. Pointers start with `/` or are empty for the root. Escape `~` as `~0` and `/` as `~1` inside a key. Array indices start at zero and allow no leading zeroes.
-
-- `json VALUE` or `<case>.json` constrains the root. Use `json POINTER VALUE` for a subtree. Objects require the listed fields. Arrays require the exact order and length. Numbers compare numerically, with booleans and null distinct.
-- `json-has POINTER` requires a value, including explicit null. `json-lacks POINTER` requires a resolved parent and an absent final member.
-- Add a JSON value to either presence row to require some or no matching elements in an array. Use `json-count POINTER N` to check its length or append a JSON value to count matching elements. All collection checks require an array.
-
-Run `make test TEST=runner/io/document` to check escaped keys and exact arrays on both ordinary and optimized stdout.
-
-### Source range expectations
-
-Run `make test TEST=runner/ranges/refs` for [a reference query across two files](../tests/fixtures/runner/ranges/cases.tsv). Use tabs between fields. The runner compares the original bytes at half-open offsets, using the reported diagnostic path, paired `target_source` or nearest enclosing `source` index. It checks diagnostic lines and byte columns from LF boundaries. Run `make test TEST=runner/ranges/conflict` to check a primary and related location in separate files.
-
-- `range POINTER BYTES` selects a pair or a record containing `range`. Use a JSON string or byte array. An empty value checks a zero-width cursor. Insert a fixture-relative source before the bytes to check the file as well.
-- `range-all POINTER BYTES` requires a nonempty array. Every member must select the expected bytes.
-- Insert `@NAME` before nonempty bytes to check exact sites. Add a trailing comment such as `; @mark calls` to the corresponding source line. All occurrences before the comment count. Use `; @mark calls 2` for just the second occurrence. A singular range needs one site. A collection must match all marked sites with the same multiplicities, in any order.
-
-For a shared `main.xlls`, marker discovery scans fixture `.xlls` and `.ll` inputs recursively, independently of the compiler’s reported files. Expected output and artifact directories are skipped. Individual files and snippets use only the submitted source. Run `make test TEST=runner/profiles/bad` to check a marked statement in its generated wrapper.
+Use `stdout` or `stderr` for the current streams. Use `./stdout` for a file with that name. Keep binary content in files. Paths, arguments and environment values accept `{dir}` for the manifest directory. Make passes `{root}`, `{bindings}`, `{bootstrap}`, `{xllc}`, `{clang}`, `{lli}`, `{opt}` and `{dis}` through `-D`. Literal expectations are never interpolated.
 
 ### Preparation and replay
 
-Declare each group's requirements alongside its check in `registered()`. A native driver command always needs the local final executable. Shared builds use `COMPILER`, including either local stage or an external executable. The Python bootstrap supports only `build`. Source-loading checks can request the version asset separately. Use `bindings=True` to pass the selected binding tree to compiler commands. After filtering, the runner requests all required targets in one synchronous Make call, skipping it entirely when no targets are needed. It passes the selected toolchain and effective host flags without reusing the outer Make jobserver.
+```sh
+make -s test LIST=cases
+make -s test TEST=generics/calls/abi PLAN=1
+make test TEST=generics/calls/abi KEEP=1
+make test TEST=modules JOBS=4
+python3 tests/run.py tests/suite/runner --artifacts build/tests
+```
 
-Register a Python procedure with `bindings=True` to use the project directory for shared builds and native compiler operations. Legacy helpers can unpack `binding_args()` on individual compiler calls. The selection is local to the procedure and leaves tools, program arguments and custom providers alone. Replay retains the original directory spelling. Use `make test TEST=generic_reserve COMPILER=bootstrap/xllc.py BINDINGS_DIR=bindings` to exercise a bootstrap-only selection.
+The selector matches an exact case first, otherwise a substring of its qualified name. An empty selection fails. Listing and planning validate manifests without building. A normal test run prepares the compiler through Make once. The last example runs unrelated commands with no compiler or build prerequisites.
 
-Local runs default to `JOBS=1`. Set a positive worker limit with `make test JOBS=3` on Darwin or `make test JOBS=4` on Linux to use the corresponding CI setting. The runner handles this limit separately from Make's `-j`. A single thread pool handles consecutive independent jobs and drains before each hard barrier. With multiple workers, isolated procedures can start early within the selected span between barriers. The coordinator counts as one slot while running a serial procedure. It collects completed jobs between procedures and while waiting for workers, cleaning up successes and retaining failures. It prints results in plan order, so a later group’s files can be ready before its status appears.
-
-CI Test sets `XLLC_TEST_TIMING=1`. Reproduce the summary locally with `make test TEST=runner/shared JOBS=3 XLLC_TEST_TIMING=1`. Scheduled wall time starts after prerequisite Make. Exclusive phases count inline checks started with no outstanding workers. A check started alongside isolated work appears as `serial` in the ranking. Busy worker-seconds count each procedure, shared program preparation, individual driver or runtime mode and hybrid validator once. A blocked mode contributes no work. Idle capacity is scheduled wall time times the worker count minus measured work, including unused slots during exclusive checks. The final ten longest units show where time went without relying on buffered PASS timestamps.
-
-After filtering, the runner plans jobs within each group. Program cases sharing a resolved source, binding selection and compiler settings expand once and compile that IR once with Clang. The bitcode carries the host layout into `opt` and `lli`. Only selected cases with `exit-o2` request optimization. Each materialized snippet has its own program. Each driver invocation is a separate job. Cases sharing a program run sequentially. A hybrid owns one worker through validation. Registered Python checks stay together with their cross-case assertions.
-
-Python procedures run serially on the coordinator by default. Use `barrier=True` for process-wide changes or scheduler self-tests that need the full worker budget. Register independent procedures with `parallel=True` to run alongside other workers. Use `isolated=True` only after reviewing early execution alongside serial procedures as well. This implies parallel eligibility. Before opting in, review all paths and subprocesses. Keep writable files private or confined to a distinct published output directory. Set cwd and environment on individual commands, leave process globals alone and use `job.messages` for ordered status lines. Run `make test TEST=runner_schedule` to check worker overlap, failure isolation and exclusive boundaries.
-
-For example, `native_standalone` reads the prepared compiler and sources, while `native_reproduction` owns `build/reproduction/` for the duration of the run. Both can overlap serial checks because preparation finishes before dispatch and nested development builds use private trees.
-
-Run `make test TEST=native_resolve KEEP=1` to inspect a [module check](../tests/checks/modules.py). From the reported group directory, `cases/native_resolve/` holds the bitcode and its `run/` directory holds generated sources. Use the working directory in `commands.txt` for direct LLVM runs. The resolver's no-argument invocation checks the generated interface, while an explicit root requests resolution alone. The include walker runs from a nested directory to exercise relative discovery.
-
-Run `make test TEST=runner/shared KEEP=1` to see shared IR and bitcode in `programs/<index>/`, with private writable directories in `cases/<name>/run/` and `run-o2/`. Compare `make test TEST=runner/shared/first KEEP=1` to see preparation for just the ordinary selection. Nested group names use `+` in artifact directory names and `/` in test selectors.
-
-A failed group reports a fresh Make command and an artifact directory under `build/tests/<run>/<group>/`. The process helper records shell-quoted commands in `commands.txt`, outcomes and replay selectors in `failure.txt`, and raw stdin, stdout and stderr in numbered command directories outside the program's working directory. Legacy groups still manage their own subprocesses and outputs. Use `make test TEST=runner_process KEEP=1` to inspect a successful run. Without `KEEP=1` the runner removes successful group work after validation.
-
-If preparation fails, the summary reports the failed stage once and marks affected modes `BLOCKED`. Ordinary runs can still use the original bitcode after optimization fails. Independent cases continue after an execution failure. The runner reports outcomes in fixture order and retains the group's shared products for diagnosis. Run `make test TEST=runner_jobs` to exercise this behavior with controlled failures.
-
-| Directory | Expected result |
-|---|---|
-| `tests/pass/` | Successful IR compilation, with focused structural checks only where useful |
-| `tests/fixtures/` | Group inputs and tables of expected execution results and diagnostic selections |
-| `tests/native/` | Native compiler programs and probes used by the Python checks |
-| `tests/run/` | Execute bitcode with `lli` and check the expected exit status or output |
-
-Share valid bootstrap programs and execution checks. Test driver and frontend failure propagation separately. Do not require Python to validate arbitrary native LLVM mixtures or reject every invalid XLLC input. Stage 2 owns broader compatibility and negative cases. Follow the [comment requirements](architecture.md#code-comments) in the runner and fixtures.
-
-Routine tests cover the contract and observed regressions. Use selected disassembly, optimization and cross-version checks when they address a specific risk. Keep the self-hosting comparison separate. Avoid snapshots of unrelated formatting or incidental temporary names.
+Failures retain numbered input and output streams, commands and the private `work/` tree under `build/tests/`. The first failing step stops that case. Other cases finish. Use `KEEP=1` for successful cases too.
 
 ## Native expansion reproduction
 
-Run `make test TEST=native_reproduction LLVM_BIN=/path/to/llvm/bin` with a matched toolchain. The test uses the ordinary stage-1 and stage-2 executables. Stage 1 expands the compiler root with the same explicit binding path as Make. The runner feeds that text directly to external Clang with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`, matching the driver’s stdin and stdout independently. The result must match `build/stage-2/xllc.bc` byte for byte. The runner also compares both stages’ expansions, ordered sources and required header paths using the same registration checks as the [native fixpoint](#native-fixpoint). Pass the same `BINDINGS_DIR` to the build and both tests.
-
-Inspect `build/reproduction/external.bc` for the independently compiled module and `a.ll` and `b.ll` for stage-1 and stage-2 expansions. A mismatch reports the first differing byte. A successful run writes `build/reproduction/record.json` with the external bitcode hash, revision when available, binding directory and header paths, source hashes in include order, tool versions, target, commands and fixture results. Save the directory before switching toolchains.
-
-The shared execution fixtures compare exit status, stdout and stderr with Stage 1. The headers fixture requires compilation only. The storage test exercises explicit pointer slot references, and a negative fixture checks that a nested pointer mismatch still fails. Generic fixtures cover explicit calls, argument inference, forwarding and single evaluation of indices. Later bootstrap pilots remain outside this comparison.
+See [native fixpoint](#native-fixpoint) and the [benchmark](bench.md) for the corresponding generation and toolchain records.

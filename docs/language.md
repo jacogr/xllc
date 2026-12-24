@@ -331,11 +331,11 @@ define i32 @compare(&const T ~a, &const T ~b, %Compare(T) %cmp) {
 
 A known function address or a typed callback can establish `T`. For example, an implementation with two `ptr(&const i32)` arguments supplies `i32`. If an ordinary argument establishes `i64` instead, `conflicting_type_arguments` points to both arguments. A destination such as `~slot: %Compare(i32) = @empty()` can complete an otherwise unknown callback result. Opaque pointers supply no element evidence. After substitution the [callback contract](#callback-contracts) still controls argument and result permissions.
 
-The callback receives only its declared operands. A generic implementation needs hidden layout arguments and may also need trait tables. Supply its address through a [concrete wrapper](../tests/native/callback_inference.xlls) that calls the generic function with known types.
+The callback receives only its declared operands. A generic implementation needs hidden layout arguments and may also need trait tables. Supply its address through a [concrete wrapper](../tests/suite/callbacks/callback_inference.xlls) that calls the generic function with known types.
 
 ### Indirect calls
 
-Call a typed SSA value with `%callback(...)` or a local binding with `~callback(...)`. The immediate pointee must be a fixed function signature with an ordinary ABI. Use [explicit LLVM calls](../tests/native/callable_types.xlls) for opaque pointers, variadic calls, unsupported calling conventions and address spaces. The compiler does not insert a null check.
+Call a typed SSA value with `%callback(...)` or a local binding with `~callback(...)`. The immediate pointee must be a fixed function signature with an ordinary ABI. Use [explicit LLVM calls](../tests/suite/callbacks/callable_types.xlls) for opaque pointers, variadic calls, unsupported calling conventions and address spaces. The compiler does not insert a null check.
 
 ```llvm
 %Update = &alias ptr(void (&ref i32))
@@ -353,7 +353,7 @@ The compiler checks arity and argument types using the callback signature. Refer
 
 A field or indexed path rooted at a local or SSA name can supply the target directly. For example, `~table/events[1]/handle(40)` calls a stored function pointer and `%table/initial/handle(0)` extracts one from an SSA aggregate. A final dot selects a receiver operation. A dot inside an index belongs to the index expression.
 
-Each invocation captures its target once before evaluating arguments from left to right. In `%callbacks[@next.index()](@create_event(%callbacks[1]))`, the index runs once, then the compiler loads the selected callback before calling `@create_event`. Even if that argument replaces the selected slot, the original callback receives the event. See the executable examples for [local bindings](../tests/native/callback_calls.xlls) and [computed targets](../tests/native/callback_paths.xlls).
+Each invocation captures its target once before evaluating arguments from left to right. In `%callbacks[@next.index()](@create_event(%callbacks[1]))`, the index runs once, then the compiler loads the selected callback before calling `@create_event`. Even if that argument replaces the selected slot, the original callback receives the event. See the executable examples for [local bindings](../tests/suite/callbacks/callback_calls.xlls) and [computed targets](../tests/suite/callbacks/callback_paths.xlls).
 
 ### Callback contracts
 
@@ -371,7 +371,7 @@ define internal i32 @read(ptr(&const i32) %p) {
 
 Arguments flow from the contract into the implementation. Results flow back. Only an explicit borrow promises live storage. A contract offering `&ref i32` can feed `&const i32` or `ptr(&const i32)`. A contract offering `ptr(i32)` cannot feed a borrow, even if the pointer is nonnull. An opaque pointer cannot supply a more specific element type. Writable nested slots keep their exact child types. Ordinary direct-call borrowing is unchanged.
 
-A data address, hidden generic operands, ownership transfers, status results or incompatible ABI details cannot silently replace a plain signature. The `incompatible_callback` diagnostic reports the expected and actual contracts and relates the address to its declaration. See [the callback storage rules](callable-plan.md#callback-storage-guarantees) and [the executable examples](../tests/native/callback_contracts.xlls).
+A data address, hidden generic operands, ownership transfers, status results or incompatible ABI details cannot silently replace a plain signature. The `incompatible_callback` diagnostic reports the expected and actual contracts and relates the address to its declaration. See [the callback storage rules](callable-plan.md#callback-storage-guarantees) and [the executable examples](../tests/suite/callbacks/callback_contracts.xlls).
 
 ### Annotation propagation and compatibility
 
@@ -611,7 +611,7 @@ Write bounds in source order, for example `&generic T: %Destroy + %Key, V`. Afte
 
 #### Generic implementations
 
-Place the binder list immediately before the implementation. For example, the [shared-library client](../tests/native/contexts/client.xlls) uses these declarations with its [contracts](../tests/native/contexts/contracts.xlls).
+Place the binder list immediately before the implementation. For example, the [shared-library client](../tests/suite/lifetime/traits/client.xlls) uses these declarations with its [contracts](../tests/suite/lifetime/traits/contracts.xlls).
 
 ```llvm
 &generic T: %Read
@@ -633,7 +633,7 @@ Every binder must occur in the canonical receiver. Declare bounds explicitly. A 
 
 The method pointers form the common prefix of an unpacked record. The private payload contains layout pairs followed by bound tables. Each adapter loads the hidden operands for its target from the final context pointer. An incoming bound is forwarded unchanged. Constant captures share immutable globals. If an operand depends on the invocation, initialize one entry-block record per trait and canonical receiver and borrow it only during calls. The receiver layout is unchanged.
 
-Run `make test TEST=native_contexts` to build the [provider](../tests/native/contexts/provider.xlls) as a separate shared library and exercise both lifetimes from the client.
+Run `make test TEST=lifetime/traits/contexts` to compile the [provider](../tests/suite/lifetime/traits/provider.xlls) separately and exercise both lifetimes from the client.
 
 ### Fallible and optional producers
 
@@ -729,7 +729,7 @@ Use `&init` to start the lifetime of a writable backing slot and `&extract` to r
 
 Initialization evaluates the destination once before the source and never destroys the previous bytes. Ordinary values can initialize a slot. A fallible producer writes to an independent result slot and publishes only on success. Extraction can initialize a fresh mutable owner, supply an owning return or relocate directly into another slot. A return captures the value before running deferred cleanup.
 
-The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known local borrows and object types. It follows pointer chains and descriptor fields and rechecks possible borrows across loop backedges. These checks conservatively combine possible targets, including different dynamic indices. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/native/owner_slots_library.xlls).
+The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known local borrows and object types. It follows pointer chains and descriptor fields and rechecks possible borrows across loop backedges. These checks conservatively combine possible targets, including different dynamic indices. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/suite/lifetime/ownership/owner_slots_library.xlls).
 
 ## Native branches and lexical regions
 

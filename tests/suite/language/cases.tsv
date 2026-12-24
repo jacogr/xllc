@@ -89,11 +89,6 @@ paths	run	["{lli}","program.bc"]
 paths	exit	42
 paths	eq	stderr	""
 
-shared_failure	run	["{xllc}","build","{dir}/shared_failure.xlls","-I","{bindings}","-o","program.bc"]
-shared_failure	run	["{lli}","program.bc"]
-shared_failure	exit	42
-shared_failure	eq	stderr	""
-
 inferred_bindings	run	["{xllc}","build","{dir}/inferred_bindings.xlls","-I","{bindings}","-o","program.bc"]
 inferred_bindings	run	["{lli}","program.bc"]
 inferred_bindings	exit	42
@@ -133,10 +128,6 @@ enum_members	run	["{xllc}","build","{dir}/enum_members.xlls","-I","{bindings}","
 enum_members	run	["{lli}","program.bc"]
 enum_members	eq	stderr	""
 
-input_access	run	["{xllc}","build","{dir}/input_access.xlls","-I","{bindings}","-o","program.bc"]
-input_access	run	["{lli}","program.bc"]
-input_access	eq	stderr	""
-
 constants	run	["python3","{bootstrap}","build","{dir}/constants.xlls","-I","{bindings}","-o","bootstrap.bc"]
 constants	run	["{lli}","bootstrap.bc"]
 constants	exit	42
@@ -145,15 +136,6 @@ constants	run	["{xllc}","build","{dir}/constants.xlls","-I","{bindings}","-o","p
 constants	run	["{lli}","program.bc"]
 constants	exit	42
 constants	eq	stderr	""
-
-try	run	["python3","{bootstrap}","build","{dir}/try.xlls","-I","{bindings}","-o","bootstrap.bc"]
-try	run	["{lli}","bootstrap.bc"]
-try	exit	42
-try	eq	stderr	""
-try	run	["{xllc}","build","{dir}/try.xlls","-I","{bindings}","-o","program.bc"]
-try	run	["{lli}","program.bc"]
-try	exit	42
-try	eq	stderr	""
 
 buffer	run	["python3","{bootstrap}","build","{dir}/buffer.xlls","-I","{bindings}","-o","bootstrap.bc"]
 buffer	run	["{lli}","bootstrap.bc"]
