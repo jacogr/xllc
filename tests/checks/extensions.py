@@ -59,6 +59,8 @@ def native_extensions(job):
 			body = root.read_bytes()
 			reason = "conflicting extension attributes"
 		else:
+			# Define the same narrow alias for both slot positions.
+			header = "%Small = &alias i16\n" + header
 			body = b"define void @caller() {\n @bad(0)\n ret void\n}\n"
 			reason = "unavailable shorthand signature"
 		source.write_bytes(header.encode() + b"\n" + body)

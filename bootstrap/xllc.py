@@ -430,7 +430,9 @@ def collect_signature(source, item, types):
 	):
 		# Include the constructor name in the annotated result.
 		first -= 1
-	result = types.get(source[parts[first].start:parts[i - 1].stop])
+	# Only literal integer spellings may carry an extension, even through aliases.
+	spelling = source[parts[first].start:parts[i - 1].stop]
+	result = types.get(spelling)
 	marker = source[parts[first - 1]]
 	fallible = marker == b"!"
 	if marker == b"?":
@@ -449,7 +451,7 @@ def collect_signature(source, item, types):
 		# Local linkage affects visibility without changing the calling convention.
 		first_type += 1
 	extension = b""
-	if not fallible and first == first_type + 1 and integer_extension(result.source, marker):
+	if not fallible and first == first_type + 1 and integer_extension(spelling, marker):
 		# The original prefix already emits this attribute at the declaration.
 		extension = marker
 		first_type += 1

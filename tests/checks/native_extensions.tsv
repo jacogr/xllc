@@ -13,3 +13,6 @@ ineligible_call	declare i16 @bad(i32 zeroext)
 ineligible_call	declare i16 @bad(ptr signext)
 ineligible_call	declare fastcc zeroext i16 @bad(i16)
 ineligible_call	declare i16 @bad(i16 zeroext, ...)
+# Alias resolution must not turn a nonliteral type into a supported slot.
+ineligible_call	declare zeroext %Small @bad(i16)
+ineligible_call	declare i16 @bad(%Small zeroext)
