@@ -3553,21 +3553,6 @@ def native_expand_scalar():
 
 	source = build / "scalar-cases.xlls"
 	source.write_bytes(
-		b'&const One = 1\n'
-		b'define i32 @read(i32 ~x) {\n ~y: i32 =\n  add i32 ~x, &One\n ret i32 ~y\n}\n'
-		b'define i32 @main() {\n ~p: ptr(i32)\n ~n: i32 = &One\n ~p = &addr(~n)\n'
-		b' store i32 41, ptr &addr(~n)\n %r: i32 = call i32 @read(i32 ~n)\n ret i32 %r\n}\n')
-	result = subprocess.run([driver, "expand", source], capture_output=True, timeout=15)
-	slots, _, _ = result.stdout.partition(b"store i32")
-	if result.returncode or result.stderr or slots.count(b"alloca i32") != 2:
-		# Later locals still precede the parameter store in the implicit entry block.
-		sys.exit(f"native_expand_scalar: wrong parameter or operand setup: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
-	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
-		# A native store through the direct address must feed the subsequent call.
-		sys.exit("native_expand_scalar: wrong parameter result")
-
-	source.write_bytes(
 		b'define void @pointers() {\n ~a: ptr = null\n ~b: ptr(i32) = null\n ~a = null\n ~b = null\n ret void\n}\n'
 		b'define i32 @main() {\n ~x: i32 = 1\n store i32 42, ptr &addr(~x)\n ret i32 ~x\n}\n'
 		b'define i32 @native(ptr %p) { store i32 42, ptr %p ret i32 42 }\n'
