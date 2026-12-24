@@ -755,7 +755,9 @@ def native_inspect_bindings():
 			sys.exit(f"native_inspect_bindings: wrong inventory {doc} {listing}")
 
 	inventory({})
-	for args in (("--source",), ("stdio.h", "time.h"), ("--source", "--json"), ("stdio.h", "--json", "--source")):
+	for args in (("--source",), ("stdio.h", "time.h"), ("--source", "--json"), ("stdio.h", "--json", "--source"),
+			("--key=", "--json"), ("--key=a", "--key=b", "--json"), ("--key=a", "b", "--json"),
+			("--unknown", "--json"), ("--stats", "--stats")):
 		# Invalid combinations cannot publish raw source bytes.
 		result = run(*args)
 		if args[-1] == "--json":
@@ -780,6 +782,23 @@ def native_inspect_bindings():
 		pipe.write_text("&binding c <pipe.h>\n")
 		registered = {"sys/custom.h": unused, "stdio.h": alias, "app/new.h": extra, "pipe.h": pipe}
 		inventory(registered)
+		# Attached selectors keep global options, path prefixes and output flags literal.
+		option = work / "option"
+		for key in ("--stats", "--report", "--save-temps", "--depfile", "--dep-target", "-I", "-Iweb", "--json", "--source"):
+			marker = f"&binding web <{key}>".encode()
+			option.write_bytes(marker + b"\r\ndeclare i32 @read_dom()\r\n")
+			args = ["-I", api, f"--key={key}", "-I", option]
+			rows = report(run(*args, "--json"), 0)["bindings"]
+			raw = run(*args, "--stats", "--source")
+			if (rows != [{"key": key, "origin": str(option), "ecosystem": "web", "range": [0, len(marker)]}]
+					or raw.returncode or raw.stdout != option.read_bytes()
+					or b"bindings: candidates=2 registrations=2 loads=1" not in raw.stderr):
+				# Selection must filter the inventory and leave real statistics on stderr.
+				sys.exit(f"native_inspect_bindings: wrong literal selector {key}: {rows} {raw}")
+		# An explicit missing key reaches lookup even when it resembles an unknown switch.
+		missing = report(run("--key=--unknown", "--json"), 1)
+		if missing["diagnostics"][0]["code"] != "unknown_header":
+			sys.exit(f"native_inspect_bindings: wrong explicit lookup error {missing}")
 		conflict = work / "conflict"
 		conflict.write_text("&binding c <stdio.h>\n")
 		duplicate = run("-I", alias, "-I", api, "-I", conflict, "--json", "--stats")
