@@ -161,3 +161,16 @@ layout	run	["{clang}","-std=c11","-O2","-c","{dir}/layout.c","{dir}/../../generi
 layout	run	["{xllc}","build","{dir}/layout.xlls","--link-input","layout.o","--link-input","probe.o","-o","layout"]
 layout	run	["./layout"]
 layout	exit	42
+
+# Resolve each relative target against the preceding link's directory.
+relative-chain	run	["mkdir","links"]
+relative-chain	run	["ln","-s","next","links/first"]
+relative-chain	run	["ln","-s","missing","links/next"]
+relative-chain	run	["{xllc}","check","links/first","--report","links/missing"]
+relative-chain	exit	1
+relative-chain	contains	stderr	"error[report_write_failed]"
+relative-chain	missing	links/missing
+relative-chain	run	["{xllc}","check","links/first","--report","missing"]
+relative-chain	exit	1
+relative-chain	json	missing	/diagnostics/0/code	"unreadable_source"
+relative-chain	missing	links/missing

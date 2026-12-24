@@ -94,20 +94,18 @@ define private i32 @input.read(&ref %Input ~src, %Str %path) {
 	; Never let stdio silently truncate a length-delimited path.
 	&if icmp ne i64 &(@str.find_byte(%path, 0)), -1 { &ret &File::InvalidPath }
 	~name: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~name)
 	; Copy the path so callers can immediately reuse their scratch space.
 	&if !@buffer.append(~name, %path) { &ret &File::NoSpace }
 	; Terminate the owned path only for libc, excluding the zero from its view.
-	&if !@buffer.append_byte(~name, 0) {
-		; No ownership transfer has occurred yet.
-		@buffer.destroy(~name)
-		&ret &File::NoSpace
-	}
-	~src/path/data = ~name/data
-	~src/path/len = sub i64 ~name/len, 1
+	&if !@buffer.append_byte(~name, 0) { &ret &File::NoSpace }
+	~name/len = sub i64 ~name/len, 1
+	~src/path = @buffer.detach(~name)
 	~content: %Buffer = zeroinitializer
-	%status = @file.read(~name/data, ~content)
+	&defer @buffer.destroy(~content)
+	%status = @file.read(~src/path/data, ~content)
 	; Transfer even partial bytes to the descriptor's single cleanup path.
-	~src/bytes = @buffer.view(~content)
+	~src/bytes = @buffer.detach(~content)
 	&ret %status
 }
 

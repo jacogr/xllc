@@ -62,3 +62,19 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 	~buf = zeroinitializer
 	ret void
 }
+
+; Transfer the allocation to a caller that will free the returned data pointer.
+define internal %Str @buffer.detach(&ref %Buffer ~buf) {
+	%bytes = @buffer.view(~buf)
+	~buf = zeroinitializer
+	&ret %bytes
+}
+
+; Both descriptors must be distinct and own independent storage.
+; Finish copying any bytes borrowed from the destination before replacing it.
+define internal void @buffer.replace(&ref %Buffer ~destination, &ref %Buffer ~source) {
+	@buffer.destroy(~destination)
+	~destination = ~source
+	~source = zeroinitializer
+	&ret
+}
