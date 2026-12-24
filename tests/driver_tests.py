@@ -280,18 +280,13 @@ def native_target():
 
 		# Reject unsupported routes before discovery, tool execution or publication.
 		report.write_bytes(b"keep")
-		for args, code in (
-			(["inspect", "--target=wasm32", "missing"], b"unsupported_target"),
-			(["inspect", flag, "missing", flag], b"duplicate_target"),
-			(["inspect", "--bindings", flag], b"unsupported_target_command"),
-			(["build", "missing", flag, "--emit=exe", "-o", "out.bc"], b"unsupported_target_command"),
-			(["build", "missing", flag, "-o", "out"], b"unsupported_target_command"),
-			(["build", flag, "missing"], b"unsupported_target_command"),
-			(["build", flag, "missing", "--emit=obj", "--clang-arg=--target=x86_64-linux-gnu"], b"invalid_clang_arg"),
-		):
+		for line, code, args in usage_vectors("native_target"):
+			# The missing provider and stale report expose any work done before rejection.
 			error = run(*args, "-Imissing", "--report", report, status=2)
-			if code not in error.stderr or report.read_bytes() != b"keep":
-				sys.exit(f"native_target: failed preflight {error}")
+			prefix = f"xllc: error[{code}]: ".encode()
+			if not error.stderr.startswith(prefix) or report.read_bytes() != b"keep":
+				# Check the diagnostic and publication boundary for every route.
+				sys.exit(f"native_target: native_target.tsv:{line}: failed preflight {error}")
 		for selector in ('arch="32"', 'pointer_width="wasm32"', 'pointer_width=32'):
 			# A malformed selector cannot silently discard a branch in either loader.
 			root.write_text(f'&cfg({selector}) {{}}\n')
