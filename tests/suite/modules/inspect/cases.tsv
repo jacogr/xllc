@@ -1,0 +1,39 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Inventory and type resolution work without a linker or assembler.
+inventory	run	["{xllc}","inspect","{dir}/main.xlls","--json"]
+inventory	env	PATH	""
+inventory	env	LLVM_BIN	""
+inventory	eq	stderr	""
+inventory	json	stdout	/declarations/1	{"kind":"enum","members":[{"name":"Base","value":"8"},{"name":"Next","value":"9"}]}
+inventory	json	stdout	/declarations/2	{"name":"%Raw","native":true,"rhs":"opaque"}
+inventory	json	stdout	/declarations/3	{"name":"%Pair","fields":[{"name":"left","type":{"kind":"pointer","element":{"name":"%Raw"}}},{"name":"right","type":{"kind":"array","count":"4","llvm":"[4 x i8]"}}]}
+inventory	json	stdout	/declarations/4	{"kind":"alias","name":"%Alias","target":{"name":"%Pair"}}
+inventory	json	stdout	/declarations/7	{"name":"@external","definition":false,"variadic":true}
+
+signature	run	["{xllc}","inspect","{dir}/main.xlls","--symbol","@sample","--json"]
+signature	json	stdout	/symbol/return	{"kind":"pointer","element":{"name":"%Pair"}}
+signature	json	stdout	/symbol/parameters	[{"name":"~data","mode":"&ref","abi":"ptr","type":{"name":"%Pair"}},{"name":"%p","type":{"element":{"name":"%Alias","llvm":"%Pair"}}}]
+
+scopes	run	["{xllc}","inspect","{dir}/locals.xlls","--symbol","@sample","--json"]
+scopes	json	stdout	/symbol/locals	[{"name":"~x","type":"i32"},{"name":"~z","inferred":true,"type":"i32"},{"name":"~borrow","mode":"&ref"},{"name":"%typed","mode":"ssa"},{"name":"%known","type":"i32"},{"name":"~tmp","type":"i32","scope_range":[402,428]},{"name":"~tmp","type":"ptr(%Node)","scope_range":[437,491]}]
+
+calls	run	["{xllc}","inspect","{dir}/native_calls.xlls","--symbol","@sample","--json"]
+calls	json	stdout	/symbol/calls	[{"kind":"native","spelling":"@make","target":{"return":{"name":"%R"}}},{"kind":"indirect","spelling":"%fp","range":[230,233]}]
+
+# Exclude the local named %Pair, the string and the comment.
+type-sites	run	["{xllc}","inspect","{dir}/main.xlls","--refs","%Pair","--json"]
+type-sites	json	stdout	/target	{"target_source":1,"target_range":[151,156]}
+type-sites	json	stdout	/references	[{"source":0,"range":[195,200]},{"source":0,"range":[215,220]},{"source":1,"range":[225,230]}]
+
+member-sites	run	["{xllc}","inspect","{dir}/main.xlls","--refs","&Code::Next","--json"]
+member-sites	json	stdout	/target	{"member":1,"target_source":1,"target_range":[125,129]}
+member-sites	json	stdout	/references	[{"source":0,"range":[365,376]},{"source":0,"range":[378,389]},{"source":1,"range":[250,261]}]
+
+array-bound	run	["{xllc}","inspect","{dir}/main.xlls","--refs","&Width","--json"]
+array-bound	json	stdout	/references	[{"kind":"reference","source":1,"range":[194,200],"enclosing":3}]
+
+unknown	run	["{xllc}","inspect","{dir}/main.xlls","--symbol","@absent","--json"]
+unknown	exit	1
+unknown	json	stdout	/diagnostics	[{"code":"unknown_reference_target"}]

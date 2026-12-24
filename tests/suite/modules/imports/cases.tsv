@@ -1,0 +1,46 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+activation	run	["{xllc}","expand","{dir}/main.xlls"]
+activation	contains	stdout	"@callback = constant ptr @physical"
+activation	count	stdout	2	"call i32 @physical("
+activation	count	stdout	1	"declare i32 @physical(i32)"
+activation	count	stdout	1	"declare void @idle()"
+activation	absent	stdout	"@unused"
+activation	absent	stdout	"@go"
+
+# The forwarding export and the authored declaration live in different files.
+provenance	run	["{xllc}","inspect","{dir}/main.xlls","--usage","--json"]
+provenance	json	stdout	/imports/0/selections	[{"name":"@go"},{"name":"@go"},{"name":"@idle"}]
+provenance	json	stdout	/imports/1	{"namespace":"api","provider_source":1,"available_count":3,"bindings":[{"physical":"@physical","source":2,"export_source":1,"export_range":[125,128],"first_use_range":[186,194]}]}
+provenance	json	stdout	/usage	[{"kind":"namespace","namespace":"api","exposed":"@go","name":"@physical","target_source":2},{"kind":"selective","exposed":"@go","name":"@physical","target_source":2}]
+provenance	run	["{xllc}","inspect","{dir}/main.xlls","--usage"]
+provenance	contains	stdout	"used api::@go -> @physical"
+provenance	contains	stdout	"use selective @physical exposed @go"
+
+aliases	run	["{xllc}","inspect","{dir}/main.xlls","--refs","api::@go","--json"]
+aliases	json	stdout	/target	{"name":"@physical","target_source":2,"target_range":[97,106]}
+aliases	json	stdout	/references	[{"kind":"address","range":[186,194]},{"kind":"call","range":[346,349]},{"kind":"call","range":[364,372]}]
+
+hidden	run	["{xllc}","inspect","{dir}/hidden.xlls","--json"]
+hidden	exit	1
+hidden	json	stdout	/diagnostics/0	{"code":"missing_import_export","location":{"range":[106,115]}}
+
+ambiguous	run	["{xllc}","inspect","{dir}/ambiguous.xlls","--json"]
+ambiguous	exit	1
+ambiguous	json	stdout	/diagnostics/0	{"code":"ambiguous_import","location":{"line":5,"column":24},"related":{"location":{"line":4,"column":13}}}
+ambiguous	contains	stdout	"separate namespaces"
+
+abi-conflict	run	["{xllc}","inspect","{dir}/conflict.xlls","--json"]
+abi-conflict	exit	1
+abi-conflict	json	stdout	/diagnostics/0	{"code":"conflicting_import","location":{"range":[97,106]},"related":{"location":{"range":[123,132]}},"data":{"activation_start":163,"activation_end":171}}
+abi-conflict	contains	stdout	"/imports/leaf.ll"
+abi-conflict	contains	stdout	"/imports/conflict.xlls"
+
+# Same namespace and public spelling, independent physical targets per file.
+file-local	run	["{xllc}","expand","{dir}/local.xlls"]
+file-local	contains	stdout	"@child = constant ptr @alternative"
+file-local	contains	stdout	"@parent = constant ptr @physical"
+file-local	run	["{xllc}","inspect","{dir}/local.xlls","--refs","api::@go","--json"]
+file-local	json	stdout	/target/name	"@physical"
+file-local	json	stdout	/references	[{"source":0,"kind":"address","range":[156,164]}]

@@ -1,0 +1,40 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+included	run	["{xllc}","inspect","{dir}/include.xlls","--usage","--json"]
+included	json	stdout	/usage	[{"name":"@inside","kind":"direct","source":0,"target_source":1}]
+included	json	stdout	/suggestions	[{"kind":"include","path":"api.xlls","names":["@inside"]}]
+included	run	["{xllc}","build","{dir}/include.xlls","-o","program.bc"]
+included	run	["{lli}","program.bc"]
+included	exit	42
+
+internal	run	["{xllc}","inspect","{dir}/internal.xlls","--usage","--json"]
+internal	exit	1
+internal	json	stdout	/diagnostics/0	{"code":"internal_access","location":{"line":5,"column":17},"related":{"location":{"line":8,"column":21}}}
+internal	contains	stdout	"with &include"
+
+# The shallow inventory and selected good body must ignore the bad body.
+focused	run	["{xllc}","inspect","{dir}/private.xlls","--json"]
+focused	json	stdout	/diagnostics	[]
+focused	run	["{xllc}","inspect","{dir}/private.xlls","--symbol","@good","--json"]
+focused	json	stdout	/symbol	{"name":"@good","calls":[]}
+focused	run	["{xllc}","inspect","{dir}/private.xlls","--symbol","@bad","--json"]
+focused	exit	1
+focused	json	stdout	/diagnostics/0	{"code":"private_access","location":{"range":[287,298]},"related":{"location":{"range":[342,349]}}}
+focused	run	["{xllc}","expand","{dir}/private.xlls"]
+focused	exit	1
+focused	eq	stdout	""
+focused	contains	stderr	"private.xlls:10:13: error[private_access]"
+focused	contains	stderr	"api.xlls:10:21: note:"
+
+layout	run	["{xllc}","inspect","{dir}/layout.xlls","--usage","--json"]
+layout	exit	1
+layout	json	stdout	/diagnostics/0	{"code":"private_access","location":{"range":[130,137]},"related":{"location":{"range":[93,100]}}}
+
+missing-operation	run	["{xllc}","inspect","{dir}/missing.xlls","--usage","--json"]
+missing-operation	exit	1
+missing-operation	json	stdout	/diagnostics/0	{"code":"missing_import","location":{"range":[215,219]},"related":{"location":{"range":[423,432]}}}
+missing-operation	contains	stdout	"with &import"
+
+receiver	run	["{xllc}","inspect","{dir}/receiver.xlls","--usage","--json"]
+receiver	json	stdout	/usage	[{"name":"@box.read","receiver":"@box.read","kind":"namespace","namespace":"ns","receiver_range":[243,247],"target_source":1},{"name":"%Box","namespace":"ns","target_source":1}]

@@ -1,0 +1,39 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Retain every physical directive, including a back edge and repeated spelling.
+diamond	run	["{xllc}","inspect","{dir}/main.xlls","--usage","--json"]
+diamond	json	stdout	/edges	[{"source":0,"provider_source":1,"kind":"include"},{"source":1,"provider_source":0},{"source":1,"provider_source":2},{"source":0,"provider_source":3},{"source":3,"provider_source":2},{"source":0,"provider_source":1,"range":[204,230]}]
+diamond	json	stdout	/suggestions/1	{"source":3,"kind":"selective","path":"lib/leaf.ll","names":["@slot"]}
+diamond	json	stdout	/suggestions/2	{"source":3,"kind":"include","path":"lib/leaf.ll","names":["@answer"]}
+diamond	run	["{xllc}","build","{dir}/main.xlls","-o","program.bc"]
+diamond	run	["{lli}","program.bc"]
+diamond	exit	42
+
+# One address and three direct sites, including a same-file call. Exclude the indirect site.
+callers	run	["{xllc}","inspect","{dir}/main.xlls","--refs","@answer","--json"]
+callers	json	stdout	/target	{"name":"@answer","target_source":2,"target_range":[182,189]}
+callers	json	stdout	/references	[{"source":1,"kind":"call","range":[200,207]},{"source":2,"kind":"address","range":[154,161]},{"source":2,"kind":"call","range":[314,321]},{"source":3,"kind":"call","range":[267,274]}]
+callers	run	["{xllc}","inspect","{dir}/main.xlls","--refs","@answer"]
+callers	contains	stdout	"lib/leaf.ll:5:22  address in @slot"
+callers	contains	stdout	"4 sites, 3 callers, 3 files"
+
+collision	run	["{xllc}","inspect","{dir}/conflict.xlls","--json"]
+collision	exit	1
+collision	json	stdout	/diagnostics	[{"code":"conflicting_global_and_function","location":{"line":5,"column":1},"related":{"location":{"line":6,"column":21}}}]
+collision	contains	stdout	"/graph/conflict.xlls"
+collision	contains	stdout	"/graph/lib/leaf.ll"
+
+ancestry	run	["{xllc}","expand","{dir}/missing.xlls"]
+ancestry	exit	1
+ancestry	eq	stdout	""
+ancestry	contains	stderr	"lib/broken.xlls:4:1: error[unreadable_source]"
+ancestry	contains	stderr	"missing.xlls:4:1: note: included from here"
+
+leaf-root	run	["{xllc}","inspect","{dir}/lib/leaf.ll","--refs","@answer"]
+leaf-root	contains	stdout	"leaf.ll:12:21  call in @local"
+leaf-root	contains	stdout	"2 sites, 1 caller, 1 file"
+
+transitive	run	["{xllc}","inspect","{dir}/transitive.xlls","--usage","--json"]
+transitive	json	stdout	/usage/2	{"source":0,"kind":"transitive","name":"@answer","target_source":2}
+transitive	json	stdout	/suggestions/2	{"source":0,"kind":"include","path":"lib/leaf.ll","names":["@answer"]}

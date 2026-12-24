@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A forward reference and repeated selection activate the same declaration.
+@callback = constant ptr api::@go
+&import "api.xlls" { @go, @go, @idle }
+&import "./api.xlls" as api
+
+; Resolve both aliases to the physical callee.
+define i32 @run() {
+  %v = call i32 @go(i32 7)
+  &ret api::@go(%v)
+}
