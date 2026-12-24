@@ -752,6 +752,7 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 			# Reject both joined and separate driver-owned forms before any filesystem changes.
 			for value in ("", "-", "--", "extra.o", "@opts", "-o", "-oescape", "--output=escape", "-c", "-S", "-E",
 					"--target=wasm32-unknown-unknown", "-target", "-arch", "-m32", "-m64", "-mabi=ilp32",
+					"-EB", "-EL", "-mbig-endian", "-mlittle-endian", "-Wl,-EB", "-Wl,-EL",
 					"-isysroot/sdk", "--sysroot=/sdk", "-mmacosx-version-min=13", "-mtargetos=macos14",
 					"-Wl,-syslibroot,/sdk", "-Wl,--sysroot=/sdk", "-Wl,-macos_version_min,13",
 					"-x", "-xc", "-emit-llvm", "-O3", "-fsyntax-only", "-save-temps", "-Xclang", "-Xlinker",

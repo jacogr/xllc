@@ -44,7 +44,9 @@ define private i1 @forward.option(%Str %word) {
 	; Output and input selectors also accept values joined directly to the option.
 	&if @forward.matches(%word, &s"-o --output -x --language --config --driver-mode -working-directory -filelist -force_load -dependency-file -serialize-diagnostics --serialize-diagnostics --dependency-file -fmodule-file= -include-pch", true) { &ret false }
 	; Reserve platform and SDK switches in both driver options and comma-separated linker fields.
-	&if @forward.matches(%word, &"-target --target -arch --arch -isysroot --sysroot -syslibroot -platform_version -macos_version_min -macosx_version_min -ios_version_min -iphoneos_version_min -tvos_version_min -watchos_version_min -m32 -m64 -mx32 -m16 -mabi= -maix32 -maix64 -mbig-endian -mlittle-endian -mthumb -marm -mmacos -miphone -mios -mtvos -mappletv -mwatch -mxros -mvisionos -mdriverkit -mmaccatalyst -darwin-target-variant -mtargetos=", true) { &ret false }
+	&if @forward.matches(%word, &"-target --target -arch --arch -isysroot --sysroot -syslibroot -platform_version -macos_version_min -macosx_version_min -ios_version_min -iphoneos_version_min -tvos_version_min -watchos_version_min -m32 -m64 -mx32 -m16 -mabi= -maix32 -maix64 -mthumb -marm -mmacos -miphone -mios -mtvos -mappletv -mwatch -mxros -mvisionos -mdriverkit -mmaccatalyst -darwin-target-variant -mtargetos=", true) { &ret false }
+	; Both the driver and linker accept short byte-order overrides.
+	&if @forward.matches(%word, &"-EB -EL -mbig-endian -mlittle-endian", false) { &ret false }
 	; Informational actions can exit zero with help or completion text on the staged stdout.
 	&if @forward.matches(%word, &s"-help --help -autocomplete --autocomplete -version --version -print- --print- -dump --dump -ccc- --ccc- -module-file-info --module-file-info", true) { &ret false }
 	; Stop phase changes and stop-before-execution options in either driver.
