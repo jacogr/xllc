@@ -602,7 +602,7 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 	&if xor i1 &(or i1 %triple, &(@str.equal(%key, &"datalayout"))), true { &ret true }
 	~site/end = ~token/span/end
 	; Native compilation cannot yet validate an authored profile against the host.
-	&if ~ctx/compiling {
+	&if and i1 ~ctx/compiling, &(icmp eq i64 ~ctx/inputs/target/triple/len, 0) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~site, &"unsupported_target_directive", &"cannot validate authored LLVM target for native compilation", &"remove the triple or datalayout, or use expand to preserve it")
 	}
 	&try @collect.operand(~look, ~token)

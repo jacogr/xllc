@@ -4,7 +4,22 @@
 &include "../assembler.xlls"
 &include "workspace.xlls"
 &import <string.h> { @memcpy }
-&import <stdlib.h> { @getenv }
+&import <stdlib.h> { @getenv, @unsetenv }
+
+; The Darwin launcher reads SDKROOT before Clang sees the selected triple.
+; In this single-shot CLI clear host settings before borrowing any tool paths.
+define internal i1 @clang.environment(&ref %Context ~ctx) {
+	; Native and other target drivers retain the caller's environment.
+	&if icmp ne i32 &System.IsDarwin, 1 { &ret true }
+	&if !@str.equal(~ctx/inputs/target/triple, &"wasm32-unknown-unknown") { &ret true }
+	&try icmp eq i32 &(@unsetenv(&z"SDKROOT")), 0
+	&try icmp eq i32 &(@unsetenv(&z"MACOSX_DEPLOYMENT_TARGET")), 0
+	&try icmp eq i32 &(@unsetenv(&z"IPHONEOS_DEPLOYMENT_TARGET")), 0
+	&try icmp eq i32 &(@unsetenv(&z"TVOS_DEPLOYMENT_TARGET")), 0
+	&try icmp eq i32 &(@unsetenv(&z"WATCHOS_DEPLOYMENT_TARGET")), 0
+	&try icmp eq i32 &(@unsetenv(&z"XROS_DEPLOYMENT_TARGET")), 0
+	&ret icmp eq i32 &(@unsetenv(&z"DRIVERKIT_DEPLOYMENT_TARGET")), 0
+}
 
 ; Select the host driver without running a separate discovery process.
 define internal i1 @clang.select(&ref %BuildPlan ~plan) {

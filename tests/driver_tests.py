@@ -283,9 +283,10 @@ def native_target():
 			(["inspect", "--target=wasm32", "missing"], b"unsupported_target"),
 			(["inspect", flag, "missing", flag], b"duplicate_target"),
 			(["inspect", "--bindings", flag], b"unsupported_target_command"),
-			(["check", "missing", flag], b"unsupported_target_command"),
-			(["build", "missing", flag, "-o", "out.bc"], b"unsupported_target_command"),
+			(["build", "missing", flag, "--emit=exe", "-o", "out.bc"], b"unsupported_target_command"),
+			(["build", "missing", flag, "-o", "out"], b"unsupported_target_command"),
 			(["build", flag, "missing"], b"unsupported_target_command"),
+			(["build", flag, "missing", "--emit=obj", "--clang-arg=--target=x86_64-linux-gnu"], b"invalid_clang_arg"),
 		):
 			error = run(*args, "-Imissing", "--report", report, status=2)
 			if code not in error.stderr or report.read_bytes() != b"keep":
@@ -298,6 +299,116 @@ def native_target():
 				cwd=work, capture_output=True, timeout=15)
 			if b"invalid_include_guard" not in error.stderr or result.returncode != 1 or b"invalid include guard" not in result.stderr:
 				sys.exit(f"native_target: invalid predicate accepted {error} {result}")
+
+
+def native_target_compile():
+	"""Verify the explicit profile through the actual Clang frontend and backend."""
+	driver = (build / "xllc").resolve()
+	triple = "wasm32-unknown-unknown"
+	flag = "--target=" + triple
+	layout = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		work = Path(directory).resolve()
+		main = work / "main.xlls"
+		leaf = work / "leaf.ll"
+		report = work / "report.json"
+		out = work / "product"
+		deps = work / "deps"
+		main.write_text('&cfg(pointer_width="32") &include "leaf.ll"\n'
+			'%Wide = &struct { tag: i8, value: i128 }\n'
+			'%Slice = &struct { data: ptr, len: i64 }\n'
+			'define i64 @width() { &ret &sizeof(ptr) }\n'
+			'define i64 @alignment() { &ret &alignof(i128) }\n'
+			'define i64 @stride() { &ret &sizeof(%Wide) }\n'
+			'define i64 @array() { &ret &sizeof([2 x %Wide]) }\n'
+			'define i128 @read(ptr(%Wide) %p) { &ret %p[1]/value }\n'
+			'&generic T\ndefine internal i64 @measure(ptr(T) %p) { &ret &sizeof(T) }\n'
+			'define i64 @forward(ptr(%Wide) %p) { &ret @measure(%p) }\n'
+			'define i64 @length(%Slice %s) { &ret %s/len }\n')
+		leaf.write_text(f'target triple = "{triple}"\ntarget datalayout = "{layout}"\n')
+		env = {**os.environ, "SDKROOT": str(work / "host sdk"), "MACOSX_DEPLOYMENT_TARGET": "14.0"}
+
+		def run(command, *args, status=0, environment=env):
+			result = subprocess.run([driver, command, main, flag, *args, "--report", report],
+				cwd=work, env=environment, capture_output=True, timeout=15)
+			if result.returncode != status:
+				sys.exit(f"native_target_compile: unexpected status {result}")
+			doc = json.loads(report.read_bytes())
+			if doc["target"]["triple"] != triple or doc["target"]["layout"] != layout:
+				sys.exit(f"native_target_compile: wrong profile {doc}")
+			if doc["invocations"]:
+				tool, = doc["invocations"]
+				argv = tool["argv"]
+				if (tool["stage"] != ("check" if command == "check" else "compile")
+						or [arg for arg in argv if arg.startswith("--target=")] != [flag]
+						or any(arg.startswith(("-isysroot", "--sysroot", "-mmacos", "-lc", "crt")) for arg in argv)):
+					sys.exit(f"native_target_compile: wrong invocation {tool}")
+			elif not status:
+				sys.exit(f"native_target_compile: missing invocation {doc}")
+			return doc
+
+		run("check")
+		args = ["-o", out, "--depfile", deps]
+		for level in ("-O0", "-O2"):
+			for kind in ("bc", "ll", "asm", "obj"):
+				run("build", *args, "--emit=" + kind, level)
+				data = out.read_bytes()
+				if kind == "obj":
+					if not data.startswith(b"\0asm\1\0\0\0") or b"linking" not in data:
+						sys.exit("native_target_compile: expected relocatable Wasm")
+				elif kind == "asm":
+					if not re.search(rb"\.functype\s+length\s+\(i32, i64\) -> \(i64\)", data):
+						sys.exit(f"native_target_compile: wrong slice ABI {data!r}")
+				else:
+					# Fold O0 independently and read optimized products without further optimization.
+					passes = "default<O2>" if level == "-O0" else "verify"
+					ir = subprocess.check_output([llvm / "opt", "-S", "-passes=" + passes, out, "-o", "-"], timeout=15)
+					if (f'target triple = "{triple}"'.encode() not in ir or f'target datalayout = "{layout}"'.encode() not in ir
+							or re.findall(rb"ret i64 (\d+)", ir) != [b"4", b"16", b"32", b"64", b"32"]
+							or b"getelementptr i8, ptr %p, i32 48" not in ir
+							or not re.search(rb"load i128, ptr [^\n]+, align 16", ir)):
+						sys.exit(f"native_target_compile: wrong {level} {kind} layout {ir!r}")
+
+		out.write_bytes(b"keep")
+		deps.write_bytes(b"keep")
+		# The Darwin shim reads the environment before it sees the Clang arguments.
+		fake = work / "no backend"
+		keys = ["SDKROOT", "MACOSX_DEPLOYMENT_TARGET", "IPHONEOS_DEPLOYMENT_TARGET", "TVOS_DEPLOYMENT_TARGET",
+			"WATCHOS_DEPLOYMENT_TARGET", "XROS_DEPLOYMENT_TARGET", "DRIVERKIT_DEPLOYMENT_TARGET"]
+		probe = {**env, "CLANG": str(fake), **dict.fromkeys(keys, "host value")}
+		trace = work / "settings"
+		values = " ".join('"${' + key + '-absent}"' for key in keys)
+		fake.write_text('#!/bin/sh\ncat >/dev/null\nprintf "%s\\n" ' + values + ' > settings\n'
+			'echo "clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test" >&2\n'
+			'test "$1" != "-x" && exit 2\n'
+			'case " $* " in *" -emit-llvm-only "*) exit 0;; esac\n'
+			'echo "No available targets are compatible with triple wasm32" >&2\necho partial\nexit 1\n')
+		fake.chmod(0o755)
+		subprocess.run([driver, "check", main], cwd=work, env=probe, check=True, timeout=15)
+		if trace.read_text().splitlines() != ["host value"] * len(keys):
+			sys.exit("native_target_compile: native environment changed")
+		expected = ["absent" if sys.platform == "darwin" else "host value"] * len(keys)
+		run("check", environment=probe)
+		if trace.read_text().splitlines() != expected:
+			sys.exit("native_target_compile: unexpected check environment")
+		trace.unlink()
+		doc = run("build", *args, "--emit=obj", status=1, environment=probe)
+		if trace.read_text().splitlines() != expected:
+			sys.exit("native_target_compile: unexpected build environment")
+		if doc["diagnostics"][0]["code"] != "clang_failed" or "No available targets" not in doc["diagnostics"][0]["message"]:
+			sys.exit(f"native_target_compile: missing backend error {doc}")
+		leaf.write_text(f'target triple = "{triple}"\ninvalid IR\n')
+		doc = run("build", *args, "--emit=bc", status=1)
+		error, = doc["diagnostics"]
+		if (error["code"] != "llvm_rejected_ir" or error["location"]["path"] != str(leaf)
+				or error["location"]["line"] != 2):
+			sys.exit(f"native_target_compile: wrong included location {doc}")
+		leaf.write_text('target datalayout = "e-p:64:64"\n')
+		doc = run("build", *args, "--emit=ll", status=1)
+		if doc["invocations"] or doc["diagnostics"][0]["code"] != "target_mismatch":
+			sys.exit(f"native_target_compile: missed layout conflict {doc}")
+		if out.read_bytes() != b"keep" or deps.read_bytes() != b"keep":
+			sys.exit("native_target_compile: replaced destination after failure")
 
 
 def native_target_expand():

@@ -26,7 +26,7 @@ from range_tests import runner_ranges
 from bootstrap_tests import assembly_error, bootstrap_clang
 from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
-	native_saved_reports, native_target, native_target_expand,
+	native_saved_reports, native_target, native_target_expand, native_target_compile,
 )
 from checks.bootstrap_rejections import bootstrap_rejections
 from checks.cli import native_cli, usage_vectors
@@ -7330,7 +7330,7 @@ def registered():
 		*groups(native_import_calls, native=True, bindings=True),
 		*groups(native_inspect_imports, native=True),
 		*groups(native_stats, native=True, bindings=True),
-		*groups(native_machine_report, native_target, native_target_expand, native=True),
+		*groups(native_machine_report, native_target, native_target_expand, native_target_compile, native=True),
 		# Standalone only reads the prepared compiler and sources and buffers its report.
 		*groups(native_standalone, native=True, context=True, isolated=True, bindings=True),
 		*groups(clang_ir),
