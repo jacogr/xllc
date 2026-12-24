@@ -175,7 +175,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &z"--help")), 0 {
-		@puts(&z"Usage: xllc inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [KEY | --key=KEY] [-I PATH] [--stats] [--json | --source] | expand input.xlls [--function @name] [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [--function @name] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I PATH | -IPATH                  Register a binding file or directory (no default headers)\0A  inspect --bindings [-I PATH]      List registered header keys and marker ranges\0A  --key=KEY                         Select a literal binding key, including switches\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
+		@puts(&z"Usage: xllc inspect input.xlls [--target=wasm32-unknown-unknown] [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [KEY | --key=KEY] [-I PATH] [--stats] [--json | --source] | expand input.xlls [--function @name] [-o output.ll] | build input.xlls [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | check input.xlls [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--target=wasm32-unknown-unknown] [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [--function @name] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|exe          Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered executable link inputs\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  check input.xlls [--json]         Verify through LLVM\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I PATH | -IPATH                  Register a binding file or directory (no default headers)\0A  inspect --bindings [-I PATH]      List registered header keys and marker ranges\0A  --key=KEY                         Select a literal binding key, including switches\0A  --target=wasm32-unknown-unknown    Select Wasm source guards for inspect only\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
@@ -206,6 +206,18 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		%arg = ~argv[~i]
 		~i = add i64 ~i, 1
 		%word = @machine.string(%arg)
+		; Select the source graph before loading roots, includes or registered providers.
+		&if @forward.starts(%word, &"--target=") {
+			; Do not let a later option change an earlier selection.
+			&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
+				&ret @cli.usage(~ctx, &"duplicate_target", &"specify --target once")
+			}
+			; Keep the exact triple separate from arbitrary Clang arguments.
+			&if !@profile.select(~ctx/inputs/target, @str.slice(%word, 9, %word/len)) {
+				&ret @cli.usage(~ctx, &"unsupported_target", &"expected --target=wasm32-unknown-unknown")
+			}
+			&continue
+		}
 		; Consume binding paths before the driver can forward arguments to Clang.
 		&if @forward.starts(%word, &s"-I") {
 			~file: %Str = @str.slice(%word, 2, %word/len)
@@ -292,6 +304,21 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 				~argv[~count] = ~argv[~i]
 				~count = add i64 ~count, 1
 				~i = add i64 ~i, 1
+			}
+		}
+	}
+	; Reports can precede module preparation on a failed build.
+	@profile.default(~ctx/inputs/target)
+	; Until target directives are emitted, only module inspection is layout independent.
+	&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
+		; Reject every output and verification route before opening any inputs or reports.
+		&if icmp ne i32 &(@strcmp(~command, &z"inspect")), 0 {
+			&ret @cli.usage(~ctx, &"unsupported_target_command", &"wasm32 currently supports source inspection only")
+		}
+		; An inventory has no module and never evaluates guards.
+		&if icmp ugt i64 ~count, 2 {
+			&if icmp eq i32 &(@strcmp(~argv[2], &z"--bindings")), 0 {
+				&ret @cli.usage(~ctx, &"unsupported_target_command", &"inspect --bindings does not select a target")
 			}
 		}
 	}

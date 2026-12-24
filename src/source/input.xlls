@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "profile.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
@@ -73,7 +74,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 %EmbedUse = &struct { site: %Span, input: i64, terminated: i1 }
 %Embeds = &struct { data: ptr(%EmbedUse), len: i64, cap: i64 }
 ; The path index borrows owned keys and records first-request order.
-%Inputs = &struct { requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index }
+%Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index }
 
 ; Record every use independently of the first request and first inclusion.
 define internal i1 @inputs.embed(&ref %Inputs ~inputs, i64 %input, %Span %site, i1 %terminated) {

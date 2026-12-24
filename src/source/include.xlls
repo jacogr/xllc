@@ -1,7 +1,6 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../lib/platform.xlls" { &System.IsDarwin }
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
@@ -78,23 +77,52 @@ define private i1 @include.take(%Str %line, &ref i64 ~pos, %Str %token) {
 	&ret true
 }
 
-; Peel one OS selector and return the remaining inline include or braced block.
-define private i1 @include.guard(%Str %line, &ref %Str ~directive, &ref i1 ~active) {
+; Parse one known target selector. Unknown values are errors even on a mismatch.
+define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %Str ~directive, &ref i1 ~active) {
+	; A direct loader caller may have no CLI to initialize the native profile.
+	@profile.default(~target)
 	~pos: i64 = 4
-	; Require one parenthesized selector.
-	&try @include.take(%line, ~pos, &s"(")
-	; OS is the only supported key.
-	&try @include.take(%line, ~pos, &s"os")
-	; Accept only a single equality sign.
-	&try @include.take(%line, ~pos, &s"=")
-	; The selected platform fixes the native loader's host at compile time.
-	&if @include.take(%line, ~pos, &s"\22darwin\22") {
-		~active = icmp eq i32 &System.IsDarwin, 1
+	&try @include.take(%line, ~pos, &"(")
+	~expected: %Str
+	~value: %Str
+	; Restrict each selector to its own vocabulary.
+	&if @include.take(%line, ~pos, &"os") {
+		~expected = ~target/os
+		&try @include.take(%line, ~pos, &"=")
+		; Freestanding Wasm has no host OS.
+		&if @include.take(%line, ~pos, &"\22darwin\22") {
+			~value = &"darwin"
+		} &elif @include.take(%line, ~pos, &"\22linux\22") {
+			~value = &"linux"
+		} &else {
+			&try @include.take(%line, ~pos, &"\22unknown\22")
+			~value = &"unknown"
+		}
+	} &elif @include.take(%line, ~pos, &"arch") {
+		~expected = ~target/arch
+		&try @include.take(%line, ~pos, &"=")
+		; Use LLVM's architecture spelling on both Darwin and Linux.
+		&if @include.take(%line, ~pos, &"\22aarch64\22") {
+			~value = &"aarch64"
+		} &elif @include.take(%line, ~pos, &"\22x86_64\22") {
+			~value = &"x86_64"
+		} &else {
+			&try @include.take(%line, ~pos, &"\22wasm32\22")
+			~value = &"wasm32"
+		}
 	} &else {
-		; Linux is the sole remaining legal selector.
-		&try @include.take(%line, ~pos, &s"\22linux\22")
-		~active = icmp eq i32 &System.IsDarwin, 0
+		; Pointer widths are quoted strings like the other selector values.
+		&try @include.take(%line, ~pos, &"pointer_width")
+		~expected = ~target/pointer_width
+		&try @include.take(%line, ~pos, &"=")
+		&if @include.take(%line, ~pos, &"\2232\22") {
+			~value = &"32"
+		} &else {
+			&try @include.take(%line, ~pos, &"\2264\22")
+			~value = &"64"
+		}
 	}
+	~active = @str.equal(~expected, ~value)
 	; No additional tests or arguments may follow the value.
 	&try @include.take(%line, ~pos, &s")")
 	; A balanced block occupies the remainder of this statement.
@@ -426,8 +454,8 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		; Validate guarded statements before deciding whether to visit the path.
 		&if @include.guarded(%line) {
 			; The entire original statement anchors the correction.
-			&if !@include.guard(%line, ~directive, ~active) {
-				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"use &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
+			&if !@include.guard(%line, %walk/inputs[]/target, ~directive, ~active) {
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select os, arch or pointer_width with &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
 			}
 			; The enclosing scanner balanced the whole block without visiting any paths.
 			&if icmp eq i8 ~directive/data[0], '{' {

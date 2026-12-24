@@ -1,0 +1,35 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/str.xlls"
+
+&import "../lib/platform.xlls" { &System.IsDarwin }
+
+; Bootstrap and each self-hosted stage select the compiler architecture.
+&cfg(arch = "aarch64") { &const NativeArm = 1 }
+&cfg(arch = "x86_64") { &const NativeArm = 0 }
+
+; Empty native triple and layout leave the existing LLVM pipeline in control.
+%TargetProfile = &struct { triple: %Str, os: %Str, arch: %Str, pointer_width: %Str, layout: %Str }
+
+; A zero-initialized input graph defaults to the supported 64-bit native host.
+define internal void @profile.default(&ref %TargetProfile ~target) {
+	; An explicit profile is already complete.
+	&if icmp ne i64 ~target/os/len, 0 { ret void }
+	~target/os = select i1 &(icmp eq i32 &System.IsDarwin, 1), %Str &"darwin", %Str &"linux"
+	~target/arch = select i1 &(icmp eq i32 &NativeArm, 1), %Str &"aarch64", %Str &"x86_64"
+	~target/pointer_width = &"64"
+	ret void
+}
+
+; Match the complete freestanding target name before publishing any fields.
+define internal i1 @profile.select(&ref %TargetProfile ~target, %Str %name) {
+	&try @str.equal(%name, &"wasm32-unknown-unknown")
+	~target/triple = %name
+	~target/os = &"unknown"
+	~target/arch = &"wasm32"
+	~target/pointer_width = &"32"
+	; LLVM 21+ Wasm layout, including the ABI alignment of i128.
+	~target/layout = &"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
+	&ret true
+}

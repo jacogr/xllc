@@ -9,7 +9,7 @@ The [catalogue reference](bindings.md#installation-and-lookup) describes explici
 
 The Python translator has one customer, the controlled source of the native Stage 2 compiler. Translate valid bootstrap programs correctly. The [language specification](language.md) describes the user-facing compiler. Python need not diagnose every violation of that specification or generalize beyond this subset.
 
-On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
+On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) use the native OS, architecture and pointer width. Python normalizes `arm64` to `aarch64` and supports no target override.
 
 ```sh
 make build/version.txt

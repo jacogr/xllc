@@ -23,7 +23,10 @@ from discovery_tests import runner_discovery
 from document_tests import runner_documents
 from job_tests import runner_jobs, runner_schedule
 from range_tests import runner_ranges
-from driver_tests import native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized, native_saved_reports
+from driver_tests import (
+	native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
+	native_saved_reports, native_target,
+)
 from checks.modules import (
 	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
 )
@@ -6539,7 +6542,7 @@ def native_driver():
 				(["--emit=bc", "-lfoo"], b"unexpected_link_input"), (["--emit=so"], b"invalid_emit"),
 				(["--emit="], b"invalid_emit"), (["--emit", "bc", "--emit=ll"], b"invalid_emit"),
 				(["-O4"], b"invalid_optimization"), (["-Os", "-Oz"], b"invalid_optimization"),
-				(["--target=other"], b"unknown_option"), (["-o", ""], b"invalid_output_path"),
+				(["--target=other"], b"unsupported_target"), (["-o", ""], b"invalid_output_path"),
 				(["-o", "a.bc", "-o", "b.bc"], b"invalid_output_count")):
 			# Invalid arguments take precedence over a nonexistent source.
 			if code not in run("absent", *args, status=2):
@@ -7803,7 +7806,7 @@ def registered():
 		*groups(native_import_calls, native=True, bindings=True),
 		*groups(native_inspect_imports, native=True),
 		*groups(native_stats, native=True, bindings=True),
-		*groups(native_machine_report, native=True),
+		*groups(native_machine_report, native_target, native=True),
 		# Standalone only reads the prepared compiler and sources and buffers its report.
 		*groups(native_standalone, native=True, context=True, isolated=True, bindings=True),
 		*groups(native_check, native=True, context=True, parallel=True, bindings=True),
