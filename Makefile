@@ -138,10 +138,12 @@ bench: build/xllc
 # Provide project tools as data. Selection and previews need no built artifacts.
 JOBS ?= 1
 tool_bin = $(if $(LLVM_BIN),$(LLVM_BIN)/)
+# Make's abspath splits a single path containing spaces into separate words.
+test_path = $(if $(filter /%,$(firstword $(1))),,$(CURDIR)/)$(1)
 test: $(if $(SELECT_ONLY),,build/xllc)
 	@python3 -B tests/run.py tests/suite --artifacts build/tests --jobs "$(JOBS)" \
-		-D root="$(CURDIR)" -D xllc="$(abspath $(COMPILER))" -D bootstrap="$(CURDIR)/bootstrap/xllc.py" \
-		-D bindings="$(if $(filter /%,$(firstword $(BINDINGS_DIR))),,$(CURDIR)/)$(BINDINGS_DIR)" \
+		-D root="$(CURDIR)" -D xllc="$(call test_path,$(COMPILER))" -D bootstrap="$(CURDIR)/bootstrap/xllc.py" \
+		-D bindings="$(call test_path,$(BINDINGS_DIR))" \
 		-D clang="$(CLANG)" -D lli="$(tool_bin)lli" -D opt="$(tool_bin)opt" -D dis="$(tool_bin)llvm-dis" \
 		--filter "$(TEST)" $(if $(LIST),--list) $(if $(filter 1,$(PLAN)),--plan) $(if $(filter 1,$(KEEP)),--keep)
 

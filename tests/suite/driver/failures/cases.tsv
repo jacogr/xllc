@@ -78,3 +78,16 @@ bare-cr	run	["{xllc}","check","{dir}/bare-cr.xlls","--json"]
 bare-cr	exit	1
 bare-cr	json	stdout	/diagnostics	[{"code":"llvm_generated_ir","data":{"origin":"synthetic","ir_line":5}}]
 bare-cr	absent	stdout	"\"location\":"
+
+# A verifier error has no source coordinate. Optimization must not mask it.
+dominance	run	["{xllc}","check","{dir}/dominance.xlls","--json"]
+dominance	exit	1
+dominance	json	stdout	/diagnostics	[{"code":"llvm_rejected_ir"}]
+dominance	contains	stdout	"does not dominate"
+dominance	absent	stdout	"\"location\":"
+dominance	absent	stdout	"\"origin\":"
+dominance	run	["{xllc}","build","{dir}/dominance.xlls","-O2","-o","out.bc","--report","result.json"]
+dominance	exit	1
+dominance	json	result.json		{"failed_stage":"compile","diagnostics":[{"code":"llvm_rejected_ir"}]}
+dominance	contains	stderr	"does not dominate"
+dominance	missing	out.bc

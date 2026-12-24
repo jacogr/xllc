@@ -42,9 +42,29 @@ def positive(text):
     return number
 
 
+def unique(pairs):
+    """Reject ambiguous objects before a later key can hide a failure."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def nonfinite(token):
+    """Reject the nonstandard numeric constants accepted by Python."""
+    raise ValueError(f"invalid JSON number {token}")
+
+
+def decode(text):
+    """Apply the same JSON rules to manifests and observed bytes."""
+    return json.loads(text, object_pairs_hook=unique, parse_constant=nonfinite)
+
+
 def string(text):
     """Decode an inline UTF-8 string without stripping significant spaces."""
-    value = json.loads(text)
+    value = decode(text)
     if not isinstance(value, str):
         raise ValueError("expected a JSON string")
     return value
@@ -60,7 +80,7 @@ def row(case, line, action, args, variables):
     if action == "run":
         # Passing argv directly keeps empty arguments and spaces intact.
         raw, = args
-        argv = json.loads(raw)
+        argv = decode(raw)
         if not isinstance(argv, list) or not argv or not argv[0] or not all(isinstance(s, str) for s in argv):
             raise ValueError("run expects a nonempty JSON string array")
         case.steps.append(Step(line, [expand(s, variables) for s in argv]))
@@ -102,7 +122,7 @@ def row(case, line, action, args, variables):
         name, pointer, raw = args
         if pointer and (not pointer.startswith("/") or re.search(r"~(?![01])", pointer)):
             raise ValueError(f"invalid JSON pointer {pointer!r}")
-        step.checks.append((line, action, expand(name, variables), (pointer, json.loads(raw))))
+        step.checks.append((line, action, expand(name, variables), (pointer, decode(raw))))
     else:
         raise ValueError(f"unknown action {action!r}")
 
@@ -180,7 +200,7 @@ def check(work, streams, docs, action, name, expected):
     elif action == "json":
         pointer, value = expected
         if name not in docs:
-            docs[name] = json.loads(data)
+            docs[name] = decode(data)
         actual = select(docs[name], pointer)
         if not matches(actual, value):
             raise ValueError(f"{pointer}: got {str(actual)[:240]}, expected {value!r}")

@@ -523,7 +523,7 @@ The first column names a case. Keep its rows contiguous. Each `run` begins a new
 | `count` | Stream or file, occurrence count and JSON string |
 | `same` | Two streams or files to compare byte for byte |
 | `exists`, `missing` | Path |
-| `json` | Stream or file, JSON Pointer, expected JSON value. An empty pointer selects the root. Objects require the listed fields recursively. Arrays require exact order and length. |
+| `json` | Stream or file, JSON Pointer, expected JSON value. An empty pointer selects the root. Objects require the listed fields recursively. Arrays require exact order and length. Duplicate keys, NaN and infinity are invalid. |
 
 Use `stdout` or `stderr` for the current streams. Use `./stdout` for a file with that name. Keep binary content in files. Paths, arguments and environment values accept `{dir}` for the manifest directory. Make passes `{root}`, `{bindings}`, `{bootstrap}`, `{xllc}`, `{clang}`, `{lli}`, `{opt}` and `{dis}` through `-D`. Literal expectations are never interpolated.
 
