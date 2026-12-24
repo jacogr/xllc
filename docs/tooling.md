@@ -9,6 +9,12 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 
 [Native commands](#stage-2) · [Inspection JSON](#inspection-json) · [Diagnostics](#diagnostics) · [Make targets](#keep-make-small)
 
+## Clang IR verification
+
+Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The current bootstrap and native check still use `llvm-as`.
+
+For the [Clang migration](clang-plan.md), require upstream Clang 21 or later or a verified Apple build. Apple build `clang-2100.4.1.1` passed on Darwin arm64. Qualify Apple builds by their build identifier independently of upstream major versions. Use the `clang -cc1 version` banner from `-Xclang -v` on the actual IR command. Allow preceding SDK warnings and retain the complete diagnostic stream. Reject an unknown or unsupported identity before publishing output. Do not query a separate version, cache a result or retry with another backend.
+
 ## Stage 1
 
 The [Python bootstrap](bootstrap.md) has **one command**.
@@ -443,7 +449,7 @@ Inspect `build/fixpoint/a.ll`, `b.ll` and `c.ll` at the first differing byte. A 
 
 On pull requests, the single Linux x86-64 Build job runs `make STATS=1` from checkout and then `make verify`. Both native compilations print statistics when they run. The separate verification step compares `build/stage-2/xllc.bc` and `build/xllc.bc` without modifying either. Keep fixture runs and all test groups in `CI / Test`.
 
-During the [scheduler review](https://github.com/jacogr/xllc/issues/770), master pushes start Build and Test independently. Build runs the same three generations and bitcode comparison on Linux x86-64, Linux arm64 and Darwin arm64, then runs the [relocated consumer](distribution.md#verify-a-master-build) in archive and downloaded modes before uploading the packages. Package verification waits only for Build. Test runs the full compiler suite with a separate binding directory in separate Linux x86-64 and Linux arm64 checkouts. The native Ubuntu 26.04 jobs use the preinstalled LLVM 21. The macOS 26 arm64 image uses the preinstalled Homebrew LLVM 20 suite for both assembly and linking. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only Build.
+During the [scheduler review](https://github.com/jacogr/xllc/issues/770), master pushes start Build and Test independently. Build runs the same three generations and bitcode comparison on Linux x86-64, Linux arm64 and Darwin arm64, then runs the [relocated consumer](distribution.md#verify-a-master-build) in archive and downloaded modes before uploading the packages. Package verification waits only for Build. Test runs the full compiler suite with a separate binding directory in separate Linux x86-64 and Linux arm64 checkouts. The native Ubuntu 26.04 jobs use the preinstalled LLVM 21. Darwin arm64 Build and nightly verification install Homebrew `llvm@22` for matching assembler and Clang versions. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only Build.
 
 The temporarily paused master-only Linux x86-64 Test job installs LLVM 23 from the [versioned LLVM repository](https://apt.llvm.org/) and runs `make test` without publishing another package. At activation the [latest stable release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8) is LLVM 23. The [Ubuntu 26.04 default](https://github.com/actions/runner-images/blob/main/images/ubuntu/toolsets/toolset-2604.json) already covers LLVM 21, two majors back. Recheck both versions when updating this coverage.
 
