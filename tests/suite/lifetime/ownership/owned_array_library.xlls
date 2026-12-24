@@ -131,7 +131,7 @@ define internal &own ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %inde
 
 ; Retire each remaining owner before releasing its backing storage.
 &generic T: %Destroy
-&builtin destroy
+&hook destroy
 define internal void @ownedarray.destroy(&ref %OwnedArray(T) ~items) {
 	; Each iteration destroys one extracted owner in descending index order.
 	&while icmp ne i64 ~items/len, 0 {

@@ -535,17 +535,17 @@ Bare calls are supported as standalone statements, initializers, assignments, co
 
 In direct and typed indirect calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
-In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit builtin registration. Native calls and dotted SSA operands retain their LLVM meaning.
+In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit hook. Native calls and dotted SSA operands retain their LLVM meaning.
 
-> The [destruction hook migration](ownership.md#destruction-hooks-and-ms4) plans to replace direct `&builtin destroy` with `&hook destroy`. The current syntax is shown below.
+> For the [destruction hook migration](ownership.md#destruction-hooks-and-ms4), replace `&builtin destroy` on functions with `&hook destroy`. Keep the existing trait methods and generic bounds.
 
-The native compiler accepts `&builtin destroy` immediately before a function declaration or definition. An optional `&generic` line can go on either side of the marker. Use an ordinary `void` function with one writable `&ref` parameter of a named object type. Each generic parameter must occur in the canonical receiver type. For example, a library can register an operation without a trait import.
+In native XLLC, write `&hook destroy` immediately before a function declaration or definition. An optional `&generic` line can go on either side of the marker. Use an ordinary `void` function with one writable `&ref` parameter of a named object type. Each generic parameter must occur in the canonical receiver type. The function can have any valid named spelling. No library, prelude or trait import is required.
 
 ```llvm
 &generic T
 %Box = &struct { data: ptr(T) }
 
-&builtin destroy
+&hook destroy
 &generic T
 declare void @release(&ref %Box(T))
 
@@ -556,7 +556,7 @@ define void @close(&ref %Box(i32) ~box) {
 }
 ```
 
-A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional method alone grants no builtin role. Direct calls such as `@box.destroy(&addr(~box))` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Ordinary bindings need explicit cleanup. [Owned bindings](#owned-bindings) schedule destruction automatically.
+A matching registration takes precedence over `@box.destroy`. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional name alone does not register a hook. Direct calls such as `@box.destroy(&addr(~box))` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Ordinary bindings need explicit cleanup. [Owned bindings](#owned-bindings) schedule destruction automatically.
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a reference, borrow storage as in `~items.append(~source)` for `@array.append(~items, ~source)`, or pass an existing SSA pointer. Use `~p[].operation()` to borrow the pointee of a mutable pointer slot. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
@@ -607,7 +607,7 @@ define i1 @same(&const K ~a, &const K ~b) {
 
 Resolve overrides and omitted slots in the file containing the implementation. Look up omitted slots under the lowercase owner name. A private target in that file remains callable through the registration. Each concrete caller must reach the implementation through includes or imports, including the implementations needed by nested arguments. Use an empty import such as `&import "str-key.xlls" {}` to bring in behaviour without adding names. Forwarding a received bound requires no new lookup. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or a by-value aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
 
-A single-method trait may place `&builtin destroy` before `void @destroy(&ref Self)`. The matching explicit callable registration then supplies membership. A second explicit implementation conflicts. A conventional name alone still requires `&impl`.
+During the [generic bound migration](https://github.com/jacogr/xllc/issues/927), a single-method trait may still place `&builtin destroy` before `void @destroy(&ref Self)`. A matching `&hook destroy` function supplies membership. A second explicit implementation conflicts. A conventional name alone still requires `&impl`.
 
 Write bounds in source order, for example `&generic T: %Destroy + %Key, V`. After the source operands and both layout pairs, pass one implementation pointer for each bound, first for `%Destroy` and then for `%Key`. A constrained caller can pass its own matching table. A concrete caller supplies an immutable table shared by calls for that trait and type. Each indirect call loads its slot in declaration order and passes that same table as the final `ptr` context. Output and status use the ordinary calling convention. Direct generic destroy calls remain available independently of trait dispatch.
 
@@ -626,7 +626,7 @@ define internal !i64 @read_box(&const %Box(V) ~box, i1 %ready) {
 }
 
 ; This independent registration supplies the destroy capability.
-&builtin destroy
+&hook destroy
 &generic T: %Destroy
 declare void @drop_box(&ref %Box(T))
 ```
@@ -680,7 +680,7 @@ Use `&own ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value
 
 A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &own ~r = @lookup()` to adopt it explicitly. Every successful iteration acquires and destroys one object. Failure and absence never activate cleanup. All structured exits follow the same reverse order as explicit defers.
 
-A concrete owner needs a registered `&builtin destroy` operation or an implementation of a trait carrying that role. A bare generic owner needs a corresponding bound such as `T: %Destroy`. The compiler checks every owning result and every `&own` or `&take` parameter in its declaring file, even for unused prototypes. A conditional implementation requires proof of its declared bounds after substitution. Importing a constructor brings its reachable cleanup implementation, which can remain private. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+A concrete owner needs a registered `&hook destroy` function or an implementation of a trait carrying that role. A bare generic owner needs a corresponding bound such as `T: %Destroy`. The compiler checks every owning result and every `&own` or `&take` parameter in its declaring file, even for unused prototypes. A conditional implementation requires proof of its declared bounds after substitution. Importing a constructor brings its reachable cleanup implementation, which can remain private. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move. Borrowed bindings, individual fields, indexed slots, dereferences and ordinary call arguments cannot transfer ownership.
 

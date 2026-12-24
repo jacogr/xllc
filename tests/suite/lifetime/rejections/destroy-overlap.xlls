@@ -8,6 +8,6 @@
 }
 
 ; The registered destructor already provides the witness for this type.
-&builtin destroy
+&hook destroy
 declare void @box.destroy(&ref %Box)
 &impl %Destroy for %Box

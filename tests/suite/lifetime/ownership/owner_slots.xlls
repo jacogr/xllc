@@ -106,7 +106,7 @@ define internal void @aliases(ptr(%Resource) %base) {
 }
 
 ; The descriptor owns no elements and records only its own cleanup.
-&builtin destroy
+&hook destroy
 define internal void @release_pointers(&ref %Pointers ~p) {
 	@record(7)
 	&ret

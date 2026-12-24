@@ -8,7 +8,7 @@
 declare !i64 @provider(&ref T, i1)
 
 ; This generic registration derives the destroy capability for each application.
-&builtin destroy
+&hook destroy
 &generic T: %Destroy
 declare void @drop_box(&ref %Box(T))
 
@@ -32,7 +32,7 @@ define internal !i64 @buffer.read(&const %Buffer ~buffer, i1 %ready) {
 }
 
 ; One leaf mutation records each successful provider call.
-&builtin destroy
+&hook destroy
 define internal void @finish(&ref %Buffer ~buffer) {
 	~buffer/n = add i64 ~buffer/n, 1
 	&ret

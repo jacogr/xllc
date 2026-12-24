@@ -3,7 +3,7 @@
 
 &include "../../traits/contracts.xlls"
 
-; The builtin itself imposes the child obligation.
+; The hook itself imposes the child obligation.
 &generic T: %Destroy
-&builtin destroy
+&hook destroy
 declare void @drop(&ref %Box(T))

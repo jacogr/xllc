@@ -37,7 +37,7 @@ generic	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"line
 
 sibling	run	["{xllc}","inspect","{dir}/sibling.xlls","--json"]
 sibling	exit	1
-sibling	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":7,"column":9,"range":[192,204]},"related":{"location":{"line":7,"column":1,"range":[207,223]}}}]
+sibling	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":7,"column":9,"range":[192,204]},"related":{"location":{"line":7,"column":1,"range":[207,220]}}}]
 sibling	contains	stdout	"/make.xlls\""
 sibling	contains	stdout	"/release.xlls\""
 sibling	contains	stdout	"add an empty import"

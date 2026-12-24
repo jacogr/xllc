@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { n: i32 }
+%Destroy = &trait { void @destroy(&ref Self) }
+declare void @cell.destroy(&ref %Cell)
+&impl %Destroy for %Cell
+
+; Matching names on an ordinary trait do not register a cleanup hook.
+define void @test() {
+	&own ~cell: %Cell = zeroinitializer
+	&ret
+}

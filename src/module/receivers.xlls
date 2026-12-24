@@ -239,7 +239,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
 		; Registered receiver dispatch depends on the role, not a named import.
-		&try @usage.behavior(~work/inputs/module[]/usage, ~receiver/operation/file, ~receiver/operation, ~call/fn[]/destroy, &s"builtin_receiver", ~call/name)
+		&try @usage.behavior(~work/inputs/module[]/usage, ~receiver/operation/file, ~receiver/operation, ~call/fn[]/destroy, &s"hook_receiver", ~call/name)
 	}
 	; A missing target never triggers a search through other namespaces.
 	&if and i1 &(icmp eq ptr ~call/dispatch, null), &(icmp eq ptr ~call/fn, null) {

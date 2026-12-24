@@ -6,7 +6,7 @@
 declare void @"pkg.box.Read"(&const %Alias)
 declare void @pkg.box.set(ptr(%Alias))
 declare void @pkg.box.destroy(&ref %Alias)
-&builtin destroy
+&hook destroy
 declare void @release(&ref %Alias)
 declare void @unrelated(&ref %Alias)
 declare void @pkg.box.make()

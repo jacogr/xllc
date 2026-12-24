@@ -1,16 +1,16 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# The builtin takes precedence over the similarly named helper.
+# The hook takes precedence over the similarly named helper.
 operations	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","%Alias","--json"]
 operations	json	stdout	/symbol	{"kind":"alias","name":"%Alias","canonical":"%\"Pkg.Box\""}
-operations	json	stdout	/symbol/operations	[{"operation":"Read","eligible":false,"reason":"ineligible_call"},{"operation":"set","eligible":true,"reason":"ordinary"},{"operation":"destroy","eligible":true,"reason":"builtin","name":"@release","builtin":"destroy"},{"operation":"get","generics":[{"name":"T"}]},{"operation":"test","definition":true}]
+operations	json	stdout	/symbol/operations	[{"operation":"Read","eligible":false,"reason":"ineligible_call"},{"operation":"set","eligible":true,"reason":"ordinary"},{"operation":"destroy","eligible":true,"reason":"hook","name":"@release","hook":"destroy","hook_range":[270,283],"definition":false},{"operation":"get","generics":[{"name":"T"}]},{"operation":"test","definition":true}]
 operations	json	stdout	/symbol/helpers	[{"name":"@pkg.box.destroy"},{"name":"@pkg.box.make"},{"name":"@pkg.box.other"},{"name":"@pkg.box.borrow"}]
 
 # A bad implementation still has a visible signature. Selecting its body diagnoses it.
 bad-operation	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","@pkg.box.test","--json"]
 bad-operation	exit	1
-bad-operation	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[563,574]},"related":{"location":{"range":[531,535]}}}]
+bad-operation	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[560,571]},"related":{"location":{"range":[528,532]}}}]
 
 # Follow a local alias through the imported pointer alias to the physical provider.
 provider	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","%Local","--json"]

@@ -70,11 +70,11 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 	&ref ~module: %Module = &addr(~work/inputs/module[])
 	; Pointer annotations never grant responsibility for the pointee.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
-		; Direct builtin registrations work even without a trait declaration.
+		; Direct hooks work even without a trait declaration.
 		&try @builtin.find(~module, ~typ, ~call/fn)
-		; A builtin declares its constraints directly on the target.
+		; A hook declares its constraints directly on the target.
 		&if icmp ne ptr ~call/fn, null {
-			; A builtin is its own registration, independent of method visibility.
+			; A hook is its own registration, independent of method visibility.
 			&try @dispatch.reachable(~work, ~call/site, ~call/fn[]/destroy, &s"destruction", ~module/data[~call/fn[]/decl]/name)
 			; Infer the actual receiver arguments before proving target bounds.
 			&try @owner.prepare(~work, ~typ, ~call)
@@ -83,7 +83,7 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 			&ret @dispatch.bounds(~work, ~call/env/scope[], ~call/env/args, false)
 		}
 		~pending: ptr(%Impl) = ~module/implementations
-		; An explicit association can supply the role without a builtin on its target.
+		; An explicit association can supply the role without a hook on its target.
 		&while icmp ne ptr ~pending, null {
 			&ref ~impl: %Impl = &addr(~pending[])
 			~pending = ~impl/next
@@ -115,7 +115,7 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 	}
 	; Never infer ownership from a conventional symbol alone.
 	&if icmp eq ptr ~call/fn, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~call/site, &s"missing_destroy", &s"ownership requires a destroy operation", &s"register &builtin destroy or implement a trait with the destroy role")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~call/site, &s"missing_destroy", &s"ownership requires a destroy operation", &s"register &hook destroy or implement a trait with the destroy role")
 	}
 	&ret true
 }

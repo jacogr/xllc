@@ -11,7 +11,7 @@ define internal i1 @builtin.duplicate(&ref %Diagnostics ~items, %Span %later, %S
 	~item: %Diagnostic = zeroinitializer
 	~item/primary = %later
 	~item/related = %first
-	~item/code = &s"duplicate_builtin"
+	~item/code = &s"duplicate_hook"
 	~item/message = &s"overlapping destroy registrations"
 	~item/note = &s"first destroy registration here"
 	~item/help = &s"keep one destroy operation for each receiver"

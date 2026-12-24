@@ -158,8 +158,12 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	&if icmp ne i64 ~fn/destroy/end, 0 {
 		; Preserve the marker's own physical source location.
 		&try @inspect.position(~out, ~files, ~fn/destroy, true)
-		; A conventional method name alone does not grant this role.
-		&try @buffer.append(~out, &s"builtin destroy\0A")
+		; Distinguish the trait bridge from a direct function hook.
+		&if ~fn/method {
+			&try @buffer.append(~out, &s"builtin destroy\0A")
+		} &else {
+			&try @buffer.append(~out, &s"hook destroy\0A")
+		}
 	}
 	; List any type variables before their uses.
 	&try @inspect.generics(~out, ~files, ~fn/signature/generics)

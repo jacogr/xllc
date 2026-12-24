@@ -87,7 +87,7 @@ Review after MS3. Compare the resulting code and failure paths, check the affect
 
 ### Destruction hooks and MS4
 
-The [current native syntax](language.md#functions-and-direct-calls) still uses `&builtin destroy`. The planned replacement lets any library or standalone source register a destructor directly. It requires no prelude, special type name or trait import.
+In the [native compiler](language.md#functions-and-direct-calls), use `&hook destroy` to register a destructor on a function declaration or definition. It requires no prelude, special type name or trait import.
 
 ```llvm
 &hook destroy
@@ -98,9 +98,9 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 }
 ```
 
-The hook gives the operation its meaning. The single writable reference identifies the canonical receiver, including through aliases. The function can have any valid named spelling. Keep the existing checks for an ordinary void result, reachable registration and non-overlapping receiver patterns. A hook on a declaration is sufficient for an external implementation. A conventional name alone grants no cleanup responsibility.
+The hook gives the operation its meaning. The single writable reference identifies the canonical receiver, including through aliases. The function can have any valid named spelling. The compiler checks for an ordinary void result, reachable registration and non-overlapping receiver patterns. A hook on a declaration is sufficient for an external implementation. A conventional name alone grants no cleanup responsibility.
 
-**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) migrates callable registrations, diagnostics and inspection. [H2](https://github.com/jacogr/xllc/issues/927) retires destruction through explicit trait implementations. A generic caller needs evidence that its argument has a hook. It must not choose another destructor. Review the proposed bound `&generic T: &hook destroy` and direct generic calls before changing the current trait bridge. Preserve forwarding, nested requirements and the existing method and context ABI. The name `%Destroy` stays available for ordinary user traits. The concrete pilot can proceed independently.
+**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) provides direct function registration, diagnostics and inspection. The trait bridge still uses `&builtin destroy` on its single method. [H2](https://github.com/jacogr/xllc/issues/927) proposes retiring destruction through explicit trait implementations. A generic caller needs evidence that its argument has a hook. It must not choose another destructor. Review the proposed bound `&generic T: &hook destroy` and direct generic calls before changing the current trait bridge. Preserve forwarding, nested requirements and the existing method and context ABI. The name `%Destroy` stays available for ordinary user traits. The concrete pilot can proceed independently.
 
 | Step | Scope | Gate |
 |---|---|---|
@@ -113,7 +113,7 @@ Review whole-local moves separately, followed by unconditional transfers and the
 
 ## Owning a binding
 
-A registered destructor tells XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). See [parameter transfers](language.md#transferring-arguments) for the call boundary.
+Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic hook can supply [single-method trait membership](language.md#traits-and-constrained-calls). The following example uses the temporary trait bridge with an explicit implementation instead. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
 
 ```llvm
 %Destroy = &trait {
