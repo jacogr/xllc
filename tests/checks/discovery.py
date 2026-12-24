@@ -3,12 +3,13 @@
 
 """Exercise read-only selection against isolated fixture trees."""
 
+import json
 from pathlib import Path
 import tempfile
 from unittest import TestCase
 
 from runner import Config
-from runner.discovery import legacy, legacy_execution
+from runner.discovery import _rows, legacy, legacy_execution
 from runner.legacy import case_diagnostics, owner as bind_tables
 from runner.plan import bootstrap_fixture, groups, plan, resolve
 
@@ -153,6 +154,19 @@ def runner_discovery():
 			plan(config, split, "zeta")
 
 
+def _invalid_cases(name, write, selected, check):
+	"""Check exact malformed fixture text before any tool preparation can mask its error."""
+	table = Path(__file__).with_name(f"invalid_{name}.tsv")
+	rows = _rows(table)
+	check.assertTrue(rows, str(table))
+	for line, message, encoded in rows:
+		# Decode only the outer string, leaving tabs, line breaks and malformed JSON intact.
+		check.assertTrue(message.strip(), f"{table}:{line}")
+		write("zeta/cases.tsv", json.loads(encoded))
+		with check.assertRaisesRegex(SystemExit, message, msg=f"{table}:{line}"):
+			selected()
+
+
 def _check_profiles(config, registered, write, check):
 	"""Resolve properties without preparing tools or interpreting source bytes."""
 	def selected():
@@ -160,45 +174,7 @@ def _check_profiles(config, registered, write, check):
 		spec, = resolve(plan(config, registered, "zeta"))
 		return spec.profiles
 
-	for rows, message in (
-		("a", "no expectation"),
-		("a\targs\t[]", "no expectation"),
-		('a\tcheck\na\tir-absent\t*\t"x"', "require a program"),
-		('a\tir-contains\t@f/unknown\t"x"', "invalid IR scope"),
-		('a\tir-count\t@f\t-1\t"x"', "invalid IR count"),
-		('a\tir-count\t*\t"x"', "wrong field count"),
-		('a\tir-absent\t*\t[]', "empty IR literal"),
-		('a\tir-contains\t*\t[true]', "array of bytes"),
-		('a\tir-contains\t*\t"x"\na\targs\t["unused"]', "runtime inputs"),
-		("a\texit\t0", "missing or unsafe source"),
-		("a\tsource\t../bad\na\texit\t0", "unsafe fixture path"),
-		("a\texit\t0\na\texit\t1", "duplicate exit"),
-		("a\texit\t256", "invalid exit"),
-		("a\texit\t0\textra", "malformed property"),
-		("a\tinspect\na\tcheck", "multiple driver"),
-		("a\tbuild\na\texit-o2\t0", "require a program"),
-		("a\tcheck\na\targs\t[]", "require a program"),
-		("a\tinspect\t[\"--json\"]", "append --json"),
-		("a\tdriver\na\terror\tbad", "raw driver"),
-		("a\tdriver\na\tbindings\na\texit\t0", "raw driver"),
-		("a\tbindings\na\tbindings", "duplicate bindings"),
-		("a\tbindings\textra", "malformed property"),
-		("a\terror\tbad\na\texit\t0", "requires exit 1"),
-		("a\tstderr-error\tbad\tselection", "malformed property"),
-		("a\tstderr-error\tbad-code", "standalone error code"),
-		("a\tstderr-error\tbad\na\tcheck", "standalone error code"),
-		("a\tstderr-error\tbad\na\terror\tbad", "standalone error code"),
-		("a\tstderr-error\tbad\na\texit\t2", "standalone error code"),
-		("a\tstderr-error\tbad\na\tstderr\t[]", "standalone error code"),
-		("a\tstderr-error\tbad\na\tjson\t{}", "standalone error code"),
-		("a\targs\t[true]", "array of strings"),
-		('a\targs\t["\\u0000"]', "without NUL"),
-		("a\tdriver\t[", "invalid fixture"),
-	):
-		# Each combination must fail before an absent compiler could hide the error.
-		write("zeta/cases.tsv", rows + "\n")
-		with check.assertRaisesRegex(SystemExit, message):
-			selected()
+	_invalid_cases("profiles", write, selected, check)
 
 	write("zeta/cases.tsv", 'b\texit-o2\t2\na\terror\tbad\nb\targs\t["", "$x *", "a\\tb"]\n')
 	write("zeta/cases.xlls", "").write_bytes(
@@ -237,24 +213,7 @@ def _check_io(write, selected, check):
 		write("zeta/cases.tsv", f"a\tstdout\t{value}\n")
 		with check.assertRaisesRegex(SystemExit, "invalid fixture"):
 			selected()
-	for rows, message in (
-		("stdin\t[]", "no expectation"),
-		("initial\tx\t[]", "no expectation"),
-		("initial\tx\t[]\na\tinitial\tx\t[]", "duplicate initial"),
-		("unchanged\tx", "requires initial"),
-		("file\tx\t[]\na\texists\tx", "conflicting"),
-		("absent\tx\na\tabsent\tx", "conflicting"),
-		("absent\tx\na\tfile\tx/y\t[]", "conflicting"),
-		("exists\t/absolute", "unsafe"),
-		("absent\t../escape", "unsafe"),
-		("file\tx/../y\t[]", "unsafe"),
-		("initial\tC:/escape\t[]", "unsafe"),
-		('args\t["{fixtures}/../escape"]', "unsafe"),
-	):
-		# Validate path and input conflicts independently of command selection.
-		write("zeta/cases.tsv", "a\t" + rows + "\n")
-		with check.assertRaisesRegex(SystemExit, message):
-			selected()
+	_invalid_cases("io", write, selected, check)
 	for key in ("stdin", "stdout", "stderr"):
 		# Empty external files still own a stream.
 		external = write("zeta/a." + key, "")
