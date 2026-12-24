@@ -1,0 +1,31 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The second argument can fail before entry. Neither exit after entry owns the source.
+prepare	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@prepare"]
+prepare	count	stdout	1	"store i1 true, ptr"
+prepare	count	stdout	2	"store i1 false, ptr"
+prepare	absent	stdout	"load i1,"
+prepare	count	stdout	1	"call void @\"release resource\""
+prepare	count	stdout	3	"call void @record(i32 2)"
+
+# A pending temporary must survive until argument preparation succeeds.
+fresh	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@fresh"]
+fresh	count	stdout	1	"call void @\"release resource\""
+fresh	absent	stdout	"load i1,"
+
+# The two provisional parameters never acquire local flags. Only accepted locals die.
+provisional	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@pair"]
+provisional	count	stdout	2	"store i1 true, ptr"
+provisional	count	stdout	2	"call void @\"release resource\""
+provisional	absent	stdout	"load i1,"
+
+# Both sources survive rejection. Only failure of the retry destroys them here.
+retry	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@retry"]
+retry	count	stdout	2	"call void @\"release resource\""
+retry	absent	stdout	"load i1,"
+
+# Two owners can each reach either of two exits after conditional acceptance.
+joined	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@joined"]
+joined	count	stdout	4	"load i1, ptr"
+joined	count	stdout	4	"call void @\"release resource\""
