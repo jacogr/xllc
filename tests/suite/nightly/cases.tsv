@@ -75,3 +75,33 @@ foreign-pointer	run	["python3","{root}/tools/nightly.py","plan","{dir}/foreign-p
 foreign-pointer	exit	1
 foreign-pointer	json	stdout		{"action":"error","error":"unexpected nightly pointer"}
 foreign-pointer	eq	stderr	""
+
+duplicate-pointer	run	["python3","{root}/tools/nightly.py","plan","{dir}/duplicate-pointer.json"]
+duplicate-pointer	exit	1
+duplicate-pointer	json	stdout		{"action":"error","error":"duplicate nightly inventory key"}
+duplicate-pointer	eq	stderr	""
+
+duplicate-tag	run	["python3","{root}/tools/nightly.py","plan","{dir}/duplicate-tag.json"]
+duplicate-tag	exit	1
+duplicate-tag	json	stdout		{"action":"error","error":"duplicate nightly inventory key"}
+duplicate-tag	eq	stderr	""
+
+duplicate-ancestry	run	["python3","{root}/tools/nightly.py","plan","{dir}/duplicate-ancestry.json"]
+duplicate-ancestry	exit	1
+duplicate-ancestry	json	stdout		{"action":"error","error":"duplicate nightly inventory key"}
+duplicate-ancestry	eq	stderr	""
+
+invalid-date	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-date.json"]
+invalid-date	exit	1
+invalid-date	json	stdout		{"action":"error","error":"invalid publication time"}
+invalid-date	eq	stderr	""
+
+invalid-clock	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-clock.json"]
+invalid-clock	exit	1
+invalid-clock	json	stdout		{"action":"error","error":"invalid publication time"}
+invalid-clock	eq	stderr	""
+
+pointer-draft	run	["python3","{root}/tools/nightly.py","plan","{dir}/pointer-draft.json"]
+pointer-draft	exit	1
+pointer-draft	json	stdout		{"action":"error","error":"invalid nightly release"}
+pointer-draft	eq	stderr	""

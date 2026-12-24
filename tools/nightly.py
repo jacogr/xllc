@@ -334,6 +334,29 @@ def ancestors(facts):
 	return result
 
 
+def inventory_object(pairs):
+	"""Reject repeated JSON keys at every depth before interpreting evidence."""
+	fields = dict(pairs)
+	if len(fields) != len(pairs):
+		# Last-key-wins decoding could silently replace pointer or ancestry facts.
+		raise ValueError("duplicate nightly inventory key")
+	return fields
+
+
+def check_publication_time(value):
+	"""Accept only valid UTC seconds in GitHub's sortable timestamp format."""
+	from datetime import datetime
+
+	if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", value):
+		# Alternate precisions or offsets would break lexical ordering.
+		raise ValueError("invalid publication time")
+	try:
+		datetime.fromisoformat(value[:-1])
+	except ValueError:
+		# An impossible date or clock time must not displace a retained release.
+		raise ValueError("invalid publication time") from None
+
+
 def candidates(releases, tags):
 	"""Separate public verified releases and pending uploads after checking identities."""
 	confirmed = True
@@ -343,7 +366,8 @@ def candidates(releases, tags):
 	for item in releases:
 		# Account for every observation before selecting a head.
 		tag = item["tag_name"]
-		if type(item["id"]) is not int or item["id"] <= 0 or type(item["prerelease"]) is not bool:
+		if (type(item["id"]) is not int or item["id"] <= 0
+				or type(item["prerelease"]) is not bool or type(item["draft"]) is not bool):
 			# Never use a malformed release ID or infer ownership from truthiness.
 			raise ValueError("invalid nightly release")
 		if tag in names or item["id"] in ids:
@@ -368,14 +392,9 @@ def candidates(releases, tags):
 				raise ValueError("unexpected nightly release identity")
 			continue
 		sha = item["target_commitish"]
-		if type(item["draft"]) is not bool:
-			# Drafts and public tags require different retirement operations.
-			raise ValueError("invalid nightly release")
 		if item["name"] == "Nightly " + version and not item["draft"]:
 			# GitHub UTC timestamps sort lexically, with release ID breaking ties.
-			if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", item["published_at"]):
-				# Reject a timestamp that cannot be compared in this format.
-				raise ValueError("invalid publication time")
+			check_publication_time(item["published_at"])
 			verified[sha] = item
 		elif item["name"] == "Pending native checks " + version:
 			# Private uploads may still be incomplete.
@@ -433,7 +452,7 @@ if __name__ == "__main__":
 		sys.dont_write_bytecode = True
 		try:
 			_, _, filename = sys.argv
-			decision = plan(json.loads(Path(filename).read_text()))
+			decision = plan(json.loads(Path(filename).read_text(), object_pairs_hook=inventory_object))
 		except (KeyError, TypeError, AttributeError, OSError, json.JSONDecodeError):
 			# Bad input never yields an actionable decision.
 			decision = {"action": "error", "error": "invalid nightly inventory"}
