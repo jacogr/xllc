@@ -52,7 +52,20 @@ define private i1 @trait.destroy_contract(&ref %Arena ~arena, &ref %Module ~modu
 	~trait/methods[] = zeroinitializer
 	~trait/methods[]/decl = -1
 	~trait/methods[]/name = &s"destroy"
-	&ref ~signature: %Signature = &addr(~trait/methods[]/signature)
+	~self: %Type = zeroinitializer
+	~self/kind = &Type::Variable
+	~self/has_variables = true
+	~self/variable = ~trait/self/data
+	&ret @trait.destroy_signature(~arena, ~trait/methods[]/signature, ~self, zeroinitializer)
+}
+
+; A statically trivial receiver must satisfy the same void, writable contract
+; as a dispatched receiver even though its call instruction will be omitted.
+define internal i1 @trait.destroy_signature(&ref %Arena ~arena, &ref %Signature ~signature, &ref %Type ~object, %Span %site) {
+	~signature = zeroinitializer
+	~signature/parameters = %site
+	~signature/return_span = %site
+	~signature/result/span = %site
 	~signature/ordinary_abi = true
 	~signature/result/kind = &Type::Native
 	~signature/result/llvm = &s"void"
@@ -66,10 +79,9 @@ define private i1 @trait.destroy_contract(&ref %Arena ~arena, &ref %Module ~modu
 	~arg/mode = &Parameter::Reference
 	~arg/passing = &Passing::Reference
 	~arg/abi = &s"ptr"
-	~arg/typ/kind = &Type::Variable
-	~arg/typ/has_variables = true
-	~arg/typ/variable = ~trait/self/data
-	&ret @parameter.expect(~arena, ~arg, zeroinitializer)
+	~arg/typ = ~object
+	~arg/span = %site
+	&ret @parameter.expect(~arena, ~arg, %site)
 }
 
 ; Resolve constraints independently of body use, including forward references.

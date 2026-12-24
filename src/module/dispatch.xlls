@@ -126,7 +126,7 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 	&ret %valid
 }
 
-; A caller can forward a bound only for a variable. Concrete types need a registration.
+; A caller can forward a bound only for a variable. Nontrivial concrete types need a registration.
 define private i1 @dispatch.missing_destroy(&ref %Diagnostics ~items, %Span %site, %Span %required, &ref %Type ~owner) {
 	; Use the caller's binder even when a nested requirement uses another name.
 	&if icmp eq i32 ~owner/kind, &Type::Variable {
@@ -147,10 +147,31 @@ define private i1 @dispatch.missing_destroy(&ref %Diagnostics ~items, %Span %sit
 	&ret @resolve.conflict(~items, %site, %required, &s"missing_implementation", &s"missing destroy hook", &s"pass a named type with a registered &hook destroy")
 }
 
+; A positive proof applies to the element value alone. Never inspect a
+; pointee or infer a named resource's obligations from its representation.
+define internal i1 @dispatch.trivial_destroy(&ref %Type ~object) {
+	&ref ~typ: %Type = @type.canonical(~object)
+	; Raw and annotated pointers have the same destruction semantics.
+	&if icmp eq i32 ~typ/kind, &Type::Pointer { &ret true }
+	; Direct native leaves are non-void scalars or address-space pointers.
+	&try icmp eq i32 ~typ/kind, &Type::Native
+	&ret @type.direct(~typ)
+}
+
 ; Validate the bound and materialize its witness only for a physical operand.
 define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, i1 %emit, &ref %Str ~name) {
 	&ref ~module: %Module = &addr(~work/inputs/module[])
 	%destroy = icmp eq ptr ~bound/trait, ~module/destroy_trait
+	; Only destruction accepts trivial evidence. A failed implementation
+	; lookup below must remain an error for every contract.
+	&if %destroy {
+		; Both proof-only checks and captured contexts use the canonical value.
+		&if @dispatch.trivial_destroy(~owner) {
+			; The existing table operand carries the complete proof.
+			&if %emit { ~name = &s"null" }
+			&ret true
+		}
+	}
 	; Caller variables supply exactly the tables declared in their own ABI.
 	&if icmp eq i32 ~owner/kind, &Type::Variable {
 		~incoming: ptr(%Bound) = ~owner/variable[]/bounds

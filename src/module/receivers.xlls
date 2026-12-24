@@ -12,6 +12,7 @@
 &include "emitter.xlls"
 &include "candidates.xlls"
 &include "dispatch.xlls"
+&include "traits.xlls"
 &include "functions.xlls"
 &include "builtins.xlls"
 &include "lexical.xlls"
@@ -217,6 +218,20 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 	~owner: ptr(%Type) = @receiver.owner(~receiver/actual)
 	; No fallback namespace is inferred from an untyped operand.
 	&if icmp eq ptr ~owner, null {
+		; Only addressable values without a named or variable receiver can
+		; omit destruction. Never retry a failed hook or convention lookup.
+		%addressable = and i1 ~storage, &(icmp ne ptr ~receiver/actual, null)
+		&if and i1 %addressable, &(@str.equal(@span.bytes(~work/inputs/sources[], ~receiver/operation), &s"destroy")) {
+			; The ordinary argument path still evaluates indices and checks access.
+			&if @dispatch.trivial_destroy(~receiver/actual[]) {
+				~call/trivial_destroy = @arena.alloc(~work/arena, 1, &sizeof(%Signature))
+				; Preserve the full contract through argument materialization.
+				&try icmp ne ptr ~call/trivial_destroy, null
+				~call/name = &s"&hook destroy"
+				~receiver/borrow = true
+				&ret @trait.destroy_signature(~work/arena, ~call/trivial_destroy[], @type.canonical(~receiver/actual[]), ~receiver/operation)
+			}
+		}
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~receiver/site, &s"unknown_receiver_owner", &s"receiver has no named owner", &s"use a named type or a pointer to one, or dereference another pointer level explicitly")
 	}
 	; Role selection depends only on the canonical receiver, before permission

@@ -35,12 +35,14 @@
 ; declaration identity remain on the permanent method.
 %Dispatch = &struct { bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
-	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_site: %Span,
+	provider: %Span, selected: ptr(%Decl), trivial_destroy: ptr(%Signature), callback: ptr(%Signature), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
-; A resolved target owns exactly one direct, callback or trait contract.
+; A resolved call retains its contract even when no instruction is needed.
 define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
+	; Trivial destruction has a writable receiver but no physical target.
+	&if icmp ne ptr ~call/trivial_destroy, null { &ret ~call/trivial_destroy }
 	; A callback has no statically selected declaration.
 	&if icmp ne ptr ~call/callback, null { &ret ~call/callback }
 	; Dispatch already replaced Self with the caller's rigid variable.

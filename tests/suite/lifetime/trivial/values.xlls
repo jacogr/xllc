@@ -1,0 +1,62 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Count = &alias i32
+%Sample = &alias double
+%Handle = &struct { n: i32 }
+%View = &alias ptr(&const %Handle)
+%Adjust = &trait { void @adjust(&ref Self) }
+&impl %Adjust for i32 { adjust = @increment }
+
+; A real hook on the pointee must never run for a pointer element.
+&hook destroy
+define internal void @release(&ref %Handle ~handle) {
+	~handle/n = 0
+	&ret
+}
+
+; An ordinary scalar implementation still supplies a real table.
+define internal void @increment(&ref i32 ~value) {
+	~value = add i32 ~value, 1
+	&ret
+}
+
+; Calling through an erased receiver must accept a null destroy table.
+&generic T: &hook destroy
+define internal void @drop(&ref T ~item) {
+	~item.destroy()
+	&ret
+}
+
+; Use both slots in order to distinguish real and trivial evidence.
+&generic T: &hook destroy + %Adjust
+define internal void @mixed(&ref T ~item) {
+	~item.destroy()
+	~item.adjust()
+	&ret
+}
+
+; Use transparent aliases and raw, protected and writable pointers.
+define i32 @main() {
+	~n: %Count = 41
+	~sample: %Sample = 1.0
+	~raw: ptr = null
+	~handle: %Handle = zeroinitializer
+	~handle/n = 17
+	~view: %View = &addr(~handle)
+	~p: ptr(%Handle) = &addr(~handle)
+	@drop(&addr(~n))
+	@drop(&addr(~sample))
+	@drop(&addr(~raw))
+	@drop(&addr(~view))
+	@drop(&addr(~p))
+	@mixed(&addr(~n))
+	; The ordinary trait must still be invoked exactly once.
+	&if icmp ne i32 ~n, 42 { &ret 1 }
+	; Pointer destruction must leave the entire resource intact.
+	&if icmp ne i32 ~handle/n, 17 { &ret 2 }
+	@drop(&addr(~handle))
+	; Named values retain their actual registered operation.
+	&if icmp ne i32 ~handle/n, 0 { &ret 3 }
+	&ret 0
+}
