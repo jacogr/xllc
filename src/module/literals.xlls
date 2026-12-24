@@ -3,7 +3,7 @@
 
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../context.xlls"
+&import "../context.xlls" { %Context }
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/str.xlls"

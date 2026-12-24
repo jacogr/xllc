@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../context.xlls"
+&import "../context.xlls" { %Context }
 &include "../source/profile.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"

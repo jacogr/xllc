@@ -103,3 +103,16 @@ Five test roots shared one affected consumer, `owned_array_library.xlls`. Select
 Arena and index each select their allocation function and `@free`. Keep the array and string includes for internal helpers. A consumer that includes arena, index or bitrows now needs its own access to libc.
 
 The platform selector runs before the compiler’s other includes. Selecting libc there made Python discover it before the native compiler and changed dependency order. Only binding discovery needs the physical executable path, so the catalogue loader now includes the host implementation after ordinary file support. The Darwin implementation selects `@realloc`, `@free` and `@realpath`. Linux selects only `@realpath`. The platform selector no longer exposes libc.
+
+## MA7 context consumers
+
+The catalogue registry, call inspection, module header and literal handling
+each import only `%Context` from `context.xlls`. At `35453bb` this reduced
+the number of other sources with broad access to that file from 72 to 68.
+All 3,545 usage groups remained present and the four uses became selective.
+
+Keep the include in `commands/usage.xlls`. It establishes the first traversal
+of the context dependencies. Converting that edge also reordered declarations
+and changed the compiler bitcode. Keep shared internal helpers and deliberate
+transitive dependencies together. Review further selections when changing
+their consumers, using `inspect --usage` and checking affected standalone roots.
