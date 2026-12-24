@@ -23,6 +23,15 @@ generations = {"stage-1": Path("build/stage-1/xllc"), "stage-2": Path("build/sta
 	"final": Path("build/xllc")}
 
 
+def fingerprint(data):
+	"""Compute FNV-1a over the original binary contents, including zero bytes."""
+	value = 14695981039346656037
+	for byte in data:
+		# Wrap at the same width as the native unsigned multiply.
+		value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
+	return f"{value:016x}"
+
+
 def digest(path):
 	"""Identify the exact bytes even in a dirty checkout or source archive."""
 	return hashlib.sha256(path.read_bytes()).hexdigest()

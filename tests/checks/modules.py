@@ -12,7 +12,7 @@ import tempfile
 from checks.access import native_managed_access, native_managed_visibility, native_operand_access, native_visibility
 from checks.providers import native_mixed, native_mixed_headers
 from checks.selective import native_selective
-from reproduction import compiler_root
+from runner.reproduction import compiler_root
 from runner.discovery import legacy
 from runner.operations import Operations, binding_args
 from runner.plan import VERSION, groups

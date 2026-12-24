@@ -14,7 +14,7 @@ import tempfile
 from rejection_tests import named_rejections
 from runner_support import build, fingerprint, llvm, report, unique
 from runner.operations import binding_args
-from reproduction import compiler_root
+from runner.reproduction import compiler_root
 
 
 def native_machine_report():

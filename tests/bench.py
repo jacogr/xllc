@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 
-from reproduction import compiler_root, digest, generations, native_fixpoint
+from runner.reproduction import compiler_root, digest, fingerprint, generations, native_fixpoint
 from runner import Config
 from runner.operations import ir_command
 
@@ -70,15 +70,6 @@ def inventory(report):
 		# Never mix partial traversals or incompatible report schemas into medians.
 		raise ValueError("bench: incomplete or incompatible command report")
 	return [(item["path"], item["bytes"], item["hash"]) for item in report["inputs"]]
-
-
-def fingerprint(data):
-	"""Check native FNV-1a fingerprints against bytes read outside the timed interval."""
-	value = 14695981039346656037
-	for byte in data:
-		# LLVM i64 multiplication wraps after each byte.
-		value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
-	return f"{value:016x}"
 
 
 def medians(rows):

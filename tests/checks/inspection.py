@@ -11,7 +11,7 @@ import sys
 from checks.references import native_inspect_literal_refs, native_inspect_refs, native_inspect_type_refs
 from checks.symbols import native_inspect_symbol
 from checks.usage import native_inspect_usage
-from reproduction import compiler_root
+from runner.reproduction import compiler_root
 from runner.plan import groups
 from runner.profiles import snippets
 from runner_support import binding_args, build, inspect_json, project_headers, selected
