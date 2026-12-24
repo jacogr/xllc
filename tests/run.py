@@ -6859,8 +6859,10 @@ def registered():
 		*groups(native_cli, native=True),
 		*groups(
 			native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes,
-			native_inspect_bindings, native_explicit_bindings, native_installed_bindings, native=True
+			native=True
 		),
+		*groups(native_inspect_bindings, native=True, context=True),
+		*groups(native_explicit_bindings, native_installed_bindings, native=True),
 		# Nightly packaging patches the process environment, module path and clock.
 		*groups(native_package, native=True, barrier=True),
 		*groups(native_catalogue, legacy(native_imports), native=True, bindings=True),

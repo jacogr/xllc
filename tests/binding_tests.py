@@ -722,7 +722,7 @@ def native_binding_includes():
 			sys.exit(f"native_binding_includes: lost selected provider {error}")
 
 
-def native_inspect_bindings():
+def native_inspect_bindings(job):
 	"""Check both inventories and byte-exact retrieval independently of LLVM and parsing."""
 	driver = (build / "xllc").resolve()
 	env = dict(os.environ, PATH="", LLVM_BIN="")
@@ -824,15 +824,22 @@ def native_inspect_bindings():
 		extra.write_text("&binding c <app/new.h>\ndeclare void @extra()\n")
 		main = work / "main.xlls"
 		main.write_text('&include "api"\n&import <stdio.h> { @custom }\n&import <app/new.h> { @extra }\n')
+		# Only the module flags vary. Each standalone query sees one immutable provider.
+		case = job.group.case("providers")
+		sources = {}
 		for flags in ([], ["-I", alias]):
 			# Module queries see the include, with or without a matching explicit file.
 			doc = report(subprocess.run([driver, "inspect", main, f"-I{extra}", *flags, "--json"],
 				env=env, capture_output=True, timeout=15), 0)
 			for key, path, name in (("stdio.h", alias, "@custom"), ("app/new.h", extra, "@extra")):
 				# Declaration ranges refer to the exact bytes selected by standalone inspection.
-				raw = run("-I", path, key, "--source").stdout
+				if key not in sources:
+					# Record the provider and require its complete source before sharing the bytes.
+					sources[key] = job.run("inspect", [driver, "inspect", "--bindings", "-I", path, key, "--source"],
+						cwd=job.group.config.root, env=env, timeout=15, case=case, inputs=[path],
+						stdout=path.read_bytes(), stderr=b"").stdout
 				row = next(item for item in doc["declarations"] if item["name"] == name)
-				if (doc["sources"][row["source"]] != str(path.resolve()) or selected(raw, row, "name_range") != name
+				if (doc["sources"][row["source"]] != str(path.resolve()) or selected(sources[key], row, "name_range") != name
 						or not any(item["provider_source"] == row["source"] for item in doc["imports"])):
 					sys.exit(f"native_inspect_bindings: wrong registered range {row}")
 		# Diagnostics must select authored bytes including CRLF and comments.
