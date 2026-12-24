@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module metadata
+!1 = !{i32 &Code::NextExtra}
+; case module global
+@missing = constant i32 &Code::NextExtra
+; case module alignment
+declare void @bad(ptr align &Code::NextExtra)
+; case module function
+define i32 @bad() { ret i32 &Code::NextExtra }
