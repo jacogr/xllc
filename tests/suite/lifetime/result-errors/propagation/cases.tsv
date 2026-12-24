@@ -1,0 +1,59 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check both directions of the void and value mismatch.
+discarded-payload	run	["{xllc}","check","{dir}/discarded-payload.xlls","--json"]
+discarded-payload	exit	1
+discarded-payload	json	stdout	/diagnostics	[{"code":"try_payload_mismatch","location":{"range":[138,140]},"related":{"location":{"range":[93,97]}}}]
+discarded-payload	run	["{xllc}","expand","{dir}/discarded-payload.xlls"]
+discarded-payload	exit	1
+discarded-payload	eq	stdout	""
+discarded-payload	contains	stderr	"error[try_payload_mismatch]"
+discarded-payload	contains	stderr	"help: "
+
+# Check the operand at the propagation site, including inside another call.
+void-payload	run	["{xllc}","check","{dir}/void-payload.xlls","--json"]
+void-payload	exit	1
+void-payload	json	stdout	/diagnostics	[{"code":"try_payload_mismatch","location":{"range":[138,140]},"related":{"location":{"range":[93,98]}}}]
+void-payload	run	["{xllc}","expand","{dir}/void-payload.xlls"]
+void-payload	exit	1
+void-payload	eq	stdout	""
+void-payload	contains	stderr	"error[try_payload_mismatch]"
+void-payload	contains	stderr	"help: "
+
+void-binding	run	["{xllc}","check","{dir}/void-binding.xlls","--json"]
+void-binding	exit	1
+void-binding	json	stdout	/diagnostics	[{"code":"try_payload_mismatch","location":{"range":[139,141]},"related":{"location":{"range":[93,98]}}}]
+void-binding	run	["{xllc}","expand","{dir}/void-binding.xlls"]
+void-binding	exit	1
+void-binding	eq	stdout	""
+void-binding	contains	stderr	"error[try_payload_mismatch]"
+void-binding	contains	stderr	"help: "
+
+# Distinguish a plain call from a literal or missing operand.
+ordinary-call	run	["{xllc}","check","{dir}/ordinary-call.xlls","--json"]
+ordinary-call	exit	1
+ordinary-call	json	stdout	/diagnostics	[{"code":"invalid_try_operand","location":{"range":[142,150]},"related":{"location":{"range":[93,96]}}}]
+ordinary-call	run	["{xllc}","expand","{dir}/ordinary-call.xlls"]
+ordinary-call	exit	1
+ordinary-call	eq	stdout	""
+ordinary-call	contains	stderr	"error[invalid_try_operand]"
+ordinary-call	contains	stderr	"help: "
+
+literal	run	["{xllc}","check","{dir}/literal.xlls","--json"]
+literal	exit	1
+literal	json	stdout	/diagnostics	[{"code":"invalid_try_operand","location":{"range":[113,117]}}]
+literal	run	["{xllc}","expand","{dir}/literal.xlls"]
+literal	exit	1
+literal	eq	stdout	""
+literal	contains	stderr	"error[invalid_try_operand]"
+literal	contains	stderr	"help: "
+
+missing-operand	run	["{xllc}","check","{dir}/missing-operand.xlls","--json"]
+missing-operand	exit	1
+missing-operand	json	stdout	/diagnostics	[{"code":"invalid_try_operand","location":{"range":[113,117]}}]
+missing-operand	run	["{xllc}","expand","{dir}/missing-operand.xlls"]
+missing-operand	exit	1
+missing-operand	eq	stdout	""
+missing-operand	contains	stderr	"error[invalid_try_operand]"
+missing-operand	contains	stderr	"help: "

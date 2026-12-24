@@ -1,0 +1,103 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Result markers belong on the outer return type and cannot be combined.
+combined	run	["{xllc}","check","{dir}/combined.xlls","--json"]
+combined	exit	1
+combined	json	stdout	/diagnostics	[{"code":"combined_outcome","location":{"range":[93,94]}}]
+combined	run	["{xllc}","expand","{dir}/combined.xlls"]
+combined	exit	1
+combined	eq	stdout	""
+combined	contains	stderr	"error[combined_outcome]"
+combined	contains	stderr	"help: "
+
+missing-type	run	["{xllc}","check","{dir}/missing-type.xlls","--json"]
+missing-type	exit	1
+missing-type	json	stdout	/diagnostics	[{"code":"missing_return_type","location":{"range":[92,93]}}]
+missing-type	run	["{xllc}","expand","{dir}/missing-type.xlls"]
+missing-type	exit	1
+missing-type	eq	stdout	""
+missing-type	contains	stderr	"error[missing_return_type]"
+missing-type	contains	stderr	"help: "
+
+optional-void	run	["{xllc}","check","{dir}/optional-void.xlls","--json"]
+optional-void	exit	1
+optional-void	json	stdout	/diagnostics	[{"code":"invalid_optional_void","location":{"range":[92,97]}}]
+optional-void	run	["{xllc}","expand","{dir}/optional-void.xlls"]
+optional-void	exit	1
+optional-void	eq	stdout	""
+optional-void	contains	stderr	"error[invalid_optional_void]"
+optional-void	contains	stderr	"help: "
+
+parameter-marker	run	["{xllc}","check","{dir}/parameter-marker.xlls","--json"]
+parameter-marker	exit	1
+parameter-marker	json	stdout	/diagnostics	[{"code":"invalid_result_marker","location":{"range":[101,102]}}]
+parameter-marker	run	["{xllc}","expand","{dir}/parameter-marker.xlls"]
+parameter-marker	exit	1
+parameter-marker	eq	stdout	""
+parameter-marker	contains	stderr	"error[invalid_result_marker]"
+parameter-marker	contains	stderr	"help: "
+
+nested-marker	run	["{xllc}","check","{dir}/nested-marker.xlls","--json"]
+nested-marker	exit	1
+nested-marker	json	stdout	/diagnostics	[{"code":"invalid_result_marker","location":{"range":[98,99]}}]
+nested-marker	run	["{xllc}","expand","{dir}/nested-marker.xlls"]
+nested-marker	exit	1
+nested-marker	eq	stdout	""
+nested-marker	contains	stderr	"error[invalid_result_marker]"
+nested-marker	contains	stderr	"help: "
+
+# Match each exit to the declared outcome and payload.
+plain-fail	run	["{xllc}","check","{dir}/plain-fail.xlls","--json"]
+plain-fail	exit	1
+plain-fail	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[102,107]},"related":{"location":{"range":[92,94]}}}]
+plain-fail	run	["{xllc}","expand","{dir}/plain-fail.xlls"]
+plain-fail	exit	1
+plain-fail	eq	stdout	""
+plain-fail	contains	stderr	"error[invalid_result_exit]"
+plain-fail	contains	stderr	"help: "
+
+optional-fail	run	["{xllc}","check","{dir}/optional-fail.xlls","--json"]
+optional-fail	exit	1
+optional-fail	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[103,108]},"related":{"location":{"range":[92,95]}}}]
+optional-fail	run	["{xllc}","expand","{dir}/optional-fail.xlls"]
+optional-fail	exit	1
+optional-fail	eq	stdout	""
+optional-fail	contains	stderr	"error[invalid_result_exit]"
+optional-fail	contains	stderr	"help: "
+
+fallible-none	run	["{xllc}","check","{dir}/fallible-none.xlls","--json"]
+fallible-none	exit	1
+fallible-none	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[103,108]},"related":{"location":{"range":[92,95]}}}]
+fallible-none	run	["{xllc}","expand","{dir}/fallible-none.xlls"]
+fallible-none	exit	1
+fallible-none	eq	stdout	""
+fallible-none	contains	stderr	"error[invalid_result_exit]"
+fallible-none	contains	stderr	"help: "
+
+none-value	run	["{xllc}","check","{dir}/none-value.xlls","--json"]
+none-value	exit	1
+none-value	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[110,111]},"related":{"location":{"range":[92,96]}}}]
+none-value	run	["{xllc}","expand","{dir}/none-value.xlls"]
+none-value	exit	1
+none-value	eq	stdout	""
+none-value	contains	stderr	"error[unexpected_return_value]"
+none-value	contains	stderr	"help: "
+
+void-value	run	["{xllc}","check","{dir}/void-value.xlls","--json"]
+void-value	exit	1
+void-value	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[105,115]},"related":{"location":{"range":[93,97]}}}]
+void-value	run	["{xllc}","expand","{dir}/void-value.xlls"]
+void-value	exit	1
+void-value	eq	stdout	""
+void-value	contains	stderr	"error[unexpected_return_value]"
+void-value	contains	stderr	"help: "
+
+raw-return	run	["{xllc}","check","{dir}/raw-return.xlls","--json"]
+raw-return	exit	1
+raw-return	json	stdout	/diagnostics	[{"code":"raw_status_return","location":{"range":[104,107]},"related":{"location":{"range":[92,96]}}}]
+raw-return	run	["{xllc}","expand","{dir}/raw-return.xlls"]
+raw-return	exit	1
+raw-return	eq	stdout	""
+raw-return	contains	stderr	"error[raw_status_return]"
+raw-return	contains	stderr	"help: "
