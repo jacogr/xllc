@@ -28,7 +28,7 @@ from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand, native_target_compile,
 )
-from checks import bootstrap_symbols
+from checks import bootstrap_symbols, byte_diagnostics
 from checks.bootstrap_rejections import bootstrap_rejections
 from checks.cli import native_cli, usage_vectors
 from checks.generic_locals import generic_locals
@@ -74,86 +74,6 @@ def plain(job):
 	ops = Operations(job, job.group.case("plain"))
 	program = ops.compile_bc("run/plain.xlls", Path("plain.bc"))
 	ops.execute(program, status=42)
-
-
-def scanner():
-	"""Check byte offsets internally without adding a compiler inspection command."""
-	driver = runpy.run_path("bootstrap/xllc.py")
-	prefix = "; π }\r\n".encode()
-	fields = b"{ a: i32, b: [2 x i8], }"
-	typedef = b"%Pair = ; {\n &struct " + fields
-	gap = b'\n%Raw = type { i32 }\nmodule asm "a;{\nb}"\n'
-	global_var = b'@msg = constant [2 x i8] c"}{"'
-	prototype = b"declare void @put(\n i8, ptr,\n)"
-	# The function passes its aggregate through while exercising quoted delimiters.
-	header = b'define { i32, i8 } @"f;}"(\n { i32, i8 } %p, ; }\n) '
-	# The body stays opaque even with nested braces and literal punctuation.
-	body = b"""{ ; } ignored
-	; Return the aggregate unchanged on either path.
-	&if true {
-		; Exercise a quoted delimiter inside a nested scope.
-		@put('}', &z";{")
-		&ret %p
-	}
-	; The fallthrough returns the same argument.
-	&ret %p
-}"""
-	source = prefix + typedef + gap + global_var + b"\n" + prototype + b"\n" + header + body + b" ; tail"
-	items = driver["index_module"](source)
-	expected = [
-		(b"&struct", typedef, fields),
-		(b"type", b"%Raw = type { i32 }", None),
-		(b"global", global_var, None),
-		(b"declare", prototype, None),
-		(b"define", header + body, body),
-	]
-	if len(items) != len(expected):
-		# Only top-level interfaces and named type definitions enter the index.
-		sys.exit(f"scanner: unexpected index {items}")
-	for item, (kind, text, block) in zip(items, expected):
-		# Unique fixture fragments give independent absolute byte positions.
-		start = source.index(text)
-		end = start + len(text)
-		header_end = end
-		body_span = None
-		if block is not None:
-			# Both braces belong to the body, even for an aggregate return type.
-			header_end -= len(block)
-			body_span = slice(header_end, end)
-		if (item["kind"], item["full"], item["header"], item["body"]) != (
-			kind, slice(start, end), slice(start, header_end), body_span
-		):
-			# Matching text alone could conceal a misplaced boundary.
-			sys.exit(f"scanner: wrong offsets for {kind}: {item}")
-	# Use a raw body for byte preservation now that structured arms are lowered.
-	source = source.replace(body, b"{ ret { i32, i8 } %p }")
-	# Only the managed type and trailing parameter commas should change.
-	expected_ir = source.replace(typedef, b"%Pair = type { i32, [2 x i8] }")
-	expected_ir = expected_ir.replace(b"ptr,\n)", b"ptr\n)").replace(b"%p, ;", b"%p ;")
-	if driver["expand"](source) != expected_ir:
-		# Include raw gaps, CRLF and a suffix without a terminating newline.
-		sys.exit("scanner: module bytes changed")
-
-
-def scanner_lists():
-	"""Check nested argument delimiters and continued statements through EOF."""
-	spans = bootstrap_api().spans
-	folder = Path("tests/fixtures/scanner_lists")
-	expected = json.loads((folder / "expected.json").read_bytes())
-	call = (folder / "arguments.stdin").read_bytes()
-	source = (folder / "statements.stdin").read_bytes()
-	if source.endswith(b"\n"):
-		# The final statement must end at EOF without a newline.
-		sys.exit("scanner_lists: unexpected final newline")
-	# Skip the outer @f( and ) while preserving all interior trivia.
-	actual = {
-		"arguments": [call[part] for part in spans(call, 3, len(call) - 1, b",")],
-		"statements": [source[part] for part in spans(source, 0, len(source))],
-	}
-	for name, parts in actual.items():
-		# Expected slices are authored independently of the scanned input.
-		if parts != [text.encode() for text in expected[name]]:
-			sys.exit(f"scanner_lists: unexpected {name} {parts!r}")
 
 
 def native_allocation():
@@ -509,36 +429,6 @@ define i32 @probe(ptr %opaque) {{
 		if not result.returncode or reason not in result.stderr:
 			# An assembler error would leave the ABI mismatch undiagnosed.
 			sys.exit(f"generic_errors: unexpected result for {variables} and {call}: {result.stderr!r}")
-
-
-def managed_types():
-	"""Check shared syntax without conflating pointer and fixed array values."""
-	types = runpy.run_path("bootstrap/xllc.py")["Types"]()
-	fixed = types.get(b"[0x ptr(ptr(%Node))]")
-	if fixed.count != 0 or fixed.llvm != b"[0x ptr]":
-		# A zero-length array still has an LLVM value type.
-		sys.exit("managed_types: lost array extent")
-	pointer = fixed.element
-	if pointer is not types.get(b"ptr(ptr(%Node))") or pointer.element.element is not types.get(b"%Node"):
-		# The same nested syntax must be shared across different declaration contexts.
-		sys.exit("managed_types: nested pointer layers were rebuilt or lost")
-	if types.pointer(pointer.element) is not pointer or types.get(b"ptr").element is not None:
-		# Taking an address restores one layer while opaque pointers have no pointee.
-		sys.exit("managed_types: inconsistent pointer construction")
-	try:
-		# Count-free arrays were retired even at reference boundaries.
-		types.get(b"[ptr(ptr(%Node))]")
-	except ValueError as error:
-		# The diagnostic must identify both supported replacements.
-		if "[N x T] or ptr(T)" not in str(error):
-			raise
-	else:
-		# Never cache a partial layout.
-		sys.exit("managed_types: accepted a count-free array")
-	wrapper = types.get(b"<{ i8, <2 x ptr(%Node)> }>")
-	if wrapper.llvm != b"<{ i8, <2 x ptr> }>" or wrapper.element is not None:
-		# Packed aggregates and vectors retain LLVM syntax without array indexing.
-		sys.exit("managed_types: incorrect native wrapper lowering")
 
 
 def bootstrap_imports():
@@ -1083,84 +973,6 @@ def native_source():
 	(build / "source-mixed").write_bytes("A\r\n\né\0Z".encode())
 	(build / "source-large").write_bytes(b"x" * 4095 + b"\r\n" + b"\n" * 9)
 	run_example("native_source", 0, "tests/native")
-
-
-def native_json():
-	"""Parse a compact native document with strict byte and key checks."""
-	output = build / "native_json.bc"
-	subprocess.run([compiler, "build", "tests/native/native_json.xlls", *binding_args(), "-o", output], check=True)
-	data = (bytes(range(32)) + b'"\\' + "café雪🪴".encode() + b"x" * 512
-		+ b"\x80\xc0\xaf|\xed\xa0\x80|\xf4\x90\x80\x80|\xe2\x82Z\xf0\x9f")
-	(build / "json-input.bin").write_bytes(data)
-	result = subprocess.run([llvm / "lli", output], capture_output=True, timeout=10)
-	if result.returncode or result.stderr:
-		# The native fixture checks cleanup and propagation before publishing.
-		sys.exit(f"native_json: writer failed: {result}")
-	raw = result.stdout
-	if not raw.endswith(b"\n") or any(byte in raw[:-1] for byte in b" \t\r\n"):
-		# This fixture has no literal spaces in strings, so any whitespace is extra.
-		sys.exit("native_json: expected compact output and exactly one final newline")
-	if "café雪🪴".encode() not in raw:
-		# Valid multi-byte runs should pass through unchanged.
-		sys.exit("native_json: UTF-8 run was rewritten")
-	obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
-	text = data.decode("utf-8", errors="replace")
-	expected = {
-		text: text,
-		"nested": [{}, [], None, True, "", 0, 2**63 - 1],
-		"numbers": {"min": -(2**63), "max": 2**64 - 1},
-		"flag": False,
-		"nothing": None,
-	}
-	if obj != expected or obj["flag"] is not False or obj["nested"][3] is not True:
-		# Compare decoded values rather than choosing an escape spelling.
-		sys.exit(f"native_json: unexpected decoded document: {obj!r}")
-
-
-def native_diagnostic():
-	"""Require one actionable error after the worker's temporary storage is gone."""
-	(build / "decl.xlls").write_bytes(b"i32 %value\n")
-	for prefix, token, location, line, marker in (
-		("first\r\n\t", "i128", "2:2", "\ti128", "\t^^^^"),
-		('&"éé" ', "i128", "1:9", '&"éé" i128', "      ^^^^"),
-		('&"éé" ', "éé", "1:9", '&"éé" éé', "      ^^"),
-	):
-		# The same [8, 12) byte range can have different marker offsets and widths.
-		(build / "use.xlls").write_bytes(f"{prefix}{token}\r\n".encode())
-		run_example("native_diagnostic", 1, "tests/native", stderr=(
-			f"build/use.xlls:{location}: error[type_mismatch]: expected 'i32', found '{token}'\n"
-			f"  | {line}\n"
-			f"  | {marker}\n"
-			"build/decl.xlls:1:1: note: parameter declared here\n"
-			"help: use i32\n"
-		).encode())
-
-
-def native_scanner():
-	"""Check nested lexical traversal and exact original spans on structural errors."""
-	prefix = (
-		b'{ "x\\2E]": (%"a,;" &(%nested.name)) ";\n'
-		b'}" &s"," \';\' ; }\n'
-		b'} lexer::&Token::Identifier lexer::@token.read lexer::%"a::b" %default[]\n'
-		b'%x = ; a\n\nadd i32 1,\n; b\n2 ; end\n'
-		b'( <{ i32, [2 x i8] }>,\n @"a,b", )\n'
-	)
-	for tail, column, code, message, help_text, opener in (
-		("([)", 3, "mismatched_closing_delimiter", "mismatched closing delimiter", "close this group with ']'", 2),
-		("([; ]", 6, "unclosed_delimiter", "unclosed delimiter", "close this group with ']'", 2),
-		("]", 1, "unexpected_closing_delimiter", "unexpected closing delimiter", "remove the extra closer", None),
-		(",", 1, "missing_list_element", "missing list element", "remove the extra comma", None),
-		('"abc', 1, "unterminated_quoted_text", "unterminated quoted text", "add the matching closing quote", None),
-	):
-		# The final range ends at physical EOF, even after a comment.
-		(build / "scan.xlls").write_bytes(prefix + tail.encode())
-		report = (f"build/scan.xlls:11:{column}: error[{code}]: {message}\n"
-			f"  | {tail}\n  | {' ' * (column - 1)}^\n")
-		if opener is not None:
-			# The related location must identify the innermost unmatched delimiter.
-			report += f"build/scan.xlls:11:{opener}: note: group opened here\n"
-		report += f"help: {help_text}\n"
-		run_example("native_scanner", 1, "tests/native", stderr=report.encode())
 
 
 def native_import_calls():
@@ -5841,10 +5653,9 @@ def registered():
 		*groups(runner_jobs, native=True, context=True, barrier=True),
 		*groups(benchmark_helpers),
 		*groups(plain, shared=True, context=True),
-		*groups(
-			assembly_error, bootstrap_clang, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_bindings,
-			bootstrap_record_order,
-		),
+		*groups(assembly_error, bootstrap_clang),
+		*byte_diagnostics.bootstrap_checks(),
+		*groups(bootstrap_imports, bootstrap_headers, bootstrap_bindings, bootstrap_record_order),
 		bootstrap_fixture("generic"),
 		bootstrap_fixture("generic_allocation", shared=True),
 		*groups(generic_aliases, shared=True),
@@ -5895,7 +5706,7 @@ def registered():
 		bootstrap_fixture("native_storage", shared=True),
 		*groups(native_process, native_assembler, native_source, shared=True, bindings=True),
 		bootstrap_fixture("native_fmt", shared=True),
-		*groups(native_json, native_diagnostic, native_scanner, shared=True, bindings=True),
+		*byte_diagnostics.selected_checks(),
 		bootstrap_fixture("native_bitrows", shared=True),
 		bootstrap_fixture("native_index", shared=True),
 		*groups(native_edges, native=True, bindings=True),
