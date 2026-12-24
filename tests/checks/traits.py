@@ -4,7 +4,9 @@
 """Trait conflicts, physical adapters and multi-file witness visibility."""
 
 import json
+import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -210,3 +212,95 @@ def native_traits():
 		# Only a constrained call requires an actual table.
 		if b".table." in unused or b".adapter." in unused:
 			sys.exit(f"native_traits: unused table {unused!r}")
+
+
+def native_contexts():
+	"""Verify nested capture lifetimes and an independently linked provider."""
+	root = Path("tests/native/contexts")
+	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
+	with tempfile.TemporaryDirectory(dir=build, prefix="trait contexts ") as folder:
+		work = Path(folder).resolve()
+
+		def prepare_ir(name):
+			"""Compile one side without giving it the other side's definitions."""
+			ir = subprocess.check_output([driver, "expand", root / (name + ".xlls")], timeout=15)
+			compile_ir(ir, work / (name + ".bc"), timeout=15)
+			return ir
+
+		client = prepare_ir("client")
+		provider = prepare_ir("provider")
+		record = b"{ ptr, i64, i64, ptr }"
+		# Two traits on two nested levels require four records per lifetime and two shared generic wrappers.
+		if (client.count(b"internal constant " + record) != 4 or client.count(b"alloca " + record) != 4
+				or client.count(b"call void @drop_box(") != 1 or client.count(b"call i1 @read_box(") != 1
+				or client.count(b"store ptr %xllc.impl.0,") != 1 or client.count(b"store ptr %xllc.impl.1,") != 1):
+			sys.exit(f"native_contexts: unexpected capture layout {client!r}")
+		dynamic = client.split(b"@dynamic(", 1)[1].split(b"\n}", 1)[0]
+		# Repeated branches must share all entry allocations and initializers.
+		if (dynamic.count(b"call i1 @provider(") != 2 or dynamic.split(b"br i1", 1)[0].count(b"alloca " + record) != 4
+				or b"store ptr @.xllc.adapter." in dynamic.split(b"br i1", 1)[1]):
+			sys.exit(f"native_contexts: repeated setup {dynamic!r}")
+		# The provider knows only the shared prefix. It passes the same table as final context.
+		if (b"ptr %xllc.impl.1)" not in provider or b"getelementptr ptr, ptr %xllc.impl.1" not in provider
+				or b"@.xllc.adapter." in provider or record in provider):
+			sys.exit(f"native_contexts: provider depends on private payload {provider!r}")
+		# Link separate binaries so cross-module inlining cannot conceal ABI mistakes.
+		if sys.platform == "darwin":
+			library = work / "libcontexts.dylib"
+			flags = ["-dynamiclib", "-Wl,-install_name," + str(library)]
+		else:
+			# The absolute path in the consumer locates this isolated provider.
+			library = work / "libcontexts.so"
+			flags = ["-shared"]
+		subprocess.run([*link, "-fPIC", *flags, work / "provider.bc", "-o", library], check=True, timeout=60)
+		app = work / "client"
+		subprocess.run([*link, work / "client.bc", library, "-o", app], check=True, timeout=60)
+		subprocess.run([app], cwd=work, check=True, timeout=15)
+
+		source = work / "probe.xlls"
+		report = work / "report.json"
+		base = (root / "contracts.xlls").read_text()
+		read = "&generic T: %Read\n&impl %Read for %Box(T)\n"
+		target = "&generic U: %Read\ndeclare !i64 @box.read(&const %Box(U), i1)\n"
+		use = "&generic T: %Read\ndeclare void @use(&const T)\n"
+
+		def reject(body, code):
+			"""Distinguish a missing leaf, missing evidence and a non-progressing obligation."""
+			source.write_text(base + body)
+			result = subprocess.run([driver, "expand", source, "--report", report], capture_output=True, timeout=15)
+			# No malformed table should reach LLVM.
+			if result.returncode != 1 or result.stdout:
+				sys.exit(f"native_contexts: unexpected result {body} {result}")
+			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
+			# Every conflict should identify both the request and its origin.
+			if (error["code"] != code or not error.get("help")
+					or error["location"]["range"] == error["related"]["location"]["range"]):
+				sys.exit(f"native_contexts: expected {code} for {body}, got {error}")
+
+		reject("&generic T: %Read\n&impl %Read for T\n", "implementation_cycle")
+		reject("&generic V\n%Identity = &alias V\n&generic T: %Read\n&impl %Read for %Identity(T)\n", "implementation_cycle")
+		reject("&generic T, V\n&impl %Read for %Box(T)\n" + target, "uninferred_implementation")
+		reject("&generic T\n&impl %Read for %Box(T)\n" + target, "missing_constraint")
+		reject(read + target + "&impl %Read for %Box(i32)\n", "duplicate_implementation")
+		reject(read + target + use + "define void @test(&const %Box(%Buffer) ~b) {\n @use(&addr(~b))\n &ret\n}\n", "missing_implementation")
+		reject(read + target + use + "&generic U\ndefine void @test(&const %Box(U) ~b) {\n @use(&addr(~b))\n &ret\n}\n", "missing_implementation")
+		reject("&generic U\n&builtin destroy\ndeclare void @release(&ref %Box(U))\n"
+			+ "&generic T\n&impl %Destroy for %Box(T) { destroy = @release }\n", "duplicate_implementation")
+
+		# A bare implementation accepts an ordinary application but cannot erase a protected subtree.
+		touch = ("%Touch = &trait { void @touch(&ref Self) }\n&impl %Touch for %Box\n"
+			+ "declare void @box.touch(&ref %Box)\n&generic V: %Touch\n"
+			+ "; Forward the original writable address.\ndefine void @apply(&ref V ~v) {\n ~v.touch()\n &ret\n}\n")
+		destroy = ("&builtin destroy\ndeclare void @release(&ref %Box)\n"
+			+ "&generic V: %Destroy\ndeclare void @apply(&ref V)\n")
+		nested = (destroy + "&generic W\n%Outer = &struct { p: ptr(W) }\n"
+			+ "&generic W: %Destroy\n&builtin destroy\ndeclare void @outer.drop(&ref %Outer(W))\n")
+		# Resolve explicit, derived and recursively captured implementations through the same access check.
+		for declarations, owner in ((touch, "%Box(E)"), (destroy, "%Box(E)"), (nested, "%Outer(%Box(E))")):
+			probe = declarations + f"; Request the receiver's implementation.\ndefine void @test(&ref {owner} ~b) {{\n @apply(&addr(~b))\n &ret\n}}\n"
+			reject(probe.replace("(E)", "(ptr(&const i8))"), "invalid_reference_argument")
+			source.write_text(base + probe.replace("(E)", "(i32)"))
+			control = subprocess.check_output([driver, "expand", source], timeout=15)
+			compile_ir(control, work / "control.bc", timeout=15)
+		# Access is checked after selection and never makes overlapping registrations disjoint.
+		reject(touch + "&impl %Touch for %Box(ptr(&const i8))\n", "duplicate_implementation")

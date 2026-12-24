@@ -10,9 +10,9 @@ import subprocess
 import sys
 
 from execution_tests import execute_fixture, execute_fixtures
-from rejection_tests import cases as rejection_cases, check_type_rejection
+from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_type_rejection
 from runner.operations import compile_ir
-from runner_support import bootstrap, build, llvm, run_example
+from runner_support import bootstrap, build, llvm, report, run_example, selected
 
 
 def native_expand_operands():
@@ -195,3 +195,123 @@ def native_expand_paths():
 	if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr:
 		# Distinguish the requested diagnostic from an unrelated scanner failure.
 		sys.exit(f"native_expand_paths: expected {code!r} for {body!r}: {result}")
+
+
+def check_operand_rejections(driver, source, folder, inputs):
+	"""Check the code and original operand after the valid body exercised the same signature."""
+	expected = case_diagnostics(folder.name, folder, inputs)
+	for name, body in inputs.items():
+		code, site = expected[name]
+		source.write_text(body)
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		location = error["location"]
+		data = body.encode()
+		if (error["code"] != code or selected(data, location) != site
+				or location["range"][0] != data.rfind(site.encode())):
+			# A parameter declaration can have the same spelling as the rejected operand.
+			sys.exit(f"{folder.name}: {name} expected {code} at {site!r} in\n{body}got {error}")
+
+
+def check_pointer_operands(driver):
+	"""Use the same SSA snapshot from native and managed consumers."""
+	path = Path("tests/native/pointer_operands.xlls")
+	output = build / "pointer-operands.bc"
+	for ir in (subprocess.check_output([driver, "expand", path], timeout=15), runpy.run_path(bootstrap)["expand"](path.read_bytes())):
+		if ir.count(b"load ptr,") != 1 or ir.count(b"load i32,") != 1 or b"getelementptr i8, ptr %bytes, i64 1" not in ir:
+			# Only the slot and the final word need reads. The byte base stays unchanged.
+			sys.exit(f"pointer operand changed storage or stride: {ir!r}")
+		compile_ir(ir, output, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# A snapshot must retain the exact incoming address.
+			sys.exit("incorrect pointer snapshot")
+
+	source = build / "pointer-operand-cases.xlls"
+	folder = Path("tests/fixtures/pointer_operands")
+	inputs = case_sources(folder.name, folder)
+	source.write_text(inputs.pop("valid"))
+	ir = subprocess.check_output([driver, "expand", source], timeout=15)
+	if b"call void @llvm.memmove" not in ir or b"store i32 42," not in ir:
+		# The erased source keeps its address and the pointer settles the literal width.
+		sys.exit(f"lost typed storage or evidence: {ir!r}")
+	compile_ir(ir, output, timeout=15)
+	check_operand_rejections(driver, source, folder, inputs)
+
+
+def native_typed_operands():
+	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
+	driver = build / "xllc"
+	check_pointer_operands(driver)
+	source = build / "typed-operand-cases.xlls"
+	(build / "typed-asset.bin").write_bytes(b"abc")
+	for terminator in ("ret void", "&ret"):
+		# A native terminator must give the same result as a managed one.
+		source.write_text(f"define void @alias(i32 %n) {{\n %r = i32 %n\n {terminator}\n}}\n")
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != "invalid_ssa_operand" or selected(source.read_bytes(), error["location"]) != "%n":
+			# The assertion cannot invent an instruction to define the destination.
+			sys.exit(f"native_typed_operands: unchecked assertion with {terminator}: {error}")
+	sources, expected = rejection_cases("native_typed_operands", Path("tests/fixtures/typed_operands"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		location = error["location"]
+		if code == "conflicting_type_arguments" and "i8 and i64" not in error["message"]:
+			# The original literals remain selectable while the message explains their defaults.
+			sys.exit(f"native_typed_operands: {case} missing provisional types: {error}")
+		if error["code"] != code or selected(source.read_bytes(), location) != site or not error.get("help"):
+			# Require a correction and the original source operand before LLVM assembly.
+			sys.exit(f"native_typed_operands: {case} expected {code} at {site!r} for\n{body}got {error}")
+		if location["line"] != body.removesuffix("&ret 0\n}\n").count("\n"):
+			# Repeated names must point at the failing use.
+			sys.exit(f"native_typed_operands: {case} wrong occurrence for {site!r} in\n{body}got {location}")
+
+
+def native_materialized_operands():
+	"""Check native type/value pairs, evaluation order and placement diagnostics."""
+	driver = build / "xllc"
+	path = Path("tests/native/materialized_operands.xlls")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if ir.count(b"ret ptr addrspace(1) %p") != 2 or b" = addrspace(" in ir:
+		# Both inferred and asserted qualified pointers must remain single operands.
+		sys.exit("native_materialized_operands: lost pointer address space")
+	dispatch = ir.split(b"define i32 @dispatch(", 1)[1].split(b"\n}", 1)[0]
+	steps = re.findall(rb" = (load ptr|load i32|call i64 @advance|getelementptr i32|call i32 %callback)", dispatch)
+	index = [b"load ptr", b"call i64 @advance", b"getelementptr i32"]
+	if steps != index + [b"load i32"] + index + [b"load i32", b"call i32 %callback"]:
+		# Only the first index reads its element. The last load reads the counter.
+		sys.exit(f"native_materialized_operands: incorrect evaluation order: {steps}")
+	for fragment in (
+		b"ptr nonnull %next)", b"ret i32 %answer", b"ret ptr %xllc.arg.0",
+		b"call void (...) %sink(i64 42, i1 true, i8 65, double 1.5,",
+		b"ptr null, i32 %raw, i16 %", b'%"&operand(~unknown)" = call i32 @dispatch(',
+		b"comments keep &operand(~unknown) verbatim.",
+	):
+		# Preserve explicit attributes, defaults, quoted names and comments.
+		if fragment not in ir:
+			sys.exit(f"native_materialized_operands: missing {fragment!r}")
+	output = build / "materialized-operands.bc"
+	compile_ir(ir, output, timeout=15)
+	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+		# The indirect call checks pointer identity and the final side-effect count.
+		sys.exit("native_materialized_operands: incorrect result")
+
+	source = build / "materialized-operand-cases.xlls"
+	sources, expected = rejection_cases("native_materialized_operands", Path("tests/fixtures/materialized_operands"))
+	for case, body in sources.items():
+		code, site = expected[case]
+		source.write_text(body)
+		result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
+		error, = report(result, 1)["diagnostics"]
+		if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
+			# The correction must identify the original marker or operand.
+			sys.exit(f"native_materialized_operands: {case} expected {code} at {site!r} for\n{body}got {error}")
+		if code == "removed_typed_operand" and "&operand(value)" not in error["help"]:
+			# The retired marker needs a concrete replacement in every context.
+			sys.exit(f"native_materialized_operands: {case} missing migration hint: {error}")
+		if code == "erased_value" and "&operand(&addr(~item))" not in error["help"]:
+			# Address extraction is the direct alternative for an erased value.
+			sys.exit(f"native_materialized_operands: {case} missing address correction: {error}")
