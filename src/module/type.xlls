@@ -646,7 +646,7 @@ define internal void @type.destroy(&ref %Type.Parser ~parser) {
 }
 
 ; Compare arbitrarily large decimal extents without converting to machine words.
-define private %Str @type.normal_count(%Str %digits) {
+define internal %Str @type.normal_count(%Str %digits) {
 	~i: i64 = 0
 	; Keep one zero for a zero-sized array and preserve an absent count.
 	&while icmp ult i64 &(add i64 ~i, 1), %digits/len {

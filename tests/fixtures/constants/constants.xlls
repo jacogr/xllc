@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+%Word = &alias i32
 %Type = &struct { bytes: [&Buffer.InitialCapacity x i8] }
 @kind = constant i32 &Type::Pointer
 @"&Type.Pointer" = constant i32 &InvalidIndex
@@ -13,6 +14,11 @@ define i1 @is_pointer(i32 %kind) {
 
 ; All symbols below must resolve before the first function is translated.
 define i32 @main() {
+	; A marked closed type can prefix every element or accompany an LLVM type.
+	~marked: [2 x i32] = [&typeof(%Word) 1, &typeof(%Word) 2]
+	~combined: [2 x i32] = [i32 3, &typeof(%Word) 4]
+	; Both aggregates must retain their values under the selected compiler.
+	&if icmp ne i32 &(add i32 ~marked[1], ~combined[0]), 5 { &ret 5 }
 	~value: %Type
 	~value/bytes[1] = &Char.Star
 	; Keep &Type.Pointer literal in this comment.

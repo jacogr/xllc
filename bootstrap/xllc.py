@@ -1080,6 +1080,50 @@ class Function:
 				address = self.emit(b"getelementptr " + base + b", ptr " + address + b", i64 0", dest)
 		return address
 
+	def array_initializer(self, slot, rhs):
+		"""Leave consistently typed LLVM aggregates intact and lower bare elements in order."""
+		info, address = slot
+		values = [rhs[span] for span in spans(rhs, 1, len(rhs) - 1, b",")]
+		typed = 0
+		for value in values:
+			# A lone SSA value, path or call has no leading element type.
+			parts = pieces(value, 0, len(value))
+			first = value[parts[0]]
+			if len(parts) == 1:
+				# A type would need a following value.
+				continue
+			if first.startswith(b"%"):
+				# Paths and receiver calls consume the leading SSA name.
+				if ssa_path(value) or bare_call(value):
+					# A named struct constant instead has a separate value.
+					continue
+				typed += 1
+			elif first == b"&typeof" and len(parts) > 2:
+				# A closed type substitution owns its group before the constant.
+				typed += 1
+			elif first.startswith((b"[", b"{", b"<")) or re.fullmatch(rb"i[0-9]+|ptr|half|bfloat|float|double|x86_fp80|fp128|ppc_fp128", first):
+				# Native aggregate and primitive types precede an LLVM constant.
+				typed += 1
+		if typed:
+			# Never choose semantics from the order of mixed elements.
+			if typed != len(values):
+				# Managed values receive their type from the array.
+				raise ValueError("omit element types in an array initializer")
+			return self.assign(slot, rhs, None)
+		if len(values) != info.count:
+			# Reject a partial list before emitting any prerequisites.
+			raise ValueError(f"array initializer expected {info.count}, got {len(values)}")
+		line = b""
+		for index, value in enumerate(values):
+			# Emit the previous store before evaluating the next element.
+			if line:
+				# The surrounding statement supplies the final newline.
+				self.body.extend((line, b"\n\t"))
+			# A generated index uses the same width as a literal storage index.
+			target = self.emit(b"getelementptr " + info.llvm + b", ptr " + address + b", i32 0, i64 " + str(index).encode())
+			line = self.assign((info.element, target), value, None)
+		return line
+
 	def assign(self, slot, rhs, attempt):
 		"""Copy erased storage only after the destination address has been captured."""
 		info, address = slot
@@ -1562,7 +1606,10 @@ class Function:
 			# Keep a new slot invisible until its initializer has been evaluated.
 			slot = self.allocate(info)
 			line = b""
-			if rhs:
+			if info.kind == "array" and text[parts[1]] == b":" and equal + 2 == len(parts) and rhs.startswith(b"["):
+				# Only a declared array can supply both the extent and element type.
+				line = self.array_initializer(slot, rhs)
+			elif rhs:
 				# Only the allocation moves to the entry block.
 				line = self.assign(slot, rhs, attempt)
 			self.storage[name] = slot

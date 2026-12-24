@@ -607,6 +607,99 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 	&ret @diagnostics.error(~work/inputs/diagnostics[], %rhs, &s"missing_initializer_type", &s"cannot infer the type of this initializer", &s"declare ~name: T = value or supply an explicitly typed operand")
 }
 
+; Classify every element before producing any side effects. A uniformly typed
+; list remains one LLVM aggregate, even when its elements are aggregates.
+define private i1 @scalar.elements(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Storage ~array, %Span %rhs, &ref i1 ~handled, &ref ptr(%Origin) ~origin) {
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	%start = ~scan/pos
+	~count: i64 = 0
+	~typed: i1 = false
+	~site: %Span
+	; The scanner trims comments and accepts one trailing comma.
+	&while true {
+		; Only a top-level comma can end an element.
+		&try @scanner.element(~scan, ~site)
+		; Exhaustion includes the empty initializer of a zero-length array.
+		&if icmp eq i64 ~site/start, ~site/end { &break }
+		~parts: %Type.Parts
+		; Distinguish an SSA value or path from a named type followed by a value.
+		&try @type.parts(~parser, ~site, ~parts)
+		~prefix: i1 = icmp ne i64 &(@typed.prefix(~work, ~parts, 0)), 0
+		; A named packed struct constant ends with its angle group. A receiver
+		; with explicit type arguments would also require a call group.
+		&if icmp eq i64 ~parts/len, 2 {
+			&if and i1 &(icmp eq i8 ~scan/data[~site/start], '%'), &(icmp eq i8 ~scan/data[~parts/first[1]/start], '<') {
+				~prefix = true
+			}
+		}
+		; Mixing spellings would make the interpretation depend on element order.
+		&if and i1 &(icmp ne i64 ~count, 0), &(xor i1 ~typed, ~prefix) {
+			&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"mixed_array_initializer", &s"mixed typed and untyped array elements", &s"omit element types or write a fully typed LLVM aggregate")
+		}
+		~typed = ~prefix
+		~count = add i64 ~count, 1
+	}
+	; Leave authored LLVM constants on the ordinary whole-value path.
+	&if ~typed { &ret true }
+	~handled = true
+	%extent = @type.normal_count(~array/type[]/sequence[]/extent)
+	~work/scratch/len = 0
+	; Compare decimal spellings without narrowing an authored extent.
+	&try @buffer.append_decimal(~work/scratch, ~count)
+	; Reject a partial list before materializing any value.
+	&if !@str.equal(%extent, @buffer.view(~work/scratch)) {
+		~work/scratch/len = 0
+		; Report both counts on the original list.
+		&try @buffer.append(~work/scratch, &s"array initializer expected ")
+		&try @buffer.append(~work/scratch, %extent)
+		&try @buffer.append(~work/scratch, &s", got ")
+		&try @buffer.append_decimal(~work/scratch, ~count)
+		&ret @diagnostics.error(~scan/diagnostics[], %rhs, &s"array_initializer_count", @buffer.view(~work/scratch), &s"supply one value per array element")
+	}
+	~scan/pos = %start
+	~i: i64 = 0
+	; Only the allocation is hoisted. Stores repeat on each visit.
+	&while icmp ult i64 ~i, ~count {
+		; Reuse physical element spans for diagnostics and generated IR.
+		&try @scanner.element(~scan, ~site)
+		~slot: %Storage = ~array
+		~slot/type = ~array/type[]/children
+		; Capture the indexed address before evaluating this element.
+		&try @path.ordinal(~work, ~slot, ~array/type[]/llvm, &s"i64", ~i, zeroinitializer, ~site)
+		~value: %Value
+		; Materialize once with the same context as an indexed assignment.
+		&try @value.materialize(~work, ~site, ~slot/type, zeroinitializer, ~value)
+		&try @storage.store(~work, ~slot, ~value/value, ~site)
+		; All indices share the same conservative array projection.
+		&if icmp ne ptr ~value/origin, null {
+			&try @origin.ensure(~work, ~origin)
+			&try @origin.step(~work, ~origin, -2, ~slot/origin)
+			&try @origin.store(~work, ~slot/origin, ~value/origin, &(icmp eq i32 ~slot/type[]/kind, &Type::Pointer))
+		}
+		~i = add i64 ~i, 1
+		; The statement ending already terminates the last store.
+		&if icmp ult i64 ~i, ~count { &try @section.synthetic(~work/body, &s"\0A\09") }
+	}
+	&ret true
+}
+
+; Only a single bracket group can be a list. A type followed by a value,
+; such as [2 x i32] [i32 1, i32 2], still belongs to operand lowering.
+define private i1 @scalar.array(&ref %FunctionEmitter ~work, &ref %Storage ~array, %Span %rhs, &ref i1 ~handled, &ref ptr(%Origin) ~origin) {
+	%bytes = @span.bytes(~work/inputs/sources[], %rhs)
+	; Whole-array copies and zero initializers keep their ordinary dispatch.
+	&if icmp ne i8 %bytes/data[0], '[' { &ret true }
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	~parts: %Type.Parts
+	; Count outer units without interpreting LLVM constant expressions.
+	&try @type.parts(~parser, %rhs, ~parts)
+	&if icmp ne i64 ~parts/len, 1 { &ret true }
+	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%rhs))
+	%ok = @scalar.elements(~work, ~scan, ~array, %rhs, ~handled, ~origin)
+	@scanner.destroy(~scan)
+	&ret %ok
+}
+
 ; Register a declaration only once its initializer has finished successfully.
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
@@ -706,8 +799,16 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	}
 	; An existing ordinary destination cannot adopt an implicit transfer.
 	&try @move.target(~work, ~target/type, &(or i1 ~stmt/initialize, &(or i1 ~declare, &(icmp ne ptr ~restore, null))))
-	; Uninitialized declarations must not generate a store.
-	&if icmp ne i64 ~stmt/equal/end, 0 {
+	~handled: i1 = false
+	; Only a declared array supplies the context for a list initializer.
+	&if and i1 %annotated, &(icmp ne i64 ~stmt/rhs/end, 0) {
+		; Other declaration types retain the ordinary whole-value path.
+		&if icmp eq i32 ~target/type[]/kind, &Type::Array {
+			&try @scalar.array(~work, ~target, ~stmt/rhs, ~handled, ~origin)
+		}
+	}
+	; Uninitialized declarations and completed lists need no whole store.
+	&if and i1 &(icmp ne i64 ~stmt/equal/end, 0), &(xor i1 ~handled, true) {
 		; Both paths evaluate the source before publishing a new binding.
 		&if @type.runtime_sized(~target/type[]) {
 			~source: %Storage
