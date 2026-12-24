@@ -37,6 +37,8 @@ After all three checks pass, the workflow confirms the pinned checkout, the tag 
 
 Dispatch again on master after an interruption. An already verified revision retries pointer maintenance and cleanup without CI artifacts. A private draft can resume uploads. A pending public set must match the original CI bytes. Retrying a snapshot older than the already published version skips publication. If the selected CI artifacts expired, rerun the complete master CI run before dispatching. Investigate any public asset mismatch before publishing a corrected revision.
 
+See the [nightly recovery plan](nightly-recovery.md) for proposed offline planning and standalone maintenance.
+
 ## Host requirements
 
 The installed executable runs `inspect`, `expand`, `--version` and `--help` without Clang. It needs no Python, Make or standalone LLVM utilities.
