@@ -85,7 +85,31 @@ Start with resources whose release is already explicit. Use the same code in all
 
 Review after MS3. Compare the resulting code and failure paths, check the affected fixtures and verify the three-generation build. Keep explicit cleanup where it makes release order or error handling clearer. These pilots do not check whether a borrowed view survives reallocation.
 
-Before using native ownership in compiler sources, demonstrate equivalent bootstrap behavior for one real buffer destructor. Review whole-local moves next, then unconditional transfers. Leave transfers conditional on success for a separate decision.
+### Destruction hooks and MS4
+
+The [current native syntax](language.md#functions-and-direct-calls) still uses `&builtin destroy`. The planned replacement lets any library or standalone source register a destructor directly. It requires no prelude, special type name or trait import.
+
+```llvm
+&hook destroy
+define internal void @buffer.destroy(&ref %Buffer ~buf) {
+	@free(~buf/data)
+	~buf = zeroinitializer
+	ret void
+}
+```
+
+The hook gives the operation its meaning. The single writable reference identifies the canonical receiver, including through aliases. The function can have any valid named spelling. Keep the existing checks for an ordinary void result, reachable registration and non-overlapping receiver patterns. A hook on a declaration is sufficient for an external implementation. A conventional name alone grants no cleanup responsibility.
+
+**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) migrates callable registrations, diagnostics and inspection. [H2](https://github.com/jacogr/xllc/issues/927) retires destruction through explicit trait implementations. A generic caller needs evidence that its argument has a hook. It must not choose another destructor. Review the proposed bound `&generic T: &hook destroy` and direct generic calls before changing the current trait bridge. Preserve forwarding, nested requirements and the existing method and context ABI. The name `%Destroy` stays available for ordinary user traits. The concrete pilot can proceed independently.
+
+| Step | Scope | Gate |
+|---|---|---|
+| [MS4a](https://github.com/jacogr/xllc/issues/928) after H1 | Support the [bootstrap subset](bootstrap.md#ms4a-planned-local-cleanup) and compare destructor identity and order across stages. | Keep compiler sources unchanged. |
+| [Level 1](https://github.com/jacogr/xllc/issues/404) in parallel | Use [proven availability](native-plan.md#planned-conditional-cleanup-and-inspection) at each exit. Retain flag allocation and updates. | Compare matched inputs before and after. Keep the baseline if benefits do not justify the change. |
+| [MS4b](https://github.com/jacogr/xllc/issues/929) after MS4a and MS1–3 | Register the existing buffer destructor and change only `@include.guard` to `&own ~normalized: %Buffer = zeroinitializer`. Remove its explicit defer. | Check success, failed selectors and early propagation. Verify destruction once per acquisition. Build all three generations and use `make verify` to compare stage 2 and final bitcode. |
+| [MS4c](https://github.com/jacogr/xllc/issues/930) after MS4b and the Level 1 decision | Compare source clarity, diagnostics, expansion, optimized IR, object size and build cost. | Record a decision before expanding to any other non-transferring scratch locals. |
+
+Review whole-local moves separately, followed by unconditional transfers and then transfers on success. No borrow checker or guard allocation redesign is part of MS4.
 
 ## Owning a binding
 
