@@ -1,0 +1,26 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Follow both cycles through api. An empty selection still loads physical definitions from leaf.
+
+missing-export	run	["{xllc}","expand","{dir}/missing-export.xlls","--report","result.json"]
+missing-export	exit	1
+missing-export	eq	stdout	""
+missing-export	json	result.json	/diagnostics	[{"code":"unknown_export","location":{"line":5,"column":9,"range":[115,123]}}]
+missing-export	json	result.json	/inputs	[{"source":0},{"source":1,"site":{"source":0}},{"source":2,"site":{"source":1}},{"source":3,"site":{"source":1}}]
+
+duplicate-global	run	["{xllc}","expand","{dir}/duplicate-global.xlls","--report","result.json"]
+duplicate-global	exit	1
+duplicate-global	eq	stdout	""
+duplicate-global	json	result.json	/diagnostics	[{"code":"duplicate_global_definition","location":{"line":5,"column":1,"range":[105,113]},"related":{"location":{"line":5,"column":1,"range":[107,115]}}}]
+duplicate-global	json	result.json	/inputs	[{"source":0},{"source":1,"site":{"source":0}},{"source":2,"site":{"source":1}},{"source":3,"site":{"source":1}}]
+duplicate-global	contains	stderr	"leaf.xlls:5:1: error["
+duplicate-global	contains	stderr	"duplicate-global.xlls:5:1: note:"
+
+duplicate-function	run	["{xllc}","expand","{dir}/duplicate-function.xlls","--report","result.json"]
+duplicate-function	exit	1
+duplicate-function	eq	stdout	""
+duplicate-function	json	result.json	/diagnostics	[{"code":"duplicate_function_definition","location":{"line":8,"column":12,"range":[213,229]},"related":{"location":{"line":5,"column":12,"range":[118,134]}}}]
+duplicate-function	json	result.json	/inputs	[{"source":0},{"source":1,"site":{"source":0}},{"source":2,"site":{"source":1}},{"source":3,"site":{"source":1}}]
+duplicate-function	contains	stderr	"leaf.xlls:8:12: error["
+duplicate-function	contains	stderr	"duplicate-function.xlls:5:12: note:"

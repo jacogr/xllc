@@ -1,0 +1,29 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Identify the owner for pointer errors and the operation for dispatch errors.
+
+opaque-pointer	run	["{xllc}","expand","{dir}/opaque-pointer.xlls","--report","result.json"]
+opaque-pointer	exit	1
+opaque-pointer	eq	stdout	""
+opaque-pointer	json	result.json	/diagnostics	[{"code":"unknown_receiver_owner","location":{"line":8,"column":2,"range":[190,197]}}]
+
+nested-pointer	run	["{xllc}","expand","{dir}/nested-pointer.xlls","--report","result.json"]
+nested-pointer	exit	1
+nested-pointer	eq	stdout	""
+nested-pointer	json	result.json	/diagnostics	[{"code":"unknown_receiver_owner","location":{"line":8,"column":2,"range":[198,201]}}]
+
+empty-params	run	["{xllc}","expand","{dir}/empty-params.xlls","--report","result.json"]
+empty-params	exit	1
+empty-params	eq	stdout	""
+empty-params	json	result.json	/diagnostics	[{"code":"missing_receiver_parameter","location":{"line":8,"column":8,"range":[201,206]},"related":{"location":{"line":6,"column":25,"range":[177,179]}}}]
+
+unknown-operation	run	["{xllc}","expand","{dir}/unknown-operation.xlls","--report","result.json"]
+unknown-operation	exit	1
+unknown-operation	eq	stdout	""
+unknown-operation	json	result.json	/diagnostics	[{"code":"unknown_receiver_operation","location":{"line":8,"column":8,"range":[201,206]}}]
+
+chained-call	run	["{xllc}","expand","{dir}/chained-call.xlls","--report","result.json"]
+chained-call	exit	1
+chained-call	eq	stdout	""
+chained-call	json	result.json	/diagnostics	[{"code":"chained_receiver","location":{"line":8,"column":16,"range":[209,214]}}]
