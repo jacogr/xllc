@@ -23,24 +23,17 @@
 %ByteLiteral = &struct { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
 %Literal = &struct { length: %Span, bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
-; A trait owns ordered signatures. Implementations retain exact physical targets.
-%Method = &struct {
-	full: %Span, name: %Str, site: %Span, decl: i64, slot: i64, destroy: %Span, signature: %Signature
-}
-
 ; Project a trait slot into caller-owned storage for consumers of declaration
 ; metadata. The shared parameter array remains in the trait's permanent arena.
 define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn) {
 	~fn = zeroinitializer
 	~fn/decl = ~method/decl
-	~fn/destroy = ~method/destroy
 	~fn/method = true
 	~fn/linkage = &s"external"
 	~fn/signature = ~method/signature
 	ret void
 }
 
-%Trait = &struct { decl: i64, methods: ptr(%Method), len: i64, self: %Generics, destroy: i1 }
 %Slot = &struct { fields: ptr(i64), count: i64, target: ptr(%Function), site: %Span, adapter: %Str }
 ; Only the serialized constant and its symbol survive a function worker.
 %ConstantTable = &struct { fields: %Str, name: %Str, next: ptr(%ConstantTable) }
@@ -83,7 +76,7 @@ define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn)
 	access: %Access,
 	focus: %InspectTarget, usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
-	implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
+	destroy_trait: ptr(%Trait), implementations: ptr(%Impl), destroyers: ptr(%Function), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }
 
 ; Identify a request without hashing source text or reading span padding.

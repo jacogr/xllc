@@ -59,7 +59,7 @@ define internal void @loop(i32 %limit, i1 %stop) {
 }
 
 ; A rigid owner must call the incoming destroy slot, retaining its context.
-&generic T: %Destroy
+&generic T: &hook destroy
 define internal void @generic(T ~object) {
 	&own ~item = ~object
 	&ret

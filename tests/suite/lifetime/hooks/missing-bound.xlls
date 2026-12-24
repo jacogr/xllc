@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { n: i32 }
+%Destroy = &trait { void @destroy(&ref Self) }
+&impl %Destroy for %Cell
+declare void @cell.destroy(&ref %Cell)
+
+; An ordinary implementation cannot supply a hook, even for an unused slot.
+&generic T: &hook destroy
+declare void @consume(&ref T)
+
+; The call needs evidence at this site.
+define void @test(&ref %Cell ~cell) {
+	@consume(&addr(~cell))
+	&ret
+}

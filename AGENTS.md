@@ -49,6 +49,8 @@ Write `&"hello"` or `&s"hello"` for a slice and `&z"hello"` for a terminated poi
 
 Use `&operand(value)` to emit a complete LLVM type and value inside a native instruction. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`.
 
+Register a destructor with `&hook destroy` on the function. For native generic cleanup, require `&generic T: &hook destroy`. Inspect the bound and its call sites with `build/xllc inspect tests/suite/lifetime/traits/provider.xlls --symbol @provider --json`.
+
 Declare managed records with `%Name = &struct { field: Type }`.
 
 Use `&typeof(X)` for type substitution or native value discovery. For a bare name shared by a type and an SSA value, rename the value or use a distinct type alias.

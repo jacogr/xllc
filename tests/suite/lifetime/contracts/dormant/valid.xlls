@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../traits/contracts.xlls" { %Buffer, %Destroy }
+&import "../../traits/contracts.xlls" { %Buffer }
 &import "release.xlls" {}
 
 ; All of these boundaries have evidence even when nobody calls them.
@@ -13,5 +13,5 @@ declare !void @accept(&take %Buffer)
 define void @use(&own %Buffer ~b) { &ret }
 
 ; A generic boundary supplies its own evidence.
-&generic V: %Destroy
+&generic V: &hook destroy
 declare &own V @create()

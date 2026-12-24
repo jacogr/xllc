@@ -4,6 +4,6 @@
 &include "../../traits/contracts.xlls"
 
 ; The hook itself imposes the child obligation.
-&generic T: %Destroy
+&generic T: &hook destroy
 &hook destroy
 declare void @drop(&ref %Box(T))

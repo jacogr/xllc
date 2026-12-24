@@ -100,7 +100,7 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 
 The hook gives the operation its meaning. The single writable reference identifies the canonical receiver, including through aliases. The function can have any valid named spelling. The compiler checks for an ordinary void result, reachable registration and non-overlapping receiver patterns. A hook on a declaration is sufficient for an external implementation. A conventional name alone grants no cleanup responsibility.
 
-**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) provides direct function registration, diagnostics and inspection. The trait bridge still uses `&builtin destroy` on its single method. [H2](hook-bounds.md) replaces the bridge with a compiler-owned identity. The bound `&generic T: &hook destroy` requests destruction without registering a second implementation. The concrete MS4 pilot proceeds independently.
+**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) provides direct function registration, diagnostics and inspection. [H2](hook-bounds.md) supplies a compiler-owned contract for generic callers. The bound `&generic T: &hook destroy` requests destruction without registering a second implementation. The concrete MS4 pilot proceeds independently.
 
 | Step | Scope | Gate |
 |---|---|---|
@@ -113,16 +113,9 @@ Review whole-local moves separately, followed by unconditional transfers and the
 
 ## Owning a binding
 
-Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic hook can supply [single-method trait membership](language.md#traits-and-constrained-calls). The following example uses the temporary trait bridge with an explicit implementation instead. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
+Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic hook supplies [destruction evidence](language.md#traits-and-constrained-calls). The following example uses the registered buffer destructor above. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
 
 ```llvm
-%Destroy = &trait {
-	&builtin destroy
-	void @destroy(&ref Self)
-}
-
-&impl %Destroy for %Buffer
-
 ; Successful construction transfers an owned result to the caller.
 define internal &own !%Buffer @buffer.create(i64 %capacity) {
 	&own ~buf: %Buffer = zeroinitializer
@@ -131,11 +124,11 @@ define internal &own !%Buffer @buffer.create(i64 %capacity) {
 }
 ```
 
-`%Destroy` supplies a capability. A particular binding acquires cleanup responsibility through an explicitly owning return, a successful move or explicit local adoption. Inferred and typed fresh locals both preserve that responsibility. Ordinary untracked values retain shallow copy semantics. A zero-initialized owned local requires a valid destructible zero state. Defer uninitialized owners, automatic replacement of live owners and owned SSA aggregates. Raw pointers have no inferred destructor for their pointees.
+The hook supplies a capability. A particular binding acquires cleanup responsibility through an explicitly owning return, a successful move or explicit local adoption. Inferred and typed fresh locals both preserve that responsibility. Ordinary untracked values retain shallow copy semantics. A zero-initialized owned local requires a valid destructible zero state. Defer uninitialized owners, automatic replacement of live owners and owned SSA aggregates. Raw pointers have no inferred destructor for their pointees.
 
 - Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
 - Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved binding can be reinitialized after a successful new acquisition. Reuse its original cleanup registration.
-- Add a synthetic destructor to the ordinary defer collection only after initialization succeeds. Call concrete destructors directly. For bare generic T requiring automatic destruction, require a `T: %Destroy` bound and call its table slot. Destructors return void and must not propagate failure.
+- Add a synthetic destructor to the ordinary defer collection only after initialization succeeds. Call concrete destructors directly. For bare generic T requiring automatic destruction, require a `T: &hook destroy` bound and call its table slot. Destructors return void and must not propagate failure.
 - Start with one entry-block `i1` active slot per tracked owner. Activate on acquisition, deactivate on completed transfer, test at cleanup only when availability differs across incoming paths. Reset per iteration. No ownership flag crosses the ABI. Keep ordinary defers unconditional. Reject duplicate destruction or moving a binding still required by an ordinary defer.
 - Runtime flags decide [conditional cleanup](owner-guards.md) only. Native validation tracks available, moved and possibly moved bindings across reachable branches. A terminating predecessor contributes no continuation. Diagnose use after move with both sites. Defer general loop, partial-move and lifetime analysis in Python. Never rely on a flag to validate an arbitrary later read.
 
@@ -173,7 +166,7 @@ Assume `append` returns `!void` and accepts `&take T`. Creation failure runs nei
 
 ### Collection policy
 
-Keep the two-scalar layout ABI. An array of arena-owned record pointers releases its backing allocation only. Owning a descriptor does not imply ownership of referenced bytes. Require an explicit destruction-aware API for elements transferred into a collection. A plain array destructor can operate on the erased base. A generic `@array.destroy_owned` constrained by `T: %Destroy` walks live elements in descending current index order, then frees storage. Schedule that operation explicitly with `&defer` when automatic composition is unavailable. Never also register a second backing-store cleanup.
+Keep the two-scalar layout ABI. An array of arena-owned record pointers releases its backing allocation only. Owning a descriptor does not imply ownership of referenced bytes. Require an explicit destruction-aware API for elements transferred into a collection. A plain array destructor can operate on the erased base. A generic `@array.destroy_owned` constrained by `T: &hook destroy` walks live elements in descending current index order, then frees storage. Schedule that operation explicitly with `&defer` when automatic composition is unavailable. Never also register a second backing-store cleanup.
 
 A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Success bindings in loops get per-iteration cleanup. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
 
@@ -200,7 +193,7 @@ These are independent examples. Resolve the destination before the source and ea
 
 ```llvm
 ; Publish the new element only after reserve succeeds.
-&generic T
+&generic T: &hook destroy
 define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~value) {
     ; Complete all fallible work before accepting the provisional resource.
     &try ~items.reserve(1)
@@ -210,7 +203,7 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~va
 }
 
 ; Transfer the last live element to the caller.
-&generic T: %Destroy
+&generic T: &hook destroy
 define internal &own ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
     ; An empty collection transfers nothing.
     &if icmp eq i64 ~items/len, 0 {
@@ -244,7 +237,7 @@ Skip empty tails. Use an ordinary library `@memory.relocate` with checked or pro
 }
 
 ; Reserve once and publish only completed clones.
-&generic T: %Clone + %Destroy
+&generic T: %Clone + &hook destroy
 define internal &own !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~source) {
     &own ~result: %OwnedArray(T) = zeroinitializer
     &try ~result.reserve(~source/len)

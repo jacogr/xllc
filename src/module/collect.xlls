@@ -457,7 +457,7 @@ define private i1 @collect.pending(&ref %Context ~ctx, &ref %Head ~head, &ref %S
 define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 	~parts: %Type.Parts
 	~rest: %Span = ~param/span
-	; Each iteration consumes a separator and a trait name.
+	; Each iteration consumes a separator and a trait or hook bound.
 	&while true {
 		~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
 		%ok = @type.parts(~parser, ~rest, ~parts)
@@ -470,31 +470,48 @@ define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 			&if icmp eq ptr ~param/bounds, null { &ret true }
 			&break
 		}
-		%colon = @str.equal(@span.bytes(~ctx/sources, ~parts/previous), &s":")
+		~separator: %Span = ~parts/previous
+		~site: %Span = ~parts/last
+		~name: %Str = @span.bytes(~ctx/sources, ~site)
+		~width: i64 = 3
+		; Both tokens belong to one bound even with intervening whitespace.
+		&if @str.equal(@span.bytes(~ctx/sources, ~parts/previous), &s"&hook") {
+			; The binder and separator must precede the request.
+			&if icmp ult i64 ~parts/len, 4 { &break }
+			; Only destruction has a compiler-owned contract.
+			&if !@str.equal(~name, &s"destroy") {
+				&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"unknown_hook", &s"unknown hook", &s"use &hook destroy")
+			}
+			~site/start = ~parts/previous/start
+			~name = &s"&hook destroy"
+			~separator = ~parts/earlier
+			~width = 4
+		} &elif icmp ne i8 ~name/data[0], '%' {
+			; Ordinary bounds use a local trait name.
+			&break
+		}
+		%colon = @str.equal(@span.bytes(~ctx/sources, ~separator), &s":")
 		; Earlier entries are introduced by a colon or another plus.
 		&if !%colon {
 			; A different separator is not a bound.
-			&if !@str.equal(@span.bytes(~ctx/sources, ~parts/previous), &s"+") { &break }
+			&if !@str.equal(@span.bytes(~ctx/sources, ~separator), &s"+") { &break }
 		}
-		%name = @span.bytes(~ctx/sources, ~parts/last)
-		; Each trait must use its local sigil.
-		&if icmp ne i8 %name/data[0], '%' { &break }
 		~node: ptr(%Bound) = @arena.alloc(~ctx/arena, 1, &sizeof(%Bound))
 		; Keep the bound stable until emission.
 		&try icmp ne ptr ~node, null
 		~node[] = zeroinitializer
-		~node[]/site = ~parts/last
-		~node[]/name = %name
+		~node[]/site = ~site
+		~node[]/name = ~name
 		~node[]/next = ~param/bounds
 		~param/bounds = ~node
 		; The colon must follow a single binder name.
 		&if %colon {
 			; Reject extra tokens before the colon.
-			&if icmp ne i64 ~parts/len, 3 { &break }
+			&if icmp ne i64 ~parts/len, ~width { &break }
 			~param/span = ~parts/first[0]
 			&ret true
 		}
-		~rest/end = ~parts/previous/start
+		~rest/end = ~separator/start
 	}
 	&ret @diagnostics.error(~ctx/diagnostics, ~param/span, &s"invalid_constraint", &s"malformed constraint", &s"write T: %First + %Second")
 }
@@ -782,7 +799,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		; Reject obsolete declarations before consuming pending binders.
 		&try @collect.visibility(~ctx, ~head)
 		%first = @span.bytes(~ctx/sources, ~head/first[0])
-		; Trait methods are parsed separately and still use the generic bridge.
+		; Direct registrations use the hook directive.
 		&if @str.equal(%first, &s"&builtin") {
 			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_builtin", &s"&builtin cannot decorate a function", &s"use &hook destroy before the function declaration or definition")
 		}

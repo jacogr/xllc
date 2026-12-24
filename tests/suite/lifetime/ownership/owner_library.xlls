@@ -3,10 +3,6 @@
 
 &include "owner_registry.xlls"
 
-%Destroy = &trait {
-	&builtin destroy
-	void @destroy(&ref Self)
-}
 %Resource = &struct { digit: i32, id: i32 }
 %Alias = &alias %Resource
 &generic T

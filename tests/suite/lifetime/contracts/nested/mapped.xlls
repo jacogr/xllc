@@ -3,8 +3,9 @@
 
 &include "../../traits/contracts.xlls"
 
-; The implementation requires evidence even though the method does not.
-&generic T: %Destroy
-&impl %Destroy for %Box(T) { destroy = @drop }
-&generic A
-declare void @drop(&ref %Box(A))
+; Preserve the child obligation through a generic receiver alias.
+&generic U
+%Wrapped = &alias %Box(U)
+&generic A: &hook destroy
+&hook destroy
+declare void @drop(&ref %Wrapped(A))

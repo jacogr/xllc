@@ -4,7 +4,7 @@
 &include "contracts.xlls"
 
 ; The provider sees only the method prefix and forwards its original context.
-&generic T: %Destroy + %Read
+&generic T: &hook destroy + %Read
 define !i64 @provider(&ref T ~item, i1 %ready) {
 	%value: i64 = &try ~item.read(%ready)
 	~item.destroy()
@@ -12,7 +12,7 @@ define !i64 @provider(&ref T ~item, i1 %ready) {
 }
 
 ; An ordinary external target consumes the hidden pair and nested table.
-&generic T: %Destroy
+&generic T: &hook destroy
 define void @drop_box(&ref %Box(T) ~box) {
 	~box/stride = &sizeof(T)
 	~box/alignment = &alignof(T)

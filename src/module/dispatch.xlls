@@ -18,12 +18,12 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	%site = ~call/receiver/operation
 	~bound: ptr(%Bound) = ~owner/variable[]/bounds
 	~selected: ptr(%Method) = null
-	~context: %Str
+	~chosen: ptr(%Bound) = null
 	; Search only constraints written on this variable.
 	&while icmp ne ptr ~bound, null {
-		&ref ~trait: %Trait = &addr(~work/inputs/module[]/data[~bound[]/trait]/trait[])
+		&ref ~trait: %Trait = ~bound[]/trait[]
 		; An unrelated method named destroy cannot discharge ownership.
-		&if and i1 %destroy, &(xor i1 ~trait/destroy, true) {
+		&if and i1 %destroy, &(icmp ne ptr ~bound[]/trait, ~work/inputs/module[]/destroy_trait) {
 			~bound = ~bound[]/next
 			&continue
 		}
@@ -32,15 +32,21 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 		&if icmp ne i64 %slot, -1 {
 			; Never select by bound order alone.
 			&if icmp ne ptr ~selected, null {
-				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~selected[]/site, &s"ambiguous_trait_method", &s"ambiguous method", &s"use a helper constrained by one trait")
+				; A hook has only the requesting bound as its source location.
+				%prior = select i1 &(icmp eq i64 ~selected[]/decl, -1), %Span ~chosen[]/site, %Span ~selected[]/site
+				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %prior, &s"ambiguous_trait_method", &s"ambiguous method", &s"use a helper constrained by one trait")
 			}
 			~selected = &addr(~trait/methods[%slot])
-			~context = ~bound[]/argument
+			~chosen = ~bound
 		}
 		~bound = ~bound[]/next
 	}
 	; Never infer a new constraint from a use.
 	&if icmp eq ptr ~selected, null {
+		; An ordinary trait cannot fulfill an ownership obligation.
+		&if %destroy {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_constraint", &s"ownership requires a destroy hook", &s"add &hook destroy to the generic parameter's bounds")
+		}
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_constraint", &s"no bound provides this method", &s"add the required trait to the generic parameter")
 	}
 	~call/dispatch = @arena.alloc(~work/arena, 1, &sizeof(%Dispatch))
@@ -48,16 +54,22 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	&try icmp ne ptr ~call/dispatch, null
 	&ref ~dispatch: %Dispatch = ~call/dispatch[]
 	~dispatch/method = ~selected
-	~dispatch/context = ~context
+	~dispatch/bound = ~chosen
 	~arg: %TypeArgument = zeroinitializer
 	~arg/typ = &addr(~owner)
 	~env: %Substitution = zeroinitializer
-	~env/scope = &addr(~work/inputs/module[]/data[~selected[]/decl]/trait[]/self)
+	~env/scope = &addr(~chosen[]/trait[]/self)
 	~env/args = &addr(~arg)
 	~env/site = %site
 	~env/remaining = &Substitution.MaxNodes
 	; Only the resulting types outlive the one-entry Self environment.
 	&try @signature.substitute(~work/arena, ~work/inputs/diagnostics[], ~env, ~selected[]/signature, ~dispatch/signature)
+	; Only the specialized copy can carry this request's diagnostic sites.
+	&if icmp eq ptr ~chosen[]/trait, ~work/inputs/module[]/destroy_trait {
+		~dispatch/signature[]/parameters = ~chosen[]/site
+		~dispatch/signature[]/return_span = ~chosen[]/site
+		~dispatch/signature[]/args[]/span = ~chosen[]/site
+	}
 	~call/name = %name
 	&ret true
 }
@@ -119,7 +131,7 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 		; A callee can request a subset in a different order.
 		&while icmp ne ptr ~incoming, null {
 			; Forward the original table with its context intact.
-			&if icmp eq i64 ~incoming[]/trait, ~bound/trait {
+			&if icmp eq ptr ~incoming[]/trait, ~bound/trait {
 				; Validation needs membership alone, even for an incoming context.
 				&if %emit { ~name = ~incoming[]/argument }
 				&ret true
@@ -127,14 +139,14 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 			~incoming = ~incoming[]/next
 		}
 	} &else {
-		&ref ~trait: %Trait = &addr(~module/data[~bound/trait]/trait[])
+		&ref ~trait: %Trait = ~bound/trait[]
 		~entry: ptr(%Impl)
 		; Match canonical applications with rigid caller variables.
 		&try @impl.find(~module, ~trait, ~owner, null, false, ~entry)
 		; Only a referenced implementation needs a physical table.
 		&if icmp ne ptr ~entry, null {
 			; Validate before any used flag, worker cache or shared constant lookup.
-			&try @dispatch.reachable(~work, %site, ~entry[]/site, &s"implementation", ~module/data[~bound/trait]/name)
+			&try @dispatch.reachable(~work, %site, ~entry[]/site, &s"implementation", ~bound/name)
 			; Structural overlap includes every application of a bare header.
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[]/scope, null {
@@ -199,7 +211,7 @@ define internal i1 @dispatch.load(&ref %FunctionEmitter ~work, &ref %Dispatch ~d
 	&try @name.temp(~work, ~callee)
 	~work/scratch/len = 0
 	; Every table starts with a contiguous prefix of opaque pointers.
-	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = getelementptr ptr, ptr {}, i64 ", ~address, ~dispatch/context)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = getelementptr ptr, ptr {}, i64 ", ~address, ~dispatch/bound[]/argument)), &Fmt::Ok
 	; Slot order comes from the trait declaration.
 	&try @buffer.append_decimal(~work/scratch, ~dispatch/method[]/slot)
 	; The original table remains available as the final context.

@@ -14,7 +14,7 @@
 &import <string.h> { @memcpy }
 
 ; Each binder lives at a stable address in its declaration's ordered array.
-%Bound = &struct { name: %Str, site: %Span, argument: %Str, trait: i64, next: ptr(%Bound) }
+%Bound = &struct { name: %Str, site: %Span, argument: %Str, trait: ptr(%Trait), next: ptr(%Bound) }
 %Generic = &struct { bounds: ptr(%Bound), name: %Str, span: %Span, ordinal: i64 }
 %Generics = &struct { data: ptr(%Generic), len: i64, site: %Span }
 

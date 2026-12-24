@@ -365,7 +365,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		; Every slot already has a receiver.
 		&try @section.generated(~work/body, &s", ptr ", %site)
 		; Pass exactly the table from which the slot was loaded.
-		&try @section.generated(~work/body, ~call/dispatch[]/context, %site)
+		&try @section.generated(~work/body, ~call/dispatch[]/bound[]/argument, %site)
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(~work/body, &s")", %site)
@@ -699,6 +699,8 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		; Trait dispatch names the permanent contract.
 		~row/kind = &s"trait"
 		~row/slot = ~call/dispatch[]/method[]/slot
+		; The bound is the only authored target for generic destruction.
+		&if icmp eq i64 %candidate, -1 { ~row/hook = ~call/dispatch[]/bound[]/site }
 	} &elif icmp ne i64 ~call/receiver/operation/end, 0 {
 		; Both ordinary and builtin operations keep the authored operation token.
 		~row/kind = &s"receiver"
@@ -711,7 +713,10 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		&if and i1 &(icmp eq i64 ~call/site/start, %outer/start), &(icmp eq i64 ~call/site/end, %outer/end) {
 			; The authored callback name remains valid across cleanup replay.
 			~work/registering[]/target = ~call/name
-			&if icmp ne i64 %candidate, -1 {
+			; A compiler-owned method has no physical declaration.
+			&if icmp ne i64 ~row/hook/end, 0 {
+				~work/registering[]/target = ~call/dispatch[]/bound[]/name
+			} &elif icmp ne i64 %candidate, -1 {
 				; Direct and trait calls retain the permanent declaration name.
 				&ref ~decl: %Decl = @candidate.origin(~work/inputs/module[], %candidate)
 				~work/registering[]/target = ~decl/name
@@ -824,11 +829,12 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		&try @receiver.select(~work, ~parts, %explicit, ~call)
 		~head = ~call/receiver/operation
 		~selected = ~call/selected
-		; An explicit role supplies an exact physical name, including quoted names.
-		&if icmp ne ptr ~call/dispatch, null {
-			~selected = &addr(~work/inputs/module[]/data[~call/dispatch[]/method[]/decl])
-		} &elif icmp ne i64 ~call/fn[]/destroy/end, 0 {
-			~selected = &addr(~work/inputs/module[]/data[~call/fn[]/decl])
+		; Direct hooks supply their physical name, including quoted names.
+		&if icmp eq ptr ~call/dispatch, null {
+			; Other receiver calls already carry their selected declaration.
+			&if icmp ne i64 ~call/fn[]/destroy/end, 0 {
+				~selected = &addr(~work/inputs/module[]/data[~call/fn[]/decl])
+			}
 		}
 	} &elif xor i1 %local, true {
 		%extra = zext i1 %explicit to i64
@@ -866,8 +872,15 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~decl: %Span = ~signature/parameters
 	~candidate_id: i64 = -1
 	~allowed: i1 = ~signature/ordinary_abi
-	; Only a statically resolved target has a physical declaration.
-	&if icmp eq ptr ~call/callback, null {
+	; A hook bound supplies its own diagnostic site without a declaration.
+	&if icmp ne ptr ~call/dispatch, null {
+		; Ordinary traits keep their authored inspection target.
+		%contract = ~call/dispatch[]/method[]/decl
+		&if icmp ne i64 %contract, -1 {
+			~decl = ~work/inputs/module[]/data[%contract]/name_span
+			~candidate_id = ~work/inputs/module[]/data[%contract]/candidate
+		}
+	} &elif icmp eq ptr ~call/callback, null {
 		~origin: ptr(%Decl) = ~selected
 		; Preserve direct name restrictions and the caller's declaration IDs.
 		&if icmp eq ptr ~origin, null {
@@ -970,7 +983,7 @@ define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	~destroy: i1
 	; Unrelated trait methods have no direct target to compare.
 	&if icmp ne ptr ~call/dispatch, null {
-		~destroy = icmp ne i64 ~call/dispatch[]/method[]/destroy/end, 0
+		~destroy = icmp eq ptr ~call/dispatch[]/bound[]/trait, ~work/inputs/module[]/destroy_trait
 	} &else {
 		~destroy = or i1 &(icmp eq ptr ~owner[]/call/fn, ~call/fn), &(icmp ne i64 ~call/fn[]/destroy/end, 0)
 	}

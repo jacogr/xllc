@@ -498,16 +498,15 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 		&try @type.parts(~parser, ~site, ~parts)
 		; A result, method name and argument list are mandatory.
 		&if icmp ult i64 ~parts/len, 3 { &ret @trait.invalid(~parser, ~site) }
-		; Automatic membership is restricted to the single destroy capability.
-		&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&builtin") {
-			; Never infer unrelated methods from one registration.
-			&if or i1 &(icmp ne i64 ~count, 1), &(icmp ne i64 ~parts/len, 5) { &ret @trait.invalid(~parser, ~site) }
-			; Only destroy has a compiler role.
-			&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s"destroy") { &ret @trait.invalid(~parser, ~site) }
-			~method/destroy = ~parts/first[0]
-			~method/destroy/end = ~parts/first[1]/end
-			~site/start = ~parts/first[2]/start
-			~trait/destroy = true
+		; Neither the legacy decoration nor a hook can register a trait slot.
+		%marker = @span.bytes(~parser/sources[], ~parts/first[0])
+		&if @str.equal(%marker, &s"&builtin") {
+			~site/end = ~parts/first[1]/end
+			&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"removed_builtin", &s"&builtin cannot decorate a trait method", &s"register &hook destroy on the function and use T: &hook destroy for generic callers")
+		}
+		; Point at the misplaced directive before parsing the result type.
+		&if @str.equal(%marker, &s"&hook") {
+			&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"invalid_hook", &s"a trait method cannot register a hook", &s"place &hook destroy before a function declaration or definition")
 		}
 		~method/site = ~parts/previous
 		%name = @span.bytes(~parser/sources[], ~method/site)
@@ -549,15 +548,6 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 				&if or i1 &(icmp ne i32 ~arg/typ/kind, &Type::Variable), &(icmp ne i32 ~arg/passing, &Passing::Reference) { &ret @trait.invalid(~parser, ~arg/span) }
 			}
 			~j = add i64 ~j, 1
-		}
-		; Match the registered callable's complete source contract.
-		&if ~trait/destroy {
-			; The context cannot hide extra arguments or a status bit.
-			&if or i1 &(icmp ne i64 ~fn/signature/count, 1), &(icmp ne i32 ~fn/signature/args[]/mode, &Parameter::Reference) { &ret @trait.invalid(~parser, ~site) }
-			; A destroy slot has neither payload nor status.
-			&if !@str.equal(~fn/signature/abi, &s"void") { &ret @trait.invalid(~parser, ~site) }
-			; The receiver operation must agree with the role.
-			&if !@str.equal(~method/name, &s"destroy") { &ret @trait.invalid(~parser, ~site) }
 		}
 		~trait/len = add i64 ~trait/len, 1
 	}

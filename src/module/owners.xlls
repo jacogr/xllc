@@ -82,42 +82,9 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 			&if icmp eq ptr ~call/env/scope, null { &ret true }
 			&ret @dispatch.bounds(~work, ~call/env/scope[], ~call/env/args, false)
 		}
-		~pending: ptr(%Impl) = ~module/implementations
-		; An explicit association can supply the role without a hook on its target.
-		&while icmp ne ptr ~pending, null {
-			&ref ~impl: %Impl = &addr(~pending[])
-			~pending = ~impl/next
-			; Skip implementations lacking the designated role.
-			&if !~impl/trait[]/destroy { &continue }
-			~match: i1
-			; Keep caller variables rigid while matching the implementation pattern.
-			&try @pattern.compare(~impl/owner[], ~impl/scope, ~typ, null, false, ~match)
-			; Other receiver patterns impose no constraints on this owner.
-			&if !~match { &continue }
-			; The registration may select a method private to its provider.
-			&try @dispatch.reachable(~work, ~call/site, ~impl/site, &s"destruction", ~module/data[~impl/slots[]/target[]/decl]/name)
-			%target = ~impl/slots[]/target
-			; Resolve layouts once using the target's positional binder order.
-			&if icmp eq ptr ~call/fn, null {
-				~call/fn = %target
-				; Prepare the direct call independently of association-only bounds.
-				&try @owner.prepare(~work, ~typ, ~call)
-			} &elif icmp ne ptr ~call/fn, %target {
-				; Nominally different traits must not choose conflicting destructors.
-				&ret @diagnostics.error(~work/inputs/diagnostics[], ~call/site, &s"ambiguous_destroy", &s"multiple destroy implementations", &s"provide one destroy operation for this type")
-			}
-			; Every association constraint must hold even for an unused method bound.
-			&if icmp ne ptr ~impl/scope, null {
-				; Implementation validation guarantees positional binder correspondence.
-				&try @dispatch.bounds(~work, ~impl/scope[], ~call/env/args, false)
-			}
-		}
 	}
-	; Never infer ownership from a conventional symbol alone.
-	&if icmp eq ptr ~call/fn, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~call/site, &s"missing_destroy", &s"ownership requires a destroy operation", &s"register &hook destroy or implement a trait with the destroy role")
-	}
-	&ret true
+	; Neither conventional names nor trait implementations establish ownership.
+	&ret @diagnostics.error(~work/inputs/diagnostics[], ~call/site, &s"missing_destroy", &s"ownership requires a destroy operation", &s"register &hook destroy on a function for this type")
 }
 
 ; Select cleanup for a signature or a live object without registering an action.
