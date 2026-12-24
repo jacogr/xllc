@@ -1,0 +1,8 @@
+{
+	"value-write": ["requires storage"],
+	"pointer-consume": ["incompatible receiver"],
+	"ref-pointer": ["incompatible receiver"],
+	"opaque-write": ["unknown receiver owner"],
+	"missing-method": ["missing receiver signature"],
+	"chained": ["chained receiver"]
+}

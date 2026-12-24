@@ -1,0 +1,7 @@
+{
+	"load": ["cannot load"],
+	"bind": ["cannot bind"],
+	"copy": ["incompatible erased copy"],
+	"initialize": ["expected an erased storage source"],
+	"field": ["cannot select a field"]
+}
