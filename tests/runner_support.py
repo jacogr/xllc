@@ -19,6 +19,11 @@ build = Path("build")
 compiler = os.environ.get("COMPILER", "build/xllc")
 
 
+def clang_args():
+	"""Use one executable name even when its path contains spaces."""
+	return [os.environ.get("CLANG") or str(llvm / "clang")]
+
+
 def optimize_host(job, program, output):
 	"""Keep legacy paths and deadlines while recording host optimization for replay."""
 	ops = Operations(job, job.group.case(program.stem))
