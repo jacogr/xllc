@@ -28,7 +28,7 @@ from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand,
 )
-from checks.cli import native_cli
+from checks.cli import native_cli, usage_vectors
 from checks.generic_locals import generic_locals
 from checks.modules import (
 	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
@@ -6357,19 +6357,11 @@ def native_driver():
 				or doc["diagnostics"][0]["data"]["executable"] != missing or (base / "answer.v1").exists()):
 			# Default executable planning must stop before linking if Clang cannot run.
 			sys.exit(f"native_driver: wrong default build: {doc}")
-		for args, code in ((["-o", "bad.bin"], b"unknown_output_suffix"),
-				(["--link-input"], b"invalid_link_input"), (["--link-input", ""], b"invalid_link_input"),
-				(["--link-input", "--report"], b"invalid_link_input"), (["--link-input", "@args"], b"invalid_link_input"),
-				(["-L"], b"invalid_link_option"), (["-l"], b"invalid_link_option"),
-				(["--emit=bc", "-lfoo"], b"unexpected_link_input"), (["--emit=so"], b"invalid_emit"),
-				(["--emit="], b"invalid_emit"), (["--emit", "bc", "--emit=ll"], b"invalid_emit"),
-				(["-O4"], b"invalid_optimization"), (["-Os", "-Oz"], b"invalid_optimization"),
-				(["--target=other"], b"unsupported_target"), (["-o", ""], b"invalid_output_path"),
-				(["-o", "a.bc", "-o", "b.bc"], b"invalid_output_count")):
+		for line, code, args in usage_vectors("native_driver"):
 			# Invalid arguments take precedence over a nonexistent source.
-			if code not in run("absent", *args, status=2):
+			if code.encode() not in run("absent", *args, status=2):
 				# Pin the correction to the rejected part of the command.
-				sys.exit(f"native_driver: wrong usage error: {args}")
+				sys.exit(f"native_driver: native_driver.tsv:{line}: expected {code} for {args}")
 
 		(base / "answer.v1.bc").write_bytes(b"original")
 		source.write_bytes(b"invalid IR\n")
