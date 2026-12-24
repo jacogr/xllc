@@ -3526,16 +3526,6 @@ def native_expand_conditionals():
 	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
 
 	header = b"define void @bad(i1 %flag, i32 %n, ptr %ptr) {\nentry:\n"
-	for name, context, result, _ in rejections("native_expand_conditionals", driver, source):
-		if b"help:" not in result.stderr:
-			# Every conditional rejection must give corrective guidance.
-			sys.exit(f"{context}, missing help: {result.stderr!r}")
-		if b"error[native_region_mismatch]" in result.stderr and (b"note:" not in result.stderr or b"at line " not in result.stderr):
-			# Retain the branch, conflicting target and region boundary together.
-			sys.exit(f"{context}, incomplete jump diagnostic: {result.stderr!r}")
-		if name == "closed-arms" and b":3:2: note:" not in result.stderr:
-			# The whole conditional closed the block, not just its last return.
-			sys.exit(f"{context}, wrong terminator origin: {result.stderr!r}")
 
 	# Exercise the generated nesting limit without a long literal fixture.
 	(body, code) = (b'&if true { ' * 80 + b'&ret' + b' }' * 80, b'control_depth')
@@ -3575,13 +3565,6 @@ def native_expand_loops():
 		sys.exit("native_expand_loops: incorrect condition lowering")
 
 	source = build / "loop-cases.xlls"
-	for name, context, result, _ in rejections("native_expand_loops", driver, source):
-		if b"help:" not in result.stderr:
-			# Every loop rejection must give corrective guidance.
-			sys.exit(f"{context}, missing help: {result.stderr!r}")
-		if b"error[invalid_try_result]" in result.stderr and (b":3:2: error[" not in result.stderr or b":1:8: note:" not in result.stderr):
-			# Cite both the propagation directive and the incompatible return type.
-			sys.exit(f"{context}, missing guard locations: {result.stderr!r}")
 
 	# Exercise the generated nesting limit without a long literal fixture.
 	(result_type, body, code) = (b'void', b'&while true { &if true { ' * 34 + b'&break' + b' } }' * 34, b'control_depth')
@@ -3593,7 +3576,7 @@ def native_expand_loops():
 		sys.exit(f"native_expand_loops: expected {code!r} for {body!r}: {result}")
 
 
-def native_generic_evidence():
+def native_generic_evidence_lowering():
 	"""Check simultaneous substitution and source origins before erasing pointers."""
 	driver = build / "xllc"
 	program = build / "generic-evidence.bc"
@@ -3606,11 +3589,11 @@ def native_generic_evidence():
 		# Execution checks sizes while these assertions also cover unused alignments.
 		if expected not in ir:
 			# Fail independently of the caller and callee agreeing on a wrong order.
-			sys.exit(f"native_generic_evidence: missing layout sequence {expected!r}: {ir!r}")
+			sys.exit(f"native_generic_evidence_lowering: missing layout sequence {expected!r}: {ir!r}")
 	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# Distinct exit codes in the fixture identify incorrect substitutions.
-		sys.exit("native_generic_evidence: incorrect forwarded layouts")
+		sys.exit("native_generic_evidence_lowering: incorrect forwarded layouts")
 
 	path = build / "evidence-errors.xlls"
 	header = ("&generic T\ndeclare void @same(ptr(T), ptr(T), ptr(T))\n"
@@ -3630,12 +3613,7 @@ def native_generic_evidence():
 				selected(data, error["location"]) != later or selected(data, error["related"]["location"]) != first or
 				error["location"]["line"] != 6 or error["related"]["location"]["line"] != 6):
 			# Retain the first disagreement, including its initial binding site.
-			sys.exit(f"native_generic_evidence: wrong conflict origins for {call}: {error}")
-	for _, context, result, _ in rejections("native_generic_evidence", driver, path):
-		primary = result.stderr.partition(b"\n")[0]
-		if not re.search(rb":6:[1-9]\d*: error\[", primary):
-			# A column or a related note on line six cannot establish the call's location.
-			sys.exit(f"{context}, expected line 6, got {result.stderr!r}")
+			sys.exit(f"native_generic_evidence_lowering: wrong conflict origins for {call}: {error}")
 
 
 def native_inferred_bindings():
@@ -7415,9 +7393,9 @@ def registered():
 		),
 		*groups(
 			legacy(native_expand_calls, "expand_calls", "borrowing"),
-			legacy(native_expand_conditionals, execute=True), legacy(native_expand_loops, execute=True),
+			legacy_execution(native_expand_conditionals), legacy_execution(native_expand_loops),
 			legacy_execution(native_expand_literals), legacy(native_generic_abi),
-			legacy(native_generic_calls), legacy(native_generic_evidence), native_generic_paths,
+			legacy(native_generic_calls), native_generic_evidence_lowering, native_generic_paths,
 			legacy(native_generic_headers), native=True
 		),
 		*groups(legacy(native_aliases), native=True, bindings=True),

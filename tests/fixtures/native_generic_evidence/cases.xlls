@@ -13,9 +13,7 @@ define void @test(ptr(K) %a, ptr(V) %b, ptr %opaque, ptr(ptr) %slot, ptr(ptr(i8)
 
 ; case statement opaque-arguments
  @same(null, %opaque, %raw)
-
 ; case statement explicit-binder
  @same<K>(%a, %b, %opaque)
-
 ; case statement explicit-pointer
  @same<ptr>(%slot, %typed, null)
