@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+&import "cell.xlls" {}
+&import "box.xlls" {}
+
+; Populate both levels of evidence before the next sibling.
+define void @warm(&const %Box(%Cell) ~b) {
+	@use(&addr(~b))
+	@use(&addr(~b))
+	&ret
+}

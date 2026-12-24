@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../traits/contracts.xlls" { %Buffer }
+
+; The caller would need to destroy this result.
+declare &own %Buffer @make()

@@ -1,0 +1,31 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Both registrations must check the inner leaf without materializing unused witnesses.
+mapped-ok	run	["{xllc}","inspect","{dir}/mapped-ok.xlls","--json"]
+mapped-ok	json	stdout	/success	true
+mapped-ok	run	["{xllc}","expand","{dir}/mapped-ok.xlls"]
+mapped-ok	absent	stdout	"@.xllc.table."
+mapped-ok	absent	stdout	"@.xllc.adapter."
+
+mapped-bound	run	["{xllc}","inspect","{dir}/mapped-bound.xlls","--json"]
+mapped-bound	exit	1
+mapped-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":8,"column":9,"range":[175,193]},"related":{"location":{"line":7,"column":13,"range":[209,217]}}}]
+
+mapped-leaf	run	["{xllc}","inspect","{dir}/mapped-leaf.xlls","--json"]
+mapped-leaf	exit	1
+mapped-leaf	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":7,"column":9,"range":[160,184]},"related":{"location":{"line":7,"column":13,"range":[209,217]}}}]
+
+builtin-ok	run	["{xllc}","inspect","{dir}/builtin-ok.xlls","--json"]
+builtin-ok	json	stdout	/success	true
+builtin-ok	run	["{xllc}","expand","{dir}/builtin-ok.xlls"]
+builtin-ok	absent	stdout	"@.xllc.table."
+builtin-ok	absent	stdout	"@.xllc.adapter."
+
+builtin-bound	run	["{xllc}","inspect","{dir}/builtin-bound.xlls","--json"]
+builtin-bound	exit	1
+builtin-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":8,"column":9,"range":[176,194]},"related":{"location":{"line":7,"column":13,"range":[188,196]}}}]
+
+builtin-leaf	run	["{xllc}","inspect","{dir}/builtin-leaf.xlls","--json"]
+builtin-leaf	exit	1
+builtin-leaf	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":7,"column":9,"range":[161,185]},"related":{"location":{"line":7,"column":13,"range":[188,196]}}}]

@@ -1,0 +1,75 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Requesters 1 and 3 each need their own behavior edges to cell (4) and, for boxes, box (5).
+cell-ok	run	["{xllc}","inspect","{dir}/cell-ok.xlls","--usage","--json"]
+cell-ok	json	stdout	/behavior	[{"source":1,"provider_source":4,"kind":"implementation","name":"%Key"},{"source":3,"provider_source":4,"kind":"implementation","name":"%Key"}]
+cell-ok	run	["{xllc}","expand","{dir}/cell-ok.xlls"]
+cell-ok	count	stdout	4	"call void @use("
+cell-ok	count	stdout	1	"call i64 @cell.hash("
+cell-ok	absent	stdout	"internal constant { ptr, i64, i64, ptr }"
+
+missing-cell	run	["{xllc}","inspect","{dir}/missing-cell.xlls","--usage","--json"]
+missing-cell	exit	1
+missing-cell	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":8,"column":7,"range":[202,211]},"related":{"location":{"line":8,"column":1,"range":[243,263]}}}]
+missing-cell	run	["{xllc}","expand","{dir}/missing-cell.xlls"]
+missing-cell	exit	1
+missing-cell	eq	stdout	""
+missing-cell	contains	stderr	"/no-cell.xlls:8:7: error[unreachable_implementation]:"
+missing-cell	contains	stderr	"/cell.xlls:8:1: note: first declaration here"
+missing-cell	contains	stderr	"help: add an empty import"
+
+box-ok	run	["{xllc}","inspect","{dir}/box-ok.xlls","--usage","--json"]
+box-ok	json	stdout	/behavior	[{"source":1,"provider_source":5,"kind":"implementation","name":"%Key"},{"source":1,"provider_source":4,"kind":"implementation","name":"%Key"},{"source":3,"provider_source":5,"kind":"implementation","name":"%Key"},{"source":3,"provider_source":4,"kind":"implementation","name":"%Key"}]
+box-ok	run	["{xllc}","expand","{dir}/box-ok.xlls"]
+box-ok	count	stdout	4	"call void @use("
+box-ok	count	stdout	1	"call i64 @cell.hash("
+box-ok	count	stdout	1	"call i64 @box.hash("
+box-ok	count	stdout	1	"internal constant { ptr, i64, i64, ptr }"
+
+missing-box	run	["{xllc}","inspect","{dir}/missing-box.xlls","--usage","--json"]
+missing-box	exit	1
+missing-box	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":9,"column":7,"range":[233,242]},"related":{"location":{"line":10,"column":1,"range":[262,284]}}}]
+missing-box	run	["{xllc}","expand","{dir}/missing-box.xlls"]
+missing-box	exit	1
+missing-box	eq	stdout	""
+missing-box	contains	stderr	"/no-box.xlls:9:7: error[unreachable_implementation]:"
+missing-box	contains	stderr	"/box.xlls:10:1: note: first declaration here"
+missing-box	contains	stderr	"help: add an empty import"
+
+missing-inner	run	["{xllc}","inspect","{dir}/missing-inner.xlls","--usage","--json"]
+missing-inner	exit	1
+missing-inner	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":9,"column":7,"range":[239,248]},"related":{"location":{"line":8,"column":1,"range":[243,263]}}}]
+missing-inner	run	["{xllc}","expand","{dir}/missing-inner.xlls"]
+missing-inner	exit	1
+missing-inner	eq	stdout	""
+missing-inner	contains	stderr	"/no-inner.xlls:9:7: error[unreachable_implementation]:"
+missing-inner	contains	stderr	"/cell.xlls:8:1: note: first declaration here"
+missing-inner	contains	stderr	"help: add an empty import"
+
+private	run	["{xllc}","inspect","{dir}/private.xlls","--usage","--json"]
+private	exit	1
+private	json	stdout	/diagnostics	[{"code":"private_access","location":{"line":8,"column":41,"range":[237,247]},"related":{"location":{"line":7,"column":20,"range":[201,211]}}}]
+
+forward	run	["{xllc}","expand","{dir}/forward.xlls"]
+forward	count	stdout	2	"call void @use(ptr %xllc.arg.0, i64 %xllc.size.0, i64 %xllc.align.0, ptr %xllc.impl.0)"
+forward	absent	stdout	"@.xllc.table."
+forward	absent	stdout	"@.xllc.adapter."
+
+disjoint	run	["{xllc}","expand","{dir}/disjoint.xlls"]
+disjoint	count	stdout	1	"call i64 @alias.hash("
+disjoint	count	stdout	1	"call i64 @special.hash("
+
+duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls","--report","report.json"]
+duplicate	exit	1
+duplicate	eq	stdout	""
+duplicate	contains	stderr	"/alias.xlls:7:1: error[duplicate_implementation]:"
+duplicate	contains	stderr	"/cell.xlls:8:1: note: first declaration here"
+duplicate	json	report.json	/diagnostics	[{"code":"duplicate_implementation","location":{"line":7,"column":1,"range":[154,198]},"related":{"location":{"line":8,"column":1,"range":[243,263]}}}]
+
+specialization	run	["{xllc}","expand","{dir}/specialization.xlls","--report","report.json"]
+specialization	exit	1
+specialization	eq	stdout	""
+specialization	contains	stderr	"/overlap.xlls:7:1: error[duplicate_implementation]:"
+specialization	contains	stderr	"/box.xlls:10:1: note: first declaration here"
+specialization	json	report.json	/diagnostics	[{"code":"duplicate_implementation","location":{"line":7,"column":1,"range":[171,222]},"related":{"location":{"line":10,"column":1,"range":[262,284]}}}]

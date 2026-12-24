@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+
+; The sibling's cell registration is out of scope.
+define void @client(&const %Cell ~c) {
+	@use(&addr(~c))
+	@use(&addr(~c))
+	&ret
+}

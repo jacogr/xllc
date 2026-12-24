@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+
+; The generic implementation already covers this specialization.
+&impl %Key for %Box(%Cell) { hash = @special.hash }
+
+; A concrete method suffices when the blanket registration is absent.
+define private i64 @special.hash(&const %Box(%Cell) ~b) { &ret ~b/value[]/n }
