@@ -15,7 +15,7 @@ import sys
 
 # Direct harness runs default to the shared compiler root used by Make.
 compiler_root = Path(os.environ.get("XLLC_ROOT", "src/xllc.xlls"))
-binding_args = ("-I", os.environ.get("BINDINGS_DIR", "bindings"))
+binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/ll-libc/bindings"))
 
 
 # Keep generation identities independent of the shared executable basename.

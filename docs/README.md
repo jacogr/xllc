@@ -27,7 +27,7 @@ XLLC extends textual LLVM IR. Start with an existing module or build a small pro
 
 ## Compiler contributors
 
-Read [repository conventions](../AGENTS.md) and [build and test commands](tooling.md#keep-make-small) first. Use the [benchmark guide](bench.md) to compare changes. For header work, see [coverage](libc-coverage.md), [Clang suggestions](binding-suggestions.md) and [opaque handles](opaque-handles.md).
+Read [repository conventions](../AGENTS.md) and [build and test commands](tooling.md#keep-make-small) first. Use the [benchmark guide](bench.md) to compare changes. For header work, see [coverage](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/libc-coverage.md), [Clang suggestions](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/binding-suggestions.md) and [opaque handles](opaque-handles.md).
 
 The [architecture](architecture.md) describes the two passes. [Native implementation](native.md) covers type matching, layout and lowering. [Inspection internals](inspect.md) describes the original declaration and diagnostic design. [Cleanup and ownership](ownership.md) records experimental native work and its limits.
 
@@ -41,7 +41,7 @@ The [architecture](architecture.md) describes the two passes. [Native implementa
 | A | `build/stage-2/xllc` (B) |
 | B | `build/xllc` (shipping compiler) |
 
-All three generations start from `src/xllc.xlls` and use the same explicit binding path. Make defaults `BINDINGS_DIR` to `bindings`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
+All three generations start from `src/xllc.xlls` and use the same explicit binding path. Make defaults `BINDINGS_DIR` to `vendor/ll-libc/bindings`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
 
 ## Scope
 

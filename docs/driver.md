@@ -141,10 +141,10 @@ Include [inputs and completeness](inputs.md#reports-and-make), existing structur
 Use one `--report PATH` on any native source command, before or after the root, alongside `--json` where supported or `--stats` on any command. The argument after `--report` or `-o` is a literal filename. Keep the report private because paths, diagnostics and tool arguments can expose local information.
 
 ```sh
-build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --json --report build/inspection.json >build/interfaces.json
-build/xllc expand src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --report build/expansion.json -o build/compiler.ll
-build/xllc check --report build/check.json src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --stats
-build/xllc build src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" -o build/compiler.bc --report build/translation.json
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --json --report build/inspection.json >build/interfaces.json
+build/xllc expand src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --report build/expansion.json -o build/compiler.ll
+build/xllc check --report build/check.json src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --stats
+build/xllc build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/compiler.bc --report build/translation.json
 ```
 
 The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr and status when the report succeeds. Usage errors exit with status 2 before writing a report. A report failure adds `report_write_failed` on stderr and exits with status 1. Publication uses a private temporary file beside the requested destination and a final rename. Choose a separate writable file for the report. The compiler checks loaded sources, missing dependencies, command output and redirected standard streams. It follows dangling link chains and compares missing names inside a temporary private sibling directory so the filesystem determines case and Unicode equivalence. Linux stream checks use /proc/self/fd. Report failure leaves the command's publication outcome intact.

@@ -152,7 +152,7 @@ exec "$INTERPRETER" "$@"
 	env["INTERPRETER"] = sys.executable
 	# Exercise the selected tree without modifying it or relying on a checkout-local copy.
 	headers = root.parent / "test headers"
-	shutil.copytree(env.get("BINDINGS_DIR", "bindings"), headers, symlinks=True)
+	shutil.copytree(env.get("BINDINGS_DIR", "vendor/ll-libc/bindings"), headers, symlinks=True)
 	env["BINDINGS_DIR"] = str(headers)
 	# A source archive has no .git and must not inherit the parent checkout's revision.
 	env["XLLC_BUILD_VERSION"] = "261219.1114-2e5445d"

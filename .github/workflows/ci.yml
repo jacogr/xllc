@@ -22,6 +22,7 @@ jobs:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
+          submodules: recursive
       - name: Build stage 1, stage 2 and the final compiler
         run: make STATS=1 2>&1
       - name: Compare stage-2 and final bitcode
@@ -51,6 +52,7 @@ jobs:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
+          submodules: recursive
       - name: Show native host and preinstalled toolchain
         run: |
           uname -sm
@@ -98,6 +100,7 @@ jobs:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
+          submodules: recursive
       - name: Show native host and preinstalled toolchain
         run: |
           uname -sm
@@ -120,24 +123,6 @@ jobs:
           path: build/rehearsal/source/build/test-failures.tar
           if-no-files-found: ignore
           retention-days: 3
-      - name: Compare two native string.h audits
-        working-directory: build/rehearsal/source
-        env:
-          BINDINGS_DIR: ${{ github.workspace }}/build/rehearsal/external headers
-        run: |
-          python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-first.json
-          python3 tools/bindings-audit.py --clang "$LLVM_BIN/clang" > build/string-second.json
-          cmp build/string-first.json build/string-second.json
-          python3 - <<'PYTHON'
-          import json
-          with open("build/string-first.json") as source:
-              report = json.load(source)
-          host = report["host"]
-          print(report["header"], host["target"], host["sdk_or_libc"], host["compiler"])
-          print("Identical reports", report["counts"])
-          print("Verified signatures", {name: row["clang_signature"] for name, row in report["bound"].items()})
-          print("Skipped", report["skipped"], "Missing", report["missing"])
-          PYTHON
 
   # LLVM 23 is stable. Two majors back is already the native Linux x86-64 job (21).
   test-llvm-23:
@@ -151,6 +136,7 @@ jobs:
       - uses: actions/checkout@v6.1.0
         with:
           persist-credentials: false
+          submodules: recursive
       - name: Install LLVM 23 from the versioned Ubuntu 26.04 repository
         working-directory: ${{ runner.temp }}
         run: |

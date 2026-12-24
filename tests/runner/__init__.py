@@ -80,7 +80,7 @@ class Config:
 	@property
 	def binding_args(self):
 		"""Anchor explicit project inputs before entering a case working directory."""
-		directory = self.env.get("BINDINGS_DIR", "bindings")
+		directory = self.env.get("BINDINGS_DIR", "vendor/ll-libc/bindings")
 		if not directory:
 			# An empty override must never select the entire checkout.
 			raise ValueError("BINDINGS_DIR must name a project directory")

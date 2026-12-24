@@ -23,7 +23,7 @@ This example uses the checkout’s [libc declarations](bindings.md#installed-lib
 
 ## Build the compiler
 
-Start in the root of a clean Git checkout. You need Git, GNU Make, Python 3 and a matching pair of `llvm-as` and `clang`.
+Use `git clone --recurse-submodules https://github.com/jacogr/xllc.git` and `cd xllc`. In an existing checkout, run `git submodule update --init --recursive` or supply a [separate catalogue](tooling.md#source-bootstrap). You need Git, GNU Make, Python 3 and a matching pair of `llvm-as` and `clang`.
 
 Choose the setup for your host. Keep the same shell open for the rest of the guide.
 
@@ -45,7 +45,7 @@ Check both tools, then build. To use an external catalogue, export its absolute 
 ```sh
 "$LLVM_BIN/llvm-as" --version
 "$LLVM_BIN/clang" --version
-export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/bindings}"
+export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/vendor/ll-libc/bindings}"
 make build
 build/xllc --version
 ```

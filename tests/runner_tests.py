@@ -58,7 +58,7 @@ def runner_context():
 		check.assertEqual(config.compiler, root / "custom compiler")
 		check.assertEqual(config.native, root / "build/xllc")
 		# Only an enabled operation asks for the project path, independently of discovery.
-		check.assertEqual(Config(root, {}).binding_args, ("-I", str(root / "bindings")))
+		check.assertEqual(Config(root, {}).binding_args, ("-I", str(root / "vendor/ll-libc/bindings")))
 		with check.assertRaisesRegex(ValueError, "BINDINGS_DIR"):
 			_ = Config(root, {"BINDINGS_DIR": ""}).binding_args
 		check.assertEqual(config.tools["lli"], root / "tool chain/lli")

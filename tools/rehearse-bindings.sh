@@ -16,12 +16,21 @@ mkdir "$dest"
 work=$(cd "$dest" && pwd -P)
 export BINDINGS_DIR="$work/external headers"
 mkdir "$work/source" "$BINDINGS_DIR"
-# Exclude only the top-level catalogue. Synthetic registration fixtures stay in the suite.
-git archive "$revision" -- . ':(exclude)bindings' | tar xf - -C "$work/source"
-git archive "$revision:bindings" | tar xf - -C "$BINDINGS_DIR"
+# Read the exact gitlink even if the submodule working tree has local edits.
+pin=$(git rev-parse "$revision:vendor/ll-libc")
+git archive "$revision" -- . ':(exclude)vendor/ll-libc' | tar xf - -C "$work/source"
+git -C vendor/ll-libc archive "$pin:bindings" | tar xf - -C "$BINDINGS_DIR"
 cd "$work/source"
 test ! -e bindings
+test ! -e vendor/ll-libc
 test ! -e build
+# A compiler archive without the dependency should explain both recovery paths.
+if (unset BINDINGS_DIR; make build) > "$work/missing.log" 2>&1; then
+    echo "Unexpected build without project headers" >&2
+    exit 1
+fi
+grep -F 'git submodule update --init --recursive' "$work/missing.log"
+grep -F 'BINDINGS_DIR' "$work/missing.log"
 echo "External rehearsal $revision with BINDINGS_DIR=$BINDINGS_DIR"
 
 # Change one unselected declaration in a header the compiler actually imports.
@@ -32,9 +41,12 @@ from pathlib import Path
 import runpy
 
 root = Path(os.environ["BINDINGS_DIR"])
-tools = runpy.run_path("tools/bindings.py")
-if tools["inventory"](root) != tools["selected_headers"]():
-    # Keep the maintained layout checks when the checkout copy is absent.
+# Confirm that discovery registers every marked header in the exported tree.
+registry = runpy.run_path("bootstrap/xllc.py")["BindingRegistry"](None)
+registry.discover(str(root))
+expected = {p.relative_to(root).with_suffix(".h").as_posix().encode(): p for p in root.rglob("*.xlls")}
+if registry.headers != expected:
+    # A missing marker or mismatched key would invalidate the override rehearsal.
     raise ValueError("external inventory differs from maintained keys")
 path = root / "string.xlls"
 data = path.read_bytes()
@@ -61,6 +73,7 @@ echo "Identical compiler bitcode with and without the strcoll edit at $XLLC_BUIL
 make test JOBS="$jobs"
 make verify
 test ! -e bindings
+test ! -e vendor/ll-libc
 test ! -e build/bindings.xlls
 test ! -e build/bindings.skips
 test ! -e build/bindings

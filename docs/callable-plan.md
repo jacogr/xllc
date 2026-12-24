@@ -60,7 +60,7 @@ LLVM 22 folded record strides from the expanded compiler IR for Darwin arm64, Li
 
 Before Y16, a scratch compiler at `f497337` counted 981 original function allocations and 42 shallow import copies during self-expansion. An estimated 168-byte pointer owner sharing all imported signatures would reduce the copied payload from 16,464 to 7,056 bytes. With a separate 232-byte signature for each original, total function and signature payload would fall from 401,016 to 399,456 bytes at the cost of 981 extra arena requests and an indirection. These estimates exclude arena slack and do not measure elapsed time. The trait fixture had four slots in two arrays and four dispatch copies involving six parameters.
 
-On Darwin arm64, `build/xllc expand src/xllc.xlls -I "${BINDINGS_DIR:-bindings}" --stats` compared Y16 at `927637a` with FP1. Permanent arena use rose from 1,712,152 to 1,716,088 bytes (449 to 451 blocks), peak worker use from 74,408 to 74,536 bytes, and expanded IR from 3,784,727 to 3,808,709 bytes. The changed compiler source includes two more functions. Eight representative inputs produced byte-identical expanded IR and inspection JSON. The query callback still takes three pointers.
+On Darwin arm64, `build/xllc expand src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --stats` compared Y16 at `927637a` with FP1. Permanent arena use rose from 1,712,152 to 1,716,088 bytes (449 to 451 blocks), peak worker use from 74,408 to 74,536 bytes, and expanded IR from 3,784,727 to 3,808,709 bytes. The changed compiler source includes two more functions. Eight representative inputs produced byte-identical expanded IR and inspection JSON. The query callback still takes three pointers.
 
 ### FP2 signature operations
 
@@ -121,7 +121,7 @@ The [pilot library](../tests/native/callback_library.xlls) keeps the C11 `qsort`
 - `@sort` takes a writable `ptr(T)`, an element count and a `%Compare(T)`. It derives the stride from `&sizeof(T)`. Ranges shorter than two elements need no sort.
 - `@find` takes a read-only base, count, borrowed key and the same comparator type. The key must have the element type. Search an already sorted range with the same ordering. An empty range or miss returns null. A hit can select any matching element and remains valid only while its storage is live and unmoved.
 
-C returns a plain pointer from `bsearch`. The wrapper exposes only `ptr(&const T)` because the result aliases the input. The [S6 review](binding-suggestions.md#results-at-2a15149) still applies to any public binding. Coordinate adoption with [B2](https://github.com/jacogr/xllc/issues/455) and replace the pilot declarations with imports if the catalogue gains these names.
+C returns a plain pointer from `bsearch`. The wrapper exposes only `ptr(&const T)` because the result aliases the input. The [S6 review](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/binding-suggestions.md#results-at-2a15149) still applies to any public binding. Coordinate adoption with [B2](https://github.com/jacogr/xllc/issues/455) and replace the pilot declarations with imports if the catalogue gains these names.
 
 Run `make test TEST=native_callback_pilot` for the [integer and record examples](../tests/native/callback_pilot.xlls). The caller must supply a valid comparator and a live contiguous range of the stated count for nonempty input. Only use non-owning, byte-relocatable elements of positive size. The generic signature cannot establish these preconditions. The pilot neither moves owners nor changes the bootstrap.
 
@@ -142,7 +142,7 @@ The compiler's [outgoing call ordering](../src/commands/inspect_calls.xlls) merg
 
 - After FP2, compare representative IR, inspection output, reproduction, permanent allocations and per-function peaks. Confirm trait dispatch can reuse the signature without copying a whole function.
 - After FP4, review real C callback contracts, wrong-signature diagnostics and pointer permissions. This unblocks structural suggestions independently of shorthand.
-- Review FP6 and [S6](binding-suggestions.md#delivery) together when both are available. Measure generic inference and unchanged proposals across a reviewed inventory. Decide whether to regroup the remaining libc batches. No percentage is assumed.
+- Review FP6 and [S6](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/binding-suggestions.md#delivery) together when both are available. Measure generic inference and unchanged proposals across a reviewed inventory. Decide whether to regroup the remaining libc batches. No percentage is assumed.
 
 Keep one compiler sequence and one independent audit sequence. S2 can prepare rendering against the agreed spelling while Y9 is underway. Merge it after Y9 and verify its examples with the migrated compiler. S3 and S4 can proceed alongside compiler work.
 

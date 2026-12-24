@@ -1007,32 +1007,6 @@ def native_installed_bindings():
 			sys.exit(f"unexpected installed header lookup: {error}")
 
 
-def binding_sdk_flags():
-	"""Select the same Darwin SDK for the C address probe and consumer object."""
-	if sys.platform != "darwin":
-		# Linux uses the native toolchain's default search paths.
-		return []
-	sdk = os.environ.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
-	return ["-isysroot", sdk]
-
-
-def check_binding_abi(abi, clang, reviewed, expanded):
-	"""Check physical symbols and lowered prototypes against the native C headers."""
-	flags = [*binding_sdk_flags(), "-std=c11", "-O0", "-fno-builtin", "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"]
-	linker = abi["linker_name"]
-	for key, functions in reviewed.items():
-		# Each header has its own probe, independent of the maintained XLLC declarations.
-		ir = subprocess.check_output([*clang, *flags], input=abi["address_probe"](key), text=True, timeout=30)
-		symbols = abi["addresses"](ir)
-		expected = abi["signatures"](ir, extended=key != "string.h")
-		actual = abi["signatures"](expanded, extended=key != "string.h")
-		for name, physical in functions.items():
-			# A missing or unsupported signature must never compare equal by accident.
-			target = symbols.get(name)
-			if target not in expected or linker(target) != linker(physical) or actual.get(physical) != expected[target]:
-				sys.exit(f"native_c_bindings: {key} {name} expected {target} {expected.get(target)}, got {physical} {actual.get(physical)}")
-
-
 def native_catalogue_report():
 	"""Compare catalogue snapshots, explicit link inputs and Make prerequisites across products."""
 	driver = (build / "xllc").resolve()
