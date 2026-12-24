@@ -33,7 +33,7 @@ define internal i1 @clang.select(&ref %BuildPlan ~plan) {
 }
 
 ; Append one argument to the sized compilation vector, reserving its zeroed terminator.
-define private void @clang.arg(&ref %Invocation ~tool, ptr %arg) {
+define internal void @clang.arg(&ref %Invocation ~tool, ptr %arg) {
 	~tool/argv[~tool/count] = %arg
 	~tool/count = add i64 ~tool/count, 1
 	&ret

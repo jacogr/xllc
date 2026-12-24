@@ -25,7 +25,7 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 		@stage.error(~ctx/diagnostics, &s"verbose_write_failed", &s"cannot write verbose invocation", &s"check standard error")
 	} &elif xor i1 %ok, true {
 		; Only assembler failures should be mapped to the emitted IR.
-		@asdiag.report(~ctx/diagnostics, ~ir, ~result)
+		@asdiag.report(~ctx/diagnostics, ~ir, ~result, @buffer.view(~result/process/stderr), false)
 	}
 	~retained: i1 = true
 	; Only actual assembler attempts have a raw stream and invocation metadata.
@@ -52,16 +52,103 @@ define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	&ret and i1 %ok, ~retained
 }
 
-; Discard verified bitcode without creating a named artifact.
+; Verify the frontend on the actual IR invocation before accepting its output.
+define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref %Assembler.Result ~result) {
+	; Launch, signal and stream errors do not require a frontend banner.
+	&if icmp ne i32 ~result/process/kind, &Process::Exited {
+		@asdiag.report(~ctx/diagnostics, ~ir, ~result, zeroinitializer, true)
+		&ret false
+	}
+	~diagnostics: %Str = @buffer.view(~result/process/stderr)
+	; Even a zero exit cannot establish verification without a known frontend.
+	&if !@asdiag.supported(~diagnostics) {
+		~item: %Diagnostic = zeroinitializer
+		~item/unlocated = true
+		~item/code = &"unsupported_clang"
+		~item/message = @buffer.view(~result/process/stderr)
+		; A silent wrapper still needs an actionable diagnostic.
+		&if icmp eq i64 ~item/message/len, 0 { ~item/message = &"missing Clang frontend identity" }
+		~item/help = &"select upstream Clang 21+ or Apple clang-2100.4.1.1 with CLANG, LLVM_BIN or PATH"
+		@diagnostic.string(~item, &"executable", @buffer.view(~result/executable))
+		@diagnostic.string(~item, &"selection", ~result/selection)
+		@diagnostic.integer(~item, &"exit_code", &(zext i32 ~result/process/code to i64))
+		@diagnostics.add(~ctx/diagnostics, ~item)
+		&ret false
+	}
+	; A verified process may still reject the module.
+	&if icmp ne i32 ~result/process/code, 0 {
+		@asdiag.report(~ctx/diagnostics, ~ir, ~result, ~diagnostics, true)
+		&ret false
+	}
+	&ret true
+}
+
+; Stream expanded IR to Clang and retain the exact arguments and process outcome.
+define private i1 @clang.ir_run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, &ref %Invocation ~tool, &ref %Duration ~duration) {
+	~result: %Assembler.Result = zeroinitializer
+	~result/verbose = ~ctx/report/plan/verbose
+	; Borrow the plan's executable through diagnostic construction and report rendering.
+	~result/executable = ~ctx/report/plan/clang
+	~result/selection = ~ctx/report/plan/selection
+	@ir.run(~tool/argv, ~tool/count, ~tool/stage, @buffer.view(~ir/bytes), %fd, ~ctx/timing/clock, ~result)
+	&defer @buffer.destroy(~result/process/stderr)
+	~duration = ~result/elapsed
+	; A failed preparation never crossed the process boundary.
+	&if !~result/invoked { ~tool/count = 0 }
+	; A failed announcement precludes a launch.
+	&if ~result/noticeFailed {
+		&ret @stage.error(~ctx/diagnostics, &"verbose_write_failed", &"cannot write verbose invocation", &"check standard error")
+	}
+	%ok = @clang.ir_outcome(~ctx, ~ir, ~result)
+	~tool/kind = ~result/process/kind
+	~tool/code = ~result/process/code
+	~tool/operation = ~result/process/operation
+	; Save even rejected compiler diagnostics before releasing the process buffer.
+	&if ~result/invoked { &try @workspace.stderr(~ctx, ~tool, @buffer.view(~result/process/stderr)) }
+	&ret %ok
+}
+
+; Verification uses the IR reader without optimization, code generation or serialization.
+define private i1 @check.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; Select the executable only after successful module expansion.
+	&if !@clang.select(~plan) {
+		&ret @stage.error(~ctx/diagnostics, &"tool_arguments_failed", &"cannot select Clang", &"check available memory")
+	}
+	&ref ~tool: %Invocation = ~ctx/report/compile
+	~tool/stage = &"check"
+	~tool/input = &"expanded_ir"
+	~tool/output = &"/dev/null"
+	~tool/argv = &addr(~tool/local[0])
+	@clang.arg(~tool, ~plan/clang/data)
+	@clang.arg(~tool, &z"-x")
+	@clang.arg(~tool, &z"ir")
+	@clang.arg(~tool, &z"-")
+	@clang.arg(~tool, &z"-Xclang")
+	@clang.arg(~tool, &z"-v")
+	@clang.arg(~tool, &z"-O0")
+	@clang.arg(~tool, &z"-c")
+	@clang.arg(~tool, &z"-emit-llvm")
+	@clang.arg(~tool, &z"-Xclang")
+	@clang.arg(~tool, &z"-disable-llvm-passes")
+	@clang.arg(~tool, &z"-Xclang")
+	@clang.arg(~tool, &z"-emit-llvm-only")
+	@clang.arg(~tool, &z"-o")
+	@clang.arg(~tool, &z"-")
+	~tool/argv[~tool/count] = null
+	&ret @clang.ir_run(~ctx, ~ir, %fd, ~tool, ~ctx/timing/check)
+}
+
+; Discard any unexpected tool stdout without creating a named artifact.
 define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
 	; Preserve the failing phase even when the clock is unavailable.
-	&if ~ctx/report/enabled { ~ctx/report/stage = &s"assemble" }
+	&if ~ctx/report/enabled { ~ctx/report/stage = &"check" }
 	%stream = @fopen(&z"/dev/null", &z"wb")
 	; An unopened stream has no descriptor or close obligation.
 	&if icmp eq ptr %stream, null {
 		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
 	}
-	%ok = @verify.run(~ctx, ~ir, @fileno(%stream))
+	%ok = @check.run(~ctx, ~ir, @fileno(%stream))
 	; Always close the owned stream while retaining any earlier failure.
 	&if icmp ne i32 &(@fclose(%stream)), 0 {
 		; Only a successful tool outcome can be superseded by cleanup.

@@ -113,7 +113,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 		; Remove only the final format flag before checking input arity.
 		&if %json { ~count = %last }
 		~status: i32
-		; Only verification invokes the assembler.
+		; Only verification invokes Clang.
 		&if %check {
 			~status = @cli.prepare(~ctx, ~count, %argv, &s"check expects one input file", &s"unknown check option")
 			; Keep preparation and usage errors intact for either renderer.
@@ -307,6 +307,8 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			}
 		}
 	}
+	; Reject unvalidated authored layouts and triples only on compiled routes.
+	~ctx/compiling = or i1 &(icmp eq i32 &(@strcmp(~command, &z"check")), 0), &(icmp eq i32 &(@strcmp(~command, &z"build")), 0)
 	; Reports can precede module preparation on a failed build.
 	@profile.default(~ctx/inputs/target)
 	; Source inspection and raw expansion do not invoke a target backend.

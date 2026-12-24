@@ -39,7 +39,7 @@ Dispatch again on master after an interruption. An already verified revision ret
 
 ## Host requirements
 
-Use a matching LLVM toolchain with `llvm-as` for bitcode and Clang for code generation and linking. Put the tools on `PATH` or set `LLVM_BIN` to their directory.
+Use a matching LLVM toolchain with `llvm-as` for native bitcode builds and [Clang for verification](tooling.md#native-verification), code generation and linking. Put the tools on `PATH` or set `LLVM_BIN` to their directory.
 
 - Linux x86-64 and arm64 require glibc. Install the system linker and libc development files for executable builds.
 - macOS on Apple silicon requires an active macOS SDK and linker for executable builds. If needed, run `export SDKROOT="$(xcrun --show-sdk-path)"`.

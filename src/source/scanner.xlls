@@ -259,13 +259,14 @@ define private i1 @scanner.read(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 		~token/kind = &Token::Newline
 		&ret true
 	}
-	; A comment ends before LF and can contain arbitrary punctuation.
+	; LLVM ends a comment at either CR or LF, including a bare CR.
 	&if icmp eq i8 %first, ';' {
 		~token/kind = &Token::Comment
 		; A final comment need not have a terminating newline.
 		&while icmp ult i64 ~scan/pos, ~scan/end {
-			; The next call must still observe this newline.
-			&if icmp eq i8 ~scan/data[~scan/pos], '\0A' { &break }
+			; Keep LF visible to the logical statement reader after CRLF.
+			~byte: i8 = ~scan/data[~scan/pos]
+			&if or i1 &(icmp eq i8 ~byte, '\0A'), &(icmp eq i8 ~byte, '\0D') { &break }
 			~scan/pos = add i64 ~scan/pos, 1
 		}
 		&ret true
@@ -292,10 +293,10 @@ define private i1 @scanner.read(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 ; Yield one token at any depth, with depth updated after the token. Stop on
 ; false or Token.Eof. A caller can observe a whole body up to its matching close.
 define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
-	; Skip horizontal trivia but retain the original offsets and physical LF.
+	; LLVM treats NUL as whitespace outside quoted text. Preserve offsets and LF.
 	&while icmp ult i64 ~scan/pos, ~scan/end {
 		; Stop before the first significant byte or comment.
-		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", ~scan/data[~scan/pos])), -1 { &break }
+		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C\00", ~scan/data[~scan/pos])), -1 { &break }
 		~scan/pos = add i64 ~scan/pos, 1
 	}
 	~token/split = 0

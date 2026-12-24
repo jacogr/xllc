@@ -57,6 +57,103 @@ define private i1 @asdiag.position(%Str %text, %Str %tool, &ref i64 ~line, &ref 
 	&ret @asdiag.take(%text, ~pos, &s" error:")
 }
 
+; Consume one bounded decimal component of the frontend version.
+define private i1 @asdiag.component(%Str %line, &ref i64 ~pos, &ref i64 ~value) {
+	%start = ~pos
+	~value = 0
+	; Bound the accumulator before multiplying another digit.
+	&while icmp ult i64 ~pos, %line/len {
+		%digit = sub i8 %line/data[~pos], '0'
+		; Leave separators for the caller.
+		&if icmp uge i8 %digit, 10 { &break }
+		~value = add i64 &(mul i64 ~value, 10), &(zext i8 %digit to i64)
+		&try icmp ule i64 ~value, 4294967295
+		~pos = add i64 ~pos, 1
+	}
+	&ret icmp ne i64 ~pos, %start
+}
+
+; Read the three numeric fields in a release banner before comparing the major version.
+define private i1 @asdiag.release(%Str %line, &ref i64 ~pos, &ref i64 ~major) {
+	~part: i64
+	&try @asdiag.component(%line, ~pos, ~major)
+	&try @asdiag.take(%line, ~pos, &".")
+	&try @asdiag.component(%line, ~pos, ~part)
+	&try @asdiag.take(%line, ~pos, &".")
+	&ret @asdiag.component(%line, ~pos, ~part)
+}
+
+; Match the actual cc1 identity. Apple product versions have a separate admission rule.
+define private i1 @asdiag.version(%Str %line, i64 ~pos) {
+	~major: i64
+	; Admit the tested Apple build independently of the product major version.
+	&if !@asdiag.take(%line, ~pos, &"21.0.0 (clang-2100.4.1.1)") {
+		&try @asdiag.release(%line, ~pos, ~major)
+		~llvm: i64
+		; An upstream Clang release identifies the corresponding LLVM base.
+		&try icmp uge i64 ~major, 21
+		&try @asdiag.take(%line, ~pos, &" based upon LLVM ")
+		&try @asdiag.release(%line, ~pos, ~llvm)
+		&try icmp eq i64 ~major, ~llvm
+	}
+	&try @asdiag.take(%line, ~pos, &" default target ")
+	&try icmp ult i64 ~pos, %line/len
+	; A target is a single token, without a trailing diagnostic or whitespace.
+	&while icmp ult i64 ~pos, %line/len {
+		&try icmp ugt i8 %line/data[~pos], 32
+		~pos = add i64 ~pos, 1
+	}
+	&ret true
+}
+
+; Consume a physical line without modifying captured stderr.
+define private %Str @asdiag.line(&ref %Str ~text) {
+	%end = @str.find_byte(~text, 10)
+	; The last line may have no terminator.
+	&if icmp eq i64 %end, -1 {
+		%last = ~text
+		~text = zeroinitializer
+		&ret %last
+	}
+	%line = @str.slice(~text, 0, %end)
+	~text = @str.slice(~text, &(add i64 %end, 1), ~text/len)
+	&ret %line
+}
+
+; SDK warnings may precede the identity. Never accept a substring inside another message.
+define internal i1 @asdiag.supported(&ref %Str ~text) {
+	~scan: %Str = ~text
+	~found: i1 = false
+	; A single invocation must identify exactly one frontend.
+	&while icmp ne i64 ~scan/len, 0 {
+		%line = @asdiag.line(~scan)
+		~pos: i64 = 0
+		; Leave only the diagnostic suffix in the borrowed view.
+		&if @asdiag.take(%line, ~pos, &"clang -cc1 version ") {
+			&try !~found
+			&try @asdiag.version(%line, ~pos)
+			~text = ~scan
+			~found = true
+		}
+	}
+	&ret ~found
+}
+
+; Ignore banners and warnings, but never borrow a later location from a verifier dump.
+define private i1 @asdiag.first(%Str ~text, %Str %tool, &ref i64 ~line, &ref i64 ~column) {
+	; Keep parsing anchored to the beginning of a physical line.
+	&while icmp ne i64 ~text/len, 0 {
+		%row = @asdiag.line(~text)
+		; The original message remains intact even when its location is translated.
+		&if @asdiag.position(%row, %tool, ~line, ~column) { &ret true }
+		~pos: i64 = 0
+		; Verifier errors have no source coordinates.
+		&if @asdiag.take(%row, ~pos, &"error:") { &ret false }
+		&if @asdiag.take(%row, ~pos, &"fatal error:") { &ret false }
+	}
+	&ret false
+}
+
 ; Bound columns to one physical line. LF is its final byte and EOF has no run.
 define private i32 @asdiag.lookup(&ref %Section ~ir, &ref %Source ~index, i64 %line, i64 %column, &ref %Span ~site) {
 	; The temporary descriptor borrows the final IR, including deferred globals.
@@ -82,11 +179,11 @@ define private i32 @asdiag.lookup(&ref %Section ~ir, &ref %Source ~index, i64 %l
 }
 
 ; Leave verifier text intact and unlocated unless a complete LLVM error header matches.
-define private void @asdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir, %Str %tool) {
+define private void @asdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir, %Str %tool, %Str %diagnostics) {
 	~line: i64
 	~column: i64
 	; Never guess a source position from a verifier's instruction dump.
-	&if !@asdiag.position(~item/message, %tool, ~line, ~column) { &ret }
+	&if !@asdiag.first(%diagnostics, %tool, ~line, ~column) { &ret }
 	@diagnostic.integer(~item, &s"ir_line", ~line)
 	@diagnostic.integer(~item, &s"ir_column", ~column)
 	~index: %Source = zeroinitializer
@@ -128,7 +225,7 @@ define private i1 @asdiag.detail(&ref %Buffer ~detail, %Str %tool, %Str %reason,
 }
 
 ; Copy the captured bytes and facts into diagnostic storage before releasing the process.
-define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir, &ref %Assembler.Result ~result) {
+define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir, &ref %Assembler.Result ~result, %Str %diagnostics, i1 %clang) {
 	~item: %Diagnostic = zeroinitializer
 	~item/unlocated = true
 	%tool = @buffer.view(~result/executable)
@@ -148,7 +245,7 @@ define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 		} &else {
 			; Do not rewrite the original message or discard following lines.
 			~item/help = &s"inspect the expanded module with xllc expand"
-			@asdiag.translate(~item, ~ir, %tool)
+			@asdiag.translate(~item, ~ir, %tool, %diagnostics)
 			@diagnostics.add(~items, ~item)
 			&ret
 		}
@@ -158,7 +255,7 @@ define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 		~reason = &s" terminated by signal "
 		@diagnostic.integer(~item, &s"signal", %status)
 		; A signal may arrive before the first stderr write.
-		&if icmp eq i64 ~item/message/len, 0 { ~item/message = &s"llvm-as terminated by signal" }
+		&if icmp eq i64 ~item/message/len, 0 { ~item/message = select i1 %clang, %Str &"Clang terminated by signal", %Str &"llvm-as terminated by signal" }
 	} &else {
 		; Setup and capture errors carry errno independently of a child exit.
 		~item/code = &s"llvm_system_failed"
@@ -168,7 +265,7 @@ define internal void @asdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 		; Distinguish an unavailable executable from other system failures.
 		&if icmp eq i32 ~result/process/operation, &ProcessOp::Exec { ~item/code = &s"llvm_launch_failed" }
 		; Child setup failures usually have no tool stderr.
-		&if icmp eq i64 ~item/message/len, 0 { ~item/message = &s"cannot run llvm-as" }
+		&if icmp eq i64 ~item/message/len, 0 { ~item/message = select i1 %clang, %Str &"cannot run Clang", %Str &"cannot run llvm-as" }
 	}
 	~detail: %Buffer = zeroinitializer
 	~item/help = &s"check LLVM_BIN or PATH"

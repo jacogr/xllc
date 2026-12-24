@@ -202,7 +202,7 @@ class Operations:
 		return result, report(result, status)
 
 	def check(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
-		"""Check with the native compiler and the configured assembler."""
+		"""Verify through the native compiler and its configured Clang frontend."""
 		return self.machine("check", source, flags, status, **options)[1]
 
 	def inspect(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
