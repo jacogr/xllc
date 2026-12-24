@@ -103,6 +103,16 @@ define internal i1 @header.mismatch(&ref %Context ~ctx, %Span %literal) {
 	&ret @diagnostics.error(~ctx/diagnostics, %literal, &"target_mismatch", &"LLVM target directive conflicts with the selected profile", &"remove the directive or use the selected target and layout")
 }
 
+; CLI and root selections live through reporting, beyond normalization scratch.
+define internal i1 @header.resolve(&ref %Context ~ctx, %Str %name, &ref %TargetProfile ~target) {
+	~normalized: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~normalized)
+	&try @profile.resolve(~target, %name, ~normalized)
+	; Unchanged names already borrow stable source or argument bytes.
+	&if icmp ne i64 ~normalized/len, 0 { &try @diagnostics.copy(~ctx/arena, ~target/triple) }
+	&ret true
+}
+
 ; Freeze selection before registration or guard evaluation. The spans are local
 ; to preparation and never become collection sites during discovery.
 define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefix) {
@@ -114,18 +124,15 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 	; A layout alone never selects a profile.
 	&if icmp ne i64 ~triple/end, 0 {
 		~candidate: %TargetProfile
-		~name: %Buffer = zeroinitializer
-		&defer @buffer.destroy(~name)
 		~spelling: %Str
 		&try @header.value(~ctx, ~triple, ~spelling)
-		&try @profile.resolve(~candidate, ~spelling, ~name)
+		&try @header.resolve(~ctx, ~spelling, ~candidate)
 		; The CLI has priority and requires normalized agreement.
 		&if icmp ne i64 ~target/triple/len, 0 {
 			; Point to the root value that disagrees with the option.
 			&if !@str.equal(~target/triple, ~candidate/triple) { &ret @header.mismatch(~ctx, ~triple) }
 		} &else {
-			; The source bytes live through reporting, but normalized names need permanent storage.
-			&if icmp ne i64 ~name/len, 0 { &try @diagnostics.copy(~ctx/arena, ~candidate/triple) }
+			; The effective root triple supplies the profile in the absence of a CLI option.
 			~target = ~candidate
 		}
 	}
@@ -136,16 +143,28 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 		; Do not let the backend silently override a different layout.
 		&if !@str.equal(~target/layout, ~authored) { &ret @header.mismatch(~ctx, ~layout) }
 	}
-	; Only Wasm has an explicit compilation route until general target forwarding.
-	&if and i1 ~ctx/compiling, &(icmp ne i64 ~triple/end, 0) {
-		; Keep known and opaque non-Wasm profiles on tool-free routes.
-		&if !@str.equal(~target/triple, &"wasm32-unknown-unknown") {
-			&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_directive", &"cannot compile this authored target", &"use inspect or expand, or select a supported compilation target")
-		}
-		; Source selection occurs after the CLI has planned the output kind.
-		&if @str.equal(~ctx/report/plan/emit, &"exe") {
-			&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_command", &"cannot link a Wasm executable", &"use --emit=bc, ll, asm or obj")
+	; Inspection and raw expansion never need a backend or a host-compatible ABI.
+	&if !~ctx/compiling { &ret true }
+	; An authored opaque layout cannot be checked against a static ABI.
+	&if and i1 &(icmp ne i64 ~layout/end, 0), &(icmp eq i64 ~target/layout/len, 0) {
+		&ret @header.unverified(~ctx, ~layout)
+	}
+	; Explicit CLI requests have already passed executable planning.
+	&if icmp eq i64 ~triple/end, 0 { &ret true }
+	; Prevent empty strings, embedded zeros or punctuation from changing the argument.
+	&if !@profile.valid(~target/triple) {
+		&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_directive", &"invalid LLVM target triple for compilation", &"supply a nonempty target name or remove the directive for native defaults")
+	}
+	; A source-selected target becomes known only after loading the root.
+	&if @str.equal(~ctx/report/plan/emit, &"exe") {
+		&if !@profile.native_link(~target) {
+			&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_command", &"target cannot use the native linker", &"use --emit=obj or select a registered host-compatible target")
 		}
 	}
 	&ret true
+}
+
+; An authored layout requires a registered profile on every compiled route.
+define internal i1 @header.unverified(&ref %Context ~ctx, %Span %site) {
+	&ret @diagnostics.error(~ctx/diagnostics, %site, &"unsupported_target_directive", &"cannot verify authored target layout", &"remove the layout, select a registered profile or use expand to preserve it")
 }

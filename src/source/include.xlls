@@ -82,28 +82,17 @@ define private i1 @include.take(%Str %line, &ref i64 ~pos, %Str %token) {
 define private i1 @include.target_value(%Str %line, &ref i64 ~pos, &ref %Str ~value, &ref %Buffer ~normalized) {
 	&try @include.take(%line, ~pos, &"\22")
 	%start = ~pos
-	; No whitespace, escapes, wildcards or predicates inside a target name.
-	&while icmp ult i64 ~pos, %line/len {
-		%byte = %line/data[~pos]
-		; Only a closing quote completes the spelling.
-		&if icmp eq i8 %byte, '"' {
-			&try icmp ne i64 ~pos, %start
-			~profile: %TargetProfile
-			&try @profile.resolve(~profile, @str.slice(%line, %start, ~pos), ~normalized)
-			~value = ~profile/triple
-			~pos = add i64 ~pos, 1
-			&ret true
-		}
-		; Allow ASCII letters, digits and underscore, with separators after the first byte.
-		&try icmp ne i8 %byte, '$'
-		&if icmp ne i64 &(@str.find_byte(&".+-", %byte)), -1 {
-			&try icmp ne i64 ~pos, %start
-		} &else {
-			&try @scanner.word(%byte)
-		}
-		~pos = add i64 ~pos, 1
-	}
-	&ret false
+	%remaining = @str.slice(%line, %start, %line/len)
+	%length = @str.find_byte(%remaining, '"')
+	; Bound the entire spelling before checking its alphabet.
+	&try icmp ne i64 %length, -1
+	%name = @str.slice(%remaining, 0, %length)
+	&try @profile.valid(%name)
+	~profile: %TargetProfile
+	&try @profile.resolve(~profile, %name, ~normalized)
+	~value = ~profile/triple
+	~pos = add i64 &(add i64 %start, %length), 1
+	&ret true
 }
 
 ; Parse one known target selector. Unknown values are errors even on a mismatch.

@@ -38,7 +38,7 @@ from checks.modules import (
 )
 from checks.opaque import native_opaque_types
 from checks.operands import native_expand_operands, native_expand_paths
-from checks.target_profiles import native_profiles, native_target_guards, native_target_header
+from checks.target_profiles import native_profiles, native_target_driver, native_target_guards, native_target_header
 from checks.usage import native_inspect_usage
 from checks.owner_contracts import check_owner_api
 from checks.results import native_result_bindings, native_result_producers, native_result_propagation
@@ -4629,9 +4629,9 @@ def native_check(job):
 		tool.write_text('#!/bin/sh\necho called >> "$TRACE"\nexit 1\n')
 		guard = dict(CLANG=str(tool), LLVM_BIN=str(root), TRACE=str(root / "unexpected-launch"))
 		# Reject unsupported authored target choices before either compiled route launches a tool.
-		for directive in (b'target triple = "x86_64-linux-musl"', b'target datalayout = "e-p:32:32"',
-				b'target\x00triple = "x86_64-linux-musl"', b'target\x00datalayout = "e-p:32:32"',
-				b'target ;foo\rtriple = "x86_64-linux-musl"', b';foo\rtarget datalayout = "e-p:32:32"'):
+		for directive in (b'target triple = "x86_64-linux-musl"\ntarget datalayout = "e-p:32:32"', b'target datalayout = "e-p:32:32"',
+				b'target\x00triple = "x86_64-linux-musl"\ntarget datalayout = "e-p:32:32"', b'target\x00datalayout = "e-p:32:32"',
+				b'target ;foo\rtriple = "x86_64-linux-musl"\ntarget datalayout = "e-p:32:32"', b';foo\rtarget datalayout = "e-p:32:32"'):
 			# LLVM accepts NUL as trivia and bare CR as a comment terminator.
 			source.write_bytes(directive + b"\n")
 			check(1, b"unsupported_target_directive", **guard)
@@ -6183,7 +6183,7 @@ def registered():
 		*groups(native_machine_report, native_target, native_target_expand, native_target_compile, native=True),
 		# Standalone only reads the prepared compiler and sources and buffers its report.
 		*groups(native_standalone, native=True, context=True, isolated=True, bindings=True),
-		*groups(native_target_header, native_target_guards, native=True, context=True),
+		*groups(native_target_header, native_target_guards, native_target_driver, native=True, context=True),
 		*groups(native_profiles, shared=True, context=True, bindings=True),
 		*groups(clang_ir),
 		*groups(native_check, native=True, context=True, parallel=True, bindings=True),

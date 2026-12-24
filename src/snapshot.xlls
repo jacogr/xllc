@@ -18,7 +18,7 @@
 %Workspace = &struct { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, compiled: %Artifact, linked: %Artifact, product: %Str, published: i1 }
 ; Arguments borrow invocation-lifetime strings. Count excludes the null terminator.
 %Invocation = &struct {
-	stage: %Str, input: %Str, output: %Str, stderrPath: ptr(i8), local: [17 x ptr], argv: ptr(ptr), count: i64,
+	stage: %Str, input: %Str, output: %Str, stderrPath: ptr(i8), local: [20 x ptr], argv: ptr(ptr), count: i64,
 	kind: i32, code: i32, operation: i32
 }
 %RunReport = &struct {

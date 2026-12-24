@@ -18,7 +18,7 @@ OS guards, input ownership, command reports and both build depfile writers are i
 
 Both compilers default to the native host. The bootstrap only builds for
 its host. The native compiler selects the source profile once, before binding
-registration and guard evaluation. It prefers `--target=wasm32-unknown-unknown`,
+registration and guard evaluation. It prefers `--target=TRIPLE`,
 then the root LLVM `target triple`, then the host. An explicit option and a
 root triple must agree after normalization. Includes, quoted imports and
 registered bindings use this same profile and cannot change it.
@@ -30,10 +30,11 @@ XLLC directive, ends selection. In a standalone LLVM header the last triple
 and last layout count independently. A filename or layout alone never selects
 a target. Inactive branches contribute no target directives.
 
-Inspect and expand accept other root triples. Unrecognized profiles retain
-their triple without inheriting host guard values. Check and non-linking build
-support Wasm from either the root or the option. Other explicit root targets
-cannot be compiled yet. See [target handling](tooling.md) for diagnostics.
+Inspect and expand accept opaque triples without inheriting host properties.
+Check and non-linking build pass the normalized triple to Clang. A target
+without a registered layout can compile only without an authored layout.
+Executables require implicit native selection or a registered profile matching
+the host OS and architecture. See [target handling](tooling.md#explicit-targets).
 
 | Profile | `os` | `arch` | `pointer_width` |
 | --- | --- | --- | --- |

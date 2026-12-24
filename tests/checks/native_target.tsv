@@ -1,7 +1,12 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 # Expected diagnostic code	JSON argv before -Imissing --report PATH
-unsupported_target	["inspect", "--target=wasm32", "missing"]
+unsupported_target	["inspect", "--target=native", "missing"]
+unsupported_target	["inspect", "--target=", "missing"]
+unsupported_target	["expand", "--target=bad name", "missing"]
+unsupported_target	["check", "--target=*", "missing"]
+unsupported_target_command	["build", "--target=x86_64-linux-musl", "missing"]
+unsupported_target_command	["build", "--target=aarch64-linux", "missing"]
 duplicate_target	["inspect", "--target=wasm32-unknown-unknown", "missing", "--target=wasm32-unknown-unknown"]
 unsupported_target_command	["inspect", "--bindings", "--target=wasm32-unknown-unknown"]
 unsupported_target_command	["build", "missing", "--target=wasm32-unknown-unknown", "--emit=exe", "-o", "out.bc"]
