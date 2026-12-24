@@ -926,6 +926,31 @@ def native_explicit_bindings():
 				# Reject a generic parse error at the import site.
 				sys.exit(f"native_explicit_bindings: expected {code}, got {error}")
 
+		fixtures = Path("tests/fixtures/explicit_bindings").resolve()
+		probe = fixtures / "probe.xlls"
+		flags.extend(["-I", probe])
+		for key in ("/stdlib.h", "../stdlib.h", "sys//wait.h", "sys/./wait.h", "sys/.h", "probe.h.h", "probe$.h"):
+			# Malformed keys must not resolve to their registered neighbours.
+			request = f"&import <{key}> as unused"
+			main.write_text(request + "\n")
+			fail = subprocess.run([driver, "inspect", main, *flags, "--json"], env=env, capture_output=True, timeout=15)
+			error = report(fail, 1)["diagnostics"][0]
+			if (error["code"] != "unknown_header" or f"<{key}>" not in error["message"]
+					or selected(main.read_bytes(), error["location"]) != request):
+				sys.exit(f"native_explicit_bindings: incorrect rejection for {key}: {error}")
+
+		# Pin both ends of the failing call, including which use of %hit failed.
+		source = fixtures / "result.xlls"
+		fail = subprocess.run([driver, "check", source, "-I", probe, "--json"], env=env, capture_output=True, timeout=15)
+		error = report(fail, 1)["diagnostics"][0]
+		start = source.read_bytes().index(b"@fill(%hit") + len(b"@fill(")
+		param = probe.read_bytes().index(b"@fill(ptr") + len(b"@fill(")
+		if (error["code"] != "argument_type_mismatch" or error["message"] != "expected ptr, got ptr(&const)"
+				or error["location"]["path"] != str(source) or error["location"]["range"] != [start, start + 4]
+				or error["related"]["location"]["path"] != str(probe)
+				or error["related"]["location"]["range"] != [param, param + 3]):
+			sys.exit(f"native_explicit_bindings: incorrect imported result diagnostic {error}")
+
 
 def check_installed_registrations(driver, cwd, env):
 	"""Use the relocated compiler with a local archive and two application-owned headers."""
