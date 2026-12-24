@@ -6124,14 +6124,25 @@ def native_check(job):
 		check(1, b"error[llvm_signaled]", b"partial", b"signal 15", CLANG="", LLVM_BIN=str(root))
 		source.write_bytes(b'&include "missing.xlls"\n')
 		check(1, b"missing.xlls", CLANG="", LLVM_BIN=str(root))
+		# Record even a launch whose result the driver later discards.
+		tool.write_text('#!/bin/sh\necho called >> "$TRACE"\nexit 1\n')
+		(root / "llvm-as").symlink_to(tool)
+		guard = dict(CLANG=str(tool), LLVM_BIN=str(root), TRACE=str(root / "unexpected-launch"))
 		# Reject authored target choices before either compiled route launches a tool.
-		for directive in (b'target triple = "wasm32-unknown-unknown"', b'target datalayout = "e-p:32:32"'):
+		for directive in (b'target triple = "wasm32-unknown-unknown"', b'target datalayout = "e-p:32:32"',
+				b'target\x00triple = "wasm32-unknown-unknown"', b'target\x00datalayout = "e-p:32:32"',
+				b'target ;foo\rtriple = "wasm32-unknown-unknown"', b';foo\rtarget datalayout = "e-p:32:32"'):
+			# LLVM accepts NUL as trivia and bare CR as a comment terminator.
 			source.write_bytes(directive + b"\n")
-			check(1, b"unsupported_target_directive", CLANG=str(tool))
-			result = subprocess.run([driver, "build", source, "-o", root / "bad.bc"], capture_output=True, timeout=15)
+			check(1, b"unsupported_target_directive", **guard)
+			result = subprocess.run([driver, "build", source, "-o", root / "bad.bc"], capture_output=True, timeout=15,
+				env=dict(os.environ, **guard))
 			if result.returncode != 1 or b"unsupported_target_directive" not in result.stderr or (root / "bad.bc").exists():
 				# A build must not publish a silently retargeted module.
 				sys.exit(f"native_check: accepted target {result}")
+			if Path(guard["TRACE"]).exists():
+				# Both routes must fail during expansion.
+				sys.exit(f"native_check: tool launched for {directive!r}")
 		# LLVM reports column one twice on a bare-CR line. Never blame the global.
 		source.write_bytes(b"@abc = global i32 1\rinvalid\n")
 		# Clang prints only the prefix before CR in the excerpt.
