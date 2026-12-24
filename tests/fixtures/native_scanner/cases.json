@@ -1,0 +1,7 @@
+[
+	["([)", 3, "mismatched_closing_delimiter", "mismatched closing delimiter", "close this group with ']'", 2],
+	["([; ]", 6, "unclosed_delimiter", "unclosed delimiter", "close this group with ']'", 2],
+	["]", 1, "unexpected_closing_delimiter", "unexpected closing delimiter", "remove the extra closer", null],
+	[",", 1, "missing_list_element", "missing list element", "remove the extra comma", null],
+	["\"abc", 1, "unterminated_quoted_text", "unterminated quoted text", "add the matching closing quote", null]
+]
