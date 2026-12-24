@@ -132,31 +132,29 @@ define internal i1 @sidecar.separate(%Str %path, %Str %protected) {
 	~current: %Str = %protected
 	~target: [4096 x i8]
 	~name: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~name)
 	~base: %Str = zeroinitializer
-	~safe: i1 = false
 	~depth: i32 = 0
 	; Bound symlink loops without retaining a recursive stack of path buffers.
 	&while icmp ult i32 ~depth, 64 {
 		~next: %Buffer = zeroinitializer
-		%copied = @sidecar.name(~next, ~base, ~current)
-		@buffer.destroy(~name)
-		~name = ~next
-		; Never use an incomplete or unterminated path.
-		&if !%copied { &break }
+		&defer @buffer.destroy(~next)
+		; The base can borrow from name until the complete next path is ready.
+		&try @sidecar.name(~next, ~base, ~current)
+		@buffer.replace(~name, ~next)
 		~name/len = sub i64 ~name/len, 1
 		%entry = @buffer.view(~name)
 		; Renaming over any link in the chain would change the protected path.
-		&if @sidecar.alias(%path, %entry) { &break }
+		&if @sidecar.alias(%path, %entry) { &ret false }
 		%n = @readlink(~name/data, &addr(~target[0]), 4096)
 		; ENOENT, ENOTDIR and EINVAL mean no final symlink remains to follow.
 		&if icmp slt i64 %n, 0 {
 			%err = @system.errno()
 			%absent = or i1 &(icmp eq i32 %err, &ENOENT), &(icmp eq i32 %err, 20)
-			~safe = or i1 %absent, &(icmp eq i32 %err, 22)
-			&break
+			&ret or i1 %absent, &(icmp eq i32 %err, 22)
 		}
 		; A full buffer might be truncated, and empty targets are unusable.
-		&if icmp uge i64 &(sub i64 %n, 1), 4095 { &break }
+		&if icmp uge i64 &(sub i64 %n, 1), 4095 { &ret false }
 		~current/data = &addr(~target[0])
 		~current/len = %n
 		~base = zeroinitializer
@@ -164,8 +162,8 @@ define internal i1 @sidecar.separate(%Str %path, %Str %protected) {
 		&if icmp ne i8 ~target[0], '/' { ~base = @file.directory(%entry) }
 		~depth = add i32 ~depth, 1
 	}
-	@buffer.destroy(~name)
-	&ret ~safe
+	; A chain beyond the traversal limit cannot be proved separate.
+	&ret false
 }
 
 ; Neither auxiliary destination may resolve through the other, even before creation.

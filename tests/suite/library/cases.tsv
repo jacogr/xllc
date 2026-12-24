@@ -49,3 +49,8 @@ ordered	run	["{xllc}","build","{dir}/ordered.xlls","-I","{bindings}","-o","set.b
 ordered	run	["{lli}","set.bc"]
 ordered	run	["{opt}","-O2","set.bc","-o","optimized.bc"]
 ordered	run	["{lli}","optimized.bc"]
+
+buffer-transfer	run	["python3","{bootstrap}","build","{dir}/buffer_transfer.xlls","-I","{bindings}","-o","bootstrap.bc"]
+buffer-transfer	run	["{lli}","bootstrap.bc"]
+buffer-transfer	run	["{xllc}","build","{dir}/buffer_transfer.xlls","-I","{bindings}","-o","native.bc"]
+buffer-transfer	run	["{lli}","native.bc"]

@@ -1,0 +1,52 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/buffer.xlls"
+&include "../../../src/lib/str.xlls"
+&import <stdlib.h> { @free }
+
+; An emptied descriptor can be destroyed again or used for a fresh allocation.
+define private i1 @empty(&ref %Buffer ~buf) {
+	&try icmp eq ptr ~buf/data, null
+	&try icmp eq i64 ~buf/len, 0
+	&ret icmp eq i64 ~buf/cap, 0
+}
+
+; Build the replacement while the old directory is still borrowed.
+define private i1 @replace(&ref %Buffer ~name) {
+	~next: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~next)
+	&try @buffer.append(~name, &s"dir/old")
+	%base = @str.slice(@buffer.view(~name), 0, 4)
+	&try @buffer.append(~next, %base)
+	&try @buffer.append(~next, &s"new")
+	%data = ~next/data
+	%capacity = ~next/cap
+	@buffer.replace(~name, ~next)
+	; Transfer both allocation identity and spare capacity without copying.
+	&try icmp eq ptr ~name/data, %data
+	&try icmp eq i64 ~name/cap, %capacity
+	&ret @empty(~next)
+}
+
+; Read the transferred bytes after the source's deferred destruction.
+define private i1 @transfer() {
+	~name: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~name)
+	&try @replace(~name)
+	%view = @buffer.view(~name)
+	&try @str.equal(%view, &s"dir/new")
+	%bytes = @buffer.detach(~name)
+	&defer @free(%bytes/data)
+	&try @empty(~name)
+	&try icmp eq ptr %bytes/data, %view/data
+	; Reusing the empty descriptor must leave the detached bytes intact.
+	&try @buffer.append_byte(~name, 'x')
+	&ret @str.equal(%bytes, &s"dir/new")
+}
+
+; Both compiler stages must preserve the transfer across cleanup.
+define i32 @main() {
+	&if !@transfer() { &ret 1 }
+	&ret 0
+}

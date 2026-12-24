@@ -36,6 +36,10 @@ define private i1 @test.sources(&ref %Sources ~files, &ref %Inputs ~inputs) {
 	&try icmp eq i32 &(@inputs.load(&addr(~inputs), &s"build/source-binary", zeroinitializer, &addr(~binary))), &File::Ok
 	; The first input is not the first source.
 	&try icmp eq i64 ~inputs/data[~binary]/source, -1
+	; The snapshot owns a C terminator outside the logical key.
+	%path = ~inputs/data[~binary]/path
+	&try @str.equal(%path, &s"build/source-binary")
+	&try icmp eq i8 %path/data[%path/len], 0
 	; Neither decoding nor sentinel termination may change payload bytes.
 	&try @str.equal(~inputs/data[~binary]/bytes, &s"\FF\00\FE\0A")
 	; No source metadata exists before the first registration.
