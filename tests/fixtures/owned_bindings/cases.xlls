@@ -70,5 +70,17 @@ ret void
 &own ~r: %R = zeroinitializer
 br label %entry
 
-; case statement unconstrained
+; case module unconstrained
+%R = &struct { n: i32 }
+%Plain = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare &own ?%R @next()
+declare void @use(%R)
+&generic T
+define void @test(T ~arg) {
+entry:
 &own ~x = ~arg
+&ret
+}

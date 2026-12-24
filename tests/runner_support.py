@@ -11,12 +11,18 @@ import subprocess
 import sys
 
 from reproduction import compiler_root
-from runner.operations import binding_args, bootstrap, bootstrap_api, report, stable_expansion, unique
+from runner.operations import Operations, binding_args, bootstrap, bootstrap_api, report, stable_expansion, unique
 
 
 llvm = Path(os.environ.get("LLVM_BIN", ""))
 build = Path("build")
 compiler = os.environ.get("COMPILER", "build/xllc")
+
+
+def optimize_host(job, program, output):
+	"""Keep legacy paths and deadlines while recording host optimization for replay."""
+	ops = Operations(job, job.group.case(program.stem))
+	ops.optimize(program.absolute(), output.absolute(), cwd=Path.cwd(), timeout=15)
 
 
 def run_example(name, expected, directory="tests/run", stderr=None, *, builder=compiler):
