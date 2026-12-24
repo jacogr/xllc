@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &struct { data: ptr(i8), len: i64 }
+@empty = constant %Bytes &embed "../empty"
+@binary = constant %Bytes &embed "../binary"
+@tail = constant %Bytes &embed "lengths/nested/data.bin"
+
+; Force the generated backing names away from an escaped user symbol.
+@".xllc\2Eembed.1" = private constant i8 1
+
+; Each payload has one readable sentinel beyond its logical extent.
+define i32 @main() {
+	%e: %Bytes = load %Bytes, ptr @empty
+	%b: %Bytes = load %Bytes, ptr @binary
+	%t: %Bytes = load %Bytes, ptr @tail
+	~empty: ptr(i8) = &embed z"../empty"
+	; Empty slices and terminated pointers still share an address.
+	&if icmp ne ptr %e/data, ~empty { &ret 1 }
+	; No byte of the empty backing counts toward its length.
+	&if icmp ne i64 %e/len, 0 { &ret 2 }
+	; A pointer to an empty file must be readable.
+	&if icmp ne i8 ~empty[], 0 { &ret 3 }
+	; Neither the high byte nor the interior NUL ends the payload.
+	&if icmp ne i64 %b/len, 3 { &ret 4 }
+	; Keep the high byte intact.
+	&if icmp ne i8 %b/data[0], -1 { &ret 5 }
+	; Embedded zeros belong to the file.
+	&if icmp ne i8 %b/data[1], 0 { &ret 6 }
+	; The next byte is still part of the slice.
+	&if icmp ne i8 %b/data[2], 42 { &ret 7 }
+	; Termination occurs immediately after the final byte.
+	&if icmp ne i8 %b/data[3], 0 { &ret 8 }
+	; A trailing zero in the file counts toward its length.
+	&if icmp ne i64 %t/len, 5 { &ret 9 }
+	; Keep the authored zero.
+	&if icmp ne i8 %t/data[4], 0 { &ret 10 }
+	; Append a separate sentinel even then.
+	&if icmp ne i8 %t/data[5], 0 { &ret 11 }
+	&ret 0
+}

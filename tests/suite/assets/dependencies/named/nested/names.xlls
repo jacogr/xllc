@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const File.Data = &embed  "data"
+&const File.Alias = &embed s"./data"
+&const File.Z = &embed z"data"
+&const Inline = &"I\00\22\\\FF"
+&const Pointer = &z"plain"
+&const Empty = &z""
+&const Unused = &embed "unused"
+&const Ignored = &s"unused inline"
+&const Size = 3
+&const Char = 'A'
+&enum Code { First = 4, Second }

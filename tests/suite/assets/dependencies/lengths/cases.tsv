@@ -1,0 +1,45 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Binary inputs interleave with sources but do not consume source indices.
+discovery	run	["{xllc}","inspect","{dir}/main.xlls","--json","--report","report.json"]
+discovery	json	report.json	/sources_complete	true
+discovery	json	report.json	/inputs	[{"source":0},{"bytes":0,"embedded":true,"site":{"source":0,"range":[169,187]}},{"source":1,"site":{"source":0,"range":[220,247]}},{"bytes":5,"embedded":true,"site":{"source":1,"range":[149,167]}},{"source":2,"site":{"source":1,"range":[169,189]}}]
+discovery	json	stdout	/declarations/1	{"name":"Empty","value":"0"}
+discovery	json	stdout	/declarations/2	{"name":"Size","value":"5"}
+discovery	json	stdout	/declarations/3	{"name":"Tag.Size","value":"4","source":1}
+discovery	json	stdout	/declarations/4	{"name":"File.Size","value":"5","source":1}
+discovery	json	stdout	/declarations/5	{"name":"Inline","value":"&z\"é\\00\"","bytes":3,"source":2}
+discovery	json	stdout	/declarations/6	{"name":"File.Data","source":2,"bytes":5,"embedded":true}
+
+# Querying lengths folds every use, including array extents, without allocating storage.
+folding	run	["{xllc}","expand","{dir}/main.xlls"]
+folding	contains	stdout	"%Packet = type { [5 x i8], [4 x i8] }"
+folding	contains	stdout	"@file = constant i64 5"
+folding	contains	stdout	"%n = add i64 0, 5"
+folding	contains	stdout	"[i64 5, i64 4, i64 0, i64 3, i64 0, i64 2, i64 3, i64 5]"
+folding	absent	stdout	"private unnamed_addr"
+folding	absent	stdout	"&len"
+
+extents	run	["{xllc}","build","{dir}/main.xlls","-o","app.bc","--depfile","app.d"]
+extents	count	app.d	2	"/empty.bin"
+extents	count	app.d	2	"/nested/data.bin"
+extents	run	["{lli}","app.bc"]
+
+# A length query still depends on the physical file. Restore it and retry in the same directory.
+missing-file	run	["cp","-R","{dir}/main.xlls","{dir}/empty.bin","{dir}/nested","."]
+missing-file	run	["mv","nested/data.bin","away"]
+missing-file	run	["{xllc}","build","main.xlls","-o","app.bc","--depfile","app.d","--report","failure.json"]
+missing-file	exit	1
+missing-file	eq	stdout	""
+missing-file	json	failure.json	/failed_stage	"load"
+missing-file	json	failure.json	/sources_complete	false
+missing-file	json	failure.json	/inputs	[{"source":0},{"embedded":true,"bytes":0},{"source":1}]
+missing-file	json	failure.json	/diagnostics	[{"code":"unreadable_source","location":{"line":5,"column":25,"range":[149,167]}}]
+missing-file	contains	stderr	"part.xlls:5:25: error[unreadable_source]"
+missing-file	missing	app.bc
+missing-file	missing	app.d
+missing-file	run	["mv","away","nested/data.bin"]
+missing-file	run	["{xllc}","build","main.xlls","-o","app.bc","--depfile","app.d"]
+missing-file	count	app.d	2	"/nested/data.bin"
+missing-file	run	["{lli}","app.bc"]

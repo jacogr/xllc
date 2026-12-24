@@ -1,0 +1,76 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Include before embedding and embed before including. Keep the first request for each file.
+roles	run	["cp","-R","{dir}/nested","{dir}/main.xlls","."]
+roles	run	["cp","{dir}/../../binary","nested/data #$% file"]
+roles	run	["ln","-s","data #$% file","nested/alias"]
+roles	run	["ln","-s","main.xlls","entry.xlls"]
+roles	run	["{xllc}","inspect","entry.xlls","--json","--report","report.json"]
+roles	json	report.json	/sources_complete	true
+roles	json	report.json	/inputs	[{"source":0},{"source":1,"site":{"source":0,"range":[85,113]}},{"source":2,"embedded":true,"site":{"source":1,"range":[85,107]},"include_site":{"source":1,"range":[85,107]}},{"bytes":3,"hash":"f920df1be415f740","embedded":true,"site":{"source":1,"range":[188,211]}},{"source":3,"embedded":true,"site":{"source":1,"range":[281,301]},"include_site":{"source":1,"range":[385,408]}}]
+roles	json	report.json	/stats/sources	{"files":4,"bytes":946,"input_bytes":949,"embedded_bytes":216}
+roles	json	stdout	/declarations	[{"name":"@first","source":2},{"name":"@payload","source":1},{"name":"@again","source":1},{"name":"@late","source":1},{"name":"@early","source":1},{"name":"@link","source":1},{"name":"@last","source":3},{"name":"@main","source":0}]
+roles	absent	report.json	"/nested/alias\""
+roles	absent	report.json	"/entry.xlls\""
+
+# The requested root stays first. Quote percent only on the target side, including fallback rules.
+escaped-order	run	["cp","-R","{dir}/nested","{dir}/main.xlls","."]
+escaped-order	run	["cp","{dir}/../../binary","nested/data #$% file"]
+escaped-order	run	["ln","-s","data #$% file","nested/alias"]
+escaped-order	run	["ln","-s","main.xlls","entry.xlls"]
+escaped-order	run	["{xllc}","build","entry.xlls","-o","result #$% file.bc","--depfile","graph.d"]
+escaped-order	contains	graph.d	"result\\ \\#$$\\%\\ file.bc: entry.xlls "
+escaped-order	count	graph.d	1	"nested/data\\ \\#$$%\\ file "
+escaped-order	count	graph.d	1	"nested/data\\ \\#$$\\%\\ file:\n"
+escaped-order	count	graph.d	6	":\n"
+escaped-order	absent	graph.d	"entry.xlls:\n"
+escaped-order	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-B","-f","{dir}/rules.mk","result #$% file.bc"]
+escaped-order	eq	stdout	"entry.xlls main.xlls nested/child.xlls nested/before.xlls nested/data #$% file nested/after.xlls nested/alias\n"
+escaped-order	run	["{lli}","result #$% file.bc"]
+escaped-order	exit	42
+
+# Removing only the alias leaves the canonical payload intact. Its fallback must cause status 1, not 2.
+removed-link	run	["cp","-R","{dir}/nested","{dir}/main.xlls","."]
+removed-link	run	["cp","{dir}/../../binary","nested/data #$% file"]
+removed-link	run	["ln","-s","data #$% file","nested/alias"]
+removed-link	run	["ln","-s","main.xlls","entry.xlls"]
+removed-link	run	["{xllc}","build","entry.xlls","-o","result #$% file.bc","--depfile","graph.d"]
+removed-link	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+removed-link	run	["mv","nested/alias","away"]
+removed-link	exists	nested/data #$% file
+removed-link	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+removed-link	exit	1
+
+# Normalize the initial directory and target times. A new entry changes only the tracked directory.
+added-provider	run	["mkdir","catalog"]
+added-provider	run	["cp","{dir}/nested/before.xlls","root.xlls"]
+added-provider	run	["touch","-t","200001010000","root.xlls","catalog"]
+added-provider	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
+added-provider	run	["touch","-t","200101010000","result #$% file.bc"]
+added-provider	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+added-provider	run	["cp","{dir}/provider.xlls","catalog/extra.xlls"]
+added-provider	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+added-provider	exit	1
+added-provider	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
+added-provider	json	scan.json	/stats/sources	{"binding_candidates":1,"binding_registrations":1,"binding_loads":0}
+added-provider	json	scan.json	/inputs	[{"source":0}]
+added-provider	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-B","-f","{dir}/rules.mk","result #$% file.bc"]
+added-provider	eq	stdout	"root.xlls catalog catalog/extra.xlls\n"
+
+# A previously unmarked helper can gain a binding without any directory timestamp change.
+new-marker	run	["mkdir","catalog"]
+new-marker	run	["cp","{dir}/nested/before.xlls","root.xlls"]
+new-marker	run	["cp","{dir}/nested/after.xlls","catalog/helper.xlls"]
+new-marker	run	["touch","-t","200001010000","root.xlls","catalog","catalog/helper.xlls"]
+new-marker	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
+new-marker	json	scan.json	/stats/sources	{"binding_candidates":1,"binding_registrations":0,"binding_loads":0}
+new-marker	run	["touch","-t","200101010000","result #$% file.bc"]
+new-marker	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+new-marker	run	["cp","{dir}/provider.xlls","catalog/helper.xlls"]
+new-marker	run	["touch","-t","200001010000","catalog"]
+new-marker	run	["touch","-t","200201010000","catalog/helper.xlls"]
+new-marker	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+new-marker	exit	1
+new-marker	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
+new-marker	json	scan.json	/stats/sources	{"binding_candidates":1,"binding_registrations":1,"binding_loads":0}
