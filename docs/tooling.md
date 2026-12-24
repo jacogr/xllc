@@ -9,6 +9,19 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 
 [Native commands](#stage-2) · [Inspection JSON](#inspection-json) · [Diagnostics](#diagnostics) · [Make targets](#keep-make-small)
 
+## Tool requirements
+
+| Task | Tools |
+|---|---|
+| Run an installed compiler for inspection, expansion, help or version | The native executable alone. Supply the source and any bindings needed by the module. |
+| Check or build bitcode, LLVM text, assembly or an object | [Supported Clang](#clang-ir-verification) with the required target support. Check and each build use one IR invocation. |
+| Build a native executable | Clang compiles an object and runs a separate link. Provide the host linker and development files or SDK. |
+| Bootstrap from a checkout | Git with the pinned submodule, GNU Make, Python 3 and the native executable toolchain. See [source archives](#source-bootstrap) for offline inputs. |
+| Run the full test suite | Add matching `lli` for execution, `opt` for verification and optimization, `llvm-dis` for bitcode inspection and `llvm-ar` for archive fixtures. |
+| Run `make bench` | Add `lli` for the prerequisite [fixpoint checks](#native-fixpoint). |
+
+Set `CLANG` to a single executable or use `LLVM_BIN` to select a directory containing `clang` and any developer tools. Unset both to use `PATH`. The compiler takes `CLANG` first. The suite also uses `LLVM_BIN` or `PATH` for its independent tools. See the [migration measurements](bench.md#clang-migration) for command counts and costs.
+
 ## Clang IR verification
 
 Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The Python bootstrap and native O0 bitcode builds each use one Clang invocation with LLVM passes disabled. Native check uses the verification mode. All [native build outputs](driver.md#output-and-tool-selection) compile directly from expanded IR. Only executables require a second Clang invocation for linking.
@@ -148,7 +161,7 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 
 ### Cross-file usage and import suggestions
 
-Run `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no assembler or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
+Run `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no Clang or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
 
 On success the additional `usage` array groups observations by requesting `source`, authored `candidate`, optional enum member, provenance `kind` and import binding. Each group retains the earliest half-open byte `range` in the requester. The target’s `name`, `target_source` and `target_range` identify its original declaration or member. When present, `declaration` indexes `declarations` and `member` indexes that declaration’s members. A namespace provider can share another occurrence’s LLVM definition and have no separate declaration row. Its candidate ID still identifies the selected contract within this compilation.
 
@@ -346,7 +359,7 @@ Producers supply typed values. The shared diagnostic renderer for `inspect` and 
 
 ## Keep Make small
 
-Use one Makefile, the Python standard library, a matched LLVM toolchain and a native linker driver such as `clang`. Let `LLVM_BIN` select the tool directory, for example `make test LLVM_BIN=/opt/homebrew/opt/llvm@22/bin`. Keep output under `build/`. No automatic installs, package manager or second build system.
+Use one Makefile, the Python standard library and the [tools for the selected task](#tool-requirements). Let `LLVM_BIN` select the tool directory, for example `make test LLVM_BIN=/opt/homebrew/opt/llvm@22/bin`. Keep output under `build/`. No automatic installs, package manager or second build system.
 
 | Target | Responsibility |
 |---|---|
@@ -412,12 +425,12 @@ the recorded gitlink. Once the toolchain and sources are present, `make clean`,
 `make build` and `make verify` work offline. Make never fetches a dependency.
 
 Git source archives omit submodule contents. For this revision, extract the
-[matching library archive](https://github.com/jacogr/xllc-bindings-libc/archive/63fba4032c8e957dca7db03f38758150ccec2e83.tar.gz)
+[matching library archive](https://github.com/jacogr/xllc-bindings-libc/archive/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
-export BINDINGS_DIR="$PWD/../xllc-bindings-libc-63fba4032c8e957dca7db03f38758150ccec2e83/bindings"
+export BINDINGS_DIR="$PWD/../xllc-bindings-libc-9de636f9b8f2a03bf2c328a868c3b6a34c040ba6/bindings"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build
 make verify
@@ -436,7 +449,7 @@ Run `make test TEST=native_development` for two independent source trees. Each c
 
 From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script archives the source without the submodule, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations, including package, installed consumer, fixpoint and independent Clang reproduction checks.
 
-For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/migration.md) owns the string audit, measurements and ABI probes.
+For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6/docs/migration.md) owns the string audit, measurements and ABI probes.
 
 ```sh
 export BINDINGS_DIR="$PWD/build/rehearsal/external headers"

@@ -67,7 +67,7 @@ Download a [verified nightly](docs/distribution.md#nightly-downloads) for Linux 
 
 To install xllc and use its C library bindings in a separate project, follow [Getting started](docs/getting-started.md).
 
-You need Git, GNU Make, Python 3 and [a supported Clang](docs/tooling.md#clang-ir-verification). Tests use matching LLVM tools. CI tests Linux on x86-64 and arm64 with glibc, and macOS on Apple silicon.
+You need Git, GNU Make, Python 3 and [a supported Clang](docs/tooling.md#clang-ir-verification). Executable builds also need the host SDK or development files and linker. See [developer tools](docs/tooling.md#tool-requirements) for test dependencies. CI builds on Linux x86-64 and arm64 with glibc and on macOS Apple silicon. The full suite runs on both Linux hosts.
 
 Set `LLVM_BIN` to your LLVM tools directory. Choose the example that matches your system and adjust the version as needed.
 
@@ -78,7 +78,7 @@ export LLVM_BIN=/usr/lib/llvm-21/bin
 
 ```sh
 # macOS with Homebrew LLVM and the active developer SDK
-export LLVM_BIN="$(brew --prefix llvm)/bin"
+export LLVM_BIN="$(brew --prefix llvm@22)/bin"
 export SDKROOT="$(xcrun --show-sdk-path)"
 ```
 
