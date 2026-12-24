@@ -22,6 +22,9 @@ def usage_vectors(group):
 		# An empty table must not silently drop all usage checks.
 		sys.exit(f"{group}: no usage vectors in {table}")
 	for line, code, vector in rows:
+		if not code.strip():
+			# An empty byte string would match every driver diagnostic.
+			sys.exit(f"{group}: {table}:{line}: missing diagnostic code")
 		# Keep the raw argument boundaries, including the empty command.
 		yield line, code, _arguments((vector,), table.parent)
 
