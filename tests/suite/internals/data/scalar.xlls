@@ -1,0 +1,24 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Reference updates must reach the caller without allocating another slot.
+define void @bump(&ref i32 ~n) {
+	~n = add i32 ~n, 2
+	ret void
+}
+
+; All local slots precede the marker, but initialization follows it.
+define i32 @main() {
+start:
+	%marker = add i32 19, 1
+	~n: i32 = %marker
+	~n = add i32 ~n,
+		~n
+	~pointer: ptr(i32) = &addr(~n)
+	%address: ptr(i32) = &addr(~n)
+	call void @bump(ptr &addr(~n))
+	~copy: i32
+	~copy = ~n
+	%result = ~copy
+	ret i32 %result
+}

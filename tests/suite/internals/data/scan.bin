@@ -1,0 +1,11 @@
+{ "x\2E]": (%"a,;" &(%nested.name)) ";
+}" &s"," ';' ; }
+} lexer::&Token::Identifier lexer::@token.read lexer::%"a::b" %default[]
+%x = ; a
+
+add i32 1,
+; b
+2 ; end
+( <{ i32, [2 x i8] }>,
+ @"a,b", )
+([)

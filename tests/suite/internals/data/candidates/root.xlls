@@ -1,0 +1,24 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Value = 1
+declare void @f()
+@g = external global i8
+declare void @"\66"()
+define void @f() { ret void }
+@g = global i8 1
+define i32 @taken() { ret i32 0 }
+&include "shared.ll"
+@hook = global ptr ns::@on
+@ref = global ptr ns::@f
+
+; Fill the initial table before activating imported declarations.
+declare void @extra0()
+declare void @extra1()
+declare void @extra2()
+declare void @extra3()
+declare void @extra4()
+declare void @extra5()
+&import "a.xlls" as ns
+&import "./a.xlls" as again
+&import "b.xlls" as ns
