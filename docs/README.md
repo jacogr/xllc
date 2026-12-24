@@ -53,6 +53,7 @@ The current native language and CLI references above describe the shipped compil
 |---|---|
 | Build and testing | [T0–T5 delivery and review gates](testing-plan.md) |
 | External bindings | [X1–X14 registration and libc extraction](extraction.md) |
+| Driver and targets | [Clang migration, Wasm and general target selection](clang-plan.md) |
 | Compiler delivery | [Original milestones](implementation.md), [native delivery and adoption](native-plan.md) |
 | Syntax and modules | [Syntax migrations](syntax.md), [Y17–Y23](syntax.md#y17y23), [module adoption](module-plan.md), [embedded bindings](bindings-plan.md) |
 | Types and ABI | [Extension design](extensions.md), [storage migration](storage-operands.md), [callable signatures](callable-plan.md) |
