@@ -1,0 +1,43 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module inspect.xlls
+&const Width = 4
+&include "inspect-child.xlls"
+@data = global i8 0 ; %Ignored &struct {}
+define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [2 x i8] ~data, %Pair %p) {
+  invalid &Missing
+}
+; case module inspect-child.xlls
+&enum Code { Base = 8, Next }
+%Raw = type opaque
+%Pair = &struct { left: ptr(%Raw), right: [&Width x i8] }
+declare i32 @external(ptr, ...)
+define internal void @helper() { ret void }
+define private void @local() { ret void }
+@"external global" = private unnamed_addr constant %Str &s"alias ifunc"
+@import = external global i32
+@weak = extern_weak constant i8
+@addr = internal thread_local(localexec) addrspace(1) global i8 0
+@also = external alias i8, ptr @addr
+@dispatch = ifunc i8 (), ptr @resolver
+@future = extension (constant) "private global" ; alias
+@quoted = "external constant" ; global
+@bytes = global [5 x i8] c"ifunc"
+!0 = !{ptr @not_a_declaration}
+@fnref = global ptr
+  @external
+@varref = global ptr
+  @bytes
+@split = private ; global
+  constant i8 1
+%Packed = type
+  <{ i32, i8 }>
+@before ; name
+  ; trivia
+  = internal global i32 1
+@after = global i8 2
+%Layout
+  = type {i32}
+declare void @h(%Layout)
+&include "inspect.xlls"

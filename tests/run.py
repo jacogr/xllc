@@ -31,6 +31,7 @@ from driver_tests import (
 from checks.bootstrap_rejections import bootstrap_rejections
 from checks.cli import native_cli, usage_vectors
 from checks.generic_locals import generic_locals
+from checks.inspection import native_inspect
 from checks.modules import (
 	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
 )
@@ -2659,171 +2660,6 @@ def native_inspect_usage():
 
 
 		inspect_usage_guidance(driver, env, base)
-
-def native_inspect():
-	"""Run only the native executable with no LLVM tools on the search path."""
-	driver = build / "xllc"
-	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
-
-	def inspect(path):
-		"""Collect the inventory and diagnostics independently for each invocation."""
-		return subprocess.run([driver, "inspect", path, *binding_args()], env=env, capture_output=True, timeout=15)
-
-	result = inspect(compiler_root)
-	if result.returncode or result.stderr:
-		# Self-inspection should succeed without compiler or assembler diagnostics.
-		sys.exit(f"native_inspect: compiler root failed: {result.stderr!r}")
-	compiler_doc = inspect_json(compiler_root)
-	# Match the selected provider without treating virtual paths as checkout files.
-	headers = project_headers()
-	if str(headers["errno.h"]) not in compiler_doc["sources"]:
-		# The shared wrapper selects the host accessor through the errno header.
-		sys.exit("native_inspect: missing errno binding")
-	# The driver shares usage reporting without pulling in the CLI dispatcher.
-	driver_sources = inspect_json(Path("src/commands/driver.xlls"))["sources"]
-	if str(Path("src/cli.xlls").resolve()) in driver_sources:
-		# Including the dispatcher would introduce a cycle and mask missing dependencies.
-		sys.exit("native_inspect: command driver depends on the CLI dispatcher")
-	# Match each text anchor to its original declaration in the JSON index.
-	anchors = {(compiler_doc["sources"][item["source"]], item["name"]) for item in compiler_doc["declarations"]}
-	for source, name, entry in (
-		("lib/platform.xlls", "@system.errno", "define internal @system.errno -> i32"),
-		(headers["string.h"], "@strcmp", "declare external @strcmp -> i32"),
-		("lib/buffer.xlls", "%Buffer", "&struct %Buffer"),
-		("lib/buffer.xlls", "@buffer.append", "define internal @buffer.append -> i1"),
-		("module/type.xlls", "Type", "Type.Pointer = 2"),
-		("commands/usage.xlls", "Status.Usage", "&const Status.Usage = 2"),
-		("commands/usage.xlls", "@cli.usage", "define internal @cli.usage -> i32"),
-		("xllc.xlls", "@main", "define external @main -> i32"),
-	):
-		# Check the originating file without pinning compiler line numbers.
-		path = str(source if isinstance(source, Path) else (Path("src") / source).resolve()).encode() + b":"
-		rows = [row for row in result.stdout.splitlines() if row.lstrip().startswith(path) and row.endswith(entry.encode())]
-		if len(rows) != 1 or (path[:-1].decode(), name) not in anchors:
-			# Shared includes must appear exactly once.
-			sys.exit(f"native_inspect: expected one {entry!r} in {source}, got {rows!r}")
-
-	root = (build / "inspect.xlls").resolve()
-	child = (build / "inspect-child.xlls").resolve()
-	root.write_text(
-		"&const Width = 4\n"
-		'&include "inspect-child.xlls"\n'
-		'@data = global i8 0 ; %Ignored &struct {}\n'
-		"define ptr(%Pair) @main(i8 %a, i32 ~n, &ref [2 x i8] ~data, %Pair %p) {\n"
-		"  invalid &Missing\n}\n"
-	)
-	child.write_text(
-		"&enum Code { Base = 8, Next }\n"
-		"%Raw = type opaque\n"
-		"%Pair = &struct { left: ptr(%Raw), right: [&Width x i8] }\n"
-		"declare i32 @external(ptr, ...)\n"
-		"define internal void @helper() { ret void }\n"
-		"define private void @local() { ret void }\n"
-		'@"external global" = private unnamed_addr constant %Str &s"alias ifunc"\n'
-		"@import = external global i32\n"
-		"@weak = extern_weak constant i8\n"
-		"@addr = internal thread_local(localexec) addrspace(1) global i8 0\n"
-		"@also = external alias i8, ptr @addr\n"
-		"@dispatch = ifunc i8 (), ptr @resolver\n"
-		'@future = extension (constant) "private global" ; alias\n'
-		'@quoted = "external constant" ; global\n'
-		'@bytes = global [5 x i8] c"ifunc"\n'
-		"!0 = !{ptr @not_a_declaration}\n"
-		"@fnref = global ptr\n  @external\n"
-		"@varref = global ptr\n  @bytes\n"
-		"@split = private ; global\n  constant i8 1\n"
-		"%Packed = type\n  <{ i32, i8 }>\n"
-		"@before ; name\n  ; trivia\n  = internal global i32 1\n"
-		"@after = global i8 2\n"
-		"%Layout\n  = type {i32}\n"
-		"declare void @h(%Layout)\n"
-		'&include "inspect.xlls"\n'
-	)
-	expected = (
-		f"{root}:1:8  &const Width = 4\n"
-		f"{child}:1:7  &enum Code\n"
-		f"  {child}:1:14  Code.Base = 8\n"
-		f"  {child}:1:24  Code.Next = 9\n"
-		f"{child}:2:1  %Raw = type opaque\n"
-		f"{child}:3:1  &struct %Pair\n"
-		f"  {child}:3:19  field left: ptr(%Raw)\n"
-		f"  {child}:3:36  field right: [&Width x i8]\n"
-		f"{child}:4:13  declare external @external -> i32\n"
-		f"  {child}:4:23  param ordinary ptr\n"
-		"  ...\n"
-		f"{child}:5:22  define internal @helper -> void\n"
-		f"{child}:6:21  define private @local -> void\n"
-		f'{child}:7:1  define private constant @"external global"\n'
-		f"{child}:8:1  declare external global @import\n"
-		f"{child}:9:1  declare extern_weak constant @weak\n"
-		f"{child}:10:1  define internal global @addr\n"
-		f"{child}:11:1  define external alias @also\n"
-		f"{child}:12:1  define external ifunc @dispatch\n"
-		f"{child}:13:1  @future\n"
-		f"{child}:14:1  @quoted\n"
-		f"{child}:15:1  define external global @bytes\n"
-		f"{child}:17:1  define external global @fnref\n"
-		f"{child}:19:1  define external global @varref\n"
-		f"{child}:21:1  define private constant @split\n"
-		f"{child}:23:1  %Packed = type\n  <{{ i32, i8 }}>\n"
-		f"{child}:25:1  define internal global @before\n"
-		f"{child}:28:1  define external global @after\n"
-		f"{child}:29:1  %Layout\n  = type {{i32}}\n"
-		f"{child}:31:14  declare external @h -> void\n"
-		f"  {child}:31:17  param ordinary %Layout\n"
-		f"{root}:3:1  define external global @data\n"
-		f"{root}:4:19  define external @main -> ptr(%Pair)\n"
-		f"  {root}:4:25  param ordinary i8 %a\n"
-		f"  {root}:4:32  param mutable i32 ~n\n"
-		f"  {root}:4:40  param &ref [2 x i8] ~data\n"
-		f"  {root}:4:61  param ordinary %Pair %p\n"
-	)
-	edges = f"{root}:2:1  edge include source 0 provider 1 range [17, 46)  {child}\n"
-	edges += f"{child}:32:1  edge include source 1 provider 0 range [917, 940)  {root}\n"
-	result = inspect(root)
-	if result.returncode or result.stderr or result.stdout != (edges + expected).encode():
-		# Exact rows check locations, interleaved includes and skipped body expressions.
-		sys.exit(f"native_inspect: unexpected inventory: {result}")
-	doc = inspect_json(root)
-	items = doc["declarations"]
-	# Every top-level name must occur in the corresponding text row in order.
-	rows = [line for line in expected.splitlines() if line.startswith((str(root), str(child)))]
-	if len(rows) != len(items) or any(item["name"] not in row for item, row in zip(items, rows)):
-		# Top-level rows exclude indented children and multiline layout continuations.
-		sys.exit(f"inventory differs between renderers: {items}")
-	members = items[1]["members"]
-	if ([(m["name"], m["value"]) for m in members] != [("Base", "8"), ("Next", "9")] or
-			selected(child.read_bytes(), members[0]) != "Base = 8" or selected(child.read_bytes(), members[1], "name_range") != "Next" or
-			items[2]["rhs"] != "opaque" or [item["linkage"] for item in items[4:7]] != ["external", "internal", "private"] or
-			[item["storage"] for item in items[10:13]] != ["global", "alias", "ifunc"] or
-			[arg["mode"] for arg in items[-1]["parameters"]] != ["ordinary", "mutable", "&ref", "ordinary"] or
-			not items[-1]["definition"] or items[-1]["linkage"] != "external"):
-		# Structured values must preserve the same modes, storage and member order.
-		sys.exit(f"unexpected JSON interfaces: {items}")
-	# A read-only stdout descriptor forces a write error without a broken pipe.
-	with open(os.devnull, "rb") as readonly:
-		result = subprocess.run([driver, "inspect", root], env=env, stdout=readonly, stderr=subprocess.PIPE, timeout=15)
-	if result.returncode != 1 or b"xllc: error[output_write_failed]: cannot write inspection output" not in result.stderr:
-		# A complete inventory in memory cannot mask a stream failure.
-		sys.exit(f"native_inspect: unexpected write failure: {result}")
-	bad = build / "inspect-invalid.xlls"
-	for header, message in (
-		("declare void @f()\n@f = private\n  constant i8 1", b":3:1: error[conflicting_global_and_function]"),
-		("declare @bad()", b":2:1: error[missing_return_type]: missing function name or return type"),
-		("declare external @bad()", b":2:18: error[missing_return_type]: missing return type"),
-		("private %Bad = &type { x: i32 }", b":2:16: error[removed_record_type]: use &struct"),
-		("%Bad &struct { x: i32 }", b":2:6: error[missing_equals]: expected '=' before &struct"),
-		("%Bad &struct", b":2:6: error[missing_equals]: expected '=' before &struct"),
-		("define void @bad(&ref i8 %x) {}", b":2:26: error[invalid_reference_binding]: expected mutable reference binding"),
-		("declare ptr(%Absent) @bad()", b":2:13: error[unknown_named_type]: unknown named type"),
-	):
-		# Neither collection nor resolution errors may leak an inventory prefix.
-		bad.write_text("&const Before = 1\n" + header + "\n")
-		result = inspect(bad)
-		if result.returncode != 1 or result.stdout or message not in result.stderr or b"help:" not in result.stderr:
-			# Require a source diagnostic on stderr and a failing exit status.
-			sys.exit(f"native_inspect: unexpected failure for {header!r}: {result}")
-
 
 def inspect_generics(path):
 	"""Bind only the next declaration and compare its interface before erasure."""
@@ -7559,7 +7395,7 @@ def registered():
 			native_resolve, shared=True, assets=(VERSION,), context=True, parallel=True,
 			bindings=True
 		),
-		*groups(native_inspect, native=True, bindings=True),
+		*groups(native_inspect, native=True, bindings=True, context=True),
 		*groups(native_inspect_usage, native=True),
 		*groups(native_inspect_symbol, native=True, bindings=True),
 		*groups(native_inspect_refs, native_inspect_type_refs, native=True),
