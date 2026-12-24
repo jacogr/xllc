@@ -1,0 +1,80 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+load	run	["{xllc}","build","missing.xlls","-o","missing.bc","--report","load.json"]
+load	exit	1
+load	json	load.json		{"success":false,"failed_stage":"load","sources_complete":false,"diagnostics":[{"code":"unreadable_source"}],"invocations":[]}
+load	missing	missing.bc
+
+# A front-end error must win even if the configured tool cannot launch.
+expand	run	["{xllc}","check","{dir}/type.xlls","--json","--report","expand.json"]
+expand	env	CLANG	"./missing-clang"
+expand	exit	1
+expand	eq	stderr	""
+expand	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"line":6,"column":15}}]
+expand	json	expand.json		{"failed_stage":"expand","sources_complete":true,"invocations":[]}
+
+tool-selection	run	["{xllc}","check","{dir}/../answer.v1.xlls","--json"]
+tool-selection	env	CLANG	"./missing-clang"
+tool-selection	exit	1
+tool-selection	json	stdout	/diagnostics/0	{"code":"llvm_launch_failed","data":{"selection":"CLANG","executable":"./missing-clang"}}
+
+# Clang rejects the same unknown name in a raw operand and a generated store.
+copied-location	run	["{xllc}","check","{dir}/invalid.xlls","--json"]
+copied-location	exit	1
+copied-location	json	stdout	/diagnostics	[{"code":"llvm_rejected_ir","location":{"line":6,"column":10},"data":{"origin":"exact","ir_line":6,"ir_column":10}}]
+copied-location	contains	stdout	"%missing"
+
+generated-location	run	["{xllc}","check","{dir}/generated.xlls","--json"]
+generated-location	exit	1
+generated-location	json	stdout	/diagnostics	[{"code":"llvm_rejected_ir","location":{"line":6,"column":2},"data":{"origin":"generated"}}]
+generated-location	contains	stdout	"%missing"
+
+# Preserve both published files across a failed replacement. The backup uses
+# the same logical target so the two dependency rules must match byte for byte.
+compile-rollback	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","old.bc","--depfile","old.d","--dep-target","app"]
+compile-rollback	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","app.bc","--depfile","app.d","--dep-target","app"]
+compile-rollback	run	["{xllc}","build","{dir}/invalid.xlls","-o","app.bc","--depfile","app.d","--report","failed.json"]
+compile-rollback	exit	1
+compile-rollback	json	failed.json		{"success":false,"failed_stage":"compile","diagnostics":[{"code":"llvm_rejected_ir"}],"invocations":[{"stage":"compile"}]}
+compile-rollback	same	app.bc	old.bc
+compile-rollback	same	app.d	old.d
+
+# A failed native link cannot replace an executable or its dependency graph.
+link-rollback	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","app","--depfile","app.d"]
+link-rollback	run	["{xllc}","build","{dir}/../native/caller.xlls","-o","app","--depfile","app.d","--report","link.json"]
+link-rollback	exit	1
+link-rollback	json	link.json		{"failed_stage":"link","diagnostics":[{"code":"clang_failed"}],"invocations":[{"stage":"compile","exit_code":0},{"stage":"link"}]}
+link-rollback	contains	app.d	"answer.v1.xlls"
+link-rollback	absent	app.d	"caller.xlls"
+link-rollback	run	["./app"]
+link-rollback	exit	42
+
+# Simulate a staging failure after successful compilation with a missing parent.
+depfile-rollback	run	["{xllc}","expand","{dir}/../answer.v1.xlls","-o","old.ll"]
+depfile-rollback	run	["{xllc}","build","{dir}/../answer.v1.xlls","-O2","-o","old.ll","--depfile","missing/out.d","--report","publish.json"]
+depfile-rollback	exit	1
+depfile-rollback	json	publish.json		{"failed_stage":"publish","diagnostics":[{"code":"depfile_write_failed"}],"invocations":[{"stage":"compile","exit_code":0}]}
+depfile-rollback	missing	missing/out.d
+depfile-rollback	run	["{xllc}","expand","{dir}/../answer.v1.xlls"]
+depfile-rollback	same	stdout	old.ll
+
+# Exercise alias protection only on private copies inside the case directory.
+source-alias	run	["{xllc}","expand","{dir}/../answer.v1.xlls","-o","input.xlls"]
+source-alias	run	["{xllc}","build","input.xlls","--emit=bc","-o","./input.xlls","--report","alias.json"]
+source-alias	exit	1
+source-alias	json	alias.json		{"diagnostics":[{"code":"output_is_source"}],"invocations":[]}
+source-alias	run	["{xllc}","expand","{dir}/../answer.v1.xlls"]
+source-alias	same	stdout	input.xlls
+
+depfile-alias	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","out.bc","--depfile","./out.bc"]
+depfile-alias	exit	1
+depfile-alias	contains	stderr	"error[invalid_depfile_path]"
+depfile-alias	missing	out.bc
+
+# LLVM versions disagree on the column after a bare CR. Neither position
+# may attribute invalid IR to the valid global before the carriage return.
+bare-cr	run	["{xllc}","check","{dir}/bare-cr.xlls","--json"]
+bare-cr	exit	1
+bare-cr	json	stdout	/diagnostics	[{"code":"llvm_generated_ir","data":{"origin":"synthetic","ir_line":5}}]
+bare-cr	absent	stdout	"\"location\":"

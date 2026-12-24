@@ -1,0 +1,63 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Expansion is tool-free, and a selected definition omits the callee body.
+function	run	["{xllc}","expand","{dir}/../answer.v1.xlls","--function","@main"]
+function	env	CLANG	"./missing-clang"
+function	contains	stdout	"define i32 @main()"
+function	contains	stdout	"call i32 @increment(i32 41)"
+function	absent	stdout	"define internal"
+function	eq	stderr	""
+
+# An explicit format overrides the suffix even when it precedes the source.
+bitcode	run	["{xllc}","build","--emit","bc","-o","answer.o","{dir}/../answer.v1.xlls","--report","result.json"]
+bitcode	eq	stdout	""
+bitcode	eq	stderr	""
+bitcode	json	result.json		{"emit":"bc","optimization":"O0","output":"answer.o","invocations":[{"stage":"compile","stdin":"expanded_ir","stdout":"staged_bitcode","exit_code":0}]}
+bitcode	contains	result.json	"-disable-llvm-passes"
+bitcode	run	["{dis}","answer.o","-o","-"]
+bitcode	contains	stdout	"call i32 @increment(i32 41)"
+bitcode	run	["{lli}","answer.o"]
+bitcode	exit	42
+
+# Keep optimization observable in the artifact, independent of the report.
+optimized-ir	run	["{xllc}","build","{dir}/../answer.v1.xlls","-O2","-o","answer.ll"]
+optimized-ir	contains	answer.ll	"target datalayout = "
+optimized-ir	contains	answer.ll	"ret i32 42"
+optimized-ir	absent	answer.ll	"@increment"
+optimized-ir	run	["{lli}","answer.ll"]
+optimized-ir	exit	42
+
+optimized-bc	run	["{xllc}","build","{dir}/../answer.v1.xlls","-Oz","--emit=bc","--report","result.json"]
+optimized-bc	json	result.json		{"optimization":"Oz","output":"answer.v1.bc"}
+optimized-bc	absent	result.json	"-disable-llvm-passes"
+optimized-bc	run	["{dis}","answer.v1.bc","-o","-"]
+optimized-bc	contains	stdout	"ret i32 42"
+
+assembly	run	["{xllc}","build","{dir}/../answer.v1.xlls","-O1","--clang-arg=-g","-o","answer.s","--report","result.json"]
+assembly	contains	answer.s	"main"
+assembly	json	result.json		{"emit":"asm","optimization":"O1","invocations":[{"stage":"compile","stdout":"staged_assembly","exit_code":0}]}
+assembly	contains	result.json	"\"-g\""
+assembly	run	["{clang}","-c","answer.s","-o","reassembled.o"]
+assembly	exists	reassembled.o
+
+# Resolve an external symbol through a real object with a space in its path.
+link	run	["{xllc}","build","{dir}/provider.xlls","-Os","-o","extra input.o"]
+link	run	["{xllc}","build","{dir}/caller.xlls","--link-input","extra input.o","--link-arg=-Wl,-rpath,/opt/example libs","-L.","-O3","--verbose","--save-temps","--report","link.json","--depfile","caller.d"]
+link	eq	stdout	""
+link	contains	stderr	"saved temporaries in "
+link	contains	stderr	"\"stage\":\"compile\""
+link	contains	stderr	"\"stage\":\"link\""
+link	json	link.json		{"output":"caller","emit":"exe","optimization":"O3","success":true,"artifacts":{"executable":"caller"},"invocations":[{"stage":"compile","stdout":"staged_object","exit_code":0},{"stage":"link","exit_code":0}]}
+link	json	link.json	/invocations/1/argv/2	"extra input.o"
+link	json	link.json	/invocations/1/argv/3	"-Wl,-rpath,/opt/example libs"
+link	json	link.json	/invocations/1/argv/4	"-L."
+link	contains	link.json	"/expanded.ll"
+link	contains	link.json	"/compiled.o"
+link	contains	link.json	"/extra input.o\""
+link	count	caller.d	2	"extra\\ input.o"
+link	contains	caller.d	"extra\\ input.o:\n"
+link	run	["./caller"]
+link	exit	42
+link	eq	stdout	""
+link	eq	stderr	""

@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @external_value()
+
+; Only the explicit link input supplies this symbol.
+define i32 @main() {
+	&ret @external_value()
+}
