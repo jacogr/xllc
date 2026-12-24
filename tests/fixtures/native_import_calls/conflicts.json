@@ -1,0 +1,10 @@
+[
+  "@test = global i32 1",
+  "declare void @test(i32)",
+  "declare i32 @test(i64)",
+  "declare i32 @test(i32, ...)",
+  "declare fastcc i32 @test(i32)",
+  "declare i32 @test(i32 signext)",
+  "declare i32 @test(i32) nounwind",
+  "define internal i32 @test(i32 %x) { ret i32 %x }"
+]

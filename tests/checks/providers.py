@@ -13,7 +13,7 @@ import tempfile
 
 from rejection_tests import cases
 from runner.operations import binding_args, compile_ir
-from runner_support import bootstrap, build, inspect_json, llvm, report, selected
+from runner_support import bootstrap, build, clang_args, inspect_json, report, selected
 
 
 def native_imports():
@@ -21,8 +21,7 @@ def native_imports():
 	driver = (build / "xllc").resolve()
 	# The fixture registers the same project directory before module preparation.
 	headers = binding_args()[1]
-	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
-	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
+	link = clang_args() + shlex.split(os.environ.get("LDFLAGS", ""))
 	env = dict(os.environ)
 	with tempfile.TemporaryDirectory(dir=build, prefix="imports ") as folder:
 		work = Path(folder).resolve()
