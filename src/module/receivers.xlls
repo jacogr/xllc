@@ -239,7 +239,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		; The selected declaration carries the physical LLVM symbol.
 		~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
 		; Check the caller reaches the hook before recording its use, even for a private target.
-		&try @dispatch.reachable(~work, ~receiver/operation, ~call/fn[]/destroy, &s"hook_receiver", ~call/name)
+		&try @dispatch.reachable(~work, ~receiver/operation, ~call/fn[]/destroy, &s"hook_receiver", ~call/name, true)
 	}
 	; A missing target never triggers a search through other namespaces.
 	&if and i1 &(icmp eq ptr ~call/dispatch, null), &(icmp eq ptr ~call/fn, null) {

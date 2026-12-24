@@ -5,6 +5,7 @@
 sibling	run	["{xllc}","inspect","{dir}/sibling.xlls","--usage","--json"]
 sibling	exit	1
 sibling	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"range":[418,425]},"related":{"location":{"range":[193,206]}}}]
+sibling	contains	stdout	"add an empty import of the hook provider"
 sibling	contains	stdout	"/consumer.xlls"
 sibling	contains	stdout	"/provider.xlls"
 sibling	absent	stdout	"hook_receiver"

@@ -25,6 +25,7 @@ hook-ok	absent	stdout	"@.xllc.adapter."
 hook-bound	run	["{xllc}","inspect","{dir}/hook-bound.xlls","--json"]
 hook-bound	exit	1
 hook-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":8,"column":9,"range":[173,191]},"related":{"location":{"line":7,"column":13,"range":[185,198]}}}]
+hook-bound	contains	stdout	"forward the requirement with V: &hook destroy"
 
 hook-leaf	run	["{xllc}","inspect","{dir}/hook-leaf.xlls","--json"]
 hook-leaf	exit	1

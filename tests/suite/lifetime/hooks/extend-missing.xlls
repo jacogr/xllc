@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Destroy = &trait { void @destroy(&ref Self) }
+
+&generic U: &hook destroy
+declare void @consume(&ref U)
+
+; The existing trait has the same method but supplies no hook evidence.
+&generic V: %Destroy
+define void @forward(&ref V ~item) {
+	@consume(&addr(~item))
+	&ret
+}

@@ -100,10 +100,12 @@ ordinary-trait	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"
 unreachable	run	["{xllc}","check","{dir}/unreachable.xlls","--json"]
 unreachable	exit	1
 unreachable	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"range":[294,308]},"related":{"location":{"range":[207,220]}}}]
+unreachable	contains	stdout	"add an empty import of the hook provider"
 
 missing-bound	run	["{xllc}","check","{dir}/missing-bound.xlls","--json"]
 missing-bound	exit	1
 missing-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[445,457]},"related":{"location":{"range":[312,325]}}}]
+missing-bound	contains	stdout	"register &hook destroy on a void function with one writable &ref parameter"
 
 ambiguous	run	["{xllc}","check","{dir}/ambiguous.xlls","--json"]
 ambiguous	exit	1
@@ -133,3 +135,22 @@ deferred	json	stdout	/symbol/cleanup/actions	[{"kind":"defer","target":"&hook de
 references	run	["{xllc}","inspect","{dir}/forwarding.xlls","--refs","@consume","--json"]
 references	json	stdout	/declarations	[{"name":"%Cell"},{"name":"%Destroy"},{"name":"@drops"},{"name":"@cell.destroy"},{"name":"@release"},{"name":"@consume"},{"name":"@forward"},{"name":"@main"},{"name":"@later"}]
 references	json	stdout	/references	[{"source":0,"range":[852,860],"kind":"call","enclosing":6}]
+
+# Forward the caller's binder, which can differ from the callee's U.
+forward-missing	run	["{xllc}","check","{dir}/forward-missing.xlls","--json"]
+forward-missing	exit	1
+forward-missing	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[272,284]},"related":{"location":{"range":[97,110]}},"help":"forward the requirement with T: &hook destroy on the caller"}]
+
+extend-missing	run	["{xllc}","check","{dir}/extend-missing.xlls","--json"]
+extend-missing	exit	1
+extend-missing	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[330,342]},"related":{"location":{"range":[145,158]}},"help":"append + &hook destroy to the caller's bounds on V"}]
+
+# A scalar must still supply evidence even though the callee never calls destroy.
+scalar-missing	run	["{xllc}","check","{dir}/scalar-missing.xlls","--json"]
+scalar-missing	exit	1
+scalar-missing	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[244,257]},"related":{"location":{"range":[97,110]}},"help":"pass a named type with a registered &hook destroy"}]
+
+# Ordinary trait guidance depends on identity even with a registered hook.
+ordinary-missing	run	["{xllc}","check","{dir}/ordinary-missing.xlls","--json"]
+ordinary-missing	exit	1
+ordinary-missing	json	stdout	/diagnostics	[{"code":"missing_implementation","message":"missing trait implementation","location":{"range":[388,400]},"related":{"location":{"range":[221,229]}},"help":"provide an implementation or declare the bound on the caller"}]

@@ -17,7 +17,7 @@ missing-cell	exit	1
 missing-cell	eq	stdout	""
 missing-cell	contains	stderr	"/no-cell.xlls:8:7: error[unreachable_implementation]:"
 missing-cell	contains	stderr	"/cell.xlls:8:1: note: first declaration here"
-missing-cell	contains	stderr	"help: add an empty import"
+missing-cell	contains	stderr	"help: add an empty import of the implementation provider"
 
 box-ok	run	["{xllc}","inspect","{dir}/box-ok.xlls","--usage","--json"]
 box-ok	json	stdout	/behavior	[{"source":1,"provider_source":5,"kind":"implementation","name":"%Key"},{"source":1,"provider_source":4,"kind":"implementation","name":"%Key"},{"source":3,"provider_source":5,"kind":"implementation","name":"%Key"},{"source":3,"provider_source":4,"kind":"implementation","name":"%Key"}]

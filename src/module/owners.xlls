@@ -75,7 +75,7 @@ define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, 
 		; A hook declares its constraints directly on the target.
 		&if icmp ne ptr ~call/fn, null {
 			; A hook is its own registration, independent of method visibility.
-			&try @dispatch.reachable(~work, ~call/site, ~call/fn[]/destroy, &s"destruction", ~module/data[~call/fn[]/decl]/name)
+			&try @dispatch.reachable(~work, ~call/site, ~call/fn[]/destroy, &s"destruction", ~module/data[~call/fn[]/decl]/name, true)
 			; Infer the actual receiver arguments before proving target bounds.
 			&try @owner.prepare(~work, ~typ, ~call)
 			; A fixed target has no additional witness requirements.
