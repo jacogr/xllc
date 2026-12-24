@@ -36,3 +36,44 @@ The [previous suite](https://github.com/jacogr/xllc/tree/a37130283a5be13e72a49fd
 - The [libc repository](https://github.com/jacogr/xllc-bindings-libc) owns catalogue completeness. Compiler cases check registration, activation and representative ABI contracts.
 
 Restore a missing behavior with the smallest observable reproduction. For fault injection that genuinely needs a separate tool, describe the defect and assess the tool separately. Do not add a per-test Python escape hatch.
+
+## T6 · Recover compiler coverage
+
+At [dd74914](https://github.com/jacogr/xllc/tree/dd74914/tests), the suite had 674 cases. The [previous 37 diagnostic tables](https://github.com/jacogr/xllc/tree/a371302/tests/fixtures) contained 593 rows and 158 distinct expected codes. Matching complete code tokens against the literal expectations in the replacement manifests identified 62 codes with no explicit check. All 163 affected rows reproduced their expected rejection against the current compiler in a local trial. This measures missing assertions in those tables. It does not measure branch coverage or account for all former procedural checks.
+
+### Restore diagnostic assertions in parallel
+
+| Issue | Fixture directory under `tests/suite/` | Original families and case counts | Cases | Codes |
+|---|---|---|---:|---:|
+| [T6a · Ownership and cleanup](https://github.com/jacogr/xllc/issues/893) | `lifetime/owner-errors/` | Owned bindings 14, moves 24, parameters 11, slots 23, ordinary and conditional defer 7 | 79 | 27 |
+| [T6b · Results and propagation](https://github.com/jacogr/xllc/issues/894) | `lifetime/result-errors/` | Result bindings 23, producers 11, propagation 6, nested propagation 5 | 45 | 17 |
+| [T6c · Remaining diagnostics](https://github.com/jacogr/xllc/issues/895) | `errors/contracts/` | Imports 13, mixed providers 3, bytes 8, expansion 6, receivers 5, generic ABI and inspection 4 | 39 | 19 |
+
+Each issue lists the codes by original family. Keep the original case names recognizable. T6b and T6c exercise `unexpected_return_value` in different contexts. Count that code once across the three issues.
+
+Use complete source files with the support files needed to reach the intended diagnostic. Keep expected codes and significant source sites independent of compiler output. For example, an ownership error may need both the rejected use and the earlier move. Assert the exit status and check that failed expansion emits no partial IR. A missing input, crash or unrelated parser failure must fail the case.
+
+### Joint review after T6a–T6c
+
+Wait for all three PRs to merge. Before starting T6d–T6g, record the joint review on [T6h](https://github.com/jacogr/xllc/issues/900).
+
+1. Match the 163 original rows to the new cases and confirm explicit assertions for all 62 codes. Check exact codes so that `invalid_defer_outcome` cannot satisfy `invalid_defer`. Review representative locations and related declarations against the source.
+2. Run each selector in isolation and the combined suite in parallel. Change a representative expectation in a scratch copy for each group and confirm the correct case fails.
+3. Check that fixture directories are independent, every assertion protects an identifiable defect and the runner is unchanged. Record the platform, LLVM version, worker count and elapsed test time separately from the build.
+4. Review the merged CI results. Resolve any regressions and record whether to proceed or adjust the remaining scope.
+
+### Focused follow-up after the review
+
+The four areas can proceed independently after the review. The estimates guide scope. Reuse existing inputs and commands wherever they already demonstrate the behavior.
+
+| Issue | Estimated cases | Evidence to retain |
+|---|---:|---|
+| [T6d · Ownership contracts and trait visibility](https://github.com/jacogr/xllc/issues/896) | 15–25 | Dormant owning declarations, nested destructor requirements and cross-module witness visibility, including conflicts and legal forwarding |
+| [T6e · Inspection and focused expansion](https://github.com/jacogr/xllc/issues/897) | 15–25 | Cleanup events and ordering in `@retry`, alias operations, navigation, deterministic output and function selection beside invalid bodies |
+| [T6f · Assets and dependencies](https://github.com/jacogr/xllc/issues/898) | 15–20 | Named and length-only assets, binary payloads, shared storage, dependency order and escaping verified by Make in the case directory |
+| [T6g · Driver, ABI and bootstrap boundaries](https://github.com/jacogr/xllc/issues/899) | 15–25 | Failed publication with saved artifacts, output aliases, bootstrap rejection, depth boundaries and independent ABI evidence |
+| [T6h · Final coverage review](https://github.com/jacogr/xllc/issues/900) | Review | After T6d–T6g, remove redundant work, reconcile the coverage record and document remaining gaps |
+
+Keep all T6 cases within the [existing fixture format](tooling.md#add-an-ordinary-case). Leave the Python runner unchanged. For T6h run the full suite, the [clean external rehearsal](tooling.md#external-binding-rehearsal) and `make verify`. Check Linux and Darwin results on master. Record timing and remaining risks alongside the final review.
+
+Nightly recovery and retention, package corruption, incremental build fault injection, benchmark accounting, dynamic loading and a successful external Wasm link remain separate work. The previous runner's internal registration and scheduling tests can stay retired.
