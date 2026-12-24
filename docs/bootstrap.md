@@ -71,7 +71,7 @@ Compare observable call order and argument values for Python-built and native-bu
 
 ## MS4a planned local cleanup
 
-For the [single-owner pilot](ownership.md#destruction-hooks-and-ms4), collect concrete `&hook destroy` signatures by resolved receiver type. Reject duplicate or missing registrations. Lower only an explicitly typed local such as `&own ~buf: %Buffer = zeroinitializer`. Initialize the ordinary slot first. Then register its destructor exactly as for `&defer @buffer.destroy(~buf)`, capturing that slot alongside surrounding ordinary defers. A return before the declaration owes no cleanup.
+For the [single-owner pilot](ownership.md#destruction-hooks-and-ms4), collect concrete `&hook destroy` signatures by resolved receiver type. Reject duplicate or missing registrations. Accept only `&own ~name: %Type = zeroinitializer` for a concrete named type. Reject other initializers. Initialize the ordinary slot first. Then register its destructor exactly as for `&defer @buffer.destroy(~buf)`, capturing that slot alongside surrounding ordinary defers. A return before the declaration owes no cleanup.
 
 Reuse lexical marks, reverse order, saved results and existing structured exits. With no supported operation that can deactivate the owner, Python needs no activation bit or move analysis. Reject unsupported ownership forms. Keep generic hooks, owning parameters and results, inferred owners and transfers outside this subset.
 
