@@ -39,13 +39,13 @@ Restore a missing behavior with the smallest observable reproduction. For fault 
 
 ## T6 · Recover compiler coverage
 
-At [dd74914](https://github.com/jacogr/xllc/tree/dd74914/tests), the suite had 674 cases. The [previous 37 diagnostic tables](https://github.com/jacogr/xllc/tree/a371302/tests/fixtures) contained 593 rows and 158 distinct expected codes. Comparing those codes with the literal expectations in the replacement manifests identified 61 codes with no explicit check. All 159 affected rows reproduced their expected rejection against the current compiler in a local trial. This measures missing assertions in those tables. It does not measure branch coverage or account for all former procedural checks.
+At [dd74914](https://github.com/jacogr/xllc/tree/dd74914/tests), the suite had 674 cases. The [previous 37 diagnostic tables](https://github.com/jacogr/xllc/tree/a371302/tests/fixtures) contained 593 rows and 158 distinct expected codes. Matching complete code tokens against the literal expectations in the replacement manifests identified 62 codes with no explicit check. All 163 affected rows reproduced their expected rejection against the current compiler in a local trial. This measures missing assertions in those tables. It does not measure branch coverage or account for all former procedural checks.
 
 ### Restore diagnostic assertions in parallel
 
 | Issue | Fixture directory under `tests/suite/` | Original families and case counts | Cases | Codes |
 |---|---|---|---:|---:|
-| [T6a · Ownership and cleanup](https://github.com/jacogr/xllc/issues/893) | `lifetime/owner-errors/` | Owned bindings 14, moves 24, parameters 11, slots 23, ordinary and conditional defer 3 | 75 | 26 |
+| [T6a · Ownership and cleanup](https://github.com/jacogr/xllc/issues/893) | `lifetime/owner-errors/` | Owned bindings 14, moves 24, parameters 11, slots 23, ordinary and conditional defer 7 | 79 | 27 |
 | [T6b · Results and propagation](https://github.com/jacogr/xllc/issues/894) | `lifetime/result-errors/` | Result bindings 23, producers 11, propagation 6, nested propagation 5 | 45 | 17 |
 | [T6c · Remaining diagnostics](https://github.com/jacogr/xllc/issues/895) | `errors/contracts/` | Imports 13, mixed providers 3, bytes 8, expansion 6, receivers 5, generic ABI and inspection 4 | 39 | 19 |
 
@@ -57,7 +57,7 @@ Use complete source files with the support files needed to reach the intended di
 
 Wait for all three PRs to merge. Before starting T6d–T6g, record the joint review on [T6h](https://github.com/jacogr/xllc/issues/900).
 
-1. Match the 159 original rows to the new cases and confirm explicit assertions for all 61 codes. Review representative locations and related declarations against the source.
+1. Match the 163 original rows to the new cases and confirm explicit assertions for all 62 codes. Check exact codes so that `invalid_defer_outcome` cannot satisfy `invalid_defer`. Review representative locations and related declarations against the source.
 2. Run each selector in isolation and the combined suite in parallel. Change a representative expectation in a scratch copy for each group and confirm the correct case fails.
 3. Check that fixture directories are independent, every assertion protects an identifiable defect and the runner is unchanged. Record the platform, LLVM version, worker count and elapsed test time separately from the build.
 4. Review the merged CI results. Resolve any regressions and record whether to proceed or adjust the remaining scope.
