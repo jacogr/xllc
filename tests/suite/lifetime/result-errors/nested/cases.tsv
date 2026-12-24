@@ -1,0 +1,49 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check the operand at the propagation site, including inside another call.
+void-payload	run	["{xllc}","check","{dir}/void-payload.xlls","--json"]
+void-payload	exit	1
+void-payload	json	stdout	/diagnostics	[{"code":"try_payload_mismatch","location":{"range":[173,175]},"related":{"location":{"range":[93,98]}}}]
+void-payload	run	["{xllc}","expand","{dir}/void-payload.xlls"]
+void-payload	exit	1
+void-payload	eq	stdout	""
+void-payload	contains	stderr	"error[try_payload_mismatch]"
+void-payload	contains	stderr	"help: "
+
+void-condition	run	["{xllc}","check","{dir}/void-condition.xlls","--json"]
+void-condition	exit	1
+void-condition	json	stdout	/diagnostics	[{"code":"try_payload_mismatch","location":{"range":[167,169]},"related":{"location":{"range":[93,98]}}}]
+void-condition	run	["{xllc}","expand","{dir}/void-condition.xlls"]
+void-condition	exit	1
+void-condition	eq	stdout	""
+void-condition	contains	stderr	"error[try_payload_mismatch]"
+void-condition	contains	stderr	"help: "
+
+# Distinguish a plain call from a literal or missing operand.
+ordinary-call	run	["{xllc}","check","{dir}/ordinary-call.xlls","--json"]
+ordinary-call	exit	1
+ordinary-call	json	stdout	/diagnostics	[{"code":"invalid_try_operand","location":{"range":[177,185]},"related":{"location":{"range":[93,96]}}}]
+ordinary-call	run	["{xllc}","expand","{dir}/ordinary-call.xlls"]
+ordinary-call	exit	1
+ordinary-call	eq	stdout	""
+ordinary-call	contains	stderr	"error[invalid_try_operand]"
+ordinary-call	contains	stderr	"help: "
+
+literal	run	["{xllc}","check","{dir}/literal.xlls","--json"]
+literal	exit	1
+literal	json	stdout	/diagnostics	[{"code":"invalid_try_operand","location":{"range":[149,153]}}]
+literal	run	["{xllc}","expand","{dir}/literal.xlls"]
+literal	exit	1
+literal	eq	stdout	""
+literal	contains	stderr	"error[invalid_try_operand]"
+literal	contains	stderr	"help: "
+
+missing-operand	run	["{xllc}","check","{dir}/missing-operand.xlls","--json"]
+missing-operand	exit	1
+missing-operand	json	stdout	/diagnostics	[{"code":"invalid_try_operand","location":{"range":[149,153]}}]
+missing-operand	run	["{xllc}","expand","{dir}/missing-operand.xlls"]
+missing-operand	exit	1
+missing-operand	eq	stdout	""
+missing-operand	contains	stderr	"error[invalid_try_operand]"
+missing-operand	contains	stderr	"help: "

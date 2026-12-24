@@ -1,0 +1,215 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Conditional SSA values exist only inside their own successful arm.
+else-ssa	run	["{xllc}","check","{dir}/else-ssa.xlls","--json"]
+else-ssa	exit	1
+else-ssa	json	stdout	/diagnostics	[{"code":"condition_scope","location":{"range":[168,170]},"related":{"location":{"range":[140,142]}}}]
+else-ssa	run	["{xllc}","expand","{dir}/else-ssa.xlls"]
+else-ssa	exit	1
+else-ssa	eq	stdout	""
+else-ssa	contains	stderr	"error[condition_scope]"
+else-ssa	contains	stderr	"help: "
+
+after-ssa	run	["{xllc}","check","{dir}/after-ssa.xlls","--json"]
+after-ssa	exit	1
+after-ssa	json	stdout	/diagnostics	[{"code":"condition_scope","location":{"range":[161,163]},"related":{"location":{"range":[140,142]}}}]
+after-ssa	run	["{xllc}","expand","{dir}/after-ssa.xlls"]
+after-ssa	exit	1
+after-ssa	eq	stdout	""
+after-ssa	contains	stderr	"error[condition_scope]"
+after-ssa	contains	stderr	"help: "
+
+self-use	run	["{xllc}","check","{dir}/self-use.xlls","--json"]
+self-use	exit	1
+self-use	json	stdout	/diagnostics	[{"code":"condition_scope","location":{"range":[157,159]},"related":{"location":{"range":[145,147]}}}]
+self-use	run	["{xllc}","expand","{dir}/self-use.xlls"]
+self-use	exit	1
+self-use	eq	stdout	""
+self-use	contains	stderr	"error[condition_scope]"
+self-use	contains	stderr	"help: "
+
+quoted-use	run	["{xllc}","check","{dir}/quoted-use.xlls","--json"]
+quoted-use	exit	1
+quoted-use	json	stdout	/diagnostics	[{"code":"condition_scope","location":{"range":[161,165]},"related":{"location":{"range":[140,142]}}}]
+quoted-use	run	["{xllc}","expand","{dir}/quoted-use.xlls"]
+quoted-use	exit	1
+quoted-use	eq	stdout	""
+quoted-use	contains	stderr	"error[condition_scope]"
+quoted-use	contains	stderr	"help: "
+
+raw-operand	run	["{xllc}","check","{dir}/raw-operand.xlls","--json"]
+raw-operand	exit	1
+raw-operand	json	stdout	/diagnostics	[{"code":"condition_scope","location":{"range":[169,171]},"related":{"location":{"range":[140,142]}}}]
+raw-operand	run	["{xllc}","expand","{dir}/raw-operand.xlls"]
+raw-operand	exit	1
+raw-operand	eq	stdout	""
+raw-operand	contains	stderr	"error[condition_scope]"
+raw-operand	contains	stderr	"help: "
+
+# Aliases, arguments, labels and ordinary SSA definitions share the name space.
+duplicate-else	run	["{xllc}","check","{dir}/duplicate-else.xlls","--json"]
+duplicate-else	exit	1
+duplicate-else	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[167,169]},"related":{"location":{"range":[140,142]}}}]
+duplicate-else	run	["{xllc}","expand","{dir}/duplicate-else.xlls"]
+duplicate-else	exit	1
+duplicate-else	eq	stdout	""
+duplicate-else	contains	stderr	"error[duplicate_condition_ssa]"
+duplicate-else	contains	stderr	"help: "
+
+duplicate-loop	run	["{xllc}","check","{dir}/duplicate-loop.xlls","--json"]
+duplicate-loop	exit	1
+duplicate-loop	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[163,165]},"related":{"location":{"range":[140,142]}}}]
+duplicate-loop	run	["{xllc}","expand","{dir}/duplicate-loop.xlls"]
+duplicate-loop	exit	1
+duplicate-loop	eq	stdout	""
+duplicate-loop	contains	stderr	"error[duplicate_condition_ssa]"
+duplicate-loop	contains	stderr	"help: "
+
+prior-ssa	run	["{xllc}","check","{dir}/prior-ssa.xlls","--json"]
+prior-ssa	exit	1
+prior-ssa	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[136,138]},"related":{"location":{"range":[159,161]}}}]
+prior-ssa	run	["{xllc}","expand","{dir}/prior-ssa.xlls"]
+prior-ssa	exit	1
+prior-ssa	eq	stdout	""
+prior-ssa	contains	stderr	"error[duplicate_condition_ssa]"
+prior-ssa	contains	stderr	"help: "
+
+later-ssa	run	["{xllc}","check","{dir}/later-ssa.xlls","--json"]
+later-ssa	exit	1
+later-ssa	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[156,158]},"related":{"location":{"range":[140,142]}}}]
+later-ssa	run	["{xllc}","expand","{dir}/later-ssa.xlls"]
+later-ssa	exit	1
+later-ssa	eq	stdout	""
+later-ssa	contains	stderr	"error[duplicate_condition_ssa]"
+later-ssa	contains	stderr	"help: "
+
+shadow-arg	run	["{xllc}","check","{dir}/shadow-arg.xlls","--json"]
+shadow-arg	exit	1
+shadow-arg	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[140,144]},"related":{"location":{"range":[127,131]}}}]
+shadow-arg	run	["{xllc}","expand","{dir}/shadow-arg.xlls"]
+shadow-arg	exit	1
+shadow-arg	eq	stdout	""
+shadow-arg	contains	stderr	"error[duplicate_condition_ssa]"
+shadow-arg	contains	stderr	"help: "
+
+redeclare-then	run	["{xllc}","check","{dir}/redeclare-then.xlls","--json"]
+redeclare-then	exit	1
+redeclare-then	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[154,156]},"related":{"location":{"range":[140,142]}}}]
+redeclare-then	run	["{xllc}","expand","{dir}/redeclare-then.xlls"]
+redeclare-then	exit	1
+redeclare-then	eq	stdout	""
+redeclare-then	contains	stderr	"error[duplicate_condition_ssa]"
+redeclare-then	contains	stderr	"help: "
+
+quoted-duplicate	run	["{xllc}","check","{dir}/quoted-duplicate.xlls","--json"]
+quoted-duplicate	exit	1
+quoted-duplicate	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[160,164]},"related":{"location":{"range":[140,142]}}}]
+quoted-duplicate	run	["{xllc}","expand","{dir}/quoted-duplicate.xlls"]
+quoted-duplicate	exit	1
+quoted-duplicate	eq	stdout	""
+quoted-duplicate	contains	stderr	"error[duplicate_condition_ssa]"
+quoted-duplicate	contains	stderr	"help: "
+
+label-conflict	run	["{xllc}","check","{dir}/label-conflict.xlls","--json"]
+label-conflict	exit	1
+label-conflict	json	stdout	/diagnostics	[{"code":"duplicate_condition_ssa","location":{"range":[147,153]},"related":{"location":{"range":[135,140]}}}]
+label-conflict	run	["{xllc}","expand","{dir}/label-conflict.xlls"]
+label-conflict	exit	1
+label-conflict	eq	stdout	""
+label-conflict	contains	stderr	"error[duplicate_condition_ssa]"
+label-conflict	contains	stderr	"help: "
+
+# A fallible call requires a failure arm even when followed by an elif.
+fail-payload	run	["{xllc}","check","{dir}/fail-payload.xlls","--json"]
+fail-payload	exit	1
+fail-payload	json	stdout	/diagnostics	[{"code":"missing_failure_arm","location":{"range":[146,153]}}]
+fail-payload	run	["{xllc}","expand","{dir}/fail-payload.xlls"]
+fail-payload	exit	1
+fail-payload	eq	stdout	""
+fail-payload	contains	stderr	"error[missing_failure_arm]"
+fail-payload	contains	stderr	"help: "
+
+fail-void	run	["{xllc}","check","{dir}/fail-void.xlls","--json"]
+fail-void	exit	1
+fail-void	json	stdout	/diagnostics	[{"code":"missing_failure_arm","location":{"range":[143,151]}}]
+fail-void	run	["{xllc}","expand","{dir}/fail-void.xlls"]
+fail-void	exit	1
+fail-void	eq	stdout	""
+fail-void	contains	stderr	"error[missing_failure_arm]"
+fail-void	contains	stderr	"help: "
+
+fail-elif	run	["{xllc}","check","{dir}/fail-elif.xlls","--json"]
+fail-elif	exit	1
+fail-elif	json	stdout	/diagnostics	[{"code":"missing_failure_arm","location":{"range":[146,153]}}]
+fail-elif	run	["{xllc}","expand","{dir}/fail-elif.xlls"]
+fail-elif	exit	1
+fail-elif	eq	stdout	""
+fail-elif	contains	stderr	"error[missing_failure_arm]"
+fail-elif	contains	stderr	"help: "
+
+# A failed call cannot stand in for ordinary loop exhaustion.
+loop-payload	run	["{xllc}","check","{dir}/loop-payload.xlls","--json"]
+loop-payload	exit	1
+loop-payload	json	stdout	/diagnostics	[{"code":"fallible_loop","location":{"range":[149,154]},"related":{"location":{"range":[93,97]}}}]
+loop-payload	run	["{xllc}","expand","{dir}/loop-payload.xlls"]
+loop-payload	exit	1
+loop-payload	eq	stdout	""
+loop-payload	contains	stderr	"error[fallible_loop]"
+loop-payload	contains	stderr	"help: "
+
+loop-void	run	["{xllc}","check","{dir}/loop-void.xlls","--json"]
+loop-void	exit	1
+loop-void	json	stdout	/diagnostics	[{"code":"fallible_loop","location":{"range":[146,152]},"related":{"location":{"range":[93,98]}}}]
+loop-void	run	["{xllc}","expand","{dir}/loop-void.xlls"]
+loop-void	exit	1
+loop-void	eq	stdout	""
+loop-void	contains	stderr	"error[fallible_loop]"
+loop-void	contains	stderr	"help: "
+
+# Only producers with payloads can supply a binding.
+bind-void	run	["{xllc}","check","{dir}/bind-void.xlls","--json"]
+bind-void	exit	1
+bind-void	json	stdout	/diagnostics	[{"code":"condition_payload_mismatch","location":{"range":[148,154]},"related":{"location":{"range":[93,98]}}}]
+bind-void	run	["{xllc}","expand","{dir}/bind-void.xlls"]
+bind-void	exit	1
+bind-void	eq	stdout	""
+bind-void	contains	stderr	"error[condition_payload_mismatch]"
+bind-void	contains	stderr	"help: "
+
+discard-payload	run	["{xllc}","check","{dir}/discard-payload.xlls","--json"]
+discard-payload	exit	1
+discard-payload	json	stdout	/diagnostics	[{"code":"condition_payload_mismatch","location":{"range":[141,146]},"related":{"location":{"range":[93,97]}}}]
+discard-payload	run	["{xllc}","expand","{dir}/discard-payload.xlls"]
+discard-payload	exit	1
+discard-payload	eq	stdout	""
+discard-payload	contains	stderr	"error[condition_payload_mismatch]"
+discard-payload	contains	stderr	"help: "
+
+# A condition binding requires a call with an optional or fallible result.
+ordinary-call	run	["{xllc}","check","{dir}/ordinary-call.xlls","--json"]
+ordinary-call	exit	1
+ordinary-call	json	stdout	/diagnostics	[{"code":"expected_outcome","location":{"range":[148,156]},"related":{"location":{"range":[93,96]}}}]
+ordinary-call	run	["{xllc}","expand","{dir}/ordinary-call.xlls"]
+ordinary-call	exit	1
+ordinary-call	eq	stdout	""
+ordinary-call	contains	stderr	"error[expected_outcome]"
+ordinary-call	contains	stderr	"help: "
+
+literal	run	["{xllc}","check","{dir}/literal.xlls","--json"]
+literal	exit	1
+literal	json	stdout	/diagnostics	[{"code":"expected_condition_call","location":{"range":[124,125]}}]
+literal	run	["{xllc}","expand","{dir}/literal.xlls"]
+literal	exit	1
+literal	eq	stdout	""
+literal	contains	stderr	"error[expected_condition_call]"
+literal	contains	stderr	"help: "
+
+missing-call	run	["{xllc}","check","{dir}/missing-call.xlls","--json"]
+missing-call	exit	1
+missing-call	json	stdout	/diagnostics	[{"code":"missing_condition_call","location":{"range":[122,123]}}]
+missing-call	run	["{xllc}","expand","{dir}/missing-call.xlls"]
+missing-call	exit	1
+missing-call	eq	stdout	""
+missing-call	contains	stderr	"error[missing_condition_call]"
+missing-call	contains	stderr	"help: "
