@@ -1,0 +1,171 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+stale-a	run	["python3","{root}/tools/nightly.py","plan","{dir}/stale-a.json"]
+stale-a	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+stale-a	eq	stderr	""
+
+stale-b	run	["python3","{root}/tools/nightly.py","plan","{dir}/stale-b.json"]
+stale-b	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+stale-b	eq	stderr	""
+
+stale-c	run	["python3","{root}/tools/nightly.py","plan","{dir}/stale-c.json"]
+stale-c	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+stale-c	eq	stderr	""
+
+confirmed-a	run	["python3","{root}/tools/nightly.py","plan","{dir}/confirmed-a.json"]
+confirmed-a	json	stdout		{"action":"skip"}
+confirmed-a	eq	stderr	""
+
+confirmed-b	run	["python3","{root}/tools/nightly.py","plan","{dir}/confirmed-b.json"]
+confirmed-b	json	stdout		{"action":"done"}
+confirmed-b	eq	stderr	""
+
+confirmed-c	run	["python3","{root}/tools/nightly.py","plan","{dir}/confirmed-c.json"]
+confirmed-c	json	stdout		{"action":"publish","version":"0.0.261224.0317-000000c"}
+confirmed-c	eq	stderr	""
+
+retry-cleanup	run	["python3","{root}/tools/nightly.py","plan","{dir}/retry-cleanup.json"]
+retry-cleanup	json	stdout		{"action":"retire","drafts":[9],"tags":[]}
+retry-cleanup	eq	stderr	""
+
+fork	run	["python3","{root}/tools/nightly.py","plan","{dir}/fork.json"]
+fork	exit	1
+fork	json	stdout		{"action":"error","error":"requested SHA does not follow verified nightly"}
+fork	eq	stderr	""
+
+bad-tags	run	["python3","{root}/tools/nightly.py","plan","{dir}/bad-tags.json"]
+bad-tags	exit	1
+bad-tags	json	stdout		{"action":"error","error":"invalid nightly inventory"}
+bad-tags	eq	stderr	""
+
+bad-releases	run	["python3","{root}/tools/nightly.py","plan","{dir}/bad-releases.json"]
+bad-releases	exit	1
+bad-releases	json	stdout		{"action":"error","error":"invalid nightly inventory"}
+bad-releases	eq	stderr	""
+
+new	run	["python3","{root}/tools/nightly.py","plan","{dir}/new.json"]
+new	json	stdout		{"action":"publish","version":"0.0.261224.0317-000000c"}
+new	eq	stderr	""
+
+resume	run	["python3","{root}/tools/nightly.py","plan","{dir}/resume.json"]
+resume	json	stdout		{"action":"publish","version":"0.0.261224.0317-000000c"}
+resume	eq	stderr	""
+
+verify	run	["python3","{root}/tools/nightly.py","plan","{dir}/verify.json"]
+verify	json	stdout		{"action":"verify","version":"0.0.261224.0317-000000c"}
+verify	eq	stderr	""
+
+promote	run	["python3","{root}/tools/nightly.py","plan","{dir}/promote.json"]
+promote	json	stdout		{"action":"promote","version":"0.0.261224.0317-000000c"}
+promote	eq	stderr	""
+
+short-sha	run	["python3","{root}/tools/nightly.py","plan","{dir}/short-sha.json"]
+short-sha	exit	1
+short-sha	json	stdout		{"action":"error","error":"invalid nightly request"}
+short-sha	eq	stderr	""
+
+collision	run	["python3","{root}/tools/nightly.py","plan","{dir}/collision.json"]
+collision	exit	1
+collision	json	stdout		{"action":"error","error":"conflicting nightly request identity"}
+collision	eq	stderr	""
+
+foreign	run	["python3","{root}/tools/nightly.py","plan","{dir}/foreign.json"]
+foreign	exit	1
+foreign	json	stdout		{"action":"error","error":"conflicting nightly request identity"}
+foreign	eq	stderr	""
+
+orphan-tag	run	["python3","{root}/tools/nightly.py","plan","{dir}/orphan-tag.json"]
+orphan-tag	exit	1
+orphan-tag	json	stdout		{"action":"error","error":"unexpected public evidence for private candidate"}
+orphan-tag	eq	stderr	""
+
+draft-duplicate	run	["python3","{root}/tools/nightly.py","plan","{dir}/draft-duplicate.json"]
+draft-duplicate	exit	1
+draft-duplicate	json	stdout		{"action":"error","error":"invalid nightly draft assets"}
+draft-duplicate	eq	stderr	""
+
+draft-changed	run	["python3","{root}/tools/nightly.py","plan","{dir}/draft-changed.json"]
+draft-changed	exit	1
+draft-changed	json	stdout		{"action":"error","error":"invalid nightly draft assets"}
+draft-changed	eq	stderr	""
+
+draft-verified	run	["python3","{root}/tools/nightly.py","plan","{dir}/draft-verified.json"]
+draft-verified	exit	1
+draft-verified	json	stdout		{"action":"error","error":"unexpected nightly release identity"}
+draft-verified	eq	stderr	""
+
+wrong-sha	run	["python3","{root}/tools/nightly.py","plan","{dir}/wrong-sha.json"]
+wrong-sha	exit	1
+wrong-sha	json	stdout		{"action":"error","error":"expected successful master push CI for requested SHA"}
+wrong-sha	eq	stderr	""
+
+wrong-branch	run	["python3","{root}/tools/nightly.py","plan","{dir}/wrong-branch.json"]
+wrong-branch	exit	1
+wrong-branch	json	stdout		{"action":"error","error":"expected successful master push CI for requested SHA"}
+wrong-branch	eq	stderr	""
+
+wrong-event	run	["python3","{root}/tools/nightly.py","plan","{dir}/wrong-event.json"]
+wrong-event	exit	1
+wrong-event	json	stdout		{"action":"error","error":"expected successful master push CI for requested SHA"}
+wrong-event	eq	stderr	""
+
+failed-ci	run	["python3","{root}/tools/nightly.py","plan","{dir}/failed-ci.json"]
+failed-ci	exit	1
+failed-ci	json	stdout		{"action":"error","error":"expected successful master push CI for requested SHA"}
+failed-ci	eq	stderr	""
+
+incomplete-ci	run	["python3","{root}/tools/nightly.py","plan","{dir}/incomplete-ci.json"]
+incomplete-ci	exit	1
+incomplete-ci	json	stdout		{"action":"error","error":"invalid nightly CI package set"}
+incomplete-ci	eq	stderr	""
+
+changed-public	run	["python3","{root}/tools/nightly.py","plan","{dir}/changed-public.json"]
+changed-public	exit	1
+changed-public	json	stdout		{"action":"error","error":"nightly asset set changed or incomplete"}
+changed-public	eq	stderr	""
+
+wrong-verification	run	["python3","{root}/tools/nightly.py","plan","{dir}/wrong-verification.json"]
+wrong-verification	exit	1
+wrong-verification	json	stdout		{"action":"error","error":"invalid nightly verification evidence"}
+wrong-verification	eq	stderr	""
+
+changed-verification	run	["python3","{root}/tools/nightly.py","plan","{dir}/changed-verification.json"]
+changed-verification	exit	1
+changed-verification	json	stdout		{"action":"error","error":"invalid nightly verification evidence"}
+changed-verification	eq	stderr	""
+
+partial-matrix	run	["python3","{root}/tools/nightly.py","plan","{dir}/partial-matrix.json"]
+partial-matrix	exit	1
+partial-matrix	json	stdout		{"action":"error","error":"invalid nightly verification evidence"}
+partial-matrix	eq	stderr	""
+
+failed-matrix	run	["python3","{root}/tools/nightly.py","plan","{dir}/failed-matrix.json"]
+failed-matrix	exit	1
+failed-matrix	json	stdout		{"action":"error","error":"invalid nightly verification evidence"}
+failed-matrix	eq	stderr	""
+
+invalid-head	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-head.json"]
+invalid-head	exit	1
+invalid-head	json	stdout		{"action":"error","error":"invalid nightly version"}
+invalid-head	eq	stderr	""
+
+invalid-pending	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-pending.json"]
+invalid-pending	exit	1
+invalid-pending	json	stdout		{"action":"error","error":"invalid nightly version"}
+invalid-pending	eq	stderr	""
+
+invalid-request	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-request.json"]
+invalid-request	exit	1
+invalid-request	json	stdout		{"action":"error","error":"invalid nightly request"}
+invalid-request	eq	stderr	""
+
+unpublished	run	["python3","{root}/tools/nightly.py","plan","{dir}/unpublished.json"]
+unpublished	exit	1
+unpublished	json	stdout		{"action":"error","error":"invalid publication time"}
+unpublished	eq	stderr	""
+
+published-draft	run	["python3","{root}/tools/nightly.py","plan","{dir}/published-draft.json"]
+published-draft	exit	1
+published-draft	json	stdout		{"action":"error","error":"unexpected draft publication time"}
+published-draft	eq	stderr	""
