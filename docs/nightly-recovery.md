@@ -21,6 +21,24 @@ Keep inventory collection, decisions and GitHub writes separate. One shared poli
 
 Keep a single serialized writer using the existing [nightly workflow](../.github/workflows/nightly.yml) concurrency group. Provide a maintenance-only manual dispatch there. It skips compilation, native jobs and promotion. Leave the regular daily and manual publication paths intact.
 
+## Standalone maintenance
+
+Use an authenticated GitHub CLI account that can see drafts. Preview the repository first.
+
+```sh
+python3 tools/nightly.py maintain --dry-run --repo jacogr/xllc
+```
+
+Add `--snapshot` only with `--dry-run` to include the inventory for offline inspection. It can contain private draft metadata. The preview reports the next decision and API read counts. It requires neither build files nor a requested commit.
+
+**Removing `--dry-run` enables writes.** With write access, run `python3 tools/nightly.py maintain --repo jacogr/xllc` only when no other publisher can overlap. A local command cannot acquire the Actions concurrency group. Workflow maintenance must use the existing `nightly-publication` group. The command collects fresh evidence and accepts no plan file. It can repair the rolling pointer and delete eligible releases and their public tags. It never uploads compiler packages or promotes candidates.
+
+The command attempts one selection, reads back the exact version line, then processes at most the initial cleanup list. Each retirement requires fresh evidence. An error stops the invocation. Run another preview before retrying.
+
+- If pointer replacement fails after the previous bytes were saved, the command tries once to restore them into the same empty slot. It reports failure even after a successful restore. An interruption can leave the asset missing. If the preview identifies the expected verified head, retry maintenance under exclusive access. An interrupted first publication can also leave a private rolling release.
+- If readback fails, check the rolling release and its single `version.txt` asset. Resolve unreadable or dangling data and conflicting identities before retrying. Never infer the selection from the rolling tag's commit.
+- If a public release disappears but its tag remains, inspect the tag and any new owner separately. Maintenance cannot infer ownership of an orphan ref. It never deletes a draft's tag.
+
 ## Inventory and ordering
 
 Use GitHub release fields directly. Include drafts, release IDs, tags, names, targets, publication dates, producer notes, prerelease flags and assets. Record pointer contents separately from asset metadata, actual tag targets separately from release targets, and ancestry facts between full commit IDs. Distinguish an observed missing asset from a failed read. An optional pinned request and CI or verification evidence extend the inventory for publication. Offline facts can exercise decisions but cannot authorize live writes.

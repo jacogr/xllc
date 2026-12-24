@@ -1,0 +1,19 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Draft 9 is eligible only after a public readback of B.
+repair	run	["python3","{root}/tools/nightly.py","plan","{dir}/restored.json"]
+repair	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+repair	run	["python3","{root}/tools/nightly.py","plan","{dir}/interrupted.json"]
+repair	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+repair	run	["python3","{root}/tools/nightly.py","plan","{dir}/private.json"]
+repair	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+repair	run	["python3","{root}/tools/nightly.py","plan","{dir}/../confirmed.json"]
+repair	json	stdout		{"action":"retire","drafts":[9],"tags":[]}
+repair	run	["python3","{root}/tools/nightly.py","plan","{dir}/clean.json"]
+repair	json	stdout		{"action":"done"}
+
+explicit-repo	run	["python3","{root}/tools/nightly.py","maintain"]
+explicit-repo	exit	2
+explicit-repo	eq	stdout	""
+explicit-repo	contains	stderr	"--repo"
