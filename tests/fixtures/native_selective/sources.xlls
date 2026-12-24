@@ -1,0 +1,56 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module leaf.ll
+declare ptr(i8) @physical(ptr(i8))
+declare void @idle()
+declare void @hidden()
+; case module middle.ll
+&include "leaf.ll"
+; case module api.xlls
+&include "middle.ll"
+&export @physical as @use
+; case module other.ll
+declare ptr(i8) @"physical"(ptr(i8))
+&export @physical as @use
+; case module body
+@callback = constant ptr @use
+define ptr(i8) @run(ptr(i8) %p) {
+  %v = call ptr @use(ptr %p)
+  &ret @use(%p)
+}
+; case module choice
+&import "api.xlls" { @use, @idle, @use }
+; case module duplicate
+&import "other.ll" { @use }
+; case module empty
+&import "api.xlls" {}
+; case module usage
+&import "api.xlls" as ns
+@a = global ptr ns::@use
+@b = global ptr @use
+; case module hidden
+&import "api.xlls" { @physical }
+; case module conflict
+declare ptr(i32) @physical(ptr(i32))
+&export @physical as @use
+; case module qualified
+&import "other.ll" as words
+@word = constant ptr words::@use
+; case module swapped
+declare void @x()
+declare void @y()
+&export @x as @y
+&export @y as @x
+; case module references
+&import "other.ll" { @x, @y }
+@a = global ptr @x
+@b = global ptr @y
+; case module include
+&include "child.xlls"
+; case module sibling
+&include "sibling.xlls"
+; case module local
+@local = global ptr @use
+; case module outside
+@outside = global ptr @use
