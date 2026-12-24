@@ -591,8 +591,35 @@ define internal i1 @function.type(&ref %Type.Parser ~parser, &ref %Type.Parts ~p
 	&ret true
 }
 
+; LLVM Wasm interface names select symbols without changing call operands.
+; Inspect only complete key = "value" triples in the fixed suffix prefix.
+define private i1 @function.wasm_attribute(&ref %Type.Parser ~parser, &ref %Type.Parts ~parts, i64 %i, %Str %key) {
+	&try @str.equal(@span.bytes(~parser/sources[], ~parts/first[%i]), %key)
+	&try @str.equal(@span.bytes(~parser/sources[], ~parts/first[&(add i64 %i, 1)]), &"=")
+	%value = @span.bytes(~parser/sources[], ~parts/first[&(add i64 %i, 2)])
+	&try icmp ugt i64 %value/len, 2
+	&try icmp eq i8 %value/data[0], 34
+	&ret icmp eq i8 %value/data[&(sub i64 %value/len, 1)], 34
+}
+
+; Require the entire suffix. Do not ignore other attributes or duplicate keys.
+define private i1 @function.wasm_interface(&ref %Type.Parser ~parser, &ref %Type.Parts ~parts, i1 %definition) {
+	; Only a definition can publish an export.
+	&if %definition {
+		&try icmp eq i64 ~parts/len, 3
+		&ret @function.wasm_attribute(~parser, ~parts, 0, &"\22wasm-export-name\22")
+	}
+	&try icmp eq i64 ~parts/len, 6
+	; An import supplies both its host namespace and its name in either order.
+	&if @function.wasm_attribute(~parser, ~parts, 0, &"\22wasm-import-module\22") {
+		&ret @function.wasm_attribute(~parser, ~parts, 3, &"\22wasm-import-name\22")
+	}
+	&try @function.wasm_attribute(~parser, ~parts, 0, &"\22wasm-import-name\22")
+	&ret @function.wasm_attribute(~parser, ~parts, 3, &"\22wasm-import-module\22")
+}
+
 ; Complete a lexical function record without looking inside its body.
-define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span %name) {
+define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span %name, i1 %wasm) {
 	%text = @span.bytes(~parser/sources[], %name)
 	; Name syntax affects shorthand separately from ABI compatibility.
 	~fn/eligible = true
@@ -604,12 +631,21 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	; Exclude whitespace and comments after the parameter list.
 	&try @type.parts(~parser, ~header, ~suffix)
 	; Unhandled trailing attributes may affect call lowering.
-	&if icmp ne i64 ~suffix/len, 0 { ~fn/eligible = false }
+	%plain = icmp eq i64 ~suffix/len, 0
+	&if xor i1 %plain, true {
+		; An interface attribute cannot repair an unsupported calling convention.
+		&if and i1 %wasm, ~fn/eligible {
+			~fn/eligible = @function.wasm_interface(~parser, ~suffix, ~fn/definition)
+		} &else {
+			~fn/eligible = false
+		}
+	}
 	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~fn/signature/parameters))
 	%ok = @function.arguments(~parser, ~fn, ~scan)
 	@scanner.destroy(~scan)
 	; Native catalogues accept plain variadic declarations even without shorthand.
-	~fn/signature/plain_signature = ~fn/eligible
+	; Never coalesce differently named Wasm imports using just their operand types.
+	~fn/signature/plain_signature = and i1 %plain, ~fn/eligible
 	~fn/signature/ordinary_abi = and i1 ~fn/eligible, &(xor i1 ~fn/signature/variadic, true)
 	~fn/eligible = and i1 ~fn/signature/ordinary_abi, %named
 	&ret %ok

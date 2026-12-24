@@ -530,7 +530,7 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 		@method.interface(~method, ~fn)
 		~parser/generics = &addr(~trait/self)
 		; Share result syntax, access modes and status lowering with ordinary functions.
-		&try @function.collect(~parser, ~fn, ~site, ~method/site)
+		&try @function.collect(~parser, ~fn, ~site, ~method/site, false)
 		~fn/signature/generics = &addr(~trait/self)
 		; Finish aliases and ABI spellings before comparing implementations.
 		&try @resolve.function(~parser, ~module, ~fn)

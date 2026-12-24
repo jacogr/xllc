@@ -38,6 +38,7 @@ from checks.modules import (
 )
 from checks.opaque import native_opaque_types
 from checks.operands import native_expand_operands, native_expand_paths
+from checks.wasm import native_wasm_interface
 from checks.target_profiles import native_profiles, native_target_driver, native_target_guards, native_target_header
 from checks.usage import native_inspect_usage
 from checks.owner_contracts import check_owner_api
@@ -6183,7 +6184,7 @@ def registered():
 		*groups(native_machine_report, native_target, native_target_expand, native_target_compile, native=True),
 		# Standalone only reads the prepared compiler and sources and buffers its report.
 		*groups(native_standalone, native=True, context=True, isolated=True, bindings=True),
-		*groups(native_target_header, native_target_guards, native_target_driver, native=True, context=True),
+		*groups(native_wasm_interface, native_target_header, native_target_guards, native_target_driver, native=True, context=True),
 		*groups(native_profiles, shared=True, context=True, bindings=True),
 		*groups(clang_ir),
 		*groups(native_check, native=True, context=True, parallel=True, bindings=True),

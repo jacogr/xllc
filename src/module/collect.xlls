@@ -163,7 +163,8 @@ define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %d
 	~fn/signature/generics = ~head/generics
 	~fn/destroy = ~head/destroy
 	~parser/generics = ~head/generics
-	%ok = @function.collect(~parser, %fn, ~ctx/module/data[%id]/header, ~head/name)
+	%wasm = @str.equal(~ctx/inputs/target/triple, &"wasm32-unknown-unknown")
+	%ok = @function.collect(~parser, %fn, ~ctx/module/data[%id]/header, ~head/name, %wasm)
 	@type.destroy(~parser)
 	; Only a successfully parsed signature can establish whether it is extended.
 	&try %ok
