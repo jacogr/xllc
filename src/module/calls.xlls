@@ -4,6 +4,7 @@
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
+&include "../lib/fmt.xlls"
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
@@ -275,6 +276,27 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 	&ret true
 }
 
+; Receiver evaluation is complete. A null destroy table skips the whole slot
+; access and rejoins the caller before any older cleanup action runs.
+define private i1 @call.guard_destroy(&ref %FunctionEmitter ~work, %Str %table, %Span %site, &ref %Str ~resume) {
+	~present: %Str
+	~invoke: %Str
+	; Test the original context pointer before computing the slot address.
+	&try @name.temp(~work, ~present)
+	; Only the non-null successor may access the table.
+	&try @name.label(~work, ~invoke)
+	; Both paths resume after this void operation.
+	&try @name.label(~work, ~resume)
+	~work/scratch/len = 0
+	; Attribute the generated test to the receiver call or owner.
+	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = icmp ne ptr {}, null\0A\09", ~present, %table)), &Fmt::Ok
+	; Finish the comparison before branching on its result.
+	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
+	; Leave ordinary trait calls and the owner's active flag independent.
+	&try @block.branch(~work, %site, %site, ~present, ~invoke, ~resume)
+	&ret @block.label(~work, ~invoke, %site)
+}
+
 ; Emit the callee and its retained ABI spellings only after all children finish.
 define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	&ref ~signature: %Signature = @call.signature(~call)
@@ -283,8 +305,14 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	%use = ~call/use
 	~result: %Storage
 	~callee: %Str = %name
+	~resume: %Str = zeroinitializer
 	; An indirect slot is loaded only during final materialization.
 	&if icmp ne ptr ~call/dispatch, null {
+		&ref ~bound: %Bound = ~call/dispatch[]/bound[]
+		; Only the compiler-owned destruction contract admits a null table.
+		&if icmp eq ptr ~bound/trait, ~work/inputs/module[]/destroy_trait {
+			&try @call.guard_destroy(~work, ~bound/argument, %site, ~resume)
+		}
 		; Finish both SSA instructions before naming a call result.
 		&try @dispatch.load(~work, ~call/dispatch[], %site, ~callee)
 	}
@@ -369,6 +397,11 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(~work/body, &s")", %site)
+	; Destruction has no result or status to merge at the continuation.
+	&if icmp ne i64 ~resume/len, 0 {
+		&try @block.jump(~work, ~resume, %site)
+		&ret @block.label(~work, ~resume, %site)
+	}
 	; A local test branches on status before binding the independent output.
 	&if icmp eq i32 %use, &CallUse::Local {
 		~work/condition[]/accepts = ~call/transfers

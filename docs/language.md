@@ -613,6 +613,10 @@ No trait import is required. A user-defined `%Destroy` is an ordinary trait. If 
 
 Write bounds in source order, for example `&generic T: &hook destroy + %Key, V`. After the source operands and both layout pairs, pass one implementation pointer for each bound, first for `&hook destroy` and then for `%Key`. A constrained caller can pass its own matching table. A concrete caller supplies an immutable table shared by calls for that trait and type. Each indirect call loads its slot in declaration order and passes that same table as the final `ptr` context. Output and status use the ordinary calling convention. Direct generic destroy calls remain available independently of trait dispatch.
 
+**Separately compiled destruction hooks.** The native compiler accepts a null table only for the `&hook destroy` bound. An explicit receiver call still evaluates the receiver. Both explicit calls and automatic cleanup test the table before accessing its first slot. Null skips that one operation and cleanup continues. Forwarding and nested contexts preserve the original pointer. Ordinary trait tables remain mandatory.
+
+The physical argument list is unchanged. Rebuild older consumers before passing null across a module boundary because they load the slot unconditionally. Native callers still require destruction evidence and do not yet generate null for concrete types. See the [table protocol](hook-bounds.md#passing-the-table).
+
 #### Generic implementations
 
 Place the binder list immediately before the implementation. For example, the [shared-library client](../tests/suite/lifetime/traits/client.xlls) uses these declarations with its [contracts](../tests/suite/lifetime/traits/contracts.xlls).
