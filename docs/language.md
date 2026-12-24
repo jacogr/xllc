@@ -617,6 +617,23 @@ Write bounds in source order, for example `&generic T: &hook destroy + %Key, V`.
 
 The physical argument list is unchanged. Rebuild older consumers before passing null across a module boundary because they load the slot unconditionally. Native callers still require destruction evidence and do not yet generate null for concrete types. See the [table protocol](hook-bounds.md#passing-the-table).
 
+**Handwritten LLVM phi inputs.** A generic `~item.destroy()` through a hook bound now splits the current block even when the caller supplies a non-null table. A previously valid `phi` that names the original block (`%cleanup` below) as its incoming predecessor can therefore fail LLVM verification. XLLC leaves handwritten predecessor labels unchanged. As with `&try`, branch through a fresh explicit label after the last block split and use that label in the `phi`. Direct concrete destructor calls and ordinary trait calls do not introduce this guard.
+
+```llvm
+entry:
+    br i1 %cond, label %cleanup, label %done
+cleanup:
+    ~item.destroy()
+    br label %after_drop
+after_drop:
+    br label %done
+done:
+    %result = phi i32 [ 0, %entry ], [ 1, %after_drop ]
+    &ret %result
+```
+
+The [complete fixture](../tests/suite/lifetime/nullable/phi.xlls) verifies both table values and the direct edge from `%entry`.
+
 #### Generic implementations
 
 Place the binder list immediately before the implementation. For example, the [shared-library client](../tests/suite/lifetime/traits/client.xlls) uses these declarations with its [contracts](../tests/suite/lifetime/traits/contracts.xlls).
