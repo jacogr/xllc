@@ -5,56 +5,43 @@
 define i32 @bad(ptr(i32 (i32)) %fn, i64 %wide) {
   ; body
 }
-
 ; case statement arity
   &ret %fn()
-
 ; case statement width
   &ret %fn(%wide)
-
 ; case statement type-arguments
   &ret %fn<i32>(1)
-
 ; case module opaque
 define i32 @bad(ptr %fn) { &ret %fn(1) }
-
 ; case module data
 define i32 @bad(ptr(i32) ~data) { &ret ~data() }
-
 ; case module variadic
 define void @bad(ptr(void (i32, ...)) %fn) {
   %fn(1)
   ret void
 }
-
 ; case module native
 define i32 @bad(ptr(i32 (ptr addrspace(1))) %fn) { &ret %fn(null) }
-
 ; case module void
 define i32 @bad(ptr(void ()) ~fn) { &ret ~fn() }
-
 ; case module protected
 define i32 @bad(ptr(i32 (&ref i32)) %fn, &const i32 ~n) { &ret %fn(~n) }
-
 ; case module standalone-types
 define void @bad(ptr(void ()) %fn) {
   %fn<i32>()
   ret void
 }
-
 ; case module field-data
 %Entry = &struct { value: i32 }
 define void @bad(%Entry %item) {
   %item/value()
   &ret
 }
-
 ; case module index-opaque
 define void @bad(ptr(ptr) %items) {
   %items[0]()
   &ret
 }
-
 ; case module path-types
 define void @bad(ptr(ptr(void ())) %items) {
   %items[0]<i32>()

@@ -1,0 +1,16 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+arity	error	wrong_arity	%fn()
+width	error	argument_type_mismatch	%wide
+type-arguments	error	unexpected_type_arguments	<i32>
+opaque	error	invalid_callback	%fn
+data	error	invalid_callback	~data
+variadic	error	ineligible_call	%fn
+native	error	invalid_callback	%fn
+void	error	void_value	~fn()
+protected	error	invalid_reference_argument	~n
+standalone-types	error	unexpected_type_arguments	<i32>
+field-data	error	invalid_callback	%item/value
+index-opaque	error	invalid_callback	%items[0]
+path-types	error	unexpected_type_arguments	<i32>

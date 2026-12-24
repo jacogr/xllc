@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, native_embed, native_named_bytes, native_slice_inventory
-from callback_tests import native_callback_calls, native_callback_contracts, native_callback_inference, native_callback_paths, native_callback_pilot
+from callback_tests import native_callback_calls_lowering, native_callback_contracts, native_callback_inference_lowering, native_callback_paths, native_callback_pilot
 from binding_tests import (
 	native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_explicit_bindings, native_installed_bindings,
 	native_catalogue, native_catalogue_report, native_catalogue_link,
@@ -7718,8 +7718,8 @@ def registered():
 		*groups(native_inspect_refs, native_inspect_type_refs, native=True),
 		*groups(native_inspect_literal_refs, native=True, context=True),
 		*groups(
-			legacy(native_callable_types), native_callback_contracts, legacy(native_callback_calls),
-			legacy(native_callback_inference), native_callback_paths, legacy(native_callback_pilot),
+			legacy(native_callable_types), native_callback_contracts, native_callback_calls_lowering,
+			native_callback_inference_lowering, native_callback_paths, legacy(native_callback_pilot),
 			native=True
 		),
 		*groups(legacy(native_inspect_json, "inspect_generics"), native=True, bindings=True),
