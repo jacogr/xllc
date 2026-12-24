@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+declare void @take(ptr(i8))
+define ptr(i8) @f() {
+  ; body
+}
+; case statement argument
+ @take(&"x")
+; case statement storage
+ ~p: ptr(i8) = &s"x"
+; case statement annotation
+ @take(ptr(i8) &"x")
+; case statement return
+ &ret &embed "input.bin"

@@ -12,8 +12,24 @@ import sys
 import tempfile
 
 from rejection_tests import cases as rejection_cases, named_rejections
+from runner.discovery import legacy
 from runner.operations import binding_args, compile_ir
+from runner.plan import groups
+from runner.profiles import snippets
 from runner_support import bootstrap, build, llvm, report, selected, unique
+
+
+fixtures = Path("tests/fixtures")
+
+
+def registered():
+	"""Keep the bootstrap group independent of native preparation and bind only the asset helper."""
+	return (
+		*groups(bootstrap_embed),
+		*groups(native_slice_inventory, native_embed, native=True),
+		*groups(native_assets, native=True, bindings=True),
+		*groups(legacy(native_named_bytes), native_byte_lengths, native=True),
+	)
 
 
 def asset_paths(folder, entry):
@@ -56,25 +72,7 @@ def check_byte_defaults(base, driver):
 	"""Check managed byte arguments in both translators and query their layouts natively."""
 	root = base / "bytes.xlls"
 	asset = base / "input.bin"
-	template = br'''%Bytes = &struct { data: ptr(i8), len: i64 }
-@raw = constant [2 x i8] c"&\22"
-; Check the logical length, any embedded zero and the backing terminator.
-define i1 @slice(%Bytes %bytes, i64 %count) {
-	; A slice counts authored zeroes but excludes the extra terminator.
-	&if icmp ne i64 %bytes/len, %count { &ret false }
-	; Even an empty literal has a readable backing zero.
-	&if icmp ne i8 %bytes/data[%count], 0 { &ret false }
-	; Nonempty inputs include an authored zero between two other bytes.
-	&if icmp ne i64 %count, 0 { &ret icmp eq i8 %bytes/data[1], 0 }
-	&ret true
-}
-; Only z passes a pointer directly.
-define i1 @pointer(ptr(i8) %data, i64 %count) {
-	&ret icmp eq i8 %data[%count], 0
-}
-; Compare inline and file representations in the same managed calls.
-define i32 @main() {
-'''
+	template = snippets(fixtures / "bootstrap/embed/programs.xlls")["defaults"]
 	for data, payload in ((b"", b""), (b"A\0B", br"A\00B")):
 		# Rebuild the same module against both snapshots, including the empty file.
 		asset.write_bytes(data)
@@ -97,15 +95,14 @@ define i32 @main() {
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 			# Layout and payload length are independent of one another.
 			sys.exit("bootstrap_embed: byte query mismatch")
-	for statement, code in ((b'@take(&"x")', "argument"), (b'~p: ptr(i8) = &s"x"', "storage"),
-			(b'@take(ptr(i8) &"x")', "storage"), (b'&ret &embed "input.bin"', "return")):
+	for name, source, (code,) in named_rejections("bootstrap/embed"):
 		# Require migration help without losing the native mismatch category.
-		root.write_bytes(b'declare void @take(ptr(i8))\ndefine ptr(i8) @f() {\n ' + statement + b'\n}\n')
+		root.write_bytes(source)
 		result = subprocess.run([build / "xllc", "check", root, "--json"], capture_output=True, timeout=15)
 		error = json.loads(result.stdout)["diagnostics"][0]
-		if result.returncode != 1 or error["code"] != code + "_type_mismatch" or '&z"' not in error["help"]:
+		if result.returncode != 1 or error["code"] != code or '&z"' not in error["help"]:
 			# A destination cannot silently coerce a slice into a pointer.
-			sys.exit(f"bootstrap_embed: missing pointer advice: {error}")
+			sys.exit(f"bootstrap_embed: {name} expected {code} with pointer advice: {error}")
 		try:
 			driver["expand"](driver["read_module"](root))
 		except ValueError as exc:
@@ -115,18 +112,18 @@ define i32 @main() {
 				raise
 		else:
 			# LLVM assembly must not be needed to reject a managed mismatch.
-			sys.exit(f"bootstrap_embed: bootstrap accepted {statement!r}")
+			sys.exit(f"bootstrap_embed: bootstrap accepted {name}: {source!r}")
 
 
 def bootstrap_embed():
 	"""Assemble nested slice constants and compare both stages' dependency records."""
-	fixtures = Path("tests/fixtures/bootstrap/embed")
+	embed = fixtures / "bootstrap/embed"
 	driver = runpy.run_path(bootstrap)
 	with tempfile.TemporaryDirectory(dir=build, prefix="bootstrap-embed-") as folder:
 		base, nested, root = asset_paths(folder, "main.xlls")
 		data = nested / "data.xlls"
-		shutil.copyfile(fixtures / root.name, root)
-		shutil.copyfile(fixtures / "nested" / data.name, data)
+		shutil.copyfile(embed / root.name, root)
+		shutil.copyfile(embed / "nested" / data.name, data)
 		binary = nested / "binary"
 		empty = nested / "empty"
 		binary.write_bytes(b'\x00\xff"\\')
@@ -169,7 +166,7 @@ def native_slice_inventory():
 	with tempfile.TemporaryDirectory(dir=build, prefix="inventory-") as folder:
 		# Preserve the fixture's depth so it uses the real shared library files.
 		base = Path(folder).resolve() / "inventory"
-		shutil.copytree("tests/fixtures/inventory", base)
+		shutil.copytree(fixtures / "inventory", base)
 		root = base / "main.xlls"
 		(base / "empty").write_bytes(b"")
 		(base / "binary").write_bytes(b"\xff\x00*")
@@ -318,55 +315,10 @@ def native_assets():
 		asset.write_bytes(bytes(range(256)))
 		empty.write_bytes(b"")
 		(nested / "alias").symlink_to(asset)
-		leaf.write_bytes(br'''%Bytes = &struct { data: ptr(i8), len: i64 }
-@slice = internal constant %Bytes &embed "binary"
-@pointer = internal constant ptr &embed z"alias"
-@empty = internal constant %Bytes &embed s"empty"
-; Raw instructions and direct returns use the same backing symbols.
-define ptr @raw() { ret ptr &embed z"./binary" }
-; The named slice type comes from the signature.
-define %Bytes @get() { &ret &embed s"alias" }
-; A later escaped global forces all asset names into a fresh namespace.
-@".xllc\2Eembed.2" = private constant i8 1
-''')
-		root.write_bytes(br'''&include "nested/leaf.xlls"
-; A managed call argument must preserve the complete binary slice.
-define i64 @length(%Bytes %bytes) {
-	&ret %bytes/len
-}
-; Compare addresses across functions, global initializers and local values.
-define i32 @main() {
-	~data: %Bytes = &embed "nested/binary"
-	~ptr: ptr(i8) = &embed z"nested/alias"
-	~empty: ptr(i8) = &embed z"nested/empty"
-	%p = load ptr, ptr @pointer
-	%a: %Bytes = load %Bytes, ptr @slice
-	%b: %Bytes = call %Bytes @get()
-	%e: %Bytes = load %Bytes, ptr @empty
-	; A slice includes every payload byte, including the initial zero.
-	&if icmp ne i64 ~data/len, 256 { &ret 1 }
-	; Pointer and slice forms must share the same first byte.
-	&if icmp ne ptr ~data/data, ~ptr { &ret 2 }
-	; Both globals use the same snapshot.
-	&if icmp ne ptr %a/data, %p { &ret 3 }
-	; Check direct and raw returns across the include boundary.
-	&if icmp ne ptr %b/data, &(call ptr @raw()) { &ret 4 }
-	; The root and included function must agree.
-	&if icmp ne ptr ~ptr, %b/data { &ret 5 }
-	; The last non-ASCII byte must survive LLVM escaping.
-	&if icmp ne i8 ~ptr[255], -1 { &ret 6 }
-	; Termination occurs immediately after the physical payload.
-	&if icmp ne i8 ~ptr[256], 0 { &ret 7 }
-	; Empty assets have no logical payload.
-	&if icmp ne i64 %e/len, 0 { &ret 8 }
-	; The empty backing still has a readable terminator.
-	&if icmp ne i8 ~empty[], 0 { &ret 9 }
-	; Use the default slice as a contextual call argument.
-	~len: i64 = @length(&embed "nested/binary")
-	&if icmp ne i64 ~len, 256 { &ret 10 }
-	&ret 0
-}
-; trailing comment''')
+		programs = snippets(fixtures / "assets/programs.xlls")
+		leaf.write_bytes(programs["leaf"])
+		# The original trailing comment ends at EOF before the snippet separator.
+		root.write_bytes(programs["main"].removesuffix(b"\n"))
 		ir = subprocess.check_output([driver, "expand", root], timeout=15)
 		# Compute the expected LLVM payload independently over the full byte range.
 		payload = b"".join(bytes([b]) if 32 <= b < 127 and b not in (34, 92)
@@ -384,13 +336,11 @@ define i32 @main() {
 			sys.exit(f"native_assets: incomplete depfile: {deps.read_bytes()!r}")
 
 		asset.write_bytes(b"A\0B")
-		root.write_bytes(b'@a = constant ptr &embed z"nested/binary"\n'
-			b'@b = constant { ptr, i64 } &embed "nested/binary"\n'
-			b'@unused = constant ptr &embed z"nested/empty"\n')
+		root.write_bytes(programs["snapshot"])
 		helper = base / "assets.bc"
 		subprocess.run([driver, "build", "tests/native/native_assets.xlls", *binding_args(), "-o", helper], check=True)
 		subprocess.run([llvm / "lli", helper, root], check=True, timeout=15)
-		root.write_bytes(b'define ptr @bad() {\n ~p: ptr = &embed z"nested/binary"\n &ret ~unknown\n}\n')
+		root.write_bytes(programs["rollback"])
 		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
 		if result.returncode != 1 or result.stdout or b"unknown" not in result.stderr:
 			# Failed workers cannot publish partial instructions or deferred arrays.
@@ -411,27 +361,10 @@ def native_byte_lengths():
 		report = work / "report.json"
 		output = work / "app.bc"
 		deps = work / "app.d"
-		main.write_bytes(br'''%Packet = &struct { data: [&Size x i8], tag: [&Tag.Size x i8] }
-&const Empty = &len(&embed "empty.bin")
-&const Size = &len(&File.Data)
-&include "nested/part.xlls"
-@counts = constant [8 x i64] [i64 &Size, i64 &Tag.Size, i64 &Empty, i64 &len(&Inline), i64 &len(&z""), i64 &len(&"\FF\00"), i64 &len(&s"a\\b"), i64 &len(&File.Data)]
-define i32 @main() {
-  %n = &len(&File.Data)
-  ; Check a named SSA result against the extent consumed by the type parser.
-  ~packet: %Packet
-  &if icmp ne i64 %n, &len(~packet/data) { &ret 1 }
-  ; The inline UTF-8 bytes and the authored trailing zero count independently.
-  &if icmp ne i64 &len(&Inline), 3 { &ret 2 }
-  &ret 0
-}
-''')
-		part.write_bytes(br'''&const Tag.Size = &len(&s"\00\22\\\FF")
-&const File.Size = &len(&embed z"data.bin")
-&include "leaf.xlls"
-@file = constant i64 &len(&embed s"./data.bin")
-''')
-		valid = '&const Inline = &z"é\\00"\n&const File.Data = &embed "data.bin"\n'.encode()
+		programs = snippets(fixtures / "byte_lengths/programs.xlls")
+		main.write_bytes(programs["main"])
+		part.write_bytes(programs["part"])
+		valid = programs["leaf"]
 		leaf.write_bytes(valid)
 
 		def run(command, *args, status=0):
@@ -470,12 +403,7 @@ define i32 @main() {
 					or before != (output.read_bytes(), deps.read_bytes())):
 				# Recovery preserves original offsets and the last successful output pair.
 				sys.exit(f"native_byte_lengths: incorrect failure {name} {error}")
-		leaf.write_bytes(valid + br'''@backing = constant ptr &embed z"data.bin"
-; Trigger a late error after an earlier operand requested backing storage.
-define i64 @late() {
-  &ret &len(&s"\q")
-}
-''')
+		leaf.write_bytes(valid + programs["late"])
 		raw, failed = run("expand", status=1)
 		error = failed["diagnostics"][0]
 		if (raw or error["code"] != "invalid_string_escape" or error["location"]["path"] != str(leaf)
@@ -501,62 +429,10 @@ def native_named_bytes():
 		output = base / "main.bc"
 		(nested / "data").write_bytes(b"A\0B")
 		(nested / "unused").write_bytes(b"SECRET_PAYLOAD")
-		definitions = br'''&const File.Data = &embed  "data"
-&const File.Alias = &embed s"./data"
-&const File.Z = &embed z"data"
-&const Inline = &"I\00\22\\\FF"
-&const Pointer = &z"plain"
-&const Empty = &z""
-&const Unused = &embed "unused"
-&const Ignored = &s"unused inline"
-&const Size = 3
-&const Char = 'A'
-&enum Code { First = 4, Second }
-'''
+		programs = snippets(fixtures / "named_bytes/programs.xlls")
+		definitions = programs["names"]
 		names.write_bytes(definitions)
-		root.write_bytes(br'''%Bytes = &struct { data: ptr(i8), len: i64 }
-@global = private constant %Bytes &File.Data
-@inline = private constant %Bytes &Inline
-@pointer = private constant ptr &Pointer
-@empty = private constant ptr &Empty
-@counts = private constant [&Size x i8] [i8 &Char, i8 &Code::First, i8 &Code::Second]
-; The global, this function and the direct embed must agree.
-define ptr @address() { &ret &File.Z }
-; The slice is supplied in the named return type context.
-define %Bytes @bytes() { ret %Bytes &File.Alias }
-; A named record supplies the parameter context for a byte constant.
-define i64 @count(%Bytes %bytes) { &ret %bytes/len }
-; Reuse a named inline literal in a separate worker.
-define %Bytes @text() { &ret &Inline }
-; Every symbolic use above precedes the nested include.
-&include "nested/names.xlls"
-; Compare the backing addresses and logical lengths at runtime.
-define i32 @main() {
-	~direct: ptr(i8) = &embed z"nested/data"
-	~named: %Bytes = &File.Data
-	%a: %Bytes = load %Bytes, ptr @global
-	%b: %Bytes = call %Bytes @bytes()
-	%i: %Bytes = load %Bytes, ptr @inline
-	%j: %Bytes = call %Bytes @text()
-	; Named and direct representations of the same input share one object.
-	&if icmp ne ptr ~direct, &(call ptr @address()) { &ret 1 }
-	; The file-backed global also uses the shared object.
-	&if icmp ne ptr %a/data, ~direct { &ret 2 }
-	; Dot aliases have no independent storage.
-	&if icmp ne ptr %b/data, ~named/data { &ret 3 }
-	; The internal zero counts toward the logical length.
-	&if icmp ne i64 ~named/len, 3 { &ret 4 }
-	; The unprefixed inline constant also works as a managed argument.
-	%n = @count(&Inline)
-	; The managed call observes the same length as the global.
-	&if icmp ne i64 %n, 5 { &ret 7 }
-	; A named inline constant owns one backing across workers.
-	&if icmp ne ptr %i/data, %j/data { &ret 5 }
-	; Escaped quote, backslash and high byte each count once.
-	&if icmp ne i64 %i/len, 5 { &ret 6 }
-	&ret 0
-}
-''')
+		root.write_bytes(programs["main"])
 
 		def run(command, *args, status=0):
 			"""Keep ordinary results independent of the versioned report."""
@@ -608,7 +484,7 @@ define i32 @main() {
 			# A valid integer count must still expand in a raw scalable vector.
 			sys.exit(f"native_named_bytes: wrong scalable count: {ir!r}")
 		compile_ir(ir, output)
-		sources, expected = rejection_cases("native_named_bytes", Path("tests/fixtures/named_bytes"))
+		sources, expected = rejection_cases("native_named_bytes", fixtures / "named_bytes")
 		for case, source in sources.items():
 			code, site = expected[case]
 			if site != "-":

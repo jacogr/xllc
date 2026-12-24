@@ -1,0 +1,58 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module names
+&const File.Data = &embed  "data"
+&const File.Alias = &embed s"./data"
+&const File.Z = &embed z"data"
+&const Inline = &"I\00\22\\\FF"
+&const Pointer = &z"plain"
+&const Empty = &z""
+&const Unused = &embed "unused"
+&const Ignored = &s"unused inline"
+&const Size = 3
+&const Char = 'A'
+&enum Code { First = 4, Second }
+; case module main
+%Bytes = &struct { data: ptr(i8), len: i64 }
+@global = private constant %Bytes &File.Data
+@inline = private constant %Bytes &Inline
+@pointer = private constant ptr &Pointer
+@empty = private constant ptr &Empty
+@counts = private constant [&Size x i8] [i8 &Char, i8 &Code::First, i8 &Code::Second]
+; The global, this function and the direct embed must agree.
+define ptr @address() { &ret &File.Z }
+; The slice is supplied in the named return type context.
+define %Bytes @bytes() { ret %Bytes &File.Alias }
+; A named record supplies the parameter context for a byte constant.
+define i64 @count(%Bytes %bytes) { &ret %bytes/len }
+; Reuse a named inline literal in a separate worker.
+define %Bytes @text() { &ret &Inline }
+; Every symbolic use above precedes the nested include.
+&include "nested/names.xlls"
+; Compare the backing addresses and logical lengths at runtime.
+define i32 @main() {
+	~direct: ptr(i8) = &embed z"nested/data"
+	~named: %Bytes = &File.Data
+	%a: %Bytes = load %Bytes, ptr @global
+	%b: %Bytes = call %Bytes @bytes()
+	%i: %Bytes = load %Bytes, ptr @inline
+	%j: %Bytes = call %Bytes @text()
+	; Named and direct representations of the same input share one object.
+	&if icmp ne ptr ~direct, &(call ptr @address()) { &ret 1 }
+	; The file-backed global also uses the shared object.
+	&if icmp ne ptr %a/data, ~direct { &ret 2 }
+	; Dot aliases have no independent storage.
+	&if icmp ne ptr %b/data, ~named/data { &ret 3 }
+	; The internal zero counts toward the logical length.
+	&if icmp ne i64 ~named/len, 3 { &ret 4 }
+	; The unprefixed inline constant also works as a managed argument.
+	%n = @count(&Inline)
+	; The managed call observes the same length as the global.
+	&if icmp ne i64 %n, 5 { &ret 7 }
+	; A named inline constant owns one backing across workers.
+	&if icmp ne ptr %i/data, %j/data { &ret 5 }
+	; Escaped quote, backslash and high byte each count once.
+	&if icmp ne i64 %i/len, 5 { &ret 6 }
+	&ret 0
+}
