@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+
+; A grouped pointer cast must retain the read-only restriction.
+define void @test(ptr(&const %R) %ro) {
+	&init (ptr(&const %R) %ro)[] = @make()
+	&ret
+}

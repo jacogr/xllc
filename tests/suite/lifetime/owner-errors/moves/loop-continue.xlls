@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+
+; The back edge must restore the outer owner before the next iteration.
+define void @test(i1 %c) {
+	~a = @make()
+	; Enter with a live owner on the first iteration.
+	&while %c {
+		~b = &move ~a
+		; The next iteration would start with a moved owner.
+		&continue
+	}
+	&ret
+}

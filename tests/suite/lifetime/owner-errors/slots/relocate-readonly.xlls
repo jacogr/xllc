@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+
+; A writable destination cannot make a read-only source extractable.
+define void @test(ptr(%R) %p, ptr(&const %R) %ro) {
+	&init %p[] = &extract %ro[]
+	&ret
+}

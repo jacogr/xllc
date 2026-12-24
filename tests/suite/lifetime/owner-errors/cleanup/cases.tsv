@@ -1,0 +1,44 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+empty-filter	run	["{xllc}","expand","{dir}/empty-filter.xlls","--report","report.json"]
+empty-filter	exit	1
+empty-filter	eq	stdout	""
+empty-filter	contains	stderr	"help: "
+empty-filter	json	report.json	/diagnostics	[{"code":"invalid_defer_filter","location":{"line":8,"column":8,"range":[191,193]}}]
+
+unknown-filter	run	["{xllc}","expand","{dir}/unknown-filter.xlls","--report","report.json"]
+unknown-filter	exit	1
+unknown-filter	eq	stdout	""
+unknown-filter	contains	stderr	"help: "
+unknown-filter	json	report.json	/diagnostics	[{"code":"invalid_defer_filter","location":{"line":8,"column":8,"range":[195,203]}}]
+
+conditional-missing-action	run	["{xllc}","expand","{dir}/conditional-missing-action.xlls","--report","report.json"]
+conditional-missing-action	exit	1
+conditional-missing-action	eq	stdout	""
+conditional-missing-action	contains	stderr	"help: "
+conditional-missing-action	json	report.json	/diagnostics	[{"code":"invalid_defer","location":{"line":6,"column":2,"range":[168,174]}}]
+
+raw-return	run	["{xllc}","expand","{dir}/raw-return.xlls","--report","report.json"]
+raw-return	exit	1
+raw-return	eq	stdout	""
+raw-return	contains	stderr	"help: "
+raw-return	json	report.json	/diagnostics	[{"code":"pending_cleanup","location":{"line":9,"column":2,"range":[196,199]},"related":{"location":{"line":8,"column":2,"range":[180,186]}}}]
+
+missing-action	run	["{xllc}","expand","{dir}/missing-action.xlls","--report","report.json"]
+missing-action	exit	1
+missing-action	eq	stdout	""
+missing-action	contains	stderr	"help: "
+missing-action	json	report.json	/diagnostics	[{"code":"invalid_defer","location":{"line":6,"column":2,"range":[168,174]}}]
+
+block	run	["{xllc}","expand","{dir}/block.xlls","--report","report.json"]
+block	exit	1
+block	eq	stdout	""
+block	contains	stderr	"help: "
+block	json	report.json	/diagnostics	[{"code":"invalid_defer","location":{"line":8,"column":2,"range":[180,186]}}]
+
+return	run	["{xllc}","expand","{dir}/return.xlls","--report","report.json"]
+return	exit	1
+return	eq	stdout	""
+return	contains	stderr	"help: "
+return	json	report.json	/diagnostics	[{"code":"invalid_defer","location":{"line":6,"column":2,"range":[171,177]}}]

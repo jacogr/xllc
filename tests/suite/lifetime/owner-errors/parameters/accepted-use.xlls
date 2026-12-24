@@ -1,0 +1,18 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare !void @accept(&take %R)
+declare void @read(i32)
+
+; The success continuation of a take has committed the move.
+define !void @test() {
+	~a = @make()
+	; Failure returns before the read.
+	&try @accept(&move ~a)
+	@read(~a/n)
+	&ret
+}

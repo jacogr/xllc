@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A valid success filter still requires a deferred action.
+define !void @test() {
+	&defer(success)
+	&ret
+}

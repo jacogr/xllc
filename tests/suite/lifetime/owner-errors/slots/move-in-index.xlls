@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare i64 @eat(&own %R)
+
+; The index consumes the owner before the initializer can move it again.
+define void @test(ptr(%R) %p) {
+	~r = @make()
+	&init %p[@eat(&move ~r)] = &move ~r
+	&ret
+}

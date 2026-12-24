@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+
+; A reference binding cannot begin an independent lifetime.
+define void @test(&ref %R ~ref) {
+	&init ~ref = @make()
+	&ret
+}
