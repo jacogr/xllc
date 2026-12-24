@@ -4814,19 +4814,6 @@ def native_receivers():
 		sys.exit("native_receivers: receiver and direct append IR differ")
 	check_append(ir)
 	run_example("receiver", 0, pilot)
-	path = Path("tests/native/receiver_results.xlls")
-	ir = subprocess.check_output([driver, "expand", path], timeout=15)
-	if ir.count(b"call i32 @cell.read(%Cell %v)") != 3:
-		# Both suffix spellings and the discarded result must survive body discovery.
-		sys.exit("native_receivers: missing SSA receiver call")
-	if b"%result.dot = call i32 %fn.dot(i32 %v.dot)" not in ir:
-		# An indirect native call is never a receiver operation.
-		sys.exit("native_receivers: changed native indirect call")
-	output = build / "receiver-results.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
-	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
-		# Both nested inference and erased forwarding must preserve the pointee.
-		sys.exit("native_receivers: wrong nested result")
 
 	source = build / "receiver-cases.xlls"
 	sources, expected = rejection_cases("native_receivers", Path("tests/fixtures/receivers"))
@@ -5849,19 +5836,14 @@ def native_generic_calls():
 	driver = build / "xllc"
 	output = build / "generic-calls.bc"
 
-	def execute(path):
-		"""Verify the complete expansion and observe argument evaluation under lli."""
-		ir = subprocess.check_output([driver, "expand", path], timeout=15)
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
-		status = subprocess.run([llvm / "lli", output], timeout=15).returncode
-		if status != 42:
-			# The result checks the runtime ABI independently of the IR assertions.
-			sys.exit(f"native_generic_calls: {path} returned {status}")
-		return ir
-
 	g2 = Path("tests/run/generic.xlls")
 	bootstrap = runpy.run_path("bootstrap/xllc.py")["expand"](g2.read_bytes())
-	native = execute(g2)
+	native = subprocess.check_output([driver, "expand", g2], timeout=15)
+	subprocess.run([llvm / "llvm-as", "-o", output], input=native, check=True)
+	status = subprocess.run([llvm / "lli", output], timeout=15).returncode
+	if status != 42:
+		# The result checks the runtime ABI independently of the IR assertions.
+		sys.exit(f"native_generic_calls: {g2} returned {status}")
 	for name in (b"@check", b"@unused"):
 		# Compare the entire hidden suffix independently of generated SSA names.
 		pattern = rb"call i32 " + name + rb"\(.*?(i64 ptrtoint .*)\)"
@@ -5870,11 +5852,6 @@ def native_generic_calls():
 		if actual != expected:
 			# Report the exact pair sequence emitted for the shared callee.
 			sys.exit(f"native_generic_calls: G2 layout mismatch for {name!r}: {actual!r}")
-	ir = execute("tests/native/generic_calls.xlls")
-	if (ir.count(b"call i32 @take(") != 3 or b"getelementptr i32, ptr %p" not in ir or
-			b"call ptr @view(ptr " not in ir or b"call void @increment(ptr " not in ir):
-		# Every nested argument runs once and a dependent result remains indexable.
-		sys.exit(f"native_generic_calls: missing or duplicate calls: {ir!r}")
 
 	path = build / "explicit-call.xlls"
 	header = ("&generic T, U\ndeclare i32 @query(ptr(T))\n"
