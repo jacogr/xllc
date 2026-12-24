@@ -8,6 +8,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
+from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
 import re
@@ -37,6 +38,28 @@ def project_bindings(config, enabled):
 def binding_args():
 	"""Return only this procedure's explicit compiler registration arguments."""
 	return _project.get()
+
+
+bootstrap = "bootstrap/xllc.py"
+
+
+def bootstrap_api(script=bootstrap):
+	"""Load an independent translator without runpy changing sys.argv or sys.modules."""
+	spec = spec_from_file_location("fixture_bootstrap", script)
+	driver = module_from_spec(spec)
+	spec.loader.exec_module(driver)
+	return driver
+
+
+def stable_expansion(name, path, script=bootstrap):
+	"""Require two identical expansions from the same bootstrap instance."""
+	driver = bootstrap_api(script)
+	source = driver.read_module(path, registrations=binding_args()[1:])
+	ir = driver.expand(source)
+	if ir != driver.expand(source):
+		# Counters and literal collections must start fresh for each module.
+		sys.exit(f"{name}: unstable generated text")
+	return ir
 
 
 def unique(pairs):

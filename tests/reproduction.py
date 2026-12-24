@@ -165,10 +165,12 @@ def compare_generations(out, *, native, emit=print):
 	# Compare shared examples including generic calls without requiring identical
 	# instruction selection or generated names from the Python implementation.
 	fixtures = ("plain", "variables", "scalar", "storage", "control", "literals",
-		"calls", "skip", "buffer", "try", "include", "constants", "generic", "generic_inference", "generic_collections", "generic_aliases",
+		"calls", "skip", "buffer", "try", "include", "constants", "generic_inference", "generic_collections", "generic_aliases",
 		"generic_storage", "generic_receivers")
 	# The whitespace scanner reports the skipped byte count. Other examples return 42.
 	cases = [(Path(f"tests/run/{name}.xlls"), 2 if name == "skip" else 42) for name in fixtures]
+	# Reuse the bootstrap fixture for the cross-generation ABI comparison.
+	cases.insert(fixtures.index("generic_inference"), (Path("tests/fixtures/generic/generic.xlls"), 42))
 	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/native/native_storage.xlls"), 0)])
 	# Compare the native argument evidence and forwarded layouts against Stage 1.
 	cases.append((Path("tests/native/generic_evidence.xlls"), 42))

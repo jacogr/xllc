@@ -13,7 +13,7 @@ from subprocess import CompletedProcess
 from .ir import scopes
 from .legacy import owner
 from .pointers import MISSING
-from .operations import Operations, decode, project_bindings
+from .operations import Operations, bootstrap, decode, project_bindings, stable_expansion
 from .process import Failure, Job
 from .ranges import bounds
 
@@ -109,13 +109,15 @@ def _source(case, profile):
 	return profile.source
 
 
-def _runtime(ops, profile, source, ir, program, optimized, status):
+def _runtime(ops, profile, source, ir, program, optimized, status, *, example=False):
 	"""Apply one case's inputs and expectations in its own mode directory."""
 	cwd = ops.case.optimized_cwd if optimized else ops.case.cwd
 	io = profile.io
 	io.prepare(cwd)
-	result = ops.execute(program, *profile.args, cwd=cwd, status=status,
-		stdin=io.stdin, stdout=profile.stdout, stderr=io.stderr or b"")
+	# The original examples only constrained streams when explicitly requested.
+	unchecked = example and io.stdout is None and io.stderr is None and not profile.document
+	result = ops.execute(program, *profile.args, cwd=cwd, status=status, stdin=io.stdin,
+		stdout=None if unchecked else profile.stdout, stderr=None if unchecked else io.stderr or b"")
 	io.verify(cwd, f"line {profile.line} {cwd.name}")
 	doc = MISSING
 	if profile.document:
@@ -143,16 +145,29 @@ def _program(job, task, cases):
 	with job.measure("prepare", f"/programs/{task.program}"):
 		try:
 			source = _source(ops.case, owner)
-			report = work / "expansion.json"
-			flags = ("--report", report) if owner.ir else ()
-			expansion = ops.expansion(source, *flags, cwd=work)
-			ir = expansion.stdout
-			(work / "program.ll").write_bytes(ir)
-			if flags:
-				# Validate one complete report before publishing the shared program.
-				document = decode(report.read_bytes())
-				index = scopes(ir, document)
-			program = ops.assemble(ir, work / "program.bc", cwd=work)
+			if task.bootstrap:
+				# Check the actual Python translation twice, then run its build output.
+				script = ops.config.root / bootstrap
+				ir = stable_expansion(owner.name, source, script)
+				(work / "program.ll").write_bytes(ir)
+				index = {"*": (0, len(ir))}
+				document = MISSING
+				output = work / "program.bc"
+				expansion = ops.run("build", [script, "build", source, *ops.bindings, "-o", output],
+					inputs=[source], cwd=work)
+				program = output
+			else:
+				# Native programs share one expansion and its optional section report.
+				report = work / "expansion.json"
+				flags = ("--report", report) if owner.ir else ()
+				expansion = ops.expansion(source, *flags, cwd=work)
+				ir = expansion.stdout
+				(work / "program.ll").write_bytes(ir)
+				if flags:
+					# Validate one complete report before publishing the shared program.
+					document = decode(report.read_bytes())
+					index = scopes(ir, document)
+				program = ops.assemble(ir, work / "program.bc", cwd=work)
 		except (SystemExit, Exception) as exc:
 			# Every mode requires the same assembled program. Report the cause once.
 			yield _failure(owner, f"programs/{task.program} preparation", exc)
@@ -193,7 +208,7 @@ def _program(job, task, cases):
 						result = Result(source, work, expansion, document, ir, program)
 					else:
 						# Only runtime modes need a private working directory and inputs.
-						result = _runtime(ops, profile, source, ir, path, mode == "run-o2", status)
+						result = _runtime(ops, profile, source, ir, path, mode == "run-o2", status, example=task.bootstrap)
 			except (SystemExit, Exception) as exc:
 				# A failing execution cannot invalidate another mode or sibling.
 				yield _failure(profile, mode, exc)

@@ -10,7 +10,7 @@ from unittest import TestCase
 from runner import Config
 from runner.discovery import legacy
 from runner.legacy import case_diagnostics, owner as bind_tables
-from runner.plan import groups, plan, resolve
+from runner.plan import bootstrap_fixture, groups, plan, resolve
 
 
 def runner_discovery():
@@ -100,6 +100,26 @@ def runner_discovery():
 			with bind_tables((table,)):
 				# A claimed but skipped table cannot silently pass.
 				pass
+
+		# A pinned example keeps its registration order and needs no native tool.
+		pinned = (bootstrap_fixture("zeta"), *registered)
+		write("zeta/main.xlls", "module")
+		write("zeta/cases.tsv", 'first\texit\t42\nsecond\tir-contains\t*\t"define"\n')
+		check.assertEqual([s.name for s in plan(config, pinned, "")], ["zeta", "native_sample", "alpha/nested"])
+		spec, = resolve(plan(config, pinned, "zeta"))
+		check.assertEqual(spec.targets, ())
+		check.assertFalse(spec.parallel)
+		task, = spec.jobs
+		check.assertTrue(task.bootstrap)
+		check.assertEqual([p.name for p in task.profiles], ["first", "second"])
+		with check.assertRaisesRegex(SystemExit, "duplicate bootstrap fixture"):
+			plan(config, (*pinned, bootstrap_fixture("zeta")), "")
+		for rows in ('first\tir-contains\t@main\t"define"', 'first\tcheck\nfirst\texit\t0'):
+			# The Python translator provides neither native sections nor driver presets.
+			write("zeta/cases.tsv", rows + "\n")
+			with check.assertRaisesRegex(SystemExit, "bootstrap requires"):
+				tuple(resolve(plan(config, pinned, "zeta/first")))
+		(root / "zeta/main.xlls").unlink()
 
 		_check_profiles(config, registered, write, check)
 
