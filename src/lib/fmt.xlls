@@ -54,34 +54,24 @@ define internal i32 @fmt.write(&ref %Buffer ~out, %Str %text, ptr(%Str) %args, i
 
 ; Keep 1 borrowed slice descriptor on the stack for this call only.
 define internal i32 @fmt.write1(&ref %Buffer ~out, %Str %text, %Str %a) {
-	~args: [1 x %Str]
-	~args[0] = %a
+	~args: [1 x %Str] = [%a]
 	&ret @fmt.write(~out, %text, &addr(~args[0]), 1)
 }
 
 ; Keep 2 borrowed slice descriptors on the stack for this call only.
 define internal i32 @fmt.write2(&ref %Buffer ~out, %Str %text, %Str %a, %Str %b) {
-	~args: [2 x %Str]
-	~args[0] = %a
-	~args[1] = %b
+	~args: [2 x %Str] = [%a, %b]
 	&ret @fmt.write(~out, %text, &addr(~args[0]), 2)
 }
 
 ; Keep 3 borrowed slice descriptors on the stack for this call only.
 define internal i32 @fmt.write3(&ref %Buffer ~out, %Str %text, %Str %a, %Str %b, %Str %c) {
-	~args: [3 x %Str]
-	~args[0] = %a
-	~args[1] = %b
-	~args[2] = %c
+	~args: [3 x %Str] = [%a, %b, %c]
 	&ret @fmt.write(~out, %text, &addr(~args[0]), 3)
 }
 
 ; Keep 4 borrowed slice descriptors on the stack for this call only.
 define internal i32 @fmt.write4(&ref %Buffer ~out, %Str %text, %Str %a, %Str %b, %Str %c, %Str %d) {
-	~args: [4 x %Str]
-	~args[0] = %a
-	~args[1] = %b
-	~args[2] = %c
-	~args[3] = %d
+	~args: [4 x %Str] = [%a, %b, %c, %d]
 	&ret @fmt.write(~out, %text, &addr(~args[0]), 4)
 }
