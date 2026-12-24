@@ -16,25 +16,18 @@ define void @bad(ptr(i32) %base, %Compare(i64) %stored) {
   ; body
   &ret
 }
-
 ; case statement address
   @apply(%base, @wide)
-
 ; case statement stored
   @apply(%base, %stored)
-
 ; case statement reverse
   @reverse(@wide, %base)
-
 ; case statement hidden
   @apply(%base, @generic)
-
 ; case statement write
   @apply(%base, @write)
-
 ; case statement opaque
   @apply(null, null)
-
 ; case module nested
 &generic T
 %Read = &alias ptr(i32 (&const T))
@@ -45,11 +38,9 @@ define void @bad(ptr(ptr(i32)) %base) {
   @check(%base, @reader)
   &ret
 }
-
 ; case module direct-code
 %Code = &alias i32 (i32)
 declare i32 @test(ptr(i32 (&const %Code)))
-
 ; case module alias-code
 &generic T
 %Read = &alias ptr(i32 (&const T))
@@ -57,10 +48,8 @@ declare i32 @test(ptr(i32 (&const %Code)))
 define i32 @test(%Read(%Code) %cb, ptr(%Code) %v) {
   &ret %cb(%v)
 }
-
 ; case module direct-void
 declare i32 @test(ptr(i32 (&const void)))
-
 ; case module alias-void
 &generic T
 %Read = &alias ptr(i32 (&const T))

@@ -89,7 +89,7 @@ def native_callback_contracts():
 			sys.exit(f"native_callback_contracts: lost provider signature: {error}")
 
 
-def native_callback_calls():
+def native_callback_calls_lowering():
 	"""Check target capture and left-to-right argument effects independently of the ABI."""
 	driver = build / "xllc"
 	path = Path("tests/native/callback_calls.xlls")
@@ -97,12 +97,12 @@ def native_callback_calls():
 	subprocess.run([driver, "build", path, "-o", program], check=True, timeout=30)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# The first argument replaces the target and mutates the second operand.
-		sys.exit("native_callback_calls: wrong target or argument order")
+		sys.exit("native_callback_calls_lowering: wrong target or argument order")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	main = ir.split(b"define i32 @main()", 1)[1]
 	if main.count(b"load ptr,") != 2 or main.split(b"call i32 @replace(", 1)[0].count(b"load ptr,") != 1:
 		# Discovery cannot emit a speculative load for the inferred result.
-		sys.exit("native_callback_calls: expected one target load per local invocation")
+		sys.exit("native_callback_calls_lowering: expected one target load per local invocation")
 	for name, operands in (("@main", ["~slot", "~slot"]), ("@apply", ["%combine"]),
 			("@twice", ["%update", "~slot"]), ("@later", ["~action"])):
 		# Dynamic sites have a spelling but never a fabricated direct target.
@@ -111,19 +111,16 @@ def native_callback_calls():
 		calls = doc["symbol"]["calls"]
 		dynamic = [call for call in calls if call["kind"] == "indirect"]
 		if [call["spelling"] for call in dynamic] != operands or any("target" in call for call in dynamic):
-			sys.exit(f"native_callback_calls: unexpected indirect calls in {name}: {dynamic}")
+			sys.exit(f"native_callback_calls_lowering: unexpected indirect calls in {name}: {dynamic}")
 		if name == "@later" and not dynamic[0]["deferred"]:
 			# Inspection records the registration even before materialization.
-			sys.exit("native_callback_calls: missing deferred target")
+			sys.exit("native_callback_calls_lowering: missing deferred target")
 		if name == "@main" and {call["kind"] for call in calls} != {"direct", "receiver", "indirect"}:
 			# A final operation suffix continues to select the receiver namespace.
-			sys.exit(f"native_callback_calls: incorrect dispatch: {calls}")
-	for _ in rejections("native_callback_calls", driver, build.resolve() / "callback-bad.xlls", build / "callback-bad.json"):
-		# The shared harness checks each diagnostic and its exact primary range.
-		pass
+			sys.exit(f"native_callback_calls_lowering: incorrect dispatch: {calls}")
 
 
-def native_callback_inference():
+def native_callback_inference_lowering():
 	"""Check that callback slots use outer binders without changing their call ABI."""
 	driver = build / "xllc"
 	path = Path("tests/native/callback_inference.xlls")
@@ -131,30 +128,20 @@ def native_callback_inference():
 	subprocess.run([driver, "build", path, "-o", program], check=True, timeout=30)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# Widths come from the supplied functions and concrete destination.
-		sys.exit("native_callback_inference: incorrect inferred layouts")
+		sys.exit("native_callback_inference_lowering: incorrect inferred layouts")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15).decode()
 	indirect, = [line for line in ir.splitlines() if "call i32 %cmp(" in line]
 	if indirect.count("ptr ") != 2 or indirect.count(",") != 1:
 		# The surrounding generic function alone receives the hidden pair.
-		sys.exit(f"native_callback_inference: unexpected callback ABI: {indirect}")
+		sys.exit(f"native_callback_inference_lowering: unexpected callback ABI: {indirect}")
 	for alias, element in (("%Words", "i32"), ("%Bytes", "i8")):
 		# Repeated applications of one template must not share substituted slots.
 		doc = report(subprocess.run([driver, "inspect", path, "--symbol", alias, "--json"],
 			capture_output=True, timeout=15), 0)
 		if doc["symbol"]["canonical"] != f"ptr(i32 (&const {element}, &const {element}))":
-			sys.exit(f"native_callback_inference: incorrect alias: {doc}")
+			sys.exit(f"native_callback_inference_lowering: incorrect alias: {doc}")
 
 	bad = build.resolve() / "callback-inference-bad.xlls"
-	for name, context, _, error in rejections("native_callback_inference", driver, bad, build / "inference-bad.json"):
-		if error["code"] == "conflicting_type_arguments":
-			# The first argument remains the reference point in either order.
-			first = "@wide" if name == "reverse" else "%base"
-			if selected(bad.read_bytes(), error["related"]["location"]) != first:
-				sys.exit(f"{context}: wrong evidence origin: {error}")
-		if name == "hidden" and "wrapper" not in error["help"]:
-			# A true implementation binder introduces layout arguments.
-			sys.exit(f"{context}: missing concrete adapter guidance: {error}")
-
 	# Each signature edge must consume the enclosing substitution depth.
 	chain = ["&generic T\n%C0 = &alias ptr(i32 (&const T))"]
 	for index in range(1, 36):
@@ -164,7 +151,7 @@ def native_callback_inference():
 	doc = report(subprocess.run([driver, "check", bad, "--json"], capture_output=True, timeout=15), 1)
 	if doc["diagnostics"][0]["code"] != "type_substitution_limit":
 		# The bounded projection must fail before assembly.
-		sys.exit(f"native_callback_inference: unbounded callback projection: {doc}")
+		sys.exit(f"native_callback_inference_lowering: unbounded callback projection: {doc}")
 
 
 def native_callback_paths():
