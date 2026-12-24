@@ -1,0 +1,107 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+empty	run	["python3","{root}/tools/nightly.py","plan","{dir}/empty.json"]
+empty	json	stdout		{"action":"done"}
+empty	eq	stderr	""
+
+missing	run	["python3","{root}/tools/nightly.py","plan","{dir}/missing.json"]
+missing	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+missing	eq	stderr	""
+
+stale	run	["python3","{root}/tools/nightly.py","plan","{dir}/stale.json"]
+stale	json	stdout		{"action":"select","version":"0.0.261224.0317-000000b"}
+stale	eq	stderr	""
+
+confirmed	run	["python3","{root}/tools/nightly.py","plan","{dir}/confirmed.json"]
+confirmed	json	stdout		{"action":"retire","drafts":[9],"tags":[]}
+confirmed	eq	stderr	""
+
+# 13/14 are older, 15/16 newer, 17/18 divergent, 19 stable and 20 foreign.
+pending	run	["python3","{root}/tools/nightly.py","plan","{dir}/pending.json"]
+pending	json	stdout		{"action":"retire","drafts":[13],"tags":["nightly-0.0.261224.0317-000000e"]}
+pending	eq	stderr	""
+
+# Head 1 has the oldest date. 2 is newest by date and 3 loses the remaining ID tie.
+fourteen	run	["python3","{root}/tools/nightly.py","plan","{dir}/fourteen.json"]
+fourteen	json	stdout		{"action":"done"}
+fourteen	eq	stderr	""
+
+fifteen	run	["python3","{root}/tools/nightly.py","plan","{dir}/fifteen.json"]
+fifteen	json	stdout		{"action":"retire","drafts":[],"tags":["nightly-0.0.261224.0317-0000003"]}
+fifteen	eq	stderr	""
+
+dangling	run	["python3","{root}/tools/nightly.py","plan","{dir}/dangling.json"]
+dangling	exit	1
+dangling	json	stdout		{"action":"error","error":"pointer does not select a verified nightly"}
+dangling	eq	stderr	""
+
+diverged	run	["python3","{root}/tools/nightly.py","plan","{dir}/diverged.json"]
+diverged	exit	1
+diverged	json	stdout		{"action":"error","error":"no unique verified nightly head"}
+diverged	eq	stderr	""
+
+unknown	run	["python3","{root}/tools/nightly.py","plan","{dir}/unknown.json"]
+unknown	exit	1
+unknown	json	stdout		{"action":"error","error":"no unique verified nightly head"}
+unknown	eq	stderr	""
+
+conflict	run	["python3","{root}/tools/nightly.py","plan","{dir}/conflict.json"]
+conflict	exit	1
+conflict	json	stdout		{"action":"error","error":"conflicting nightly ancestry"}
+conflict	eq	stderr	""
+
+incomplete	run	["python3","{root}/tools/nightly.py","plan","{dir}/incomplete.json"]
+incomplete	exit	1
+incomplete	json	stdout		{"action":"error","error":"nightly asset set changed or incomplete"}
+incomplete	eq	stderr	""
+
+moved	run	["python3","{root}/tools/nightly.py","plan","{dir}/moved.json"]
+moved	exit	1
+moved	json	stdout		{"action":"error","error":"missing public nightly or unexpected tag target"}
+moved	eq	stderr	""
+
+identity	run	["python3","{root}/tools/nightly.py","plan","{dir}/identity.json"]
+identity	exit	1
+identity	json	stdout		{"action":"error","error":"unexpected nightly release identity"}
+identity	eq	stderr	""
+
+duplicate	run	["python3","{root}/tools/nightly.py","plan","{dir}/duplicate.json"]
+duplicate	exit	1
+duplicate	json	stdout		{"action":"error","error":"duplicate release identity"}
+duplicate	eq	stderr	""
+
+foreign-pointer	run	["python3","{root}/tools/nightly.py","plan","{dir}/foreign-pointer.json"]
+foreign-pointer	exit	1
+foreign-pointer	json	stdout		{"action":"error","error":"unexpected nightly pointer"}
+foreign-pointer	eq	stderr	""
+
+duplicate-pointer	run	["python3","{root}/tools/nightly.py","plan","{dir}/duplicate-pointer.json"]
+duplicate-pointer	exit	1
+duplicate-pointer	json	stdout		{"action":"error","error":"duplicate nightly inventory key"}
+duplicate-pointer	eq	stderr	""
+
+duplicate-tag	run	["python3","{root}/tools/nightly.py","plan","{dir}/duplicate-tag.json"]
+duplicate-tag	exit	1
+duplicate-tag	json	stdout		{"action":"error","error":"duplicate nightly inventory key"}
+duplicate-tag	eq	stderr	""
+
+duplicate-ancestry	run	["python3","{root}/tools/nightly.py","plan","{dir}/duplicate-ancestry.json"]
+duplicate-ancestry	exit	1
+duplicate-ancestry	json	stdout		{"action":"error","error":"duplicate nightly inventory key"}
+duplicate-ancestry	eq	stderr	""
+
+invalid-date	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-date.json"]
+invalid-date	exit	1
+invalid-date	json	stdout		{"action":"error","error":"invalid publication time"}
+invalid-date	eq	stderr	""
+
+invalid-clock	run	["python3","{root}/tools/nightly.py","plan","{dir}/invalid-clock.json"]
+invalid-clock	exit	1
+invalid-clock	json	stdout		{"action":"error","error":"invalid publication time"}
+invalid-clock	eq	stderr	""
+
+pointer-draft	run	["python3","{root}/tools/nightly.py","plan","{dir}/pointer-draft.json"]
+pointer-draft	exit	1
+pointer-draft	json	stdout		{"action":"error","error":"invalid nightly release"}
+pointer-draft	eq	stderr	""

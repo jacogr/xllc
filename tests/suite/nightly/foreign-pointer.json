@@ -1,0 +1,15 @@
+{
+  "pointer": null,
+  "tags": {},
+  "ancestry": {},
+  "releases": [
+    {
+      "id": 1,
+      "tag_name": "nightly",
+      "name": "Other channel",
+      "draft": false,
+      "prerelease": true,
+      "assets": []
+    }
+  ]
+}

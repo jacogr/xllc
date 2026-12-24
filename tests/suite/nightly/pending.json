@@ -1,0 +1,159 @@
+{
+  "pointer": "0.0.261224.0317-000000b",
+  "tags": {
+    "nightly-0.0.261224.0317-000000b": "000000b000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000e": "000000e000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000f": "000000f000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000011": "0000011000000000000000000000000000000000"
+  },
+  "ancestry": {
+    "000000b000000000000000000000000000000000": [
+      "000000c000000000000000000000000000000000",
+      "000000d000000000000000000000000000000000",
+      "000000e000000000000000000000000000000000",
+      "0000013000000000000000000000000000000000",
+      "0000014000000000000000000000000000000000"
+    ],
+    "000000f000000000000000000000000000000000": [
+      "000000b000000000000000000000000000000000"
+    ],
+    "0000010000000000000000000000000000000000": [
+      "000000b000000000000000000000000000000000"
+    ],
+    "0000011000000000000000000000000000000000": [
+      "000000c000000000000000000000000000000000"
+    ],
+    "0000012000000000000000000000000000000000": [
+      "000000c000000000000000000000000000000000"
+    ]
+  },
+  "releases": [
+    {
+      "id": 11,
+      "tag_name": "nightly-0.0.261224.0317-000000b",
+      "name": "Nightly 0.0.261224.0317-000000b",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000b000000000000000000000000000000000",
+      "body": "Source 000000b000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 13,
+      "tag_name": "nightly-0.0.261224.0317-000000d",
+      "name": "Pending native checks 0.0.261224.0317-000000d",
+      "draft": true,
+      "prerelease": true,
+      "target_commitish": "000000d000000000000000000000000000000000",
+      "body": "Source 000000d000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": null,
+      "assets": []
+    },
+    {
+      "id": 14,
+      "tag_name": "nightly-0.0.261224.0317-000000e",
+      "name": "Pending native checks 0.0.261224.0317-000000e",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000e000000000000000000000000000000000",
+      "body": "Source 000000e000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000e-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000e-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000e-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000e-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000e-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000e-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 15,
+      "tag_name": "nightly-0.0.261224.0317-000000f",
+      "name": "Pending native checks 0.0.261224.0317-000000f",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000f000000000000000000000000000000000",
+      "body": "Source 000000f000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000f-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000f-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000f-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000f-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000f-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000f-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 16,
+      "tag_name": "nightly-0.0.261224.0317-0000010",
+      "name": "Pending native checks 0.0.261224.0317-0000010",
+      "draft": true,
+      "prerelease": true,
+      "target_commitish": "0000010000000000000000000000000000000000",
+      "body": "Source 0000010000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": null,
+      "assets": []
+    },
+    {
+      "id": 17,
+      "tag_name": "nightly-0.0.261224.0317-0000011",
+      "name": "Pending native checks 0.0.261224.0317-0000011",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000011000000000000000000000000000000000",
+      "body": "Source 0000011000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000011-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000011-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000011-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000011-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000011-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000011-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 18,
+      "tag_name": "nightly-0.0.261224.0317-0000012",
+      "name": "Pending native checks 0.0.261224.0317-0000012",
+      "draft": true,
+      "prerelease": true,
+      "target_commitish": "0000012000000000000000000000000000000000",
+      "body": "Source 0000012000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": null,
+      "assets": []
+    },
+    {
+      "id": 19,
+      "tag_name": "nightly-0.0.261224.0317-0000013",
+      "name": "Pending native checks 0.0.261224.0317-0000013",
+      "draft": true,
+      "prerelease": false,
+      "target_commitish": "0000013000000000000000000000000000000000",
+      "body": "Source 0000013000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": null,
+      "assets": []
+    },
+    {
+      "id": 20,
+      "tag_name": "nightly-0.0.261224.0317-0000014",
+      "name": "Pending native checks 0.0.261224.0317-0000014",
+      "draft": true,
+      "prerelease": true,
+      "target_commitish": "0000014000000000000000000000000000000000",
+      "body": "other",
+      "published_at": null,
+      "assets": []
+    }
+  ]
+}
