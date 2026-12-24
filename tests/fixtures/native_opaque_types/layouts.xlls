@@ -1,0 +1,85 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+%FILE = type opaque
+%Alias = &alias %FILE
+&generic T
+declare i32 @query(ptr(T))
+declare void @take(ptr(%FILE))
+declare void @raw(ptr)
+define void @test(ptr(%Alias) %p, ptr(ptr(%FILE)) %q, ptr %raw) {
+  ; body
+ &ret
+}
+; case statement deref
+~v = %p[]
+; case statement index
+~v = %p[1]
+; case statement double
+~v = %q[][]
+; case statement address
+~v = &addr(%p[])
+; case statement size
+~v = &sizeof(%FILE)
+; case statement alignment
+~v = &alignof(%Alias)
+; case statement explicit
+~v = @query<%FILE>(%p)
+; case statement inferred
+~v = @query(%p)
+; case statement direct
+~v: %FILE = zeroinitializer
+; case statement alias
+~v: %Alias = zeroinitializer
+; case statement array
+~v: [3 x %Alias] = zeroinitializer
+; case statement aggregate
+~v: { i32, %FILE } = zeroinitializer
+; case module field
+%FILE = type opaque
+%Alias = &alias %FILE
+&generic T
+declare i32 @query(ptr(T))
+declare void @take(ptr(%FILE))
+declare void @raw(ptr)
+%Box = &struct { file: %Alias }
+; case module constant
+%FILE = type opaque
+%Alias = &alias %FILE
+&generic T
+declare i32 @query(ptr(T))
+declare void @take(ptr(%FILE))
+declare void @raw(ptr)
+@n = constant i64 &sizeof(%FILE)
+; case module qualified
+&import "a.xlls" { @make }
+&import "b.xlls" as b
+define void @bad(ptr(b::%FILE) %p) {
+ ~v = %p[2]
+ &ret
+}
+; case module selective
+&import "a.xlls" { @make }
+&import "b.xlls" { %FILE }
+define void @bad(ptr(%FILE) %p) {
+ ~v = %p[2]
+ &ret
+}
+; case module mixed-alias
+&include "a.xlls"
+&import "b.xlls" { %FILE }
+%Alias = &alias %FILE
+define void @bad(ptr(%Alias) %p) {
+ ~v = %p[]
+ &ret
+}
+; case module mixed-field
+&include "a.xlls"
+&import "b.xlls" { %FILE }
+%Box = &struct { file: %FILE }
+; case module mixed-qualified
+&include "a.xlls"
+&import "b.xlls" { %FILE }
+&import "a.xlls" as a
+%Box = &struct { file: a::%FILE }

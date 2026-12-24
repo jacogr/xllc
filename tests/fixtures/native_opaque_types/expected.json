@@ -1,0 +1,21 @@
+{
+	"deref": ["[]", "layout.xlls"],
+	"index": ["[1]", "layout.xlls"],
+	"double": ["[]", "layout.xlls"],
+	"address": ["[]", "layout.xlls"],
+	"size": ["&sizeof(%FILE)", "layout.xlls"],
+	"alignment": ["&alignof(%Alias)", "layout.xlls"],
+	"explicit": ["%FILE", "layout.xlls"],
+	"inferred": ["%p", "layout.xlls"],
+	"direct": ["~v: %FILE = zeroinitializer", "layout.xlls"],
+	"alias": ["~v: %Alias = zeroinitializer", "layout.xlls"],
+	"array": ["~v: [3 x %Alias] = zeroinitializer", "layout.xlls"],
+	"aggregate": ["~v: { i32, %FILE } = zeroinitializer", "layout.xlls"],
+	"field": ["%Alias", "layout.xlls"],
+	"constant": ["&sizeof(%FILE)", "layout.xlls"],
+	"qualified": ["[2]", "b.xlls"],
+	"selective": ["[2]", "b.xlls"],
+	"mixed-alias": ["[]", "b.xlls"],
+	"mixed-field": ["%FILE", "b.xlls"],
+	"mixed-qualified": ["a::%FILE", "a.xlls"]
+}

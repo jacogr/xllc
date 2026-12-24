@@ -1,0 +1,90 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module bootstrap-a
+; %FILE = type opaque
+%FILE = type opaque
+declare ptr(%FILE) @make()
+; case module bootstrap-b
+%"F\49LE" = ; retain this comment
+type
+opaque
+@"%FILE = type opaque" = constant i8 0
+declare void @take(ptr(%FILE))
+; case module includes
+&include "bindings/a.xlls"
+&include "bindings/b.xlls"
+; case module imports
+&import "bindings/a.xlls" { @make }
+&import <b.h> { @take }
+; case module nonpublic
+%0 = type opaque
+private %FILE = type opaque
+internal %FILE = type opaque
+; case module a.xlls
+%FILE = type opaque
+declare ptr(%FILE) @make()
+; case module b.xlls
+%FILE = type opaque
+declare void @take(ptr(%FILE))
+; case module body
+define void @use() {
+ %v = @make()
+ @take(%v)
+ &ret
+}
+; case module typed
+declare void @test(ptr(%FILE))
+define void @use() {
+ %v: ptr(%FILE) = @make()
+ @take(%v)
+ &ret
+}
+; case module qualified
+declare void @test(ptr(b::%FILE))
+define void @use() {
+ %v: ptr(a::%FILE) = a::@make()
+ b::@take(%v)
+ &ret
+}
+; case module direct
+&import "a.xlls" { @make }
+&include "b.xlls"
+declare void @test(ptr(%FILE))
+; case module global
+@z = external global %FILE
+; case module hidden
+declare void @hidden(ptr(%FILE))
+; case module parent
+&import "a.xlls" { %FILE }
+&include "child.xlls"
+; case module pointers
+%FILE = type opaque
+%Alias = &alias %FILE
+&generic T
+declare i32 @query(ptr(T))
+declare void @take(ptr(%FILE))
+declare void @raw(ptr)
+define void @address(&ref %Alias ~v) {
+ %addr = &addr(~v)
+ @take(%addr)
+ &ret
+}
+define void @test(ptr(%Alias) %p, ptr(ptr(%FILE)) %q, ptr %raw) {
+ ~slot: ptr(%FILE) = null
+ ~slot = %p
+ @take(~slot)
+ @raw(%p)
+ @take(%raw)
+ ~v = %q[]
+ ~n = &sizeof(ptr(%Alias))
+ ~a = &alignof(ptr(%FILE))
+ ~result = @query<ptr(%FILE)>(%q)
+ &ret
+}
+; case module raw
+%FILE = type opaque
+define void @raw(ptr %p) {
+ %v = load %FILE, ptr %p
+ ret void
+}
