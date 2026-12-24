@@ -1,0 +1,26 @@
+{
+  "pointer": null,
+  "tags": {
+    "nightly-0.0.261224.0317-000000b": "000000b000000000000000000000000000000000"
+  },
+  "ancestry": {},
+  "releases": [
+    {
+      "id": 11,
+      "tag_name": "nightly-0.0.261224.0317-000000b",
+      "name": "Nightly 0.0.261224.0317-000000b",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000b000000000000000000000000000000000",
+      "body": "Source 000000b000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-darwin-arm64.tar.gz"}
+      ]
+    }
+  ]
+}

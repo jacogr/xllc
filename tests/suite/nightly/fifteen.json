@@ -1,0 +1,310 @@
+{
+  "pointer": "0.0.261224.0317-0000001",
+  "tags": {
+    "nightly-0.0.261224.0317-0000001": "0000001000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000002": "0000002000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000003": "0000003000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000004": "0000004000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000005": "0000005000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000006": "0000006000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000007": "0000007000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000008": "0000008000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-0000009": "0000009000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000a": "000000a000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000b": "000000b000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000c": "000000c000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000d": "000000d000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000e": "000000e000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000f": "000000f000000000000000000000000000000000"
+  },
+  "ancestry": {
+    "0000001000000000000000000000000000000000": [
+      "0000002000000000000000000000000000000000",
+      "0000003000000000000000000000000000000000",
+      "0000004000000000000000000000000000000000",
+      "0000005000000000000000000000000000000000",
+      "0000006000000000000000000000000000000000",
+      "0000007000000000000000000000000000000000",
+      "0000008000000000000000000000000000000000",
+      "0000009000000000000000000000000000000000",
+      "000000a000000000000000000000000000000000",
+      "000000b000000000000000000000000000000000",
+      "000000c000000000000000000000000000000000",
+      "000000d000000000000000000000000000000000",
+      "000000e000000000000000000000000000000000",
+      "000000f000000000000000000000000000000000"
+    ]
+  },
+  "releases": [
+    {
+      "id": 1,
+      "tag_name": "nightly-0.0.261224.0317-0000001",
+      "name": "Nightly 0.0.261224.0317-0000001",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000001000000000000000000000000000000000",
+      "body": "Source 0000001000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-01T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000001-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000001-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000001-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000001-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000001-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000001-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 2,
+      "tag_name": "nightly-0.0.261224.0317-0000002",
+      "name": "Nightly 0.0.261224.0317-0000002",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000002000000000000000000000000000000000",
+      "body": "Source 0000002000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-23T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000002-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000002-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000002-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000002-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000002-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000002-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 3,
+      "tag_name": "nightly-0.0.261224.0317-0000003",
+      "name": "Nightly 0.0.261224.0317-0000003",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000003000000000000000000000000000000000",
+      "body": "Source 0000003000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000003-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000003-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000003-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000003-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000003-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000003-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 4,
+      "tag_name": "nightly-0.0.261224.0317-0000004",
+      "name": "Nightly 0.0.261224.0317-0000004",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000004000000000000000000000000000000000",
+      "body": "Source 0000004000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000004-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000004-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000004-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000004-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000004-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000004-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 5,
+      "tag_name": "nightly-0.0.261224.0317-0000005",
+      "name": "Nightly 0.0.261224.0317-0000005",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000005000000000000000000000000000000000",
+      "body": "Source 0000005000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000005-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000005-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000005-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000005-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000005-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000005-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 6,
+      "tag_name": "nightly-0.0.261224.0317-0000006",
+      "name": "Nightly 0.0.261224.0317-0000006",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000006000000000000000000000000000000000",
+      "body": "Source 0000006000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000006-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000006-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000006-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000006-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000006-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000006-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 7,
+      "tag_name": "nightly-0.0.261224.0317-0000007",
+      "name": "Nightly 0.0.261224.0317-0000007",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000007000000000000000000000000000000000",
+      "body": "Source 0000007000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000007-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000007-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000007-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000007-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000007-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000007-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 8,
+      "tag_name": "nightly-0.0.261224.0317-0000008",
+      "name": "Nightly 0.0.261224.0317-0000008",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000008000000000000000000000000000000000",
+      "body": "Source 0000008000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000008-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000008-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000008-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000008-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000008-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000008-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 9,
+      "tag_name": "nightly-0.0.261224.0317-0000009",
+      "name": "Nightly 0.0.261224.0317-0000009",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "0000009000000000000000000000000000000000",
+      "body": "Source 0000009000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-0000009-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000009-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000009-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000009-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-0000009-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-0000009-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 10,
+      "tag_name": "nightly-0.0.261224.0317-000000a",
+      "name": "Nightly 0.0.261224.0317-000000a",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000a000000000000000000000000000000000",
+      "body": "Source 000000a000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000a-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000a-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000a-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000a-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000a-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000a-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 11,
+      "tag_name": "nightly-0.0.261224.0317-000000b",
+      "name": "Nightly 0.0.261224.0317-000000b",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000b000000000000000000000000000000000",
+      "body": "Source 000000b000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 12,
+      "tag_name": "nightly-0.0.261224.0317-000000c",
+      "name": "Nightly 0.0.261224.0317-000000c",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000c000000000000000000000000000000000",
+      "body": "Source 000000c000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000c-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000c-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000c-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000c-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000c-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000c-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 13,
+      "tag_name": "nightly-0.0.261224.0317-000000d",
+      "name": "Nightly 0.0.261224.0317-000000d",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000d000000000000000000000000000000000",
+      "body": "Source 000000d000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000d-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000d-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000d-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000d-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000d-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000d-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 14,
+      "tag_name": "nightly-0.0.261224.0317-000000e",
+      "name": "Nightly 0.0.261224.0317-000000e",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000e000000000000000000000000000000000",
+      "body": "Source 000000e000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000e-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000e-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000e-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000e-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000e-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000e-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 15,
+      "tag_name": "nightly-0.0.261224.0317-000000f",
+      "name": "Nightly 0.0.261224.0317-000000f",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000f000000000000000000000000000000000",
+      "body": "Source 000000f000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000f-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000f-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000f-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000f-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000f-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000f-darwin-arm64.tar.gz.sha256"}
+      ]
+    }
+  ]
+}

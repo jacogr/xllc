@@ -1,7 +1,14 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Publish one versioned prerelease from an exact, successful master CI run."""
+"""Publish a nightly, or run 'plan FILE' on an offline maintenance snapshot.
+
+See tests/suite/nightly/stale.json for an example. releases contains GitHub
+release objects, pointer is the observed version string (null for missing
+bytes), tags maps public release tags to commits and ancestry maps commits
+to lists of proven strict ancestors. Use full lowercase SHAs throughout.
+Missing edges grant no authority to retire a pending release.
+"""
 
 import hashlib
 import json
@@ -13,17 +20,8 @@ import sys
 import tempfile
 import time
 
-from verify_package import PLATFORMS
-
-SHA = os.environ["GITHUB_SHA"]
-REPO = os.environ["GITHUB_REPOSITORY"]
-VERSION = "0.0." + Path("build/version.txt").read_text().strip()
-TAG = "nightly-" + VERSION
-PENDING = "Pending native checks " + VERSION
-VERIFIED = "Nightly " + VERSION
 POINTER = "Latest verified nightly"
 KEEP = 14
-API = "repos/" + REPO
 
 
 def gh(*args):
@@ -109,15 +107,17 @@ def release(items=None):
 	return item
 
 
-def archive_name(platform):
-	"""Use the checkout version for both discovery and anonymous download."""
-	return f"xllc-{VERSION}-{platform}.tar.gz"
+def archive_name(platform, version):
+	"""Use the same package names for public releases and offline snapshots."""
+	return f"xllc-{version}-{platform}.tar.gz"
 
 
-def check_assets(item, digests=None):
+def check_assets(item, digests=None, *, version=None):
 	"""Require the exact package pairs even after CI digests expire."""
+	from verify_package import PLATFORMS
+
 	assets = item["assets"]
-	expected = {archive_name(host) + suffix for host in PLATFORMS for suffix in ("", ".sha256")}
+	expected = {archive_name(host, version or VERSION) + suffix for host in PLATFORMS for suffix in ("", ".sha256")}
 	if len(assets) != len(expected) or {a["name"] for a in assets} != expected:
 		# A verified title alone cannot establish that the set is still complete.
 		raise ValueError("nightly asset set changed or incomplete")
@@ -177,13 +177,15 @@ def check_public(item, digests=None):
 
 def download(platform):
 	"""Fetch the public pair anonymously and pin both files before native execution."""
+	from verify_package import PLATFORMS
+
 	if platform not in PLATFORMS:
 		# Use only the native platforms supported by the package verifier.
 		raise ValueError("unknown nightly platform")
 	dest = Path("build/dist")
 	dest.mkdir()
 	digests = json.loads(os.environ["DIGESTS"])
-	name = archive_name(platform)
+	name = archive_name(platform, VERSION)
 	for filename in (name, name + ".sha256"):
 		# Allow the release CDN time to populate after publication.
 		path = dest / filename
@@ -208,39 +210,53 @@ def inventory():
 	return {item["tag_name"]: item for page in pages for item in page}
 
 
+def producer_version(tag, item):
+	"""Recognize the version and source marker used by this producer."""
+	match = re.fullmatch(r"nightly-(\d+\.\d+\.\d{6}\.\d{4}-([0-9a-f]{7}))", tag)
+	if not match or not item["prerelease"]:
+		# Stable releases, the rolling pointer and unrelated tags are out of scope.
+		return None
+	version, short = match.groups()
+	sha = item["target_commitish"]
+	if (re.fullmatch(r"[0-9a-f]{40}", sha) and sha.startswith(short)
+			and (item["body"] or "").startswith(f"Source {sha} · [CI packages]")):
+		return version
+	return None
+
+
+def excess(verified):
+	"""Reserve one place for the selected release regardless of publication date."""
+	return sorted(verified, key=lambda item: (item["published_at"], item["id"]), reverse=True)[KEEP - 1:]
+
+
 def retirement(items):
 	"""Keep the pointer target and the thirteen most recently published predecessors."""
 	verified = []
 	for tag, item in items.items():
-		match = re.fullmatch(r"nightly-(\d+\.\d+\.\d{6}\.\d{4}-([0-9a-f]{7}))", tag)
-		if not match or tag == TAG or not item["prerelease"]:
-			# Stable releases, the rolling pointer and unrelated tags are out of scope.
-			continue
-		version, short = match.groups()
-		sha = item["target_commitish"]
-		if not re.fullmatch(r"[0-9a-f]{40}", sha) or not sha.startswith(short):
-			# Only consider releases whose target agrees with their version.
-			continue
-		if not (item["body"] or "").startswith(f"Source {sha} · [CI packages]"):
-			# Ignore releases outside this producer even if the tag looks familiar.
+		version = producer_version(tag, item)
+		if not version or tag == TAG:
+			# Never retire the selected target or a foreign release.
 			continue
 		if item["name"] == "Pending native checks " + version:
 			# Retrying an older release must preserve newer or divergent candidates.
-			if ancestry(sha) == "ahead":
+			if ancestry(item["target_commitish"]) == "ahead":
 				yield item
 		elif item["name"] == "Nightly " + version and not item["draft"]:
 			verified.append(item)
-	# Author timestamps in versions can be out of order.
-	verified.sort(key=lambda item: (item["published_at"], item["id"]), reverse=True)
-	yield from verified[KEEP - 1:]
+	yield from excess(verified)
 
 
-def update_pointer(item):
-	"""Publish one complete version line and recover the old bytes on upload failure."""
+def check_pointer(item):
+	"""Reserve the rolling release for this producer's version file."""
 	if item and (not item["prerelease"] or item["name"] != POINTER or
 			any(a["name"] != "version.txt" for a in item["assets"])):
 		# Refuse to modify an unrelated release occupying the reserved tag.
 		raise ValueError("unexpected nightly pointer")
+
+
+def update_pointer(item):
+	"""Publish one complete version line and recover the old bytes on upload failure."""
+	check_pointer(item)
 	data = (VERSION + "\n").encode()
 	digest = "sha256:" + hashlib.sha256(data).hexdigest()
 	with tempfile.TemporaryDirectory(dir="build") as directory:
@@ -294,7 +310,147 @@ def maintain():
 			gh("release", "delete", tag, "--yes", "--cleanup-tag")
 
 
+def ancestors(facts):
+	"""Follow only observed ancestry, rejecting contradictory comparisons."""
+	from graphlib import CycleError, TopologicalSorter
+
+	if any(not isinstance(edges, list) for edges in facts.values()):
+		# A map of statuses would wrongly count every key as a predecessor.
+		raise ValueError("invalid nightly ancestry")
+	result = {}
+	try:
+		for sha in TopologicalSorter(facts).static_order():
+			# Process ancestors first so chains need no all-pairs comparisons.
+			if not re.fullmatch(r"[0-9a-f]{40}", sha):
+				# Short IDs can alias unrelated histories.
+				raise ValueError("invalid ancestry commit")
+			result[sha] = set(facts.get(sha, []))
+			for previous in facts.get(sha, []):
+				# A proven ancestor also establishes its own predecessors.
+				result[sha].update(result[previous])
+	except CycleError:
+		# A strict ancestor cannot also be a descendant.
+		raise ValueError("conflicting nightly ancestry") from None
+	return result
+
+
+def candidates(releases, tags):
+	"""Separate public verified releases and pending uploads after checking identities."""
+	confirmed = True
+	verified = {}
+	pending = []
+	ids, names, targets = set(), set(), set()
+	for item in releases:
+		# Account for every observation before selecting a head.
+		tag = item["tag_name"]
+		if type(item["id"]) is not int or item["id"] <= 0 or type(item["prerelease"]) is not bool:
+			# Never use a malformed release ID or infer ownership from truthiness.
+			raise ValueError("invalid nightly release")
+		if tag in names or item["id"] in ids:
+			# Never collapse two observations into one deletion target.
+			raise ValueError("duplicate release identity")
+		names.add(tag)
+		ids.add(item["id"])
+		if tag == "nightly":
+			# The rolling tag itself does not identify the selected commit.
+			check_pointer(item)
+			if len(item["assets"]) > 1:
+				# Multiple version files give ambiguous readback.
+				raise ValueError("unexpected nightly pointer")
+			confirmed = item["draft"] is False and bool(item["assets"])
+			continue
+		version = producer_version(tag, item)
+		if not version:
+			# Ignore unrelated releases but fail closed on conflicting source markers.
+			if (tag.startswith("nightly-") and item["prerelease"]
+					and re.match(r"Source \S+ · \[CI packages\]", item["body"] or "")):
+				# A producer record with contradictory identities blocks selection.
+				raise ValueError("unexpected nightly release identity")
+			continue
+		sha = item["target_commitish"]
+		if type(item["draft"]) is not bool:
+			# Drafts and public tags require different retirement operations.
+			raise ValueError("invalid nightly release")
+		if item["name"] == "Nightly " + version and not item["draft"]:
+			# GitHub UTC timestamps sort lexically, with release ID breaking ties.
+			if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", item["published_at"]):
+				# Reject a timestamp that cannot be compared in this format.
+				raise ValueError("invalid publication time")
+			verified[sha] = item
+		elif item["name"] == "Pending native checks " + version:
+			# Private uploads may still be incomplete.
+			pending.append(item)
+		else:
+			# The source marker and title must agree on a valid publication state.
+			raise ValueError("unexpected nightly release identity")
+		if sha in targets:
+			# Even different version strings may claim the same commit.
+			raise ValueError("duplicate nightly target")
+		targets.add(sha)
+		if not item["draft"]:
+			# Published tags must still identify the producer's complete package set.
+			if tags.get(tag) != sha:
+				# A missing or moved public ref cannot be trusted.
+				raise ValueError("missing public nightly or unexpected tag target")
+			check_assets(item, version=version)
+
+	return verified, pending, confirmed
+
+
+def plan(snapshot):
+	"""Choose one maintenance action without consulting the checkout or GitHub."""
+	pointer = snapshot["pointer"]
+	history = ancestors(snapshot["ancestry"])
+	verified, pending, confirmed = candidates(snapshot["releases"], snapshot["tags"])
+	if pointer is not None and not any(item["tag_name"] == "nightly-" + pointer for item in verified.values()):
+		# Recovery from lost bytes must not conceal a dangling selection.
+		raise ValueError("pointer does not select a verified nightly")
+	if not verified:
+		# No candidate has completed native verification yet.
+		return {"action": "done"}
+	heads = [sha for sha in verified if verified.keys() - {sha} <= history.get(sha, set())]
+	if len(heads) != 1:
+		# Neither publication date nor a stale pointer resolves a fork.
+		raise ValueError("no unique verified nightly head")
+	head = heads[0]
+	version = verified.pop(head)["tag_name"][8:]
+	if pointer != version or not confirmed:
+		# A separate snapshot must confirm readback before retirement.
+		return {"action": "select", "version": version}
+	old = [item for item in pending if item["target_commitish"] in history.get(head, set())]
+	old.extend(excess(verified.values()))
+	if old:
+		# Draft deletion uses only a release ID and never touches a Git ref.
+		return {"action": "retire", "drafts": sorted(i["id"] for i in old if i["draft"]),
+			"tags": sorted(i["tag_name"] for i in old if not i["draft"])}
+	# All eligible predecessors still fit inside the retention window.
+	return {"action": "done"}
+
+
 if __name__ == "__main__":
+	if sys.argv[1:2] == ["plan"]:
+		# Offline snapshots can never enter workflow dispatch or write bytecode.
+		sys.dont_write_bytecode = True
+		try:
+			_, _, filename = sys.argv
+			decision = plan(json.loads(Path(filename).read_text()))
+		except (KeyError, TypeError, AttributeError, OSError, json.JSONDecodeError):
+			# Bad input never yields an actionable decision.
+			decision = {"action": "error", "error": "invalid nightly inventory"}
+		except ValueError as error:
+			# Preserve the exact policy reason for the operator.
+			decision = {"action": "error", "error": str(error)}
+		print(json.dumps(decision))
+		sys.exit(int(decision["action"] == "error"))
+
+	# Only live workflow jobs need the event, version file and pinned checkout.
+	SHA = os.environ["GITHUB_SHA"]
+	REPO = os.environ["GITHUB_REPOSITORY"]
+	VERSION = "0.0." + Path("build/version.txt").read_text().strip()
+	TAG = "nightly-" + VERSION
+	PENDING = "Pending native checks " + VERSION
+	VERIFIED = "Nightly " + VERSION
+	API = "repos/" + REPO
 	if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != SHA:
 		# Every job must use the original event revision, including finalization.
 		raise ValueError("nightly checkout differs from " + SHA)
