@@ -1,0 +1,34 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module cell.xlls
+%Cell = &struct { value: i32 }
+; case module peer.xlls
+&include "cell.xlls"
+declare void @f()
+declare void @dup()
+declare void @chosen()
+declare i32 @cell.read(%Cell)
+declare i32 @cell.peek(%Cell)
+declare void @only()
+; case module leaf.xlls
+&include "cell.xlls"
+declare void @chosen()
+declare i32 @cell.peek(%Cell)
+; case module mid.xlls
+&include "leaf.xlls"
+define void @f() { ret void }
+declare void @dup()
+declare i32 @cell.read(%Cell)
+@cb = global ptr @f
+@again = global ptr @dup
+@chosen_ptr = global ptr @chosen
+@outside = global ptr @only
+@bare = global ptr @unknown
+&import "api.ll" as api
+define i32 @get(%Cell %v) {
+  &ret %v.read()
+}
+define i32 @peek(%Cell %v) {
+  &ret %v.peek()
+}
