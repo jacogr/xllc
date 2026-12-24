@@ -1,0 +1,59 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Inspection preserves the authored spelling, including whitespace and dot aliases.
+metadata	run	["{xllc}","inspect","{dir}/main.xlls","--json","--report","report.json"]
+metadata	json	stdout	/declarations/10	{"name":"File.Data","source":1,"value":"&embed  \"data\"","value_range":[104,118],"bytes":3,"representation":"slice","embedded":true}
+metadata	json	stdout	/declarations/11	{"name":"File.Alias","source":1,"value":"&embed s\"./data\"","value_range":[139,155],"bytes":3,"representation":"slice","embedded":true}
+metadata	json	stdout	/declarations/12	{"name":"File.Z","source":1,"value":"&embed z\"data\"","value_range":[172,186],"bytes":3,"representation":"pointer","embedded":true}
+metadata	json	stdout	/declarations/13	{"name":"Inline","source":1,"value":"&\"I\\00\\22\\\\\\FF\"","value_range":[203,218],"bytes":5,"representation":"slice","embedded":false}
+metadata	json	stdout	/declarations/14	{"name":"Pointer","value":"&z\"plain\"","bytes":5,"representation":"pointer","embedded":false}
+metadata	json	stdout	/declarations/15	{"name":"Empty","value":"&z\"\"","bytes":0,"representation":"pointer","embedded":false}
+metadata	json	stdout	/declarations/16	{"name":"Unused","value":"&embed \"unused\"","bytes":15,"representation":"slice","embedded":true}
+metadata	json	stdout	/declarations/19	{"name":"Char","value":"65"}
+metadata	json	report.json	/inputs	[{"source":0},{"source":1},{"embedded":true,"bytes":3,"site":{"source":1,"range":[104,118]}},{"embedded":true,"bytes":15,"site":{"source":1,"range":[282,297]}}]
+metadata	absent	stdout	"SECRET_PAYLOAD"
+metadata	absent	report.json	"SECRET_PAYLOAD"
+
+spelling	run	["{xllc}","inspect","{dir}/main.xlls"]
+spelling	contains	stdout	"&const File.Data = &embed  \"data\""
+spelling	contains	stdout	"&const File.Alias = &embed s\"./data\""
+spelling	contains	stdout	"&const File.Z = &embed z\"data\""
+spelling	contains	stdout	"&const Inline = &\"I\\00\\22\\\\\\FF\""
+spelling	contains	stdout	"&const Unused = &embed \"unused\""
+spelling	absent	stdout	"SECRET_PAYLOAD"
+
+# Four live objects cover direct, named and repeated uses. Neither unused constant needs storage.
+backings	run	["{xllc}","expand","{dir}/main.xlls","-o","first.ll"]
+backings	count	first.ll	4	"private unnamed_addr constant"
+backings	contains	first.ll	"[4 x i8] c\"A\\00B\\00\""
+backings	contains	first.ll	"[6 x i8] c\"I\\00\\22\\5C\\FF\\00\""
+backings	contains	first.ll	"[6 x i8] c\"plain\\00\""
+backings	contains	first.ll	"[1 x i8] c\"\\00\""
+backings	contains	first.ll	"[3 x i8] [i8 65, i8 4, i8 5]"
+backings	absent	first.ll	"SECRET_PAYLOAD"
+backings	absent	first.ll	"unused inline"
+backings	absent	first.ll	"&const"
+backings	run	["{xllc}","expand","{dir}/main.xlls"]
+backings	same	stdout	first.ll
+
+identity	run	["{xllc}","build","{dir}/main.xlls","-o","app.bc","--depfile","app.d"]
+identity	count	app.d	2	"/nested/data"
+identity	count	app.d	2	"/nested/unused"
+identity	run	["{lli}","app.bc"]
+
+# Removing an unused file fails during loading and preserves both previous outputs.
+unused-removal	run	["cp","-R","{dir}/nested","{dir}/main.xlls","."]
+unused-removal	run	["{xllc}","build","main.xlls","-o","app.bc","--depfile","app.d"]
+unused-removal	run	["cp","app.bc","prior.bc"]
+unused-removal	run	["cp","app.d","prior.d"]
+unused-removal	run	["mv","nested/unused","away"]
+unused-removal	run	["{xllc}","build","main.xlls","-o","app.bc","--depfile","app.d","--report","failure.json"]
+unused-removal	exit	1
+unused-removal	eq	stdout	""
+unused-removal	json	failure.json	/failed_stage	"load"
+unused-removal	json	failure.json	/sources_complete	false
+unused-removal	json	failure.json	/diagnostics	[{"code":"unreadable_source","location":{"line":10,"column":17,"range":[282,297]}}]
+unused-removal	contains	stderr	"names.xlls:10:17: error[unreadable_source]"
+unused-removal	same	app.bc	prior.bc
+unused-removal	same	app.d	prior.d

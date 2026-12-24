@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "nested/child.xlls"
+
+; The same payload is requested again from a different directory.
+define i32 @main() {
+	~data: ptr(i8) = &embed z"nested/alias"
+	; The byte after the embedded NUL must survive.
+	&ret zext i8 ~data[2] to i32
+}

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "before.xlls"
+; &embed "missing" in a comment must never open a file.
+@payload = constant ptr &embed z"data #$% file"
+@again = constant ptr &embed z"./data #$% file"
+@late = constant ptr &embed z"after.xlls"
+@early = constant ptr &embed z"./before.xlls"
+@link = constant ptr &embed z"alias"
+&include "./after.xlls"

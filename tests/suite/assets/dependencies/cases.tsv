@@ -1,0 +1,13 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# An escaped user name collides with the default backing namespace.
+collision	run	["{xllc}","expand","{dir}/storage.xlls"]
+collision	count	stdout	3	"private unnamed_addr constant"
+collision	contains	stdout	"@.xllc_.embed.1 = private unnamed_addr constant [1 x i8] c\"\\00\""
+collision	contains	stdout	"[4 x i8] c\"\\FF\\00*\\00\""
+collision	contains	stdout	"[6 x i8] c\"A\\00B\\FF\\00\\00\""
+
+# Read the terminator even for an empty file or one ending in a NUL.
+sentinels	run	["{xllc}","build","{dir}/storage.xlls","-o","out.bc"]
+sentinels	run	["{lli}","out.bc"]
