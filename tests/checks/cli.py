@@ -14,7 +14,7 @@ from runner_support import build
 
 
 def usage_vectors(group):
-	"""Read ordered usage diagnostics and preserve empty command-line arguments."""
+	"""Read ordered CLI expectations and preserve empty command-line arguments."""
 	# The source-only development test copies checks without the discovery tree.
 	table = Path(__file__).with_name(f"{group}.tsv")
 	rows = _rows(table)
@@ -23,8 +23,8 @@ def usage_vectors(group):
 		sys.exit(f"{group}: no usage vectors in {table}")
 	for line, code, vector in rows:
 		if not code.strip():
-			# An empty byte string would match every driver diagnostic.
-			sys.exit(f"{group}: {table}:{line}: missing diagnostic code")
+			# Empty expectations would match any diagnostic or omit the required path.
+			sys.exit(f"{group}: {table}:{line}: missing CLI expectation")
 		# Keep the raw argument boundaries, including the empty command.
 		yield line, code, _arguments((vector,), table.parent)
 

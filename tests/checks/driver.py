@@ -13,14 +13,20 @@ import sys
 import tempfile
 
 from checks.cli import usage_vectors
+from checks.publication import native_driver, native_workspace, write_tool
 from checks.verification import invalid_dominance
+from runner.plan import groups
 from runner_support import build, clang_args, llvm
 
 
-def write_tool(path, script, *, mode):
-	"""Install a test executable with the permissions required by its scenario."""
-	path.write_text(script)
-	path.chmod(mode)
+def compilation():
+	"""Keep driver planning and workspace checks before the code generation stages."""
+	return groups(native_driver, native_workspace, native_optimized, native_codegen, native_link, native=True)
+
+
+def publication():
+	"""Check forwarding and saved outputs after the catalogue link and report checks."""
+	return groups(native_forward, native_saved_reports, native_build, native=True)
 
 
 def build_report(path, result, status):
