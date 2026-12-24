@@ -1,0 +1,89 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# An invalid sibling body cannot prevent a verbatim native fragment.
+native	run	["{xllc}","expand","{dir}/selection.xlls","--function","@native","--report","report.json"]
+native	eq	stdout	"define i32 @native() { ret i32 77 }"
+native	eq	stderr	""
+native	json	report.json	/functions	[{"name":"@native","location":{"range":[313,320]},"output_range":[0,35],"header":23,"body":12}]
+
+# A generated literal is referenced but its backing global stays outside the fragment.
+literal	run	["{xllc}","expand","{dir}/selection.xlls","-o","out.ll","--function","@lit","--report","report.json"]
+literal	eq	stdout	""
+literal	eq	out.ll	"define ptr @lit() { ret ptr @.xllc.str.1 }"
+literal	json	report.json	/functions	[{"name":"@lit","location":{"range":[276,280]},"output_range":[0,42],"literal_bytes":66}]
+
+# The second definition starts at zero when emitted alone.
+ranges	run	["{xllc}","expand","{dir}/../symbols/reader.xlls","-o","module.ll","--report","module.json"]
+ranges	json	module.json	/functions	[{"name":"@receiver","output_range":[186,272]},{"name":"@explicit","output_range":[273,359]}]
+ranges	count	module.ll	2	"call i32 @box.read(ptr %p)"
+ranges	run	["{xllc}","expand","{dir}/../symbols/reader.xlls","--function","@explicit","--report","fragment.json"]
+ranges	eq	stdout	"define i32 @explicit(ptr %p) { %xllc.1 = call i32 @box.read(ptr %p)\n\tret i32 %xllc.1 }"
+ranges	json	fragment.json	/functions	[{"name":"@explicit","output_range":[0,86],"location":{"range":[286,295]}}]
+
+# Compare the emitted bytes across processes without comparing wall-clock timings.
+repeat	run	["{xllc}","expand","{dir}/selection.xlls","--function","@lit","-o","first.ll"]
+repeat	run	["{xllc}","expand","{dir}/selection.xlls","--function","@lit"]
+repeat	same	first.ll	stdout
+
+# A selected worker error must preserve the previous fragment.
+bad-body	run	["cp","{dir}/selection.xlls","saved.ll"]
+bad-body	run	["{xllc}","expand","{dir}/selection.xlls","--function","@bad","-o","saved.ll","--report","failure.json"]
+bad-body	exit	1
+bad-body	eq	stdout	""
+bad-body	contains	stderr	"error[unknown_symbolic_literal]"
+bad-body	json	failure.json	/diagnostics	[{"code":"unknown_symbolic_literal","location":{"range":[254,262]}}]
+bad-body	same	saved.ll	{dir}/selection.xlls
+
+# Unlike a bad sibling body, a malformed interface prevents selection.
+bad-interface	run	["cp","{dir}/selection.xlls","saved.ll"]
+bad-interface	run	["{xllc}","expand","{dir}/unfinished.xlls","--function","@native","-o","saved.ll"]
+bad-interface	exit	1
+bad-interface	eq	stdout	""
+bad-interface	contains	stderr	"error[missing_function_body]"
+bad-interface	same	saved.ll	{dir}/selection.xlls
+
+# Distinguish missing, ambiguous, declaration-only and nonfunction selections.
+missing	run	["cp","{dir}/selection.xlls","saved.ll"]
+missing	run	["{xllc}","expand","{dir}/selection.xlls","--function","@absent","-o","saved.ll","--report","failure.json"]
+missing	exit	1
+missing	eq	stdout	""
+missing	contains	stderr	"error[unknown_reference_target]"
+missing	json	failure.json		{"success":false,"diagnostics":[{"code":"unknown_reference_target"}]}
+missing	same	saved.ll	{dir}/selection.xlls
+
+ambiguous	run	["{xllc}","expand","{dir}/selection.xlls","--function","@many"]
+ambiguous	exit	1
+ambiguous	eq	stdout	""
+ambiguous	contains	stderr	"error[ambiguous_reference_target]"
+
+declaration	run	["{xllc}","expand","{dir}/selection.xlls","--function","@other"]
+declaration	exit	1
+declaration	eq	stdout	""
+declaration	contains	stderr	"error[missing_function_body]"
+
+global	run	["{xllc}","expand","{dir}/selection.xlls","--function","@value"]
+global	exit	1
+global	eq	stdout	""
+global	contains	stderr	"error[expected_function]"
+
+# Exercise collision checks only on private copies.
+collisions	run	["cp","{dir}/selection.xlls","input.xlls"]
+collisions	run	["{xllc}","expand","input.xlls","--function","@native","-o","input.xlls"]
+collisions	exit	1
+collisions	eq	stdout	""
+collisions	contains	stderr	"error[output_is_source]"
+collisions	same	input.xlls	{dir}/selection.xlls
+collisions	run	["cp","input.xlls","saved.ll"]
+collisions	run	["{xllc}","expand","input.xlls","--function","@native","-o","saved.ll","--report","saved.ll"]
+collisions	exit	1
+collisions	eq	stdout	""
+collisions	contains	stderr	"error[invalid_report_path]"
+collisions	same	saved.ll	{dir}/selection.xlls
+
+# Publishing through a second directory entry must not truncate the input inode.
+hard-link	run	["cp","{dir}/selection.xlls","input.xlls"]
+hard-link	run	["ln","input.xlls","alias.ll"]
+hard-link	run	["{xllc}","expand","input.xlls","--function","@native","-o","alias.ll"]
+hard-link	eq	alias.ll	"define i32 @native() { ret i32 77 }"
+hard-link	same	input.xlls	{dir}/selection.xlls

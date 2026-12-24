@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@value = global i32 1
+declare void @many()
+declare void @many()
+declare void @other()
+
+; Focused expansion should only lower the selected body.
+define i32 @bad() { &ret &Missing }
+define ptr @lit() { &ret &z"hello" }
+define i32 @native() { ret i32 77 }

@@ -1,0 +1,6 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Pass one must validate every interface before selecting a body.
+define i32 @native() { ret i32 77 }
+define void @unfinished()
