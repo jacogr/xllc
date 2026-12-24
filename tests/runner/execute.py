@@ -72,7 +72,10 @@ def _driver(ops, profile, source):
 			args.extend(["--report", report])
 		result = ops.run(command, [ops.config.native, *args], status=profile.exit,
 			inputs=[source] if source else (), stdin=io.stdin, stdout=profile.stdout,
-			stderr=None if profile.error else io.stderr or b"")
+			stderr=None if profile.error or profile.stderr_error else io.stderr or b"")
+		if profile.stderr_error and f"error[{profile.stderr_error}]".encode() not in result.stderr:
+			# The plain command has only its captured diagnostic, with no sidecar.
+			raise Failure(f"expected error[{profile.stderr_error}] on stderr")
 		if profile.error:
 			# Read the runner-owned rejection report once for both kinds of checks.
 			doc = decode(report.read_bytes())

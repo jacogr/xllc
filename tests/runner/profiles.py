@@ -36,6 +36,7 @@ class Profile:
 	document: Document | None
 	bindings: bool = False
 	ir: tuple = ()
+	stderr_error: str | None = None
 
 	@property
 	def staged_snippet(self):
@@ -144,6 +145,23 @@ def _profile(folder, name, line, props, blocks, sources):
 	if len(commands) > 1:
 		# A case owns one invocation, never a sequence of commands.
 		raise ValueError("multiple driver profiles")
+	if "stderr-error" in props:
+		# Plain expansion has no flags, report, stream override or alternate status.
+		code, = props["stderr-error"]
+		if not re.fullmatch(r"[a-z][a-z0-9_]*", code) or props.keys() - {"stderr-error", "source"}:
+			raise ValueError("stderr-error requires a standalone error code")
+		io = resolve_io(folder, name, props)
+		external = folder / f"{name}.json"
+		if (io.stdin or io.stdout is not None or io.stderr is not None or io.final
+				or external.exists() or external.is_symlink()):
+			# External expectations must not silently change the rejection contract.
+			raise ValueError("stderr-error controls both streams and accepts no report")
+		source = _source(folder, name, props.get("source", (None,))[0], blocks)
+		if isinstance(source, bytes):
+			# The plain rejection tables used one final line ending as a case separator.
+			source = source.removesuffix(b"\r\n" if source.endswith(b"\r\n") else b"\n")
+		return Profile(name, line, source, "expand", (), 1, None, (), io, None, stderr_error=code)
+
 	error = props.get("error", ())
 	command = commands[0] if commands else ("expand" if error else "program")
 	ir = tuple(sorted(literals(props), key=lambda row: row.line))
@@ -243,7 +261,7 @@ def profiles(manifest, requested):
 			valid = len(args) in (1, 2)
 		else:
 			# Scalar properties require exactly one TSV value.
-			valid = key in ("args", "exit", "exit-o2", "source", "document", *STREAMS) and len(args) == 1
+			valid = key in ("args", "exit", "exit-o2", "source", "document", "stderr-error", *STREAMS) and len(args) == 1
 		if not valid:
 			# Reject surplus fields before any JSON decoding.
 			raise ValueError(f"{table}:{line}: unknown or malformed property {key!r}")
