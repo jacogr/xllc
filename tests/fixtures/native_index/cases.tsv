@@ -1,0 +1,7 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check byte hashing, wrapped probes, duplicate IDs and checked table growth.
+native_index	bindings
+native_index	exit	0
+native_index	stderr	""

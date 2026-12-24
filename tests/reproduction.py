@@ -172,13 +172,13 @@ def compare_generations(out, *, native, emit=print):
 		"run/generic_storage", "run/generic_receivers")
 	# The whitespace scanner reports the skipped byte count. Other examples return 42.
 	cases = [(Path(f"tests/{name}.xlls"), 2 if name == "fixtures/skip/skip" else 42) for name in fixtures]
-	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/native/native_storage.xlls"), 0)])
+	cases.extend([(Path("tests/pass/headers.xlls"), None), (Path("tests/fixtures/native_storage/native_storage.xlls"), 0)])
 	# Compare the native argument evidence and forwarded layouts against Stage 1.
 	cases.append((Path("tests/native/generic_evidence.xlls"), 42))
 	# Compare fixed initialization and aligned slot addresses across generations.
 	cases.append((Path("tests/native/generic_slots.xlls"), 0))
 	# Compare typed allocation, growth and rejection with the Python baseline.
-	cases.append((Path("tests/fixtures/pilot/allocation.xlls"), 0))
+	cases.append((Path("tests/fixtures/generic_allocation/allocation.xlls"), 0))
 	# Compare the G6 reserve path independently of later append and receiver syntax.
 	cases.append((Path("tests/fixtures/pilot/reserve.xlls"), 0))
 	# Compare the G7 reference snapshot through both rejected and successful growth.

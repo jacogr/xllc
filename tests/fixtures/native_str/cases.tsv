@@ -1,0 +1,5 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Exercise borrowed string operations independently of the compiler driver.
+str	exit	0
