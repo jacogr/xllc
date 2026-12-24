@@ -69,7 +69,16 @@ Use `build/xllc inspect tests/native/callable_types.xlls --target=wasm32-unknown
 
 Use `build/xllc expand tests/native/callable_types.xlls --target=wasm32-unknown-unknown -o build/wasm-profile.ll --report build/wasm-expand.json` to emit a complete module without invoking LLVM. Expansion puts the selected datalayout and triple before any layout-sensitive IR. It moves matching directives from active sources, including includes, to the header and supplies missing ones. Function output ranges include the header in their byte offsets. A focused `--function` expansion still emits only the definition.
 
-Both commands require exact matches for authored target strings. Conflicts produce `target_mismatch`, malformed assignments produce `invalid_target_directive` and repeated directives produce `duplicate_target_directive` with both locations. Supply the complete triple once. Standalone binding discovery, verification and builds reject the option before input loading or publication. Register any needed interfaces explicitly with `-I`. Run `make test TEST=native_target` for selection and `make test TEST=native_target_expand` for layout and diagnostics.
+Explicit Wasm commands require exact matches for authored target strings. Conflicts produce `target_mismatch`, malformed assignments produce `invalid_target_directive` and repeated directives produce `duplicate_target_directive` with both locations. Supply the complete triple once. Standalone binding discovery rejects the option. Register any needed interfaces explicitly with `-I`. Run `make test TEST=native_target` for selection and `make test TEST=native_target_expand` for layout and diagnostics.
+
+To verify and compile a freestanding module with Clang 21+ and a WebAssembly backend, run
+
+```sh
+build/xllc check tests/native/callable_types.xlls --target=wasm32-unknown-unknown
+build/xllc build tests/native/callable_types.xlls --target=wasm32-unknown-unknown -O2 -o build/wasm-profile.o
+```
+
+Choose `.bc`, `.ll`, `.s` or `.o` for bitcode, LLVM text, assembly or a relocatable object. All optimization levels use the selected layout and triple. The driver invokes Clang once without host SDK or deployment flags and performs no link. The object has no startup files or linked libc. An executable request, including the default build without a suffix or format, fails before loading the module. Use `--target` directly. Forwarded target overrides are rejected. Run `make test TEST=native_target_compile` for ABI, backend and publication checks.
 
 Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#function-type-and-literal-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 
@@ -105,7 +114,7 @@ Run `xllc build input.xlls -o output.bc` to publish the same module verified by 
 
 Run `xllc check input.xlls` to verify expanded IR through one Clang invocation. A nonempty `CLANG` names a single executable. Otherwise the driver selects `LLVM_BIN/clang` or searches `PATH` for `clang`. Check runs the IR reader without optimization, code generation or a published artifact. It returns 0 silently on success, 1 on failure and 2 for invalid usage.
 
-The same invocation supplies the [frontend identity](#clang-ir-verification). A missing or unsupported identity yields `unsupported_clang` even on exit 0. Check and build reject active authored LLVM target triples and data layouts with `unsupported_target_directive` until the native driver can validate them. Use `expand` to preserve authored IR. Inspection and expansion remain tool-free.
+The same invocation supplies the [frontend identity](#clang-ir-verification). A missing or unsupported identity yields `unsupported_clang` even on exit 0. Without an explicit target, check and build reject active authored LLVM target triples and data layouts with `unsupported_target_directive` until the native driver can validate them. Use `expand` to preserve authored IR. Inspection and expansion remain tool-free.
 
 An `llvm_rejected_ir` diagnostic retains tool stderr. A recognized stdin error points to the copied source byte or the source expression that generated the instruction. A position without an origin is labeled `llvm_generated_ir`. Verifier messages without a position stay unlocated. The driver distinguishes `llvm_launch_failed`, `llvm_system_failed` and `llvm_signaled` from an ordinary nonzero exit.
 

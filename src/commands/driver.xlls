@@ -241,6 +241,10 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 		&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj or exe") }
 		&ret @cli.usage(~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
 	}
+	; Resolve inferred and explicit executables before opening files or selecting Clang.
+	&if and i1 &(icmp ne i64 ~ctx/inputs/target/triple/len, 0), &(@str.equal(~run/plan/emit, &"exe")) {
+		&ret @cli.usage(~ctx, &"unsupported_target_command", &"wasm32 requires --emit=bc, ll, asm or obj")
+	}
 	; Keep direct bitcode reproducible with the fixed bootstrap flags.
 	&if icmp ne i64 ~run/plan/flagCount, 0 {
 		; Forwarding remains limited to backend outputs.

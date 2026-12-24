@@ -19,7 +19,7 @@ The [native build planner](../src/commands/driver.xlls) selects the output kind,
 
 Use `--emit=KIND` or `--emit KIND` once. Build options may appear before or after the single source argument. A filename such as `src/answer.v1.xlls` gives `answer.v1.bc` in the working directory with `--emit=bc`, or `answer.v1` with no options. A leading dot alone does not introduce an extension. An explicit format preserves an explicit output name verbatim.
 
-A nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. On Darwin, set `SDKROOT="$(xcrun --show-sdk-path)"` if Clang needs an explicit SDK. Backend compilation uses `-isysroot` and linking uses both `-isysroot` and `--sysroot=` to match Make. Check and native O0 bitcode retain fixed frontend flags. Linux ignores `SDKROOT`. An explicit target argument replaces native SDK arguments. The Wasm CLI remains limited to inspection and expansion.
+A nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. On Darwin, set `SDKROOT="$(xcrun --show-sdk-path)"` if Clang needs an explicit SDK. Backend compilation uses `-isysroot` and linking uses both `-isysroot` and `--sysroot=` to match Make. Check and native O0 bitcode retain fixed frontend flags. Linux ignores `SDKROOT`. An explicit target argument replaces native SDK arguments. Use [`--target=wasm32-unknown-unknown`](tooling.md) for inspection, expansion, verification and non-linking outputs. Before selecting Clang for a Wasm check or build on Darwin, the single-shot compiler clears `SDKROOT` and Apple deployment targets in its own environment. This also isolates the Xcode launcher. Wasm executable requests fail during planning.
 
 ```sh
 xllc build main.xlls -o main.bc
@@ -51,7 +51,7 @@ clang main.o -o main
 ./main
 ```
 
-Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer cross-compilation, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
+Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer other cross-compilation targets, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
 
 The [link stage](../src/commands/link.xlls) passes the generated object first, then each `--link-input PATH`, `-Lpath` and `-lname` in command-line order, including repetitions. Use joined library names and search directories. Quote paths containing spaces. Prefix a filename starting with `-` or `@` with `./` so it cannot be interpreted as a driver option or response file. Relative paths resolve in the command working directory. Link arguments require executable output.
 
