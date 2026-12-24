@@ -1,0 +1,18 @@
+{
+	"loads": {
+		"cursor.next": ["value", "i32"],
+		"scan": ["token", "i8"]
+	},
+	"namespaces": {
+		"aggregate": {"record": true},
+		"return-type": {"record": true},
+		"argument": {"record": true},
+		"load": {"record": true},
+		"alias-before": {"record": false},
+		"alias-after": {"record": false},
+		"left": {"record": true, "error": ["condition_scope", "%v"]},
+		"right": {"record": true, "error": ["condition_scope", "%v"]},
+		"else": {"record": true, "error": ["condition_scope", "%v"]},
+		"alias-escape": {"record": false, "error": ["condition_scope", "%v"]}
+	}
+}
