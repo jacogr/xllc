@@ -95,7 +95,12 @@ def bootstrap_clang():
 						or {p: p.read_bytes() for p in root.iterdir()} != before):
 					# A successful write to either destination would hide the original error.
 					sys.exit(f"unsafe bootstrap failure: {result}")
-		for directive in (b'target triple = "wasm32-unknown-unknown"', b'target ; gap\n datalayout = "e-p:32:32"'):
+		for directive in (
+			b'target triple = "wasm32-unknown-unknown"',
+			b'target ; gap\n datalayout = "e-p:32:32"',
+			b'target\x00triple = "wasm32-unknown-unknown"',
+			b'target\x00datalayout = "e-p:32:32"',
+		):
 			# Never let the host backend silently retarget an authored module.
 			source.write_bytes(directive + b"\n")
 			result = subprocess.run([*command, output], env=env, capture_output=True, timeout=15)

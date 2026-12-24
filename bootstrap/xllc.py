@@ -2536,8 +2536,8 @@ def check_destinations(output, depfile, paths):
 def compile_bitcode(source):
 	"""Compile native IR once and check the frontend identity before exposing its output."""
 	# Clang would silently replace a foreign triple or layout with host defaults.
-	# Skip comments and LLVM quoted strings, including quoted names and literal bytes.
-	for token in re.finditer(rb';[^\r\n]*|"[^"]*"|\btarget(?:\s|;[^\r\n]*)+(?:triple|datalayout)\b', source):
+	# LLVM accepts NUL as whitespace. Skip comments, quoted names and literal bytes.
+	for token in re.finditer(rb';[^\r\n]*|"[^"]*"|\btarget(?:[\s\x00]|;[^\r\n]*)+(?:triple|datalayout)\b', source):
 		if token[0].startswith(b"target"):
 			# Python has no target selection or layout override.
 			raise ValueError("bootstrap build does not accept authored target directives")
