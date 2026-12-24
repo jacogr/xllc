@@ -213,6 +213,17 @@ define private i1 @path.gep(&ref %FunctionEmitter ~work, &ref %Storage ~object, 
 	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }
 
+; Select a fixed field or array element without synthesizing a source expression.
+define internal i1 @path.ordinal(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Str %base, %Str %width, i64 %ordinal, %Str %dest, %Span %site) {
+	~work/scratch/len = 0
+	; Emit the decimal index at the width required by the aggregate.
+	&try @buffer.append_decimal(~work/scratch, %ordinal)
+	~index: %Str
+	; Address naming reuses scratch before consuming the ordinal.
+	&try @emitter.retain(~work, ~index)
+	&ret @path.gep(~work, ~object, %base, true, %width, ~index, %dest, %site)
+}
+
 ; The SSA root already holds a pointer. Subsequent objects, including selected
 ; pointer elements and reference parameters, are storage at a known address.
 define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query, ptr(%Path.Context) %context) {
@@ -425,15 +436,8 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 		; Use the same field table as storage addressing.
 		&try @buffer.append_decimal(%indices, ~field[]/ordinal)
 	} &elif %emit {
-		; Storage needs one GEP per selected field.
-		~work/scratch/len = 0
-		; LLVM struct indices are constant i32 ordinals.
-		&try @buffer.append_decimal(~work/scratch, ~field[]/ordinal)
-		~index: %Str
-		; Address naming reuses scratch before consuming the ordinal.
-		&try @emitter.retain(~work, ~index)
-		; The selected field keeps its original source type and nested annotations.
-		&try @path.gep(~work, ~object, ~typ/llvm, true, &s"i32", ~index, %dest, ~site)
+		; Struct field indices use constant i32 ordinals.
+		&try @path.ordinal(~work, ~object, ~typ/llvm, &s"i32", ~field[]/ordinal, %dest, ~site)
 	}
 	&ret true
 }

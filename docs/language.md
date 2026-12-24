@@ -134,7 +134,9 @@ fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = type (local | mutable) | ("&ref" | "&const" | "&own" | "&take") type mutable
-declaration = mutable (":" type [ "=" rhs ] | "=" rhs) | "&own" mutable [ ":" type ] "=" rhs
+declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&own" mutable [ ":" type ] "=" rhs
+arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
+arrayValue  = operand | call
 reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
@@ -175,6 +177,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 %p: ptr(i8) = call ptr @malloc(i64 64)
 ~i: i32 = 0
 ~scratch: [64 x i8]
+~words: [3 x i32] = [%a, ~i, 42]
 ~bytes: ptr(i8) = %p
 %before = ~i
 ~i = add i32 ~i, 1
@@ -182,6 +185,8 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 ```
 
 - `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
+- A local declared with an explicit fixed-array type `[N x T]` accepts exactly N values in brackets. For example, `~args: [3 x %Str] = [%a, %b, %c]` stores each value once, from left to right, as if by successive indexed assignments with expected type `%Str`. The new name stays hidden until the last store. Lists can span lines and contain comments, nested calls and one trailing comma. Only a zero-length array accepts `[]`.
+- Omit element types in this shorthand. A fully typed LLVM aggregate such as `[i32 1, i32 2]` remains a single value. Mixing the two forms is an error. The shorthand is limited to declarations. For later assignments, use indexed stores or copy an entire array.
 - If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record/word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
 - `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. Use `&addr(~x)` for a slot and `&addr(%p[])` for the object pointed to by an SSA value.
