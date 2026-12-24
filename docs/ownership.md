@@ -100,7 +100,7 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 
 The hook gives the operation its meaning. The single writable reference identifies the canonical receiver, including through aliases. The function can have any valid named spelling. The compiler checks for an ordinary void result, reachable registration and non-overlapping receiver patterns. A hook on a declaration is sufficient for an external implementation. A conventional name alone grants no cleanup responsibility.
 
-**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) provides direct function registration, diagnostics and inspection. The trait bridge still uses `&builtin destroy` on its single method. [H2](https://github.com/jacogr/xllc/issues/927) proposes retiring destruction through explicit trait implementations. A generic caller needs evidence that its argument has a hook. It must not choose another destructor. Review the proposed bound `&generic T: &hook destroy` and direct generic calls before changing the current trait bridge. Preserve forwarding, nested requirements and the existing method and context ABI. The name `%Destroy` stays available for ordinary user traits. The concrete pilot can proceed independently.
+**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) provides direct function registration, diagnostics and inspection. The trait bridge still uses `&builtin destroy` on its single method. [H2](hook-bounds.md) replaces the bridge with a compiler-owned identity. The bound `&generic T: &hook destroy` requests destruction without registering a second implementation. The concrete MS4 pilot proceeds independently.
 
 | Step | Scope | Gate |
 |---|---|---|
