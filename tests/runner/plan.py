@@ -27,6 +27,7 @@ class Task:
 	optimizer: Optional[Profile] = None
 	steps: tuple = ()
 	bootstrap: bool = False
+	shared: bool = False
 
 
 def tasks(spec, selected):
@@ -36,13 +37,13 @@ def tasks(spec, selected):
 		yield Task("python", ())
 	elif spec.manifest.hybrid:
 		# A validator owns one indivisible job, including all preparation steps.
-		yield Task("hybrid", selected, steps=tuple(_case_tasks(selected, bool(spec.bootstrap))))
+		yield Task("hybrid", selected, steps=tuple(_case_tasks(selected, spec)))
 	else:
 		# Declarative jobs can fail independently without a shared validator.
-		yield from _case_tasks(selected, bool(spec.bootstrap))
+		yield from _case_tasks(selected, spec)
 
 
-def _case_tasks(selected, bootstrap):
+def _case_tasks(selected, spec):
 	"""Use the same preparation rules inside and outside a hybrid group."""
 	units = {}
 	for profile in selected:
@@ -61,7 +62,7 @@ def _case_tasks(selected, bootstrap):
 		if members[0].command == "program":
 			# One requesting member owns the union's optional optimization stage.
 			owner = next((p for p in members if p.optimized is not None), None)
-			yield Task("program", tuple(members), index, owner, bootstrap=bootstrap)
+			yield Task("program", tuple(members), index, owner, bootstrap=bool(spec.bootstrap), shared=spec.shared)
 			index += 1
 		else:
 			# Even repeated driver inputs must run separately.
@@ -98,9 +99,9 @@ class Spec:
 		return self.manifest.name if self.manifest else self.check.__name__
 
 
-def bootstrap_fixture(name):
-	"""Reserve a fixture's serial position without requesting the native compiler."""
-	return Spec(None, True, False, (), bootstrap=name)
+def bootstrap_fixture(name, *, shared=False):
+	"""Check Python expansion, then build with Python or the selected shared compiler."""
+	return Spec(None, True, shared, (), bootstrap=name)
 
 
 def groups(*checks, native=False, shared=False, assets=(), context=False, parallel=False,

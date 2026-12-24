@@ -111,7 +111,15 @@ def runner_discovery():
 		check.assertFalse(spec.parallel)
 		task, = spec.jobs
 		check.assertTrue(task.bootstrap)
+		check.assertFalse(task.shared)
 		check.assertEqual([p.name for p in task.profiles], ["first", "second"])
+		# A shared builder changes prerequisites without changing the source of the IR.
+		shared = (bootstrap_fixture("zeta", shared=True), *registered)
+		for settings, targets in ((config, ()), (Config(config.root, {}), ("build/xllc",))):
+			# Only the default local builder needs the native Make target.
+			example, = resolve(plan(settings, shared, "zeta/second"))
+			check.assertEqual(example.targets, targets)
+			check.assertTrue(example.jobs[0].bootstrap and example.jobs[0].shared)
 		with check.assertRaisesRegex(SystemExit, "duplicate bootstrap fixture"):
 			plan(config, (*pinned, bootstrap_fixture("zeta")), "")
 		for rows in ('first\tir-contains\t@main\t"define"', 'first\tcheck\nfirst\texit\t0'):
