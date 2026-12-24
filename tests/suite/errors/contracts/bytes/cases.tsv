@@ -1,0 +1,46 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Keep the last line unterminated so parsing ends at EOF. Byte values and booleans cannot size arrays or vectors.
+
+field-slice	run	["{xllc}","expand","{dir}/field-slice.xlls","--report","result.json"]
+field-slice	exit	1
+field-slice	eq	stdout	""
+field-slice	json	result.json	/diagnostics	[{"code":"invalid_symbolic_count","location":{"line":4,"column":20,"range":[104,106]}}]
+
+argument-embed	run	["{xllc}","expand","{dir}/argument-embed.xlls","--report","result.json"]
+argument-embed	exit	1
+argument-embed	eq	stdout	""
+argument-embed	json	result.json	/diagnostics	[{"code":"invalid_symbolic_count","location":{"line":4,"column":18,"range":[102,104]}}]
+argument-embed	json	result.json	/inputs/1	{"embedded":true,"bytes":3}
+
+global-pointer	run	["{xllc}","expand","{dir}/global-pointer.xlls","--report","result.json"]
+global-pointer	exit	1
+global-pointer	eq	stdout	""
+global-pointer	json	result.json	/diagnostics	[{"code":"invalid_symbolic_count","location":{"line":4,"column":14,"range":[98,100]}}]
+
+vector-pointer	run	["{xllc}","expand","{dir}/vector-pointer.xlls","--report","result.json"]
+vector-pointer	exit	1
+vector-pointer	eq	stdout	""
+vector-pointer	json	result.json	/diagnostics	[{"code":"invalid_symbolic_count","location":{"line":5,"column":24,"range":[127,129]}}]
+
+vector-boolean	run	["{xllc}","expand","{dir}/vector-boolean.xlls","--report","result.json"]
+vector-boolean	exit	1
+vector-boolean	eq	stdout	""
+vector-boolean	json	result.json	/diagnostics	[{"code":"invalid_symbolic_count","location":{"line":5,"column":24,"range":[127,129]}}]
+
+embed-tail	run	["{xllc}","expand","{dir}/embed-tail.xlls","--report","result.json"]
+embed-tail	exit	1
+embed-tail	eq	stdout	""
+embed-tail	json	result.json	/diagnostics	[{"code":"invalid_constant","location":{"line":4,"column":12,"range":[96,122]}}]
+embed-tail	json	result.json	/inputs/1	{"embedded":true,"bytes":3}
+
+slice-tail	run	["{xllc}","expand","{dir}/slice-tail.xlls","--report","result.json"]
+slice-tail	exit	1
+slice-tail	eq	stdout	""
+slice-tail	json	result.json	/diagnostics	[{"code":"invalid_constant","location":{"line":4,"column":1,"range":[85,107]}}]
+
+enum-collision	run	["{xllc}","expand","{dir}/enum-collision.xlls","--report","result.json"]
+enum-collision	exit	1
+enum-collision	eq	stdout	""
+enum-collision	json	result.json	/diagnostics	[{"code":"duplicate_symbolic_key","location":{"line":5,"column":11,"range":[114,115]},"related":{"location":{"line":4,"column":8,"range":[92,95]}}}]

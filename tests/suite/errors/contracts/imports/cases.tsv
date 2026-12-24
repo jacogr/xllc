@@ -1,0 +1,70 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only the valid empty selection needs a catalogue. It must leave the namespace unbound.
+
+missing-as	run	["{xllc}","expand","{dir}/missing-as.xlls","--report","result.json"]
+missing-as	exit	1
+missing-as	eq	stdout	""
+missing-as	json	result.json	/diagnostics	[{"code":"invalid_import","location":{"line":4,"column":1,"range":[85,108]}}]
+
+dotted-namespace	run	["{xllc}","expand","{dir}/dotted-namespace.xlls","--report","result.json"]
+dotted-namespace	exit	1
+dotted-namespace	eq	stdout	""
+dotted-namespace	json	result.json	/diagnostics	[{"code":"invalid_import","location":{"line":4,"column":1,"range":[85,115]}}]
+
+mixed-modes	run	["{xllc}","expand","{dir}/mixed-modes.xlls","--report","result.json"]
+mixed-modes	exit	1
+mixed-modes	eq	stdout	""
+mixed-modes	json	result.json	/diagnostics	[{"code":"invalid_import","location":{"line":4,"column":1,"range":[85,114]}}]
+
+empty-selection	run	["{xllc}","expand","{dir}/empty-selection.xlls","-I","{bindings}","--report","result.json"]
+empty-selection	exit	1
+empty-selection	eq	stdout	""
+empty-selection	json	result.json	/diagnostics	[{"code":"unknown_import_namespace","location":{"line":5,"column":19,"range":[125,136]}}]
+empty-selection	json	result.json	/inputs/1	{"catalogue":true}
+
+local-import	run	["{xllc}","expand","{dir}/local-import.xlls","--report","result.json"]
+local-import	exit	1
+local-import	eq	stdout	""
+local-import	json	result.json	/diagnostics	[{"code":"invalid_import","location":{"line":5,"column":1,"range":[104,111]}}]
+
+misplaced-sigil	run	["{xllc}","expand","{dir}/misplaced-sigil.xlls","--report","result.json"]
+misplaced-sigil	exit	1
+misplaced-sigil	eq	stdout	""
+misplaced-sigil	json	result.json	/diagnostics	[{"code":"invalid_qualified_name","location":{"line":4,"column":19,"range":[103,114]}}]
+
+missing-sigil	run	["{xllc}","expand","{dir}/missing-sigil.xlls","--report","result.json"]
+missing-sigil	exit	1
+missing-sigil	eq	stdout	""
+missing-sigil	json	result.json	/diagnostics	[{"code":"invalid_qualified_name","location":{"line":4,"column":19,"range":[103,113]}}]
+
+dotted-qualifier	run	["{xllc}","expand","{dir}/dotted-qualifier.xlls","--report","result.json"]
+dotted-qualifier	exit	1
+dotted-qualifier	eq	stdout	""
+dotted-qualifier	json	result.json	/diagnostics	[{"code":"invalid_qualified_name","location":{"line":4,"column":19,"range":[103,118]}}]
+
+unknown-type	run	["{xllc}","expand","{dir}/unknown-type.xlls","--report","result.json"]
+unknown-type	exit	1
+unknown-type	eq	stdout	""
+unknown-type	json	result.json	/diagnostics	[{"code":"unknown_import_namespace","location":{"line":4,"column":17,"range":[101,114]}}]
+
+unknown-enum	run	["{xllc}","expand","{dir}/unknown-enum.xlls","--report","result.json"]
+unknown-enum	exit	1
+unknown-enum	eq	stdout	""
+unknown-enum	json	result.json	/diagnostics	[{"code":"unknown_import_namespace","location":{"line":4,"column":19,"range":[103,120]}}]
+
+empty-name	run	["{xllc}","expand","{dir}/empty-name.xlls","--report","result.json"]
+empty-name	exit	1
+empty-name	eq	stdout	""
+empty-name	json	result.json	/diagnostics	[{"code":"invalid_qualified_name","location":{"line":4,"column":19,"range":[103,110]}}]
+
+dotted-name	run	["{xllc}","expand","{dir}/dotted-name.xlls","--report","result.json"]
+dotted-name	exit	1
+dotted-name	eq	stdout	""
+dotted-name	json	result.json	/diagnostics	[{"code":"unknown_import_namespace","location":{"line":4,"column":19,"range":[103,118]}}]
+
+unknown-call	run	["{xllc}","expand","{dir}/unknown-call.xlls","--report","result.json"]
+unknown-call	exit	1
+unknown-call	eq	stdout	""
+unknown-call	json	result.json	/diagnostics	[{"code":"unknown_import_namespace","location":{"line":5,"column":11,"range":[114,126]}}]

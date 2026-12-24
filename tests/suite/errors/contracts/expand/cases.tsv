@@ -1,0 +1,34 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# A malformed tail must prevent publication of @main. Only comment-only has a final newline.
+
+void-return	run	["{xllc}","expand","{dir}/void-return.xlls","--report","result.json"]
+void-return	exit	1
+void-return	eq	stdout	""
+void-return	json	result.json	/diagnostics	[{"code":"unexpected_return_value","location":{"line":10,"column":28,"range":[234,241]},"related":{"location":{"line":10,"column":8,"range":[214,218]}}}]
+
+comment-only	run	["{xllc}","expand","{dir}/comment-only.xlls","--report","result.json"]
+comment-only	exit	1
+comment-only	eq	stdout	""
+comment-only	json	result.json	/diagnostics	[{"code":"missing_function_body","location":{"line":10,"column":13,"range":[219,223]}}]
+
+next-declaration	run	["{xllc}","expand","{dir}/next-declaration.xlls","--report","result.json"]
+next-declaration	exit	1
+next-declaration	eq	stdout	""
+next-declaration	json	result.json	/diagnostics	[{"code":"missing_function_body","location":{"line":10,"column":13,"range":[219,223]}}]
+
+split-binding	run	["{xllc}","expand","{dir}/split-binding.xlls","--report","result.json"]
+split-binding	exit	1
+split-binding	eq	stdout	""
+split-binding	json	result.json	/diagnostics	[{"code":"missing_function_body","location":{"line":10,"column":13,"range":[219,223]}}]
+
+split-pointer	run	["{xllc}","expand","{dir}/split-pointer.xlls","--report","result.json"]
+split-pointer	exit	1
+split-pointer	eq	stdout	""
+split-pointer	json	result.json	/diagnostics	[{"code":"missing_function_body","location":{"line":10,"column":13,"range":[219,223]}}]
+
+unclosed-body	run	["{xllc}","expand","{dir}/unclosed-body.xlls","--report","result.json"]
+unclosed-body	exit	1
+unclosed-body	eq	stdout	""
+unclosed-body	json	result.json	/diagnostics	[{"code":"unclosed_delimiter","location":{"line":10,"column":21,"range":[227,227]},"related":{"location":{"line":10,"column":20,"range":[226,227]}}}]

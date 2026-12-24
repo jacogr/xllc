@@ -1,0 +1,25 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Distinguish a missing parameter from an invalid name and a missing ABI query operand.
+
+missing	run	["{xllc}","expand","{dir}/missing.xlls","--report","result.json"]
+missing	exit	1
+missing	eq	stdout	""
+missing	json	result.json	/diagnostics	[{"code":"missing_generic_parameter","location":{"line":4,"column":1,"range":[85,93]}}]
+
+dotted	run	["{xllc}","expand","{dir}/dotted.xlls","--report","result.json"]
+dotted	exit	1
+dotted	eq	stdout	""
+dotted	json	result.json	/diagnostics	[{"code":"invalid_generic_parameter","location":{"line":4,"column":10,"range":[94,97]}}]
+
+lowercase	run	["{xllc}","expand","{dir}/lowercase.xlls","--report","result.json"]
+lowercase	exit	1
+lowercase	eq	stdout	""
+lowercase	json	result.json	/diagnostics	[{"code":"invalid_generic_parameter","location":{"line":4,"column":10,"range":[94,99]}}]
+
+missing-type	run	["{xllc}","expand","{dir}/missing-type.xlls","--report","result.json"]
+missing-type	exit	1
+missing-type	eq	stdout	""
+missing-type	json	result.json	/diagnostics	[{"code":"invalid_alignof","location":{"line":5,"column":26,"range":[121,129]}}]
+missing-type	contains	stderr	"help: write &alignof(T)"
