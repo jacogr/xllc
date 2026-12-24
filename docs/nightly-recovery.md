@@ -3,9 +3,9 @@ Copyright (c) 2026 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Nightly retention and recovery plan
+# Nightly retention and recovery
 
-This document describes planned changes to [nightly.py](../tools/nightly.py). Follow [current publication instructions](distribution.md#publication-and-recovery) until the commands ship.
+[nightly.py](../tools/nightly.py) shares the selection and retention policy between [publication](distribution.md#publication-and-recovery), maintenance and offline inventories.
 
 ## One decision per snapshot
 
@@ -13,13 +13,19 @@ A workflow requests a pinned commit. Native verification establishes which relea
 
 Keep inventory collection, decisions and GitHub writes separate. One shared policy returns the next permitted action. After a successful mutation, read the affected state again before deciding what comes next. Stop on failure, inconsistent evidence or lack of progress. Never replay a saved plan against a live repository.
 
-| Proposed command | Purpose |
+| Command | Purpose |
 |---|---|
 | `python3 tools/nightly.py plan FILE` | Read a static inventory, emit one JSON decision and exit. Invalid input fails with a diagnostic. No credentials, Git checkout, network, build or writes. |
 | `python3 tools/nightly.py maintain --dry-run` | Collect live facts read-only and show the next maintenance decision. |
 | `python3 tools/nightly.py maintain` | Repair the selected version and retire eligible releases. Requires an explicit repository and authenticated write access. Independent of a build request, CI artifacts and local version files. |
 
-Keep a single serialized writer using the existing [nightly workflow](../.github/workflows/nightly.yml) concurrency group. Provide a maintenance-only manual dispatch there. It skips compilation, native jobs and promotion. Leave the regular daily and manual publication paths intact.
+Use **Run workflow** on `master` in the [nightly workflow](../.github/workflows/nightly.yml). With `maintenance_only` checked, the job runs standalone maintenance and skips publication, native jobs and promotion. The default manual run and the daily schedule publish normally. Both modes use the same `nightly-publication` concurrency group.
+
+## Publication checks
+
+The publisher waits up to 30 minutes for the exact master push, following the first matching run ID. It verifies all three CI packages before filling missing draft files. Published files are immutable. Each matrix job checks its anonymous downloads and runs the relocated consumer. Only then does it emit a result bound to its platform, commit, CI run, release ID and the six CI digests. Finalization checks the original CI run again, requires all three results and rechecks the public assets and tag before changing the title. A fresh inventory must confirm promotion before pointer repair.
+
+If polling times out or an API read fails, inspect the pinned run and use a read-only preview before retrying. Failed or expired CI artifacts block pending candidates. An already verified release can still repair the pointer and retire older releases. A rerun cannot turn a changed public package into an approved one. Investigate any identity or digest mismatch before proceeding.
 
 ## Standalone maintenance
 
@@ -82,4 +88,4 @@ If the pointer is missing, recover from the verified inventory. If B is still pe
 
 Use complete JSON files under `tests/suite/nightly/` and [ordinary TSV assertions](tooling.md#add-an-ordinary-case). Check exact retirement arrays, protected identities, the 14/15 cutoff, tied dates, pointer loss, failed replacement snapshots, stalled drafts, changed assets and superseded requests. Keep the runner unchanged. Avoid mocked GitHub calls, generated inventories at test time and live mutation tests.
 
-Review the offline policy for determinism and minimal inputs before collecting live data. Before enabling writes, compare a read-only preview to actual release identities, protected targets and query volume. Confirm that missing evidence cannot reach a write. After integration observe a normal scheduled run. Static snapshots establish decisions at each interruption point. Network failure handling, actual pointer restoration and concurrent changes still require operational review.
+After integration, inspect the first ordinary scheduled run. For publication, compare the pinned revision and CI run with the three consumer jobs and final promotion. For a verified retry, confirm that no native checks were requested. Read `version.txt` again, compare it with the verified head and check retained releases against the preview. Do not force publication to exercise recovery. Static snapshots establish decisions at interruption points. Network failures, actual pointer restoration and races between independent API calls still require operational review.

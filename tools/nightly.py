@@ -34,7 +34,7 @@ KEEP = 14
 
 
 def gh(*args):
-	"""Use the workflow token only in the two publication jobs."""
+	"""Use authenticated GitHub operations only in collection and release jobs."""
 	return subprocess.check_output(["gh", *args], text=True).strip()
 
 
@@ -46,6 +46,7 @@ def master_push(run, sha):
 def ci_run():
 	"""Wait up to 30 minutes for the selected push, including workflow registration."""
 	path = API + f"/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha={SHA}&per_page=1"
+	pinned = None
 	deadline = time.monotonic() + 1800
 	while True:
 		# Once a run appears follow its ID, even when other commits land.
@@ -53,72 +54,21 @@ def ci_run():
 		runs = data.get("workflow_runs", [data])
 		if runs:
 			run = runs[0]
-			if not master_push(run, SHA):
+			if not master_push(run, SHA) or (pinned is not None and pinned != run["id"]):
 				# Never substitute the most recent green run for the selected push.
 				raise ValueError("unexpected CI run for " + SHA)
 			if run["status"] == "completed":
 				# A completed failure remains a real release blocker.
 				if run["conclusion"] != "success":
 					raise ValueError(f"CI run {run['id']} ended with {run['conclusion']} for {SHA}")
-				return str(run["id"])
-			path = API + "/actions/runs/" + str(run["id"])
+				return run
+			pinned = run["id"]
+			path = API + "/actions/runs/" + str(pinned)
 		if time.monotonic() >= deadline:
 			# Bound the wait when CI is missing or stalled.
 			raise TimeoutError("timed out waiting for master CI at " + SHA)
 		print("Waiting for", path, flush=True)
 		time.sleep(30)
-
-
-def ancestry(previous):
-	"""Compare against a specific release commit, independent of the live branch."""
-	if not re.fullmatch(r"[0-9a-f]{40}", previous):
-		# Compare only complete commit IDs.
-		raise ValueError("invalid nightly target")
-	return gh("api", API + f"/compare/{previous}...{SHA}", "--jq", ".status")
-
-
-def superseded(items):
-	"""Prevent rollback even when a previous pointer upload was interrupted."""
-	pointer = items.get("nightly")
-	if pointer and pointer["assets"] and not pointer["draft"]:
-		# Normally only the selected release needs comparison.
-		version = gh("release", "download", "nightly", "-p", "version.txt", "-O", "-")
-		if version == VERSION:
-			# The pointer already selects this snapshot.
-			return False
-		tag = "nightly-" + version
-		selected = items.get(tag)
-		if not selected or selected["name"] != "Nightly " + version or selected["draft"] or not selected["prerelease"]:
-			# Do not guess ancestry from a dangling pointer.
-			raise ValueError("pointer does not select a verified nightly")
-		prior = [selected]
-	else:
-		# Recover only when the pinned commit follows every other verified release.
-		prior = [item for tag, item in items.items() if tag != TAG and tag.startswith("nightly-")
-			and item["prerelease"] and not item["draft"] and item["name"] == "Nightly " + tag[8:]]
-	for item in prior:
-		status = ancestry(item["target_commitish"])
-		if status == "behind":
-			# Serialized runs can still be dispatched out of order.
-			print("Already superseded by", item["name"])
-			return True
-		if status != "ahead":
-			# Diverged histories require an explicit release decision.
-			raise ValueError("unexpected nightly ancestry: " + status)
-	return False
-
-
-def release(items=None):
-	"""Include drafts so interrupted uploads can resume before the tag exists."""
-	item = (inventory() if items is None else items).get(TAG)
-	if not item:
-		# No matching draft or published release exists.
-		return None
-	if (item["target_commitish"] != SHA or not item["prerelease"]
-			or item["name"] not in (PENDING, VERIFIED)):
-		# Never take over an unrelated release sharing this tag.
-		raise ValueError("unexpected nightly release identity")
-	return item
 
 
 def archive_name(platform, version):
@@ -133,10 +83,10 @@ def package_names(version):
 	return {archive_name(host, version) + suffix for host in PLATFORMS for suffix in ("", ".sha256")}
 
 
-def check_assets(item, digests=None, *, version=None):
+def check_assets(item, digests=None, *, version):
 	"""Require the exact package pairs even after CI digests expire."""
 	assets = item["assets"]
-	expected = package_names(version or VERSION)
+	expected = package_names(version)
 	if len(assets) != len(expected) or {a["name"] for a in assets} != expected:
 		# A verified title alone cannot establish that the set is still complete.
 		raise ValueError("nightly asset set changed or incomplete")
@@ -145,53 +95,10 @@ def check_assets(item, digests=None, *, version=None):
 		raise ValueError("nightly asset set changed or incomplete")
 
 
-def publish():
-	"""Resume drafts, recheck pending releases and skip an already verified revision."""
-	items = inventory()
-	if superseded(items):
-		return
-	item = release(items)
-	if item and item["name"] == VERIFIED:
-		# Avoid depending on expired CI artifacts for unchanged revisions.
-		maintain()
-		print("Already verified", TAG)
-		return
-	run = ci_run()
-	root = Path("build/nightly")
-	root.mkdir()
-	gh("run", "download", run, "--pattern", "xllc-*", "--dir", str(root))
-	subprocess.run([sys.executable, "tools/verify_package.py", SHA, "--set", root], check=True)
-	files = sorted(root.glob("*/*"))
-	digests = {p.name: "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
-	stage(item, run, files, digests)
-	with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-		print("digests=" + json.dumps(digests), file=out)
-
-
-def stage(item, run, files, digests):
-	"""Retry incomplete drafts without modifying any published files."""
-	if not item:
-		# Upload privately before exposing any of this revision's assets.
-		notes = f"Source {SHA} · [CI packages](https://github.com/{REPO}/actions/runs/{run}). Wait for native checks to finish before using this build."
-		gh("release", "create", TAG, "--draft", "--prerelease", "--target", SHA,
-			"--title", PENDING, "--notes", notes)
-	if item and item["draft"] and item["name"] != PENDING:
-		# Only pending candidates may become public before native checks.
-		raise ValueError("unexpected draft title")
-	if not item or item["draft"]:
-		# Only a private draft can have an interrupted set replaced.
-		gh("release", "upload", TAG, "--clobber", *map(str, files))
-		check_assets(release(), digests)
-		gh("release", "edit", TAG, "--draft=false", "--title", PENDING, "--latest=false")
-	check_public(release(), digests)
-
-
-def check_public(item, digests=None):
-	"""The release tag must resolve to the commit in the package manifests."""
-	if not item or item["draft"] or gh("api", API + "/git/ref/tags/" + TAG, "--jq", ".object.sha") != SHA:
-		# Refuse an unexpected ref even if the release metadata matches.
-		raise ValueError("missing public nightly or unexpected tag target")
-	check_assets(item, digests)
+def receipt(platform, digests):
+	"""Bind a native consumer result to its host, pinned run, release and exact package bytes."""
+	evidence = [platform, SHA, os.environ["CI_RUN"], os.environ["RELEASE_ID"], digests]
+	return hashlib.sha256(json.dumps(evidence, sort_keys=True).encode()).hexdigest()
 
 
 def download(platform):
@@ -213,25 +120,15 @@ def download(platform):
 		if "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != digests[filename]:
 			# Never execute a binary from an unverified archive.
 			raise ValueError("public download differs from CI: " + filename)
-
-
-def finalize():
-	"""Promote only the unchanged candidate after the entire native matrix passed."""
-	item = release()
-	check_public(item, json.loads(os.environ["DIGESTS"]))
-	gh("release", "edit", TAG, "--title", VERIFIED, "--latest=false")
-	maintain()
+	subprocess.run([sys.executable, "tools/verify_package.py", SHA, "--platform", platform, "--downloaded"], check=True)
+	# Each matrix job publishes a distinct output only after its relocated consumer passed.
+	with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+		print(f"{platform}={receipt(platform, digests)}", file=out)
 
 
 def release_pages(api):
 	"""Read every release page, including private drafts visible to the caller."""
 	return json.loads(gh("api", api + "/releases?per_page=100", "--paginate", "--slurp"))
-
-
-def inventory():
-	"""Index the workflow inventory by tag."""
-	pages = release_pages(API)
-	return {item["tag_name"]: item for page in pages for item in page}
 
 
 def producer_version(tag, item):
@@ -253,85 +150,12 @@ def excess(verified):
 	return sorted(verified, key=lambda item: (item["published_at"], item["id"]), reverse=True)[KEEP - 1:]
 
 
-def retirement(items):
-	"""Keep the pointer target and the thirteen most recently published predecessors."""
-	verified = []
-	for tag, item in items.items():
-		version = producer_version(tag, item)
-		if not version or tag == TAG:
-			# Never retire the selected target or a foreign release.
-			continue
-		if item["name"] == "Pending native checks " + version:
-			# Retrying an older release must preserve newer or divergent candidates.
-			if ancestry(item["target_commitish"]) == "ahead":
-				yield item
-		elif item["name"] == "Nightly " + version and not item["draft"]:
-			verified.append(item)
-	yield from excess(verified)
-
-
 def check_pointer(item):
 	"""Reserve the rolling release for this producer's version file."""
 	if item and (not item["prerelease"] or item["name"] != POINTER or
 			any(a["name"] != "version.txt" for a in item["assets"])):
 		# Refuse to modify an unrelated release occupying the reserved tag.
 		raise ValueError("unexpected nightly pointer")
-
-
-def update_pointer(item):
-	"""Publish one complete version line and recover the old bytes on upload failure."""
-	check_pointer(item)
-	data = (VERSION + "\n").encode()
-	digest = "sha256:" + hashlib.sha256(data).hexdigest()
-	with tempfile.TemporaryDirectory(dir="build") as directory:
-		path = Path(directory) / "version.txt"
-		path.write_bytes(data)
-		if not item:
-			# First publication in a fresh repository.
-			gh("release", "create", "nightly", str(path), "--target", SHA, "--prerelease",
-				"--latest=false", "--title", POINTER, "--notes", "Read version.txt for the latest verified nightly.")
-		elif not item["assets"] or item["assets"][0]["digest"] != digest:
-			# GitHub replaces an asset by deleting it first. Save the previous version.
-			old = None
-			if item["assets"]:
-				old = gh("release", "download", "nightly", "-p", "version.txt", "-O", "-")
-			try:
-				gh("release", "upload", "nightly", str(path), "--clobber")
-			except subprocess.CalledProcessError:
-				if old:
-					# Restore the pointer even if the upload stopped after deletion.
-					path.write_text(old + "\n")
-					gh("release", "upload", "nightly", str(path), "--clobber")
-				raise
-		if item and item["draft"]:
-			# Resume an interrupted initial publication.
-			gh("release", "edit", "nightly", "--draft=false", "--latest=false")
-		if gh("release", "download", "nightly", "-p", "version.txt", "-O", "-") != VERSION:
-			# Never retire downloads while the pointer is unconfirmed.
-			raise ValueError("nightly pointer mismatch")
-
-
-def maintain():
-	"""Retry pointer publication and cleanup even when CI artifacts have expired."""
-	items = inventory()
-	item = items[TAG]
-	if item["name"] != VERIFIED or item["target_commitish"] != SHA or not item["prerelease"]:
-		# A failed or delayed promotion cannot replace the last working pointer.
-		raise ValueError("nightly promotion not confirmed")
-	check_public(item)
-	if superseded(items):
-		return
-	update_pointer(items.get("nightly"))
-	for old in retirement(items):
-		tag = old["tag_name"]
-		if not old["draft"] and gh("api", API + "/git/ref/tags/" + tag, "--jq", ".object.sha") != old["target_commitish"]:
-			# Preserve a ref that has moved independently of the release.
-			raise ValueError("unexpected retirement target " + tag)
-		if old["draft"]:
-			# A draft may have no tag. Never remove an independent ref for it.
-			gh("api", "--method", "DELETE", API + "/releases/" + str(old["id"]))
-		else:
-			gh("release", "delete", tag, "--yes", "--cleanup-tag")
 
 
 def ancestors(facts):
@@ -482,10 +306,17 @@ def verified_head(pointer, verified, history):
 	return heads[0]
 
 
+class NeedsCI(ValueError):
+	"""Only an eligible, unverified revision needs the executor to gather transient CI evidence."""
+
+
 def publication(snapshot, sha, version, item):
 	"""Decide how far the pinned CI and native checks permit this release to advance."""
 	from verify_package import PLATFORMS
 
+	if "ci" not in snapshot:
+		# Offline inputs fail closed. The publisher can gather evidence and replan.
+		raise NeedsCI("missing pinned CI evidence")
 	ci = snapshot["ci"]
 	if not master_push(ci, sha) or ci["status"] != "completed" or ci["conclusion"] != "success":
 		# The executor owns polling. Only a finished master push supplies packages.
@@ -613,13 +444,18 @@ def comparison(api, base, tip, local, calls):
 	return status
 
 
+def complete_history():
+	"""Only accept negative ancestry results from a complete checkout."""
+	probe = local_git("rev-parse", "--is-shallow-repository")
+	return probe is not None and probe.returncode == 0 and probe.stdout.strip() == b"false"
+
+
 def collect_history(api, verified, pending, calls):
 	"""Find a possible head in one pass, then confirm dominance and compare pending work."""
 	if not verified:
 		# No commit can supersede pending work yet.
 		return {}
-	probe = local_git("rev-parse", "--is-shallow-repository")
-	local = probe is not None and probe.returncode == 0 and probe.stdout.strip() == b"false"
+	local = complete_history()
 	facts = {}
 	forks = {}
 	commits = iter(verified)
@@ -816,28 +652,38 @@ def maintenance_state(api):
 	if decision["action"] not in ("select", "retire", "done"):
 		# No candidate or workflow operations are available on this path.
 		raise ValueError("unexpected maintenance action: " + decision["action"])
-	return snapshot["pointer"], decision, {r["tag_name"]: r for r in snapshot["releases"]}
+	return snapshot, decision, {r["tag_name"]: r for r in snapshot["releases"]}
 
 
-def apply_maintenance(repo):
-	"""Apply one selection and at most the initial cleanup set from fresh observations."""
+def repair_selection(repo, promoted=None):
+	"""Repair and read back a verified selection before cleanup or a publication request."""
 	api = "repos/" + repo
-	observed, decision, items = maintenance_state(api)
+	snapshot, decision, items = maintenance_state(api)
+	if promoted is not None and identity(items[promoted["tag_name"]]) != identity(promoted):
+		# Never select or retire from a stale inventory after a title change.
+		raise ValueError("nightly promotion not confirmed")
 	if decision["action"] == "select":
 		# No deletion until exact readback and renewed validation of the chosen release.
 		version = decision["version"]
 		selected = items["nightly-" + version]
 		pointer = items.get("nightly")
-		select_pointer(repo, api, selected, pointer, observed)
-		observed, decision, items = maintenance_state(api)
-		if (observed != version or items["nightly"]["draft"]
+		select_pointer(repo, api, selected, pointer, snapshot["pointer"])
+		snapshot, decision, items = maintenance_state(api)
+		if (decision["action"] == "select" or snapshot["pointer"] != version or items["nightly"]["draft"]
 				or (pointer and items["nightly"]["id"] != pointer["id"])
 				or identity(items["nightly-" + version]) != identity(selected)):
 			# Never retry an unconfirmed replacement or clean up after it.
 			raise ValueError("nightly pointer readback failed")
+	return snapshot, decision, items
+
+
+def apply_maintenance(repo, promoted=None):
+	"""Apply one selection and at most the initial cleanup set from fresh observations."""
+	api = "repos/" + repo
+	snapshot, decision, items = repair_selection(repo, promoted)
 	if decision["action"] == "retire":
 		# Freeze the authorized set so a changing inventory cannot extend the loop.
-		version = observed
+		version = snapshot["pointer"]
 		selected, pointer = items["nightly-" + version], items["nightly"]
 		batch = [r for r in items.values() if r["id"] in decision["drafts"] or r["tag_name"] in decision["tags"]]
 		for old in batch:
@@ -847,8 +693,8 @@ def apply_maintenance(repo):
 				# A fresh decision can narrow but never extend this invocation's scope.
 				raise ValueError("nightly retirement plan changed")
 			retire_one(api, old, selected, pointer, version)
-			observed, decision, items = maintenance_state(api)
-			if (observed != version or identity(items["nightly"]) != identity(pointer)
+			snapshot, decision, items = maintenance_state(api)
+			if (snapshot["pointer"] != version or identity(items["nightly"]) != identity(pointer)
 					or identity(items["nightly-" + version]) != identity(selected)):
 				# Stop even after the last deletion if the verified selection changed.
 				raise ValueError("nightly selection changed during retirement")
@@ -858,7 +704,142 @@ def apply_maintenance(repo):
 	if decision["action"] != "done":
 		# A new selection or expanded batch requires another reviewed run.
 		raise ValueError("nightly maintenance did not converge")
-	return {"decision": decision, "pointer": observed}
+	return {"decision": decision, "pointer": snapshot["pointer"]}
+
+
+def workflow_decision(ci=None, verification=None):
+	"""Extend a fresh, repaired inventory with the pinned workflow request and its evidence."""
+	snapshot, _, items = repair_selection(REPO)
+	item = items.get(TAG)
+	if snapshot["pointer"]:
+		# Only compare the pinned commit against a proven verified head.
+		head = items["nightly-" + snapshot["pointer"]]["target_commitish"]
+		history = ancestors(snapshot["ancestry"])
+		if SHA != head and SHA not in history.get(head, set()):
+			# Missing history must not be interpreted as a newer publication.
+			status = comparison(API, head, SHA, complete_history(), {"compare": 0})
+			if status == "ahead":
+				# The request follows the confirmed selection.
+				snapshot["ancestry"].setdefault(SHA, []).append(head)
+			elif status == "behind":
+				# Even an unpublished older request must be skipped.
+				snapshot["ancestry"].setdefault(head, []).append(SHA)
+	if not item or item["draft"]:
+		# Never publish over an independent tag that has no public release.
+		refs = json.loads(gh("api", API + "/git/matching-refs/tags/" + TAG))
+		for ref in refs:
+			# The prefix endpoint may also return unrelated longer tags.
+			if ref["ref"] == "refs/tags/" + TAG:
+				# Only an exact match occupies this request's tag.
+				snapshot["tags"][TAG] = ref["object"]["sha"]
+	snapshot["request"] = {"sha": SHA, "version": VERSION}
+	if ci is not None:
+		# Only the publisher and finalizer can supply live evidence.
+		snapshot["ci"] = ci
+	if verification is not None:
+		# Stage decisions never carry native results.
+		snapshot["verification"] = verification
+	return plan(snapshot)["action"], item
+
+
+def finished():
+	"""Resolve older and verified requests before looking for expiring CI artifacts."""
+	try:
+		action, _ = workflow_decision()
+	except NeedsCI:
+		# The policy requires fresh package evidence for this revision.
+		return False
+	if action == "skip":
+		# A newer verified revision is already selected.
+		print("Already superseded", TAG)
+	elif action in ("done", "retire"):
+		# A verified retry still needs any interrupted cleanup.
+		print(apply_maintenance(REPO))
+	else:
+		# No publication action is valid before CI evidence exists.
+		raise ValueError("unexpected preflight action: " + action)
+	return True
+
+
+def candidate(ci, release_id, expected, verification=None):
+	"""Require progress at the same release ID after each write and before promotion."""
+	action, item = workflow_decision(ci, verification)
+	if action != expected or not item or item["id"] != release_id:
+		# A concurrent change or stale read cannot authorize the next step.
+		raise ValueError("nightly candidate changed before " + expected)
+	recheck(API, item)
+	return item
+
+
+def stage(ci, files, item):
+	"""Complete a private draft once, without ever replacing an uploaded package."""
+	if not item:
+		# Capture the new release ID directly rather than adopting a subsequent tag lookup.
+		notes = f"Source {SHA} · [CI packages](https://github.com/{REPO}/actions/runs/{ci['id']}). Wait for native checks to finish before using this build."
+		created = json.loads(gh("api", "--method", "POST", API + "/releases", "-f", "tag_name=" + TAG,
+			"-f", "target_commitish=" + SHA, "-f", "name=" + PENDING, "-f", "body=" + notes,
+			"-F", "draft=true", "-F", "prerelease=true"))
+		item = candidate(ci, created["id"], "publish")
+	else:
+		# The planner checked every existing draft asset against this exact CI set.
+		recheck(API, item)
+	present = {asset["name"] for asset in item["assets"]}
+	missing = [str(path) for path in files if path.name not in present]
+	if missing:
+		# Conflicts stop the upload. A retry can resume a partial private set.
+		gh("release", "upload", TAG, "--repo", REPO, *missing)
+		item = candidate(ci, item["id"], "publish")
+	check_assets(item, ci["digests"], version=VERSION)
+	gh("api", "--method", "PATCH", API + "/releases/" + str(item["id"]), "-F", "draft=false", "-f", "make_latest=false")
+	return candidate(ci, item["id"], "verify")
+
+
+def publish():
+	"""Pin the matching CI run and expose only a complete candidate to native jobs."""
+	if finished():
+		# A skip or maintenance retry must not start the native matrix.
+		return
+	ci = ci_run()
+	root = Path("build/nightly")
+	root.mkdir()
+	gh("run", "download", str(ci["id"]), "--repo", REPO, "--pattern", "xllc-*", "--dir", str(root))
+	subprocess.run([sys.executable, "tools/verify_package.py", SHA, "--set", root], check=True)
+	files = sorted(root.glob("*/*"))
+	ci["digests"] = {p.name: "sha256:" + hashlib.sha256(p.read_bytes()).hexdigest() for p in files}
+	action, item = workflow_decision(ci)
+	if action == "publish":
+		# Only new or private candidates can receive uploads.
+		item = stage(ci, files, item)
+	elif action == "verify":
+		# A public pending set is immutable on retry.
+		recheck(API, item)
+	else:
+		# Do not continue a stale request after a potentially long CI wait.
+		raise ValueError("nightly request changed during CI wait: " + action)
+	with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+		print("ci_run=" + str(ci["id"]), file=out)
+		print("release_id=" + str(item["id"]), file=out)
+		print("digests=" + json.dumps(ci["digests"]), file=out)
+
+
+def finalize():
+	"""Revalidate the pinned CI run and all native receipts before changing only the title."""
+	if finished():
+		# A retry after promotion may only repair selection or cleanup.
+		return
+	run = int(os.environ["CI_RUN"])
+	ci = json.loads(gh("api", API + "/actions/runs/" + str(run)))
+	if ci["id"] != run:
+		# Do not substitute another successful workflow at the same commit.
+		raise ValueError("unexpected nightly CI run")
+	digests = ci["digests"] = json.loads(os.environ["DIGESTS"], object_pairs_hook=inventory_object)
+	outputs = json.loads(os.environ["NATIVE_RESULTS"], object_pairs_hook=inventory_object)
+	results = {host: "success" if value == receipt(host, digests) else "failure" for host, value in outputs.items()}
+	evidence = {"sha": SHA, "digests": digests, "results": results}
+	release_id = int(os.environ["RELEASE_ID"])
+	item = candidate(ci, release_id, "promote", evidence)
+	gh("api", "--method", "PATCH", API + "/releases/" + str(release_id), "-f", "name=" + VERIFIED, "-f", "make_latest=false")
+	print(apply_maintenance(REPO, dict(item, name=VERIFIED)))
 
 
 def maintenance_cli():

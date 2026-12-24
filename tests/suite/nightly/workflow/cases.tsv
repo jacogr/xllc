@@ -1,0 +1,18 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only a new candidate needs transient CI evidence. The same pinned revision
+# can repair an interrupted pointer after its CI downloads have expired.
+publication	run	["python3","{root}/tools/nightly.py","plan","{dir}/needs-ci.json"]
+publication	exit	1
+publication	json	stdout		{"action":"error","error":"missing pinned CI evidence"}
+publication	run	["python3","{root}/tools/nightly.py","plan","{dir}/../requests/new.json"]
+publication	json	stdout		{"action":"publish","version":"0.0.261224.0317-000000c"}
+publication	run	["python3","{root}/tools/nightly.py","plan","{dir}/../requests/verify.json"]
+publication	json	stdout		{"action":"verify","version":"0.0.261224.0317-000000c"}
+publication	run	["python3","{root}/tools/nightly.py","plan","{dir}/../requests/promote.json"]
+publication	json	stdout		{"action":"promote","version":"0.0.261224.0317-000000c"}
+publication	run	["python3","{root}/tools/nightly.py","plan","{dir}/promoted.json"]
+publication	json	stdout		{"action":"select","version":"0.0.261224.0317-000000c"}
+publication	run	["python3","{root}/tools/nightly.py","plan","{dir}/readback.json"]
+publication	json	stdout		{"action":"done"}
