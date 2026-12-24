@@ -1,0 +1,13 @@
+[
+	"../escape.h",
+	"/sys/test.h",
+	"sys//test.h",
+	"sys/./test.h",
+	"sys/../test.h",
+	"sys/test.xlls",
+	"a.b.h",
+	".h",
+	"test h.h",
+	"café.h",
+	"sys\\test.h"
+]
