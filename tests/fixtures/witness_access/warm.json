@@ -1,0 +1,5 @@
+{
+	"cell": {"caller": "cell-caller", "imports": [], "missing": "cell", "providers": ["cell"], "captures": 0},
+	"box": {"caller": "box-caller", "imports": ["cell"], "missing": "box", "providers": ["cell", "box"], "captures": 1},
+	"inner": {"caller": "box-caller", "imports": ["box"], "missing": "cell", "providers": ["cell", "box"], "captures": 1}
+}
