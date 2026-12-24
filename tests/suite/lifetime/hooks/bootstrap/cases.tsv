@@ -1,0 +1,61 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Before acquisition (1), failed guard (321), normal arm (3241), sibling (541).
+trace	run	["python3","{bootstrap}","build","{dir}/trace.xlls","-o","bootstrap.bc"]
+trace	run	["{lli}","bootstrap.bc"]
+trace	exit	42
+trace	eq	stdout	"13213241541"
+trace	run	["{xllc}","build","{dir}/trace.xlls","-o","native.bc"]
+trace	run	["{lli}","native.bc"]
+trace	exit	42
+trace	eq	stdout	"13213241541"
+
+alias-conflict	run	["python3","{bootstrap}","build","{dir}/../alias-conflict.xlls","-o","out.bc"]
+alias-conflict	exit	1
+alias-conflict	contains	stderr	"duplicate destroy hook for b'%Cell'"
+alias-conflict	missing	out.bc
+
+missing	run	["python3","{bootstrap}","build","{dir}/../convention.xlls","-o","out.bc"]
+missing	exit	1
+missing	contains	stderr	"missing destroy hook for b'%Cell'"
+
+readonly	run	["python3","{bootstrap}","build","{dir}/../readonly.xlls","-o","out.bc"]
+readonly	exit	1
+readonly	contains	stderr	"ordinary void &hook destroy with one concrete &ref receiver"
+
+fallible	run	["python3","{bootstrap}","build","{dir}/../fallible.xlls","-o","out.bc"]
+fallible	exit	1
+fallible	contains	stderr	"ordinary void &hook destroy with one concrete &ref receiver"
+
+generic	run	["python3","{bootstrap}","build","{dir}/../overlap.xlls","-o","out.bc"]
+generic	exit	1
+generic	contains	stderr	"ordinary void &hook destroy with one concrete &ref receiver"
+
+initializer	run	["python3","{bootstrap}","build","{dir}/initializer.xlls","-o","out.bc"]
+initializer	exit	1
+initializer	contains	stderr	"expected &own ~name: %Type = zeroinitializer"
+
+inferred	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/no-initializer.xlls","-o","out.bc"]
+inferred	exit	1
+inferred	contains	stderr	"expected &own ~name: %Type = zeroinitializer"
+
+parameter	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/parameters/unnamed-owner.xlls","-o","out.bc"]
+parameter	exit	1
+parameter	contains	stderr	"unsupported owning parameter"
+
+result	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/parameters/entered-use.xlls","-o","out.bc"]
+result	exit	1
+result	contains	stderr	"unsupported owning result"
+
+raw-return	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/raw-return.xlls","-o","out.bc"]
+raw-return	exit	1
+raw-return	contains	stderr	"native transfer with pending &defer"
+
+marker	run	["python3","{bootstrap}","build","{dir}/../extra.xlls","-o","out.bc"]
+marker	exit	1
+marker	contains	stderr	"expected &hook destroy"
+
+placement	run	["python3","{bootstrap}","build","{dir}/../misplaced.xlls","-o","out.bc"]
+placement	exit	1
+placement	contains	stderr	"&hook destroy requires an ordinary function"

@@ -65,15 +65,17 @@ The [Python bootstrap](https://github.com/jacogr/xllc/issues/109) emits ordinary
 - Save the call and its binding identities when execution reaches the directive. Evaluate the receiver and arguments on exit. A saved SSA value retains its earlier value while a mutable read observes the latest value.
 - Use cleanup marks alongside existing lexical scopes. Emit reached calls once, in reverse order, before releasing the corresponding storage. Normal fallthrough leaves only that scope. Each iteration starts fresh. Break and continue unwind through the nearest loop body.
 - Materialize the return value before cleanup. Successful results retain the captured value. On `&fail` or failed `&try`, unwind all active scopes without publishing a payload. Emitting a failure edge must leave the continuing path's registrations intact.
-- Use structured exits in controlled sources and reject obvious bypasses. Leave comprehensive native edge validation to Stage 2. Keep G10's supported status forms. Do not introduce deferred blocks, propagation inside cleanup, permission analysis, ownership flags or synthetic destruction.
+- Use structured exits in controlled sources and reject obvious bypasses. Leave comprehensive native edge validation to Stage 2. Keep G10's supported status forms. Do not introduce deferred blocks, propagation inside cleanup, permission analysis or ownership flags.
 
 Compare observable call order and argument values for Python-built and native-built fixtures. Exercise normal, early and failed exits and repeated iterations. Verify clean reproduction as well, since matching A and B output alone cannot prove that cleanup ran inside A. Keep essential I/O, process handling and state restoration explicit during the pilot.
 
-## MS4a planned local cleanup
+## MS4a local cleanup
 
-For the [single-owner pilot](ownership.md#destruction-hooks-and-ms4), collect concrete `&hook destroy` signatures by resolved receiver type. Reject duplicate or missing registrations. Accept only `&own ~name: %Type = zeroinitializer` for a concrete named type. Reject other initializers. Initialize the ordinary slot first. Then register its destructor exactly as for `&defer @buffer.destroy(~buf)`, capturing that slot alongside surrounding ordinary defers. A return before the declaration owes no cleanup.
+Python `build` accepts `&hook destroy` immediately before an ordinary, non-generic `void` declaration or definition with one writable `&ref` parameter of a concrete named type. The translator collects hooks before expanding bodies. Aliases resolve to the same receiver, so a second registration conflicts even under another spelling.
 
-Reuse lexical marks, reverse order, saved results and existing structured exits. With no supported operation that can deactivate the owner, Python needs no activation bit or move analysis. Reject unsupported ownership forms. Keep generic hooks, owning parameters and results, inferred owners and transfers outside this subset.
+The only accepted owning local is `&own ~name: %Type = zeroinitializer`. Its resolved type must have a hook. The ordinary initializer runs first. The translator then registers a direct call with the same captured slot as an explicit `&defer @finish(~name)`. An early return before the declaration owes no cleanup. A failed `&try` after it runs the hook in reverse order with other reached defers. Ordinary storage of the same type stays unowned.
+
+The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. This subset has no ownership checker or activation flags. Keep transfers, inferred owners, other initializers, owning parameters and results, generic hooks and trait lookup outside bootstrap sources. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
 
 ## Conditional cleanup
 
