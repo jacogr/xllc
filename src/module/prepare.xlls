@@ -6,6 +6,7 @@
 &include "../lib/str.xlls"
 &include "../source/include.xlls"
 &include "collect.xlls"
+&include "header.xlls"
 &include "resolve.xlls"
 &include "owners.xlls"
 
@@ -73,15 +74,18 @@ define private i1 @contract.validate(&ref %Context ~ctx) {
 }
 
 ; Record the root before registration and its active children afterwards.
-define private i1 @module.load(&ref %Context ~ctx, %Str %path) {
+define private i1 @module.load(&ref %Context ~ctx, %Str %path, &ref i64 ~prefix) {
 	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~ctx/inputs)
 	~walk/files = &addr(~ctx/sources)
 	~walk/items = &addr(~ctx/diagnostics)
 	~walk/parts = &addr(~ctx/fragments)
+	~walk/standalone_end = &addr(~prefix)
 	~id: i32
 	; Make requires the requested root before any optional prerequisite.
 	%root = @include.source(~walk, zeroinitializer, zeroinitializer, %path, &SourceEdge::Include, ~id)
+	; An unavailable root still needs the existing failed-registration inventory.
+	&if %root { &try @header.select(~ctx, ~id, ~prefix) }
 	; Discover explicit keys before the first include without loading their bodies.
 	%discovered = @registry.load(~ctx, %root)
 	; A missing root has no active graph to descend.
@@ -102,7 +106,8 @@ define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &s"load" }
 	%loadStart = @system.monotonic_ns(~ctx/timing/clock)
-	%loaded = @module.load(~ctx, %path)
+	~prefix: i64 = 0
+	%loaded = @module.load(~ctx, %path, ~prefix)
 	@timing.stop(~ctx/timing/clock, %loadStart, ~ctx/timing/load)
 	; A failed include graph never reaches collection.
 	&try %loaded
@@ -111,7 +116,7 @@ define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &s"collect" }
 	%collectStart = @system.monotonic_ns(~ctx/timing/clock)
-	%collected = @module.collect(~ctx)
+	%collected = @module.collect_root(~ctx, ~prefix)
 	@timing.stop(~ctx/timing/clock, %collectStart, ~ctx/timing/collect)
 	; Resolution requires a complete declaration index.
 	&try %collected

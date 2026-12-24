@@ -126,7 +126,7 @@ define private i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &
 define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name, i1 %compose, ptr(%BindingFile) %binding) {
 	~parts: %Fragments = zeroinitializer
 	~seen: %Index = zeroinitializer
-	~walk: %Inclusion
+	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~ctx/inputs)
 	~walk/files = &addr(~ctx/sources)
 	~walk/items = &addr(~ctx/diagnostics)

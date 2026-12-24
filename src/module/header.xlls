@@ -1,0 +1,133 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../context.xlls"
+&include "../source/profile.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
+
+; Start a fresh operand at each step so newlines and comments are trivia.
+define private i1 @header.next(&ref %Scanner ~scan, &ref %Token ~token) {
+	~span: %Span = zeroinitializer
+	&ret @scanner.step(~scan, false, ~span, ~token)
+}
+
+; Leave an empty span for a non-assignment, keeping scanner failures distinct.
+define private i1 @header.assignment(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %Span ~literal) {
+	~token: %Token
+	&try @header.next(~scan, ~token)
+	; Only a quoted LLVM string after an equals sign supplies a value.
+	&if !@str.equal(@span.bytes(~ctx/sources, ~token/span), &"=") { &ret true }
+	&try @header.next(~scan, ~token)
+	; Leave the span empty for an unquoted operand.
+	&if icmp eq i32 ~token/kind, &Token::String { ~literal = ~token/span }
+	&ret true
+}
+
+; Parse the tail after target. Extension types such as target("...") have no key.
+define internal i1 @header.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span ~site, &ref i1 ~triple, &ref %Span ~literal) {
+	~token: %Token
+	&try @header.next(~scan, ~token)
+	%key = @span.bytes(~ctx/sources, ~token/span)
+	~triple = @str.equal(%key, &"triple")
+	; A different token ends discovery without committing the caller's lookahead.
+	&if !~triple {
+		; Only the layout key remains possible.
+		&if !@str.equal(%key, &"datalayout") { &ret true }
+	}
+	~site/end = ~token/span/end
+	&try @header.assignment(~ctx, ~scan, ~literal)
+	; A recognized key must carry a complete assignment.
+	&if icmp eq i64 ~literal/end, 0 {
+		&ret @diagnostics.error(~ctx/diagnostics, ~site, &"invalid_target_directive", &"invalid LLVM target directive", &"use target triple or target datalayout followed by = and a quoted string")
+	}
+	&ret true
+}
+
+; Retain only the final literals in the contiguous LLVM header of the root.
+define private i1 @header.scan(&ref %Context ~ctx, i32 %file, &ref %Span ~triple, &ref %Span ~layout) {
+	~range: %Span = zeroinitializer
+	~range/file = %file
+	~range/end = ~ctx/sources/data[&(zext i32 %file to i64)]/bytes/len
+	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~range)
+	&defer @scanner.destroy(~scan)
+	~token: %Token
+	; Stop at the first other construct, including any XLLC directive.
+	&while true {
+		&try @header.next(~scan, ~token)
+		; Punctuation and end of input cannot introduce a header assignment.
+		&if icmp ne i32 ~token/kind, &Token::Word { &break }
+		%word = @span.bytes(~ctx/sources, ~token/span)
+		~literal: %Span = zeroinitializer
+		; Filename assignments can separate target assignments but never select a profile.
+		&if @str.equal(%word, &"source_filename") {
+			&try @header.assignment(~ctx, ~scan, ~literal)
+			; Leave malformed filename syntax to LLVM.
+			&if icmp eq i64 ~literal/end, 0 { &ret true }
+			&continue
+		}
+		; All remaining header assignments start with target.
+		&if !@str.equal(%word, &"target") { &ret true }
+		~isTriple: i1
+		&try @header.target(~ctx, ~scan, ~token/span, ~isTriple, ~literal)
+		; A target extension type is ordinary IR.
+		&if icmp eq i64 ~literal/end, 0 { &ret true }
+		; LLVM processes each kind of assignment independently in source order.
+		&if ~isTriple { ~triple = ~literal } &else { ~layout = ~literal }
+	}
+	&ret true
+}
+
+; Borrow the original spelling without the surrounding LLVM quotes.
+define internal %Str @header.value(&ref %Context ~ctx, %Span %literal) {
+	%quoted = @span.bytes(~ctx/sources, %literal)
+	&ret @str.slice(%quoted, 1, &(sub i64 %quoted/len, 1))
+}
+
+; Keep the authored literal as the primary diagnostic, including its quotes.
+define internal i1 @header.mismatch(&ref %Context ~ctx, %Span %literal) {
+	&ret @diagnostics.error(~ctx/diagnostics, %literal, &"target_mismatch", &"LLVM target directive conflicts with the selected profile", &"remove the directive or use the selected target and layout")
+}
+
+; Freeze selection before registration or guard evaluation. The spans are local
+; to preparation and never become collection sites during discovery.
+define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefix) {
+	~triple: %Span = zeroinitializer
+	~layout: %Span = zeroinitializer
+	&try @header.scan(~ctx, %file, ~triple, ~layout)
+	~prefix = select i1 &(icmp ugt i64 ~triple/end, ~layout/end), i64 ~triple/end, i64 ~layout/end
+	&ref ~target: %TargetProfile = ~ctx/inputs/target
+	; A layout alone never selects a profile.
+	&if icmp ne i64 ~triple/end, 0 {
+		~candidate: %TargetProfile
+		~name: %Buffer = zeroinitializer
+		&defer @buffer.destroy(~name)
+		&try @profile.resolve(~candidate, @header.value(~ctx, ~triple), ~name)
+		; The CLI has priority and requires normalized agreement.
+		&if icmp ne i64 ~target/triple/len, 0 {
+			; Point to the root value that disagrees with the option.
+			&if !@str.equal(~target/triple, ~candidate/triple) { &ret @header.mismatch(~ctx, ~triple) }
+		} &else {
+			; The source bytes live through reporting, but normalized names need permanent storage.
+			&if icmp ne i64 ~name/len, 0 { &try @diagnostics.copy(~ctx/arena, ~candidate/triple) }
+			~target = ~candidate
+		}
+	}
+	; Compare the final layout exactly when the selected ABI is known.
+	&if and i1 &(icmp ne i64 ~layout/end, 0), &(icmp ne i64 ~target/layout/len, 0) {
+		; Do not let the backend silently override a different layout.
+		&if !@str.equal(~target/layout, @header.value(~ctx, ~layout)) { &ret @header.mismatch(~ctx, ~layout) }
+	}
+	; Only Wasm has an explicit compilation route until general target forwarding.
+	&if and i1 ~ctx/compiling, &(icmp ne i64 ~triple/end, 0) {
+		; Keep known and opaque non-Wasm profiles on tool-free routes.
+		&if !@str.equal(~target/triple, &"wasm32-unknown-unknown") {
+			&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_directive", &"cannot compile this authored target", &"use inspect or expand, or select a supported compilation target")
+		}
+		; Source selection occurs after the CLI has planned the output kind.
+		&if @str.equal(~ctx/report/plan/emit, &"exe") {
+			&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_command", &"cannot link a Wasm executable", &"use --emit=bc, ll, asm or obj")
+		}
+	}
+	&ret true
+}

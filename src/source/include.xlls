@@ -181,7 +181,7 @@ define internal i1 @include.relative(%Str ~path) {
 }
 
 ; Borrow only the stable owners shared across recursive visits.
-%Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1 }
+%Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1, standalone_end: ptr(i64) }
 
 ; Record the attempted path even when canonicalization failed before opening.
 define internal i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
@@ -401,6 +401,14 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		; Validate complete directives before any possible path lookup.
 		&if icmp eq i64 ~site/start, ~token/span/start {
 			~directive = or i1 &(@str.equal(%word, &s"&cfg")), &(@str.equal(%word, &s"&include"))
+			; Imports compose later without splitting fragments. Treat them like
+			; includes when deciding whether to preserve a standalone root header.
+			&if icmp ne ptr %walk/standalone_end, null {
+				; Only composition invalidates the original header boundary.
+				&if or i1 ~directive, &(or i1 ~binding, &(@str.equal(%word, &s"&import"))) {
+					%walk/standalone_end[] = 0
+				}
+			}
 		}
 		; Invalid or inactive directives cannot trigger embedded reads.
 		&if ~directive { &continue }

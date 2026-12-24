@@ -16,10 +16,24 @@ OS guards, input ownership, command reports and both build depfile writers are i
 &cfg(os = "linux") &include "host/linux.xlls"
 ```
 
-Both compilers default to the native host. The bootstrap accepts the same
-guard syntax and only builds for its host. The native compiler's inspect, expand, check and non-linking build commands can
-select `--target=wasm32-unknown-unknown` before loading the root. The same
-profile applies to includes, quoted imports and registered bindings.
+Both compilers default to the native host. The bootstrap only builds for
+its host. The native compiler selects the source profile once, before binding
+registration and guard evaluation. It prefers `--target=wasm32-unknown-unknown`,
+then the root LLVM `target triple`, then the host. An explicit option and a
+root triple must agree after normalization. Includes, quoted imports and
+registered bindings use this same profile and cannot change it.
+
+Only the initial sequence of `source_filename`, `target triple` and
+`target datalayout` assignments participates. Comments and LLVM whitespace
+can separate tokens, even across lines. Any other construct, including an
+XLLC directive, ends selection. In a standalone LLVM header the last triple
+and last layout count independently. A filename or layout alone never selects
+a target. Inactive branches contribute no target directives.
+
+Inspect and expand accept other root triples. Unrecognized profiles retain
+their triple without inheriting host guard values. Check and non-linking build
+support Wasm from either the root or the option. Other explicit root targets
+cannot be compiled yet. See [target handling](tooling.md) for diagnostics.
 
 | Profile | `os` | `arch` | `pointer_width` |
 | --- | --- | --- | --- |

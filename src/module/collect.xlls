@@ -12,6 +12,7 @@
 &include "functions.xlls"
 &include "builtins.xlls"
 &include "globals.xlls"
+&include "header.xlls"
 &include "lexical.xlls"
 &include "literals.xlls"
 &include "module.xlls"
@@ -565,62 +566,59 @@ define private i1 @collect.omit(&ref %Context ~ctx, %Span %site) {
 	&ret true
 }
 
-; Read a directive operand across LLVM whitespace, including comment lines.
-define private i1 @collect.operand(&ref %Scanner ~scan, &ref %Token ~token) {
-	~span: %Span = zeroinitializer
-	&ret @scanner.step(~scan, false, ~span, ~token)
-}
-
-; Keep the exact source span for relocation. No LLVM layout parsing or rewriting.
-define private i1 @collect.target_value(&ref %Context ~ctx, %Span %site, %Span %literal, %Str %expected, &ref %Span ~first) {
-	; A repeated directive is ambiguous even if LLVM would accept the last one.
+; Record full directive spans during collection, once the graph is known.
+define private i1 @collect.target_value(&ref %Context ~ctx, %Span %site, %Span %literal, i1 %triple, &ref %Span ~first) {
+	; A repeated directive in composed input has two independent source locations.
 	&if icmp ne i64 ~first/end, 0 {
 		&ret @resolve.conflict(~ctx/diagnostics, %site, ~first, &"duplicate_target_directive", &"duplicate LLVM target directive", &"keep at most one triple and one datalayout")
 	}
-	%quoted = @span.bytes(~ctx/sources, %literal)
-	%value = @str.slice(%quoted, 1, &(sub i64 %quoted/len, 1))
-	; Only exact profile strings can be used without silently retargeting the source.
-	&if !@str.equal(%value, %expected) {
-		&ret @diagnostics.error(~ctx/diagnostics, %literal, &"target_mismatch", &"LLVM target directive conflicts with --target", &"remove the directive or use the selected profile spelling")
+	%value = @header.value(~ctx, %literal)
+	&ref ~target: %TargetProfile = ~ctx/inputs/target
+	; Late and included triples can agree with selection but cannot establish it.
+	&if %triple {
+		~candidate: %TargetProfile
+		~name: %Buffer = zeroinitializer
+		&defer @buffer.destroy(~name)
+		&try @profile.resolve(~candidate, %value, ~name)
+		&if !@str.equal(~candidate/triple, ~target/triple) { &ret @header.mismatch(~ctx, %literal) }
+	} &elif icmp ne i64 ~target/layout/len, 0 {
+		; Opaque profiles can retain a layout only on noncompiling routes.
+		&if !@str.equal(%value, ~target/layout) { &ret @header.mismatch(~ctx, %literal) }
 	}
 	~first = %site
+	; Keep native layout-only text and any unrelocated standalone bytes intact.
+	&if or i1 ~ctx/module/preserve_target, &(icmp eq i64 ~target/triple/len, 0) { &ret true }
 	&ret @collect.omit(~ctx, %site)
 }
 
 ; Look ahead without consuming LLVM target extension types such as target("...").
-define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span ~site) {
+define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span ~site, i64 %prefix) {
 	~tail: %Span = ~site
 	~tail/start = ~scan/pos
 	~tail/end = ~scan/end
 	~look: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~tail)
 	&defer @scanner.destroy(~look)
-	~token: %Token
-	&try @collect.operand(~look, ~token)
-	; Only the two target keywords introduce module directives.
-	%key = @span.bytes(~ctx/sources, ~token/span)
-	%triple = @str.equal(%key, &"triple")
-	&if xor i1 &(or i1 %triple, &(@str.equal(%key, &"datalayout"))), true { &ret true }
-	~site/end = ~token/span/end
-	; Native compilation cannot yet validate an authored profile against the host.
+	~literal: %Span = zeroinitializer
+	~triple: i1
+	&try @header.target(~ctx, ~look, ~site, ~triple, ~literal)
+	; Only a complete assignment takes ownership of the original cursor.
+	&if icmp eq i64 ~literal/end, 0 { &ret true }
+	~site/end = ~literal/end
+	~scan/pos = ~look/pos
+	; A late directive cannot retarget an implicit host compilation.
 	&if and i1 ~ctx/compiling, &(icmp eq i64 ~ctx/inputs/target/triple/len, 0) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~site, &"unsupported_target_directive", &"cannot validate authored LLVM target for native compilation", &"remove the triple or datalayout, or use expand to preserve it")
 	}
-	&try @collect.operand(~look, ~token)
-	; Require a quoted LLVM string after the assignment.
-	&if @str.equal(@span.bytes(~ctx/sources, ~token/span), &"=") {
-		&try @collect.operand(~look, ~token)
-		; Switch to the matching independent directive slot.
-		&if icmp eq i32 ~token/kind, &Token::String {
-			~site/end = ~token/span/end
-			~scan/pos = ~look/pos
-			; The selected profile outlives collection and emission.
-			&if %triple {
-				&ret @collect.target_value(~ctx, ~site, ~token/span, ~ctx/inputs/target/triple, ~ctx/module/triple_site)
-			}
-			&ret @collect.target_value(~ctx, ~site, ~token/span, ~ctx/inputs/target/layout, ~ctx/module/layout_site)
-		}
+	; In an intact root, discovery validated only the last value of each kind.
+	; Record the actual sites here and keep every original byte in its fragment.
+	&if icmp ule i64 ~site/end, %prefix {
+		~ctx/module/preserve_target = true
+		&if ~triple { ~ctx/module/triple_site = ~site } &else { ~ctx/module/layout_site = ~site }
+		&ret true
 	}
-	&ret @diagnostics.error(~ctx/diagnostics, ~site, &"invalid_target_directive", &"invalid LLVM target directive", &"use target triple or target datalayout followed by = and a quoted string")
+	; Each kind owns a separate duplicate location.
+	&if ~triple { &ret @collect.target_value(~ctx, ~site, ~literal, true, ~ctx/module/triple_site) }
+	&ret @collect.target_value(~ctx, ~site, ~literal, false, ~ctx/module/layout_site)
 }
 
 ; An export changes only the exposed spelling. Resolve its target after discovery.
@@ -669,7 +667,7 @@ define private i1 @collect.deferred(&ref %Context ~ctx, &ref %Head ~head) {
 }
 
 ; Observe each significant token during the same walk that finds item boundaries.
-define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
+define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64 %prefix) {
 	~token: %Token
 	~pending: ptr(%Generics) = null
 	~destroy: %Span = zeroinitializer
@@ -734,12 +732,12 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			&if ~registration { &continue }
 			; Quoted identifiers, literals and punctuation remain opaque to discovery.
 			&if icmp eq i32 ~token/kind, &Token::Word {
-				; Raw native inspection and expansion preserve authored target bytes.
-				&if and i1 &(or i1 ~ctx/compiling, &(icmp ne i64 ~ctx/inputs/target/triple/len, 0)), &(icmp eq i64 ~scan/depth, 0) {
+				; Only top-level directives can contribute module metadata.
+				&if icmp eq i64 ~scan/depth, 0 {
 					; A target extension type leaves the cursor unchanged.
 					&if @str.equal(@span.bytes(~ctx/sources, ~token/span), &"target") {
 						%before = ~scan/pos
-						&try @collect.target(~ctx, ~scan, ~token/span)
+						&try @collect.target(~ctx, ~scan, ~token/span, %prefix)
 						; Keep adjacent LLVM statements independent, even on one line.
 						&if icmp ne i64 ~scan/pos, %before {
 							~head/full/end = %previous
@@ -876,7 +874,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 }
 
 ; Collect once after inclusion, keeping fragment order authoritative across files.
-define internal i1 @module.collect_from(&ref %Context ~ctx, i64 ~i) {
+define private i1 @collect.parts(&ref %Context ~ctx, i64 ~i, i64 %prefix) {
 	; Both declaration collection and later emission reuse discovery sites.
 	&try @literal.requests(~ctx)
 	; Includes split files only between complete module constructs.
@@ -884,7 +882,7 @@ define internal i1 @module.collect_from(&ref %Context ~ctx, i64 ~i) {
 		~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~ctx/fragments/data[~i])
 		~lastOmitted: ptr(%Omission) = ~ctx/imports/end
 		~ctx/imports/keep = false
-		%ok = @collect.fragment(~ctx, ~scan)
+		%ok = @collect.fragment(~ctx, ~scan, %prefix)
 		@scanner.destroy(~scan)
 		; Release the delimiter stack before propagating failure.
 		&try %ok
@@ -903,6 +901,17 @@ define internal i1 @module.collect_from(&ref %Context ~ctx, i64 ~i) {
 		~i = add i64 ~i, 1
 	}
 	&ret true
+}
+
+; Appended providers never supply a standalone root header.
+define internal i1 @module.collect_from(&ref %Context ~ctx, i64 %start) {
+	&ret @collect.parts(~ctx, %start, 0)
+}
+
+; The include walk clears the standalone boundary for composed input.
+define internal i1 @module.collect_root(&ref %Context ~ctx, i64 %prefix) {
+	~ctx/imports/root_parts = ~ctx/fragments/len
+	&ret @collect.parts(~ctx, 0, %prefix)
 }
 
 ; The first include closure retains every ordinary prototype and all native text.
