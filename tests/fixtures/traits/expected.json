@@ -1,0 +1,13 @@
+{
+	"methods": ["@hash", "@equal", "@read"],
+	"builtin": "destroy",
+	"constraints": ["%Destroy", "%Key"],
+	"contains": [
+		"i64 %xllc.align.1, ptr %xllc.impl.0, ptr %xllc.impl.1)",
+		"getelementptr ptr, ptr %xllc.impl.1, i64 2",
+		"i1 %ready, ptr %xllc.impl.1)",
+		"ptr %arg0, %Box %value1",
+		"call i64 @box.hash(ptr "
+	],
+	"counts": {"internal constant [": 2, "ptr %context) {": 4, "&trait": 0, "&impl": 0}
+}

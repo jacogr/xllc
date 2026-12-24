@@ -1,0 +1,90 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module contracts
+%Key = &trait { i64 @hash(&const Self) }
+%Cell = &struct { n: i64 }
+%Alias = &alias %Cell
+&generic T
+%Box = &struct { value: ptr(T) }
+&generic T: %Key
+declare void @use(&const T)
+; case module root
+&include "warm.xlls"
+&include "client.xlls"
+; case module box
+&include "contracts.xlls"
+&generic T: %Key
+define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
+&generic T: %Key
+&impl %Key for %Box(T)
+; case module binding
+&binding c <cell.h>
+; case module header
+&import <cell.h> {}
+; case module cell
+&include "contracts.xlls"
+define private i64 @cell.hash(&const %Cell ~c) { &ret ~c/n }
+; case module registration
+&impl %Key for %Cell
+; case module include-cell
+&include "cell.xlls"
+; case module common
+&include "contracts.xlls"
+; case module import-cell
+&import "cell.xlls" {}
+; case module import-box
+&import "box.xlls" {}
+; case module cell-caller
+define void @client(&const %Cell ~b) {
+ @use(&addr(~b))
+ @use(&addr(~b))
+ &ret
+}
+; case module box-caller
+define void @client(&const %Box(%Cell) ~b) {
+ @use(&addr(~b))
+ @use(&addr(~b))
+ &ret
+}
+; case module private-call
+&include "contracts.xlls"
+&import "cell.xlls" {}
+define i64 @bad(&const %Cell ~v) { &ret @cell.hash(&addr(~v)) }
+; case module forward
+&include "contracts.xlls"
+&generic U: %Key
+define void @pass(&const U ~b) {
+ @use(&addr(~b))
+ @use(&addr(~b))
+ &ret
+}
+; case module other-root
+&include "other.xlls"
+; case module implicit
+&include "cell.xlls"
+&impl %Key for %Cell
+; case module explicit
+&include "cell.xlls"
+&impl %Key for %Cell { hash = @cell.hash }
+; case module export
+&include "contracts.xlls"
+declare i64 @hash_cell(&const %Cell)
+&export @hash_cell as @hash
+; case module mapped
+&include "contracts.xlls"
+&impl %Key for %Cell { hash = @hash }
+&import "cell.xlls" { @hash }
+define void @mapped(&const %Cell ~b) {
+ @use(&addr(~b))
+ @use(&addr(~b))
+ &ret
+}
+; case module alias
+&include "contracts.xlls"
+&impl %Key for %Alias
+; case module overlap
+&include "contracts.xlls"
+&impl %Key for %Box(%Cell)
+; case module import-other
+&import "other.xlls" {}

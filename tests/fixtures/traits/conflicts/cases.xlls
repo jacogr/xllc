@@ -1,0 +1,91 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; template
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+  ; body
+; case statement missing-method
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box
+; case statement alias
+%Key = &trait { i64 @hash(&const Self) }
+declare i64 @box.hash(&const %Box)
+&impl %Key for %Box
+&impl %Key for %Alias
+; case statement duplicate-override
+%Key = &trait { i64 @hash(&const Self) }
+declare i64 @box.hash(&const %Box)
+&impl %Key for %Box { hash = @box.hash, hash = @box.hash }
+; case statement builtin-overlap
+%Destroy = &trait { &builtin destroy
+ void @destroy(&ref Self) }
+&builtin destroy
+declare void @box.destroy(&ref %Box)
+&impl %Destroy for %Box
+; case statement missing-registration
+%Key = &trait { i64 @hash(&const Self) }
+declare i64 @box.hash(&const %Box)
+&generic T: %Key
+declare void @use(&const T)
+define void @caller(&const %Box ~b) {
+ @use(&addr(~b))
+ &ret
+}
+; case statement ambiguous-method
+%Key = &trait { i64 @hash(&const Self) }
+%Other = &trait { i64 @hash(&const Self) }
+&generic T: %Key + %Other
+define i64 @f(&const T ~t) {
+ &ret ~t.hash()
+}
+; case statement duplicate-bound
+%Key = &trait { i64 @hash(&const Self) }
+&generic T: %Key + %Key
+declare void @f(&const T)
+; case statement unproven-bound
+%Key = &trait { i64 @hash(&const Self) }
+&generic T: %Key
+declare void @use(&const T)
+&generic U
+define void @f(&const U ~v) {
+ @use(&addr(~v))
+ &ret
+}
+; case statement conflicting-signatures
+%Key = &trait { i64 @hash(&const Self) }
+&generic T: %Key
+declare void @use(&const T)
+&generic T
+declare void @use(&const T)
+; case statement duplicate-method
+%Bad = &trait { void @a(&ref Self), i1 @a(&const Self) }
+; case statement destroy-value
+%Destroy = &trait { &builtin destroy
+ void @destroy(&ref Self) }
+&impl %Destroy for %Box
+declare void @box.destroy(%Box)
+; case statement access
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box
+declare i64 @box.hash(&ref %Box)
+; case statement result
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box
+declare i32 @box.hash(&const %Box)
+; case statement arity
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box
+declare i64 @box.hash(&const %Box, i32)
+; case statement owner
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box
+declare i64 @box.hash(i64)
+; case statement status
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box
+declare !i64 @box.hash(&const %Box)
+; case statement variadic
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box
+declare i64 @box.hash(&const %Box, ...)

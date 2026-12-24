@@ -1,0 +1,28 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module scalar
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for i64
+define i64 @i64.hash(i64 %n) {
+ ret i64 %n
+}
+&generic T: %Key
+define i64 @hash(&const T ~t) {
+ &ret ~t.hash()
+}
+define i32 @main() {
+ ~n: i64 = 7
+ %a = @hash(&addr(~n))
+ %b = @hash(&addr(~n))
+ %sum = add i64 %a, %b
+ ; Both calls must use the scalar adapter.
+ &if icmp ne i64 %sum, 14 { &ret 1 }
+ &ret 0
+}
+; case module unused
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+&impl %Key for %Box
+%Key = &trait { i64 @hash(&const Self) }
+declare i64 @box.hash(&const %Box)
