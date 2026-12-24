@@ -1,0 +1,19 @@
+{
+	"diagnostics": ["missing_import", "private_access"],
+	"usage": [
+		["root.xlls", "%Cell", "leaf.xlls", "%Cell", "transitive"],
+		["root.xlls", "@cell.read", "leaf.xlls", "@cell.read", "transitive"],
+		["mid.xlls", "%Cell", "leaf.xlls", "%Cell", "direct"],
+		["mid.xlls", "read", "leaf.xlls", "@cell.read", "direct"],
+		["mid.xlls", "@sibling", "peer.xlls", "@sibling", "direct"],
+		["mid.xlls", "@hidden", "peer.xlls", "@hidden", "direct"],
+		["root.xlls", "&Code::Next", "leaf.xlls", "Next", "transitive"],
+		["root.xlls", "&Code::First", "leaf.xlls", "First", "transitive"],
+		["root.xlls", "@\"remote\"", "leaf.xlls", "@remote", "transitive"],
+		["root.xlls", "@direct", "mid.xlls", "@direct", "direct"],
+		["root.xlls", "api::@open", "api.ll", "@open", "namespace"]
+	],
+	"selective": ["%Cell", "@cell.read", "@public"],
+	"include": ["@local"],
+	"exposed": ["@go", "%Cell", "@cell.read"]
+}
