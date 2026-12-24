@@ -221,7 +221,6 @@ def native_target():
 			(["inspect", flag, "missing", flag], b"duplicate_target"),
 			(["inspect", "--bindings", flag], b"unsupported_target_command"),
 			(["check", "missing", flag], b"unsupported_target_command"),
-			(["expand", flag, "missing", "-o", "out"], b"unsupported_target_command"),
 			(["build", "missing", flag, "-o", "out.bc"], b"unsupported_target_command"),
 			(["build", flag, "missing"], b"unsupported_target_command"),
 		):
@@ -236,6 +235,108 @@ def native_target():
 				cwd=work, capture_output=True, timeout=15)
 			if b"invalid_include_guard" not in error.stderr or result.returncode != 1 or b"invalid include guard" not in result.stderr:
 				sys.exit(f"native_target: invalid predicate accepted {error} {result}")
+
+
+def native_target_expand():
+	"""Move matching active directives and check text and bitcode layout independently."""
+	driver = (build / "xllc").resolve()
+	flag = "--target=wasm32-unknown-unknown"
+	triple = b'target triple = "wasm32-unknown-unknown"'
+	layout = b'target datalayout = "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"'
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		work = Path(directory).resolve()
+		main = work / "main.xlls"
+		leaf = work / "leaf.ll"
+		report = work / "report.json"
+		output = work / "out.ll"
+
+		def run(command, *args, status=0):
+			"""Neither source command can delegate layout selection to an external tool."""
+			result = subprocess.run([driver, command, main, *args, "--report", report],
+				cwd=work, capture_output=True, timeout=15,
+				env={**os.environ, "CLANG": str(work / "absent"), "LLVM_BIN": str(work)})
+			if result.returncode != status:
+				sys.exit(f"native_target_expand: unexpected status {result}")
+			doc = json.loads(report.read_bytes())
+			if doc["invocations"]:
+				sys.exit(f"native_target_expand: tool invocation {doc}")
+			return result.stdout, doc
+
+		raw = b'source_filename = "test"\r\ntarget datalayout = "e-p:64:64"\r\ntarget triple = "native"\r\n'
+		main.write_bytes(raw)
+		if run("expand")[0] != raw:
+			sys.exit("native_target_expand: native preamble changed")
+		main.write_bytes(b'; target triple = "comment"\nsource_filename = "target triple"\n'
+			b'&cfg(pointer_width="64") { target datalayout = "inactive" }\n'
+			b'%Wide = &struct { tag: i8, value: i128 }\n'
+			b'define i64 @width() { &ret &sizeof(ptr) }\n'
+			b'&cfg(arch="wasm32") &include "leaf.ll"\n'
+			b'define i64 @alignment() { &ret &alignof(i128) }\n'
+			b'define i64 @stride() { &ret &sizeof(%Wide) }\n'
+			b'define i64 @array() { &ret &sizeof([2 x %Wide]) }\n'
+			b'define i128 @read(ptr(%Wide) %p) { &ret %p[]/value }\n')
+		leaf.write_bytes(b"")
+		ir, doc = run("expand", flag)
+		if not ir.startswith(layout + b"\n" + triple + b"\n"):
+			sys.exit(f"native_target_expand: incorrect generated header {ir!r}")
+		# LLVM text and bitcode readers can differ when a legacy layout is upgraded.
+		output.write_bytes(ir)
+		bc = work / "out.bc"
+		subprocess.run([llvm / "llvm-as", output, "-o", bc], check=True, timeout=15)
+		for path in (output, bc):
+			folded = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", path, "-o", "-"], timeout=15)
+			if (re.findall(rb"ret i64 (\d+)", folded) != [b"4", b"16", b"32", b"64"]
+					or not re.search(rb"load i128, ptr [^\n]+, align 16", folded)):
+				sys.exit(f"native_target_expand: wrong Wasm ABI for {path}: {folded!r}")
+
+		# Existing directives after a definition must move before it without shifting report sites.
+		authored = triple.replace(b" = ", b"\t=\t")
+		leaf.write_bytes(authored + b" ; retained\n" + layout + b"\n")
+		ir, doc = run("expand", flag)
+		if (not ir.startswith(layout + b"\n" + authored + b"\n") or ir.count(layout) != 1
+				or ir.count(authored) != 1 or b"; retained" not in ir):
+			sys.exit(f"native_target_expand: incorrect relocation {ir!r}")
+		if len(doc["functions"]) != 5:
+			sys.exit(f"native_target_expand: missing function ranges {doc}")
+		for row in doc["functions"]:
+			start, end = row["output_range"]
+			body = ir[start:end].strip()
+			if not body.startswith(b"define ") or row["name"].encode() not in body or not body.endswith(b"}"):
+				sys.exit(f"native_target_expand: incorrect range {row} {body!r}")
+		fragment, _ = run("expand", flag, "--function", "@width")
+		if b"target " in fragment or b"define i64 @width" not in fragment:
+			sys.exit(f"native_target_expand: module header leaked into fragment {fragment!r}")
+
+		# A split assignment supplies just the triple, leaving the layout synthetic.
+		split = triple.replace(b" = ", b" ; comment\n=\n")
+		leaf.write_bytes(split)
+		ir, _ = run("expand", flag)
+		if not ir.startswith(layout + b"\n" + split + b"\n") or ir.count(split) != 1:
+			sys.exit(f"native_target_expand: incorrect mixed header {ir!r}")
+		leaf.write_bytes(b"target triple = 123")
+		_, failure = run("expand", flag, status=1)
+		if failure["diagnostics"][0]["code"] != "invalid_target_directive":
+			sys.exit(f"native_target_expand: missing assignment diagnostic {failure}")
+
+		output.write_bytes(b"keep")
+		for directive in (layout, triple):
+			# A repeated spelling has two locations even across physical sources.
+			main.write_bytes(directive + b'\n&include "leaf.ll"\n')
+			leaf.write_bytes(directive)
+			_, failure = run("expand", flag, "-o", output, status=1)
+			error = failure["diagnostics"][0]
+			if (error["code"] != "duplicate_target_directive" or error["location"]["path"] != str(leaf)
+					or error["related"]["location"]["path"] != str(main)):
+				sys.exit(f"native_target_expand: missing duplicate sites {error}")
+			main.write_bytes(b'&include "leaf.ll"\n')
+			leaf.write_bytes(directive.split(b'"')[0] + b'"conflict"')
+			for command in ("inspect", "expand"):
+				_, failure = run(command, flag, status=1)
+				error = failure["diagnostics"][0]
+				if error["code"] != "target_mismatch" or error["location"]["path"] != str(leaf):
+					sys.exit(f"native_target_expand: missing conflict site {error}")
+		if output.read_bytes() != b"keep":
+			sys.exit("native_target_expand: failed expansion replaced output")
 
 
 def native_codegen():

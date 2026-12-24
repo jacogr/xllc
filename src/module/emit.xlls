@@ -893,6 +893,20 @@ define internal i1 @emit.selected(&ref %Context ~ctx, &ref %ModuleEmitter ~out, 
 	&ret icmp eq i64 ~ctx/diagnostics/len, 0
 }
 
+; Relocate authored bytes with exact provenance or synthesize the missing line.
+define private i1 @emit.directive(&ref %Context ~ctx, &ref %Section ~out, %Span %site, %Str %prefix, %Str %value) {
+	; The omission cursor removes the original span from the fragment stream.
+	&if icmp ne i64 %site/end, 0 {
+		&try @section.source(~out, ~ctx/sources, %site)
+	} &else {
+		; Generated module metadata has no physical source owner.
+		&try @section.synthetic(~out, %prefix)
+		&try @section.synthetic(~out, %value)
+		&try @section.synthetic(~out, &"\22")
+	}
+	&ret @section.synthetic(~out, &"\0A")
+}
+
 ; Advance both cursors in include order, preserving gaps after failed items.
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported
@@ -900,6 +914,11 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	~next: ptr(%Omission) = ~ctx/imports/omitted
 	; Initialize module-wide inputs before staging any fragments.
 	&try @emit.prepare(~ctx, ~out)
+	; Establish the ABI before committing any layout, function range or global.
+	&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
+		&try @emit.directive(~ctx, ~out/output, ~ctx/module/layout_site, &"target datalayout = \22", ~ctx/inputs/target/layout)
+		&try @emit.directive(~ctx, ~out/output, ~ctx/module/triple_site, &"target triple = \22", ~ctx/inputs/target/triple)
+	}
 	~part: i64 = 0
 	~i: i64 = 0
 	; Inclusion has already removed directive spans and suppressed repeat visits.
