@@ -7,6 +7,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 These are staged extensions to the [command contract](tooling.md). V4 delivers verified bitcode independently of D and P. S uses external Clang until the native executable path is available. Python retains one build command with optional [depfile output](inputs.md#reports-and-make).
 
+See the [Clang migration plan](clang-plan.md) for the proposed replacement of the assembler stage and the independent Wasm and general target work.
+
 ## Verification
 
 The shared compiler root selects the [host implementation](architecture.md#v1-host-selection). Reuse module preparation and mapped expansion. Feed llvm-as through the synchronous V1 wrapper. Preserve all stderr until translation and optional retention. Parse only recognized location prefixes and severity. Translate through the final output mapping, retain the original LLVM message and mark unmapped generated locations explicitly. Keep unlocated verifier text whole without inventing a source position. Distinguish launch and system failures, signals and ordinary rejected IR. Keep stable symbolic codes and structured facts. Recognize tool line and byte column positions, checking range before searching the output map. Test line boundaries, tabs, UTF-8, CRLF, EOF and generated instructions. Include attempted executable and configuration in tool failures. A successful check is silent. JSON uses the same diagnostic data and exit status. Publish verified bitcode only after complete tool success and successful stream finalization.
