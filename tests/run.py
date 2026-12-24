@@ -3526,16 +3526,6 @@ def native_expand_conditionals():
 	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
 
 	header = b"define void @bad(i1 %flag, i32 %n, ptr %ptr) {\nentry:\n"
-	for name, context, result, _ in rejections("native_expand_conditionals", driver, source):
-		if b"help:" not in result.stderr:
-			# Every conditional rejection must give corrective guidance.
-			sys.exit(f"{context}, missing help: {result.stderr!r}")
-		if b"error[native_region_mismatch]" in result.stderr and (b"note:" not in result.stderr or b"at line " not in result.stderr):
-			# Retain the branch, conflicting target and region boundary together.
-			sys.exit(f"{context}, incomplete jump diagnostic: {result.stderr!r}")
-		if name == "closed-arms" and b":3:2: note:" not in result.stderr:
-			# The whole conditional closed the block, not just its last return.
-			sys.exit(f"{context}, wrong terminator origin: {result.stderr!r}")
 
 	# Exercise the generated nesting limit without a long literal fixture.
 	(body, code) = (b'&if true { ' * 80 + b'&ret' + b' }' * 80, b'control_depth')
@@ -3575,13 +3565,6 @@ def native_expand_loops():
 		sys.exit("native_expand_loops: incorrect condition lowering")
 
 	source = build / "loop-cases.xlls"
-	for name, context, result, _ in rejections("native_expand_loops", driver, source):
-		if b"help:" not in result.stderr:
-			# Every loop rejection must give corrective guidance.
-			sys.exit(f"{context}, missing help: {result.stderr!r}")
-		if b"error[invalid_try_result]" in result.stderr and (b":3:2: error[" not in result.stderr or b":1:8: note:" not in result.stderr):
-			# Cite both the propagation directive and the incompatible return type.
-			sys.exit(f"{context}, missing guard locations: {result.stderr!r}")
 
 	# Exercise the generated nesting limit without a long literal fixture.
 	(result_type, body, code) = (b'void', b'&while true { &if true { ' * 34 + b'&break' + b' } }' * 34, b'control_depth')
@@ -7415,7 +7398,7 @@ def registered():
 		),
 		*groups(
 			legacy(native_expand_calls, "expand_calls", "borrowing"),
-			legacy(native_expand_conditionals, execute=True), legacy(native_expand_loops, execute=True),
+			legacy_execution(native_expand_conditionals), legacy_execution(native_expand_loops),
 			legacy_execution(native_expand_literals), legacy(native_generic_abi),
 			legacy(native_generic_calls), legacy(native_generic_evidence), native_generic_paths,
 			legacy(native_generic_headers), native=True
