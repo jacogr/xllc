@@ -1,0 +1,12 @@
+{
+	"plain": ["missing_destroy", "&own %H"],
+	"fallible": ["missing_destroy", "&own !%H"],
+	"optional": ["missing_destroy", "&own ?%H"],
+	"consume": ["missing_destroy", "&own %H"],
+	"take": ["missing_destroy", "&take %H"],
+	"definition": ["missing_destroy", "&own %H ~h"],
+	"unconstrained": ["missing_constraint", "&own V"],
+	"generic": ["missing_implementation", "&own %Pair(%Pair(V,i8),i32)"],
+	"concrete": ["missing_implementation", "&own %Pair(%Pair(%H,i8),i32)"],
+	"sibling": ["unreachable_implementation", "&own %H"]
+}
