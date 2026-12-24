@@ -308,6 +308,8 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @machine.duration(~out, &s"expand", ~time/expand)
 	; Record only an attempted verification.
 	&try @machine.duration(~out, &"check", ~time/check)
+	; Direct bitcode records only the Clang invocation.
+	&try @machine.duration(~out, &"compile", ~time/compile)
 	; Omit skipped assemble timing while retaining measured zero.
 	&try @machine.duration(~out, &s"assemble", ~time/assemble)
 	; Direct bitcode builds never sample optimization.
@@ -422,9 +424,6 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		&if icmp ne ptr ~space/assembled/owned, null {
 			; The retained name distinguishes complete and partial assembly.
 			&try @json.field.string(~out, &s"assembled", @machine.string(~space/assembled/owned))
-		} &elif ~space/published {
-			; Direct publication consumes the assembly name.
-			&try @json.field.string(~out, &s"assembled", @machine.string(~run/output))
 		}
 		; A failed compilation or rename keeps its private path.
 		&if icmp ne ptr ~space/compiled/owned, null {
@@ -471,15 +470,19 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; No attempted process is represented by an empty array.
 	&try @json.field.array(~out, &s"invocations")
 	; Only the actual process boundary records an invocation.
-	&if @str.equal(~run/compile/stage, &"check") {
+	&if icmp eq i64 ~run/assemble/count, 0 {
 		; A failed stream setup has no invocation to serialize.
 		&if icmp ne i64 ~run/compile/count, 0 {
-			%checkCwd = @realpath(&z".", null)
-			%checked = @machine.tool(~out, ~run/compile, ~ctx/timing/check, %checkCwd)
-			@free(%checkCwd)
-			&try %checked
+			%directCwd = @realpath(&z".", null)
+			~duration: %Duration = ~ctx/timing/compile
+			; Verification discards output and has a separate duration.
+			&if @str.equal(~run/compile/stage, &"check") { ~duration = ~ctx/timing/check }
+			%recordedTool = @machine.tool(~out, ~run/compile, ~duration, %directCwd)
+			@free(%directCwd)
+			&try %recordedTool
 		}
-	} &elif icmp ne i64 ~run/assemble/count, 0 {
+	} &else {
+		; Other outputs still consume an assembled intermediate.
 		%cwd = @realpath(&z".", null)
 		~ok: i1 = @machine.tool(~out, ~run/assemble, ~ctx/timing/assemble, %cwd)
 		; An assembler rejection precludes a second invocation.

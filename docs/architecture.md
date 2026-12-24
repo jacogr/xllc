@@ -28,7 +28,7 @@ root + included files in expansion order
                                              │
                                         textual .ll
                                              ├─ Stage 2 expand → .ll
-                                             └─ llvm-as → .bc → Make handles linking
+                                             └─ Clang → .bc → Make handles linking
 ```
 
 Keep the source bytes alive throughout both passes. A span refers to a file ID, byte offset and byte length. Keep subspans for nested constructs. Stage 2 records line-start offsets for diagnostics. Python can compute locations on demand.
@@ -272,9 +272,9 @@ The [C design](bindings.md#discovery-and-lowering) separates catalogue lookup by
 
 ## Tool boundary
 
-Python exposes only `build` and assembles the translated text into bitcode. Native [commands](tooling.md#stage-2) share module preparation. Plain `inspect` collects interfaces. Focused symbol queries can lower one definition, while usage and reference queries examine bodies across the module. `expand` publishes text, `check` verifies it without a persistent artifact and `build` invokes the [native driver](driver.md) for the requested format.
+Python exposes only `build` and compiles the translated text with Clang into bitcode. Native [commands](tooling.md#stage-2) share module preparation. Plain `inspect` collects interfaces. Focused symbol queries can lower one definition, while usage and reference queries examine bodies across the module. `expand` publishes text, `check` verifies it without a persistent artifact and `build` invokes the [native driver](driver.md) for the requested format.
 
-Stage 2 builds diagnostics from source spans and related declarations before choosing a terminal or JSON renderer. Keep an association between generated fragments and source spans through entry-block reordering. Stage 1 fails fast with the original assembler error or a basic translation error, located when available.
+Stage 2 builds diagnostics from source spans and related declarations before choosing a terminal or JSON renderer. Keep an association between generated fragments and source spans through entry-block reordering. Stage 1 fails fast with the original Clang error or a basic translation error, located when available.
 
 The [input inventory](inputs.md) introduces shared source and binary ownership. The [driver](driver.md) owns timing, process reporting, staging and publication. See [native queries](queries.md) for discovery and materialization boundaries.
 
@@ -286,7 +286,7 @@ Each caller imports the libc declarations and constants it uses with explicit br
 
 ### V1 process execution
 
-For check, [select Clang](tooling.md#native-verification) and verify expanded IR in a single invocation. For build, resolve `llvm-as` from `LLVM_BIN` when set or search `PATH` otherwise. Both routes pass a null-terminated argument vector to the shared IR stream wrapper. Write the completed module to a `tmpfile()` stream, check the write, flush and seek to the beginning. The caller supplies and retains ownership of stdin and stdout descriptors. Use `/dev/null` for `check` and a pending destination file for `build`. Release acquired streams on every return through an owning wrapper.
+For check, [select Clang](tooling.md#native-verification) and verify expanded IR in a single invocation. For O0 bitcode, use the same frontend with serialization enabled. For remaining builds, resolve `llvm-as` from `LLVM_BIN` when set or search `PATH` otherwise. These routes pass a null-terminated argument vector to the shared IR stream wrapper. Write the completed module to a `tmpfile()` stream, check the write, flush and seek to the beginning. The caller supplies and retains ownership of stdin and stdout descriptors. Use `/dev/null` for `check` and a pending destination file for `build`. Release acquired streams on every return through an owning wrapper.
 
 Keep `lib/process.xlls` synchronous and independent of compiler state. `@process.run` takes the argument vector, input and output descriptors and a result reference. It owns a second temporary stream for stderr. Return the captured bytes in a caller-owned buffer alongside the result kind, code and failed operation.
 

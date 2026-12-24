@@ -6190,7 +6190,7 @@ def native_depfile():
 				# A native success cannot mask an invalid bootstrap invocation.
 				sys.exit(f"native_depfile: unexpected Python result: {result}")
 			result = run("build", "--depfile", deps.name, requested, "-o", output.name, "--report", report)
-			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith(b"BC"):
+			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith((b"BC\xc0\xde", b"\xde\xc0\x17\x0b")):
 				# A successful pair must retain normal silent build behavior.
 				sys.exit(f"native_depfile: unexpected build result: {result}")
 
@@ -6232,7 +6232,7 @@ def native_depfile():
 		report.unlink()
 		result = run("build", "--dep-target", stamp.name, entry.name, "-o", output.name,
 			"--depfile", deps.name, "--report", report)
-		if (result.returncode or stamp.exists() or not output.read_bytes().startswith(b"BC")
+		if (result.returncode or stamp.exists() or not output.read_bytes().startswith((b"BC\xc0\xde", b"\xde\xc0\x17\x0b"))
 				or json.loads(report.read_bytes())["output"] != output.name
 				or deps.read_text() != word(stamp.name, True) + expected.removeprefix(word(output.name, True))):
 			# Only the rule's first word may change, including the target-only percent escape.
@@ -6357,7 +6357,7 @@ def native_driver():
 		def run(*args, status=0, **env):
 			"""Use a fresh report marker to distinguish usage errors from failed plans."""
 			report.write_bytes(b"old")
-			config = {**os.environ, "CLANG": missing, "SDKROOT": sdk, **env}
+			config = {**os.environ, "SDKROOT": sdk, **env}
 			result = subprocess.run([driver, "build", "--report", report, *args], cwd=base,
 				env=config, capture_output=True, timeout=15)
 			if result.returncode != status or result.stdout or bool(result.stderr) != bool(status):
@@ -6376,13 +6376,13 @@ def native_driver():
 			return doc
 
 		def verified(path, *args):
-			"""Check real assembly under an unavailable Clang override."""
+			"""Check direct native bitcode compilation under the configured Clang."""
 			doc = run(*args)
 			tool, = doc["invocations"]
 			if (doc["output"] != path or doc["emit"] != "bc" or doc["optimization"] != "O0"
-					or tool["stage"] != "assemble" or tool["exit_code"] or Path(tool["argv"][0]).name != "llvm-as"
-					or not (base / path).read_bytes().startswith(b"BC")):
-				# The direct path must record only the actual assembler invocation.
+					or tool["stage"] != "compile" or tool["exit_code"] or tool["stdin"] != "expanded_ir"
+					or not (base / path).read_bytes().startswith((b"BC\xc0\xde", b"\xde\xc0\x17\x0b"))):
+				# The direct path must record only the actual frontend invocation.
 				sys.exit(f"native_driver: wrong direct route: {doc}")
 
 		verified("answer.v1.bc", "--emit=bc", source, "--depfile", "module.d")
@@ -6394,7 +6394,7 @@ def native_driver():
 		verified("literal.bc", "-O0", source, "-o", "literal.bc")
 		verified("--stats", source, "-o", "--stats", "--emit=bc")
 
-		doc = run(source, status=1)
+		doc = run(source, status=1, CLANG=missing)
 		if (doc["output"] != "answer.v1" or doc["emit"] != "exe" or doc["failed_stage"] != "codegen"
 				or [t["stage"] for t in doc["invocations"]] != ["assemble", "codegen"]
 				or doc["diagnostics"][0]["data"]["executable"] != missing or (base / "answer.v1").exists()):
@@ -6418,7 +6418,7 @@ def native_driver():
 		source.write_bytes(b"invalid IR\n")
 		doc = run(source, "--emit=bc", status=1)
 		tool, = doc["invocations"]
-		if (tool["stage"] != "assemble" or not tool["exit_code"] or doc["failed_stage"] != "assemble"
+		if (tool["stage"] != "compile" or not tool["exit_code"] or doc["failed_stage"] != "compile"
 				or (base / "answer.v1.bc").read_bytes() != b"original" or list(base.glob(".xllc-*"))):
 			# A real failed tool must leave both the default output and directory intact.
 			sys.exit(f"native_driver: failed publication: {doc}")
@@ -6475,7 +6475,7 @@ def native_workspace():
 			# Check each child's own notice and exact expansion independently.
 			stdout, stderr = child.communicate(timeout=30)
 			path = retained(stderr)
-			if (child.returncode or stdout or set(path.iterdir()) != {path / "expanded.ll", path / "build.json", path / "assemble.stderr"}
+			if (child.returncode or stdout or set(path.iterdir()) != {path / "expanded.ll", path / "build.json", path / "compile.stderr"}
 					or (path / "expanded.ll").read_bytes() != expanded):
 				# Each save keeps its own report and stderr without duplicating published bitcode.
 				sys.exit(f"native_workspace: concurrent build failed: {stderr!r}")
@@ -6501,11 +6501,11 @@ def native_workspace():
 			return path, artifacts, doc
 
 		path, artifacts, doc = saved("--depfile", deps)
-		if (artifacts != {"expanded": path / "expanded.ll", "assembled": output}
+		if (artifacts != {"expanded": path / "expanded.ll", "bitcode": output}
 				or any(p.stat().st_mode & 0o077 for p in artifacts.values())
-				or artifacts["expanded"].read_bytes() != expanded or [t["stage"] for t in doc["invocations"]] != ["assemble"]
+				or artifacts["expanded"].read_bytes() != expanded or [t["stage"] for t in doc["invocations"]] != ["compile"]
 				or not deps.read_bytes() or b".xllc-" in deps.read_bytes()):
-			# The final rename consumes assembled.bc and the Make rule names only public paths.
+			# The final rename consumes compiled.bc and the Make rule names only public paths.
 			sys.exit(f"native_workspace: wrong successful publication: {doc}")
 		old = output.read_bytes()
 		deps.write_bytes(b"old dependency rule")
@@ -6528,22 +6528,23 @@ def native_workspace():
 		blocked.mkdir()
 		path, artifacts, doc = saved("--depfile", deps, status=1, target=blocked)
 		if (doc["failed_stage"] != "publish" or not blocked.is_dir() or deps.read_bytes() != b"old dependency rule"
-				or artifacts["assembled"] != path / "assembled.bc" or artifacts["assembled"].read_bytes() != old):
+				or artifacts["bitcode"] != path / "compiled.bc" or artifacts["bitcode"].read_bytes() != old):
 			# Roll back the old rule and keep the verified bitcode for diagnosis.
 			sys.exit(f"native_workspace: lost completed artifact: {doc}")
 
-		tool = base / "llvm-as"
+		real = shutil.which(os.environ.get("CLANG") or str(llvm / "clang"))
+		tool = base / "clang"
 		tool.write_text("""#!/bin/sh
-# Leave observable partial bytes before reporting the assembler failure.
+# Leave observable partial bytes before reporting the compiler failure.
 cat >/dev/null
 printf partial
 printf 'staged then failed\\n' >&2
 exit 1
 """)
 		tool.chmod(0o755)
-		path, artifacts, doc = saved("--depfile", deps, status=1, LLVM_BIN=str(base))
-		if (doc["failed_stage"] != "assemble" or artifacts["assembled"] != path / "assembled.bc.partial"
-				or artifacts["assembled"].read_bytes() != b"partial" or artifacts["expanded"].read_bytes() != expanded
+		path, artifacts, doc = saved("--depfile", deps, status=1, CLANG=str(tool))
+		if (doc["failed_stage"] != "compile" or artifacts["bitcode"] != path / "compiled.bc.partial"
+				or artifacts["bitcode"].read_bytes() != b"partial" or artifacts["expanded"].read_bytes() != expanded
 				or output.read_bytes() != old or deps.read_bytes() != b"old dependency rule"):
 			# A tool error cannot promote partial output or disturb a prior pair.
 			sys.exit(f"native_workspace: wrong partial state: {doc}")
@@ -6556,15 +6557,13 @@ exit 1
 		tool.write_text("""#!/bin/sh
 set -eu
 # Model an otherwise successful tool leaving an unowned nested entry.
-cat >/dev/null
-set -- "$OUTDIR"/.xllc-*
-test "$#" = 1
-mkdir "$1/extra"
-printf sentinel >"$1/extra/unknown"
-printf complete
+for space in "$OUTDIR"/.xllc-*; do test -d "$space"; done
+mkdir "$space/extra"
+printf sentinel >"$space/extra/unknown"
+exec "$REAL_CLANG" "$@"
 """)
 		result = subprocess.run([driver, "build", src, "-o", target, "--depfile", deps], cwd=base,
-			env={**os.environ, "LLVM_BIN": str(base), "OUTDIR": str(isolated)}, capture_output=True, timeout=20)
+			env={**os.environ, "CLANG": str(tool), "REAL_CLANG": real, "OUTDIR": str(isolated)}, capture_output=True, timeout=20)
 		left, = isolated.glob(".xllc-*")
 		if (result.returncode != 1 or b"output_cleanup_failed" not in result.stderr or os.fsencode(left) not in result.stderr
 				or target.read_bytes() != b"prior" or deps.read_bytes() != b"old dependency rule"
@@ -6579,18 +6578,16 @@ printf complete
 		tool.write_text("""#!/bin/sh
 set -eu
 # An untracked file already occupies the planned complete name.
-set -- "$OUTDIR"/.xllc-*
-test "$#" = 1
-printf sentinel >"$1/assembled.bc"
-exec "$REAL_AS" -o -
+for space in "$OUTDIR"/.xllc-*; do test -d "$space"; done
+printf sentinel >"$space/compiled.bc"
+exec "$REAL_CLANG" "$@"
 """)
 		result = subprocess.run([driver, "build", src, "-o", target, "--depfile", deps], cwd=base,
-			env={**os.environ, "LLVM_BIN": str(base), "OUTDIR": str(occupied),
-				"REAL_AS": str(Path(shutil.which(str(llvm / "llvm-as"))).absolute())}, capture_output=True, timeout=20)
+			env={**os.environ, "CLANG": str(tool), "REAL_CLANG": real, "OUTDIR": str(occupied)}, capture_output=True, timeout=20)
 		left, = occupied.glob(".xllc-*")
 		if (result.returncode != 1 or b"output_publish_failed" not in result.stderr or os.fsencode(left) not in result.stderr
 				or target.read_bytes() != b"prior" or deps.read_bytes() != b"old dependency rule"
-				or set(left.iterdir()) != {left / "assembled.bc"} or (left / "assembled.bc").read_bytes() != b"sentinel"):
+				or set(left.iterdir()) != {left / "compiled.bc"} or (left / "compiled.bc").read_bytes() != b"sentinel"):
 			# Promotion may only claim an absent name, even if the spelling is predictable.
 			sys.exit(f"native_workspace: replaced unexpected entry: {result}")
 
@@ -6821,12 +6818,12 @@ exec make "$@"
 		if not failed.returncode or stage2.with_suffix(".bc").read_bytes() != b"mismatch":
 			# Verification must leave the evidence available for inspection.
 			sys.exit("native_development: verification hid a bitcode mismatch")
-		# Independent assembly must detect a mismatch before executing the fixture suite.
+		# Independent Clang compilation must detect a mismatch before executing the fixture suite.
 		failed = subprocess.run([*args, "test", "TEST=native_reproduction", "COMPILER=bootstrap/xllc.py"],
 			cwd=root, env=env, capture_output=True, timeout=120)
 		if (not failed.returncode or b"external.bc and build/stage-2/xllc.bc first differ" not in failed.stderr
 				or stage2.with_suffix(".bc").read_bytes() != b"mismatch"):
-			sys.exit(f"native_development: missed independent assembly mismatch: {failed}")
+			sys.exit(f"native_development: missed independent Clang mismatch: {failed}")
 		stage2.with_suffix(".bc").unlink()
 		query(1)
 		rebuild("build/stage-2/xllc.bc")
@@ -6849,7 +6846,7 @@ exec make "$@"
 		current = settings.read_text()
 		graph = native_deps.read_bytes()
 		native_deps.write_text("$(error loaded a foreign dependency graph)\n")
-		for field in ("host", "arch", "checkout", "bootstrap"):
+		for field in ("host", "arch", "checkout", "bootstrap", "native"):
 			# Poisoned graph contents make accidental inclusion visible even on stale builds.
 			settings.write_text(current.replace(field + "=", field + "=other-", 1))
 			query(1)
@@ -6986,7 +6983,7 @@ case "$FAIL_FINAL $* " in
 		echo deliberate-final-failure >&2
 		exit 42 ;;
 esac
-exec $REAL_CLANG "$@"
+exec "$REAL_CLANG" "$@"
 """)
 		linker.chmod(0o755)
 		env["REAL_CLANG"] = env.get("CLANG", "clang")
@@ -7087,6 +7084,8 @@ exec $REAL_CLANG "$@"
 			# Keep the nested fixture independent of the checkout's test outputs.
 			shutil.copyfile(f"tests/run/{name}.xlls", root / f"tests/run/{name}.xlls")
 		shutil.copytree("tests/fixtures/include", root / "tests/fixtures/include")
+		# The execution probes need lli only after the Clang-only builds have finished.
+		(Path(env["LLVM_BIN"]) / "lli").symlink_to(config.tools["lli"])
 		# Invoke the helper directly. This source-only tree has no fixture discovery tables.
 		result = subprocess.run([sys.executable, "-B", "-c", "from reproduction import native_fixpoint; native_fixpoint()"],
 			cwd=root, env={**env, "PYTHONPATH": "tests", "XLLC_ROOT": str(alternate), "BINDINGS_DIR": str(headers)},
@@ -7129,6 +7128,12 @@ exec $REAL_CLANG "$@"
 	if recovery:
 		# Pair the longer resolver filter with the shorter recovery history.
 		filters("native_external_views", "native_module", "native_resolve")
+		# All three translations must work with a tool directory containing only Clang.
+		tools = root / "clang only"
+		tools.mkdir()
+		(tools / "clang").symlink_to(shutil.which(env["BOOTSTRAP_CLANG"]))
+		env["LLVM_BIN"] = str(tools)
+		env["CLANG"] = str(tools / "clang")
 		cold()
 		# Keep the selected catalogue outside both the checkout and the isolated source tree.
 		with tempfile.TemporaryDirectory(prefix="xllc bindings ") as folder:
@@ -7259,14 +7264,15 @@ def native_machine_report():
 				# Per-function clocks play no part in this comparison.
 				sys.exit(f"native_machine_report: inconsistent {key}: {totals}")
 		for command, args, sink in (("check", ["--json"], "/dev/null"), ("build", ["-o", output], "staged_bitcode")):
-			# Check verifies through one frontend while build still stages assembled bitcode.
-			stage = "check" if command == "check" else "assemble"
-			program = Path(os.environ.get("CLANG") or "clang").name if command == "check" else "llvm-as"
-			flags = ["-o", "-"]
+			# Check and direct bitcode share one invocation except for serialization.
+			stage = "check" if command == "check" else "compile"
+			program = Path(os.environ.get("CLANG") or "clang").name
+			flags = ["-x", "ir", "-", "-Xclang", "-v", "-O0", "-c", "-emit-llvm", "-Xclang",
+				"-disable-llvm-passes"]
 			if command == "check":
-				# The identity comes from the same process, without code generation.
-				flags = ["-x", "ir", "-", "-Xclang", "-v", "-O0", "-c", "-emit-llvm", "-Xclang",
-					"-disable-llvm-passes", "-Xclang", "-emit-llvm-only", *flags]
+				# Verification should not serialize a product.
+				flags.extend(["-Xclang", "-emit-llvm-only"])
+			flags.extend(["-o", "-"])
 			doc = compare(command, *args)
 			tool, = doc["invocations"]
 			if (tool["stage"] != stage or Path(tool["argv"][0]).name != program
@@ -7422,7 +7428,7 @@ def native_machine_report():
 				# Refusing the report cannot corrupt a source or rewrite stdout.
 				sys.exit(f"native_machine_report: unsafe report path: {result}")
 		result = run("build", source, "-o", output, "--report", "./test.bc")
-		if result.returncode != 1 or b"report_write_failed" not in result.stderr or not output.read_bytes().startswith(b"BC"):
+		if result.returncode != 1 or b"report_write_failed" not in result.stderr or not output.read_bytes().startswith((b"BC\xc0\xde", b"\xde\xc0\x17\x0b")):
 			# A failed sidecar cannot undo or replace published bitcode.
 			sys.exit(f"native_machine_report: lost output: {result}")
 		for flags in (["--report"], ["--report", report, "--report", report]):
@@ -7437,7 +7443,7 @@ def native_stats():
 	driver = (build / "xllc").resolve()
 	prepared = ["load", "collect", "resolve"]
 	expanded = [*prepared, "expand"]
-	verified = [*expanded, "assemble"]
+	verified = [*expanded, "compile"]
 	checked = [*expanded, "check"]
 
 	def rows(summary, phases):

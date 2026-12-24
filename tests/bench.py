@@ -136,12 +136,12 @@ def sample(directory, root, fixed, llvm, expected, binding_args):
 		phases[command] = stats.pop("timing_ns")
 		structure[command] = stats
 
-	# Verify byte identity separately from timing the direct assembler.
-	assembled = directory / "assembled.bc"
-	with raw.open("rb") as source, assembled.open("wb") as target:
-		# Match the driver's llvm-as stream arguments and source filename.
-		run("assemble", llvm / "llvm-as", "-o", "-", stdin=source, stdout=target)
-	if digest(assembled) != digest(bc):
+	# Independently reproduce the native O0 product with the selected frontend.
+	compiled = directory / "compiled.bc"
+	with raw.open("rb") as source, compiled.open("wb") as target:
+		run("compile", link[0], "-x", "ir", "-", "-Xclang", "-v", "-O0", "-c", "-emit-llvm",
+			"-Xclang", "-disable-llvm-passes", "-o", "-", stdin=source, stdout=target)
+	if digest(compiled) != digest(bc):
 		# Native build and expansion must describe the very same module.
 		raise ValueError(f"bench: native bitcode mismatch in {directory}")
 	if root.resolve() == compiler_root.resolve() and digest(raw) != fixed["c_sha256"]:

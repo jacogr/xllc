@@ -17,8 +17,8 @@ from runner_support import build, llvm
 
 
 def clang_args():
-	"""Keep host flags for external commands and use argv[0] for executable-only overrides."""
-	return shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	"""Use one executable name even when its path contains spaces."""
+	return [os.environ.get("CLANG") or str(llvm / "clang")]
 
 
 def clang_ir():
@@ -116,10 +116,11 @@ define i32 @main() {
 				sys.exit(f"native_optimized: missing diagnostic: {result}")
 			return build_report(report, result, status)
 
-		direct = emit("-O0", "--emit=bc", tool=missing)
-		verified = (base / "layout.bc").read_bytes()
-		if [i["stage"] for i in direct["invocations"]] != ["assemble"]:
-			# O0 bitcode must remain available without any Clang installation.
+		direct = emit("-O0", "--emit=bc")
+		# Other output formats still use an independent assembly stage until K5.
+		verified = subprocess.check_output([llvm / "llvm-as", "-o", "-"], input=raw)
+		if [i["stage"] for i in direct["invocations"]] != ["compile"]:
+			# O0 bitcode must compile from IR without an assembler handoff.
 			sys.exit(f"native_optimized: indirect O0: {direct}")
 		for suffix in ("ll", "bc"):
 			# Reassemble text and disassemble binary to verify both output formats.
@@ -404,7 +405,7 @@ define i32 @main() {
 """)
 		raw = subprocess.check_output([driver, "expand", src])
 		verified = base / "verified.bc"
-		subprocess.run([driver, "build", src, "-o", verified], check=True)
+		subprocess.run([llvm / "llvm-as", "-o", verified], input=raw, check=True)
 		report = base / "report.json"
 		deps = base / "layout.d"
 		fake = base / "partial clang"
@@ -675,7 +676,7 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 			seen = [json.loads(line) for line in trace.read_bytes().splitlines()]
 			if ([json.loads(line) for line in lines[:len(tools)]] != [
 					{"stage": t["stage"], "argv": t["argv"]} for t in tools]
-					or seen != [t["argv"] for t in tools[1:]] or (not status and len(lines) != len(tools))):
+					or seen != [t["argv"] for t in tools if t["stage"] != "assemble"] or (not status and len(lines) != len(tools))):
 				# A quoted value must round-trip with the same spelling and argv position.
 				sys.exit(f"native_forward: argv mismatch: {seen!r} {tools!r} {lines!r}")
 			return tools
@@ -699,8 +700,8 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 				# No link stage belongs to LLVM emission.
 				sys.exit(f"native_forward: wrong LLVM arguments: {tools}")
 		direct = invoke(src, "-o", "direct.bc")
-		if len(direct) != 1 or direct[0]["stage"] != "assemble":
-			# Verbosity alone cannot cause a Clang launch.
+		if len(direct) != 1 or direct[0]["stage"] != "compile":
+			# Direct bitcode needs exactly one Clang invocation.
 			sys.exit(f"native_forward: indirect O0: {direct}")
 		original = out.read_bytes()
 		for value, phase in (("--clang-arg=-DFAIL_COMPILE", "codegen"), ("--link-arg=-Lfail link", "link")):
@@ -777,6 +778,9 @@ from pathlib import Path
 # Both wrappers emit a distinct raw marker even when their real tool is silent.
 if Path(sys.argv[0]).name == "llvm-as":
 	stage = "assemble"
+elif "-disable-llvm-passes" in sys.argv:
+	# The wrapper normalizes the banner while preserving actual compiler output.
+	stage = "compile"
 elif "-emit-llvm" in sys.argv:
 	# LLVM outputs share the optimize process.
 	stage = "optimize"
@@ -786,7 +790,10 @@ elif "-x" in sys.argv:
 else:
 	stage = "link"
 os.write(2, stage.encode() + b"\x00\xff\r\n" + b"x" * 9000)
-if stage == "assemble" and os.environ.get("OCCUPY"):
+if stage == "compile":
+	# Include a known identity after arbitrary diagnostic bytes.
+	os.write(2, b"\nclang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test\n")
+if stage == "compile" and os.environ.get("OCCUPY"):
 	# Simulate a tool creating an unexpected file in its own workspace.
 	space, = Path("out").glob(".xllc-*")
 	(space / os.environ["OCCUPY"]).write_bytes(b"untouched")
@@ -848,8 +855,12 @@ sys.exit(subprocess.run([tool, *sys.argv[1:]], stderr=subprocess.DEVNULL).return
 						# Failed retention must preserve an unexpected entry.
 						sys.exit(f"native_saved_reports: occupied stream: {doc}")
 					continue
+				expected = stage.encode() + b"\x00\xff\r\n" + b"x" * 9000
+				if stage == "compile":
+					# Even the frontend banner belongs to the saved byte stream.
+					expected += b"\nclang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test\n"
 				if (cwd / tool["stderr"] != path or path.stat().st_mode & 0o077
-						or path.read_bytes() != stage.encode() + b"\x00\xff\r\n" + b"x" * 9000):
+						or path.read_bytes() != expected):
 					# JSON diagnostics can replace malformed bytes, raw files cannot.
 					sys.exit(f"native_saved_reports: damaged {stage} stderr")
 			if not doc["success"] and (target.read_bytes() != b"old" or (cwd / "out/dep").read_bytes() != b"old rule"):
@@ -863,7 +874,7 @@ sys.exit(subprocess.run([tool, *sys.argv[1:]], stderr=subprocess.DEVNULL).return
 				or subprocess.run([target], timeout=10).returncode != 42):
 			# Saving alone must enable full statistics without human output or a duplicate sidecar.
 			sys.exit(f"native_saved_reports: incomplete automatic report: {doc}")
-		for stage, suffix, key in (("assemble", ".bc", "assembled"), ("optimize", ".ll", "optimized"),
+		for stage, suffix, key in (("compile", ".bc", "bitcode"), ("assemble", ".ll", "assembled"), ("optimize", ".ll", "optimized"),
 				("codegen", ".o", "object"), ("link", "", "executable")):
 			# Every attempted phase must retain raw stderr even on rejection.
 			doc, _, _, space = run(stage, suffix, "--report", "reports/result.json", status=1, FAIL_AT=stage)
@@ -873,14 +884,14 @@ sys.exit(subprocess.run([tool, *sys.argv[1:]], stderr=subprocess.DEVNULL).return
 					or not (space.parent.parent / "reports/result.json").is_file()):
 				# A failed stage can never claim a completed or published output.
 				sys.exit(f"native_saved_reports: wrong failed artifact: {doc}")
-		doc, _, _, _ = run("occupied stream", ".bc", status=1, OCCUPY="assemble.stderr")
+		doc, _, _, _ = run("occupied stream", ".bc", status=1, OCCUPY="compile.stderr")
 		if doc["success"] or doc["diagnostics"][0]["code"] != "stderr_write_failed" or doc["invocations"][0]["exit_code"]:
 			# A driver I/O failure must preserve the successful child outcome.
 			sys.exit(f"native_saved_reports: lost retention failure: {doc}")
 		for label, dest, occupied in (("private", "reports/result.json", "build.json"), ("explicit", "reports", "")):
 			# Either report writer may fail after a successful operation.
 			doc, stderr, target, _ = run(label, ".bc", "--report", dest, status=1, OCCUPY=occupied)
-			if not doc["success"] or b"report_write_failed" not in stderr or not target.read_bytes().startswith(b"BC"):
+			if not doc["success"] or b"report_write_failed" not in stderr or not target.read_bytes().startswith((b"BC\xc0\xde", b"\xde\xc0\x17\x0b")):
 				# Report I/O cannot retroactively change the recorded build or undo publication.
 				sys.exit(f"native_saved_reports: report failure changed operation: {doc}")
 		src.unlink()
@@ -928,22 +939,29 @@ def native_build():
 		source.write_bytes(b'&include "included.xlls"\n')
 		reject(b"output_is_source", target=included)
 		source.write_bytes(valid)
-		reject(b"llvm_launch_failed", LLVM_BIN=str(root))
-		reject(b"llvm_launch_failed", target=outputs / "new.bc", LLVM_BIN=str(root))
-		tool = root / "llvm-as"
+		reject(b"llvm_launch_failed", CLANG="", LLVM_BIN=str(root))
+		reject(b"llvm_launch_failed", target=outputs / "new.bc", CLANG="", LLVM_BIN=str(root))
+		tool = root / "clang"
 		# Check the old entry while a partial write is visible only in its sibling.
 		write_tool(tool, """#!/bin/sh
 set -eu
 cat >/dev/null
 printf partial
-set -- "$OUTDIR"/.xllc-*/assembled.bc.partial
+set -- "$OUTDIR"/.xllc-*/compiled.bc.partial
 test "$#" = 1
 test "$(cat "$1")" = partial
 test "$(cat "$FINAL")" = 'old output'
+echo 'clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test' >&2
 printf 'staged then failed\\n' >&2
 exit 1
 """, mode=0o755)
-		reject(b"llvm_rejected_ir", b"staged then failed", LLVM_BIN=str(root), OUTDIR=str(outputs), FINAL=str(output))
+		reject(b"llvm_rejected_ir", b"staged then failed", CLANG="", LLVM_BIN=str(root), OUTDIR=str(outputs), FINAL=str(output))
+		# A successful wrapper cannot publish an empty or malformed product.
+		for payload in ("", "partial"):
+			write_tool(tool, "#!/bin/sh\ncat >/dev/null\n"
+				"echo 'clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test' >&2\n"
+				f"printf '{payload}'\n", mode=0o755)
+			reject(b"invalid_bitcode", CLANG=str(tool))
 		# A directory containing the old artifact cannot be replaced by a file.
 		reject(b"output_publish_failed", target=outputs)
 

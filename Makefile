@@ -35,7 +35,6 @@ ROOT_PREREQUISITE := $(call prerequisite,$(XLLC_ROOT))
 # Resolve one file per call so paths containing spaces stay together.
 tool_path = $(shell path=$$(command -v "$(1)" 2>/dev/null) && test -f "$$path" && printf '%s' "$$path")
 PYTHON_TOOL := $(call tool_path,python3)
-ASSEMBLER_TOOL := $(call tool_path,$(if $(LLVM_BIN),$(LLVM_BIN)/)llvm-as)
 CLANG_TOOL := $(call tool_path,$(CLANG))
 
 # The first target owns the three translations and links, even under parallel Make.
@@ -43,7 +42,7 @@ CLANG_TOOL := $(call tool_path,$(CLANG))
 INTERMEDIATES := build/stage-1/xllc.bc build/stage-1/xllc build/stage-2/xllc.bc build/stage-2/xllc build/xllc.bc
 NATIVE_STATS = $(if $(filter 1,$(STATS)), --stats)
 build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
-		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(ASSEMBLER_TOOL)) $(call prerequisite,$(CLANG_TOOL))
+		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(CLANG_TOOL))
 	@# A source archive or nonrecursive clone may have an empty gitlink directory.
 	@test -d "$$BINDINGS_DIR" || { echo "Missing bindings at $$BINDINGS_DIR. Run git submodule update --init --recursive or set BINDINGS_DIR to an existing catalogue." >&2; exit 1; }
 	@mkdir -p build/stage-1 build/stage-2
@@ -76,7 +75,7 @@ WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=
 	$(call quote,checkout=$(CURDIR)) $(call quote,root=$(XLLC_ROOT)) $(call quote,BINDINGS_DIR=$(BINDINGS_DIR)) \
 	$(call quote,LLVM_BIN=$(LLVM_BIN)) \
 	$(call quote,CLANG=$(CLANG)) $(call quote,LDFLAGS=$(LDFLAGS)) $(call quote,python=$(PYTHON_TOOL)) \
-	bootstrap=clang $(call quote,assembler=$(ASSEMBLER_TOOL)) $(call quote,clang=$(CLANG_TOOL))
+	bootstrap=clang native=clang $(call quote,clang=$(CLANG_TOOL))
 
 # Never load absolute prerequisites from a different checkout or incomplete build.
 # Verification and cleanup work even if the previous graph is unreadable.

@@ -88,7 +88,10 @@ define internal i1 @workspace.stderr(&ref %Context ~ctx, &ref %Invocation ~tool,
 	&if !~ctx/report/workspace/save { &ret true }
 	~leaf: %Str = &s"/assemble.stderr"
 	; Use fixed internal names independent of argv and the destination basename.
-	&if @str.equal(~tool/stage, &s"optimize") {
+	&if @str.equal(~tool/stage, &"compile") {
+		~leaf = &"/compile.stderr"
+	} &elif @str.equal(~tool/stage, &s"optimize") {
+		; Optimized output still uses the separate backend stage.
 		~leaf = &s"/optimize.stderr"
 	} &elif @str.equal(~tool/stage, &s"codegen") {
 		; Object and assembly emission share the code generation phase.
@@ -135,7 +138,7 @@ define internal i32 @workspace.open(&ref %Context ~ctx, &ref %Artifact ~file, %S
 	&ret -1
 }
 
-; Both the writer and llvm-as use the descriptor directly. Synchronize and
+; The writer and compiler tools use the descriptor directly. Synchronize and
 ; close it once, leaving the partial name in place on any failure.
 define internal i1 @workspace.seal(&ref %Context ~ctx, &ref %Artifact ~file, i32 %fd, i1 %written) {
 	~ok: i1 = %written

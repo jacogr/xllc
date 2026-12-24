@@ -213,7 +213,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 	}
 	; A missing input cannot establish a report or derived filename.
 	&if icmp eq ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", &s"build expects one input file") }
-	; Unoptimized builds retain the original direct assembly route.
+	; Default to the unoptimized level.
 	&if icmp eq i64 ~run/plan/optimization/len, 0 {
 		~run/plan/optimization = &s"O0"
 		~run/plan/level = &z"-O0"
@@ -241,11 +241,11 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 		&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj or exe") }
 		&ret @cli.usage(~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
 	}
-	; Direct bitcode has no Clang stage to receive compilation arguments.
+	; Keep direct bitcode reproducible with the fixed bootstrap flags.
 	&if icmp ne i64 ~run/plan/flagCount, 0 {
-		; Require the caller to choose a Clang-backed output explicitly.
+		; Forwarding remains limited to backend outputs.
 		&if and i1 &(@str.equal(~run/plan/emit, &s"bc")), &(@str.equal(~run/plan/optimization, &s"O0")) {
-			&ret @cli.usage(~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode does not run Clang")
+			&ret @cli.usage(~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode requires fixed Clang arguments")
 		}
 	}
 	; A non-linking build must never silently discard requested dependencies.

@@ -39,15 +39,17 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 
 
 def compare_generations(out, *, native, emit=print):
-	"""Use the same shipping pair for external assembly and native fixpoint checks."""
+	"""Use the same shipping pair for independent Clang compilation and native fixpoint checks."""
 	label = "native_fixpoint" if native else "native_reproduction"
 	out.mkdir(parents=True, exist_ok=True)
 	root = compiler_root
 	bootstrap = Path("bootstrap/xllc.py")
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
-	assembler = llvm / "llvm-as"
 	lli = llvm / "lli"
-	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	clang = [os.environ.get("CLANG") or str(llvm / "clang")]
+	# Keep this reference command independent of the compiler and bootstrap implementations.
+	reference = [*clang, "-x", "ir", "-", "-Xclang", "-v", "-O0", "-c", "-emit-llvm",
+		"-Xclang", "-disable-llvm-passes", "-o", "-"]
 	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
 	a, b, c = generations.values()
 	first, second = out / "a.ll", out / "b.ll"
@@ -60,7 +62,7 @@ def compare_generations(out, *, native, emit=print):
 		commands.append(list(map(str, args)))
 		result = subprocess.run(args, stdin=stdin, capture_output=True, timeout=120)
 		if check and result.returncode:
-			# Include driver and assembler errors without dumping the compiler IR.
+			# Include driver and frontend errors without dumping the compiler IR.
 			sys.exit(f"{label}: {args} failed: {result.stderr.decode(errors='replace')}")
 		return result
 
@@ -112,10 +114,10 @@ def compare_generations(out, *, native, emit=print):
 		fingerprints = {name: digest(path) for name, path in generations.items()}
 	expand(a, root, first)
 	if not native:
-		# Match the driver's unnamed input and stdout while bypassing its assembler wrapper.
+		# Match the driver's unnamed input and stdout while bypassing its process wrapper.
 		external = out / "external.bc"
 		with first.open("rb") as source:
-			external.write_bytes(run(assembler, "-o", "-", stdin=source).stdout)
+			external.write_bytes(run(*reference, stdin=source).stdout)
 		# Keep both files available on failure. Never relink or replace the shipping stage.
 		compare(external, b.with_suffix(".bc"))
 	expand(b, root, second)
@@ -138,7 +140,7 @@ def compare_generations(out, *, native, emit=print):
 		"host": sys.platform, "root": str(root), "llvm_bin": os.environ.get("LLVM_BIN", ""), "link": link,
 		"ir_bytes": first.stat().st_size, "a_sha256": digest(first), "b_sha256": digest(second),
 	}
-	for tool in ([assembler], clang, [lli]):
+	for tool in (clang, [lli]):
 		# Use the same binaries for version reporting and actual execution.
 		record["tools"][str(tool[0])] = run(*tool, "--version").stdout.decode().strip()
 
@@ -160,7 +162,7 @@ def compare_generations(out, *, native, emit=print):
 		emit(f"{label}: {root}, {record['ir_bytes']} bytes, SHA-256 {record['a_sha256']}")
 		return record
 
-	# Retain the identity of the independently assembled compiler alongside its IR.
+	# Retain the identity of the independently compiled compiler alongside its IR.
 	record["external_sha256"] = digest(external)
 	# Compare shared examples including generic calls without requiring identical
 	# instruction selection or generated names from the Python implementation.
@@ -201,12 +203,13 @@ def compare_generations(out, *, native, emit=print):
 			# Both generations must independently produce externally valid IR.
 			text = out / f"{path.stem}.{generation}.ll"
 			expand(driver, path, text)
-			assembled = text.with_suffix(".bc")
-			run(assembler, text, "-o", assembled)
+			compiled = text.with_suffix(".bc")
+			with text.open("rb") as source:
+				compiled.write_bytes(run(*reference, stdin=source).stdout)
 			if expected is None:
 				# Header declarations have no executable behaviour.
 				continue
-			actual = run(lli, assembled, check=False)
+			actual = run(lli, compiled, check=False)
 			if (actual.returncode, actual.stdout, actual.stderr) != (expected, baseline.stdout, baseline.stderr):
 				# Identify which generation differed without relying on IR naming.
 				sys.exit(f"{label}: {driver} disagrees with Stage 1 for {path}: {actual}")
