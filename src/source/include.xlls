@@ -242,38 +242,30 @@ define private i1 @include.join(&ref %Buffer ~name, %Str %directory, %Str %path)
 ; Resolve both kinds of request through the same snapshot and alias inventory.
 define internal i1 @include.input(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, &ref i64 ~input) {
 	~name: %Buffer = zeroinitializer
-	; Clean up even when construction stopped after a partial prefix.
-	&if !@include.join(~name, %directory, %path) {
-		@buffer.destroy(~name)
-		&ret false
-	}
-	~canonical: %Str
-	~canonical/data = @realpath(~name/data, null)
+	; A failed join can leave a partial prefix in the buffer.
+	&defer @buffer.destroy(~name)
+	&try @include.join(~name, %directory, %path)
+	%resolved = @realpath(~name/data, null)
 	; Missing paths have no canonical spelling, so report the attempted path.
-	&if icmp eq ptr ~canonical/data, null {
+	&if icmp eq ptr %resolved, null {
 		~name/len = sub i64 ~name/len, 1
-		@include.unreadable(%walk/items, %site, @buffer.view(~name))
-		@buffer.destroy(~name)
-		&ret false
+		&ret @include.unreadable(%walk/items, %site, @buffer.view(~name))
 	}
-	~canonical/len = @strlen(~canonical/data)
+	&defer @free(%resolved)
+	~canonical: %Str
+	~canonical/data = %resolved
+	~canonical/len = @strlen(%resolved)
 	%status = @inputs.load(%walk/inputs, ~canonical, %site, ~input)
-	~kept: i1 = true
-	; Each successful disk visit may add a new spelling, even on a cache hit.
-	&if and i1 &(icmp eq i32 %status, &File::Ok), &(icmp ne ptr %walk/inputs[]/requests/depfile, null) {
-		%root = and i1 &(icmp eq i64 %site/start, %site/end), &(xor i1 %walk/catalogue, true)
-		~kept = @requests.keep(%walk/inputs[]/requests, ~name, %walk/inputs[]/data[~input]/path, %root)
-	}
-	@buffer.destroy(~name)
 	; An existing path can still fail while opening or reading.
 	&if icmp ne i32 %status, &File::Ok {
-		@include.unreadable(%walk/items, %site, ~canonical)
-		@free(~canonical/data)
-		&ret false
+		&ret @include.unreadable(%walk/items, %site, ~canonical)
 	}
-	@free(~canonical/data)
-	; Allocation failure must never publish an incomplete dependency set.
-	&ret ~kept
+	; Each successful disk visit may add a new spelling, even on a cache hit.
+	&if icmp ne ptr %walk/inputs[]/requests/depfile, null {
+		%root = and i1 &(icmp eq i64 %site/start, %site/end), &(xor i1 %walk/catalogue, true)
+		&ret @requests.keep(%walk/inputs[]/requests, ~name, %walk/inputs[]/data[~input]/path, %root)
+	}
+	&ret true
 }
 
 ; Resolve an ordinary include or selected provider to a canonical source ID.
