@@ -130,29 +130,24 @@ def scanner():
 
 
 def scanner_lists():
-	"""Exercise continuation and list boundaries before shorthand lowering exists."""
-	spans = runpy.run_path("bootstrap/xllc.py")["spans"]
-	args = [b"@g(1, &(add i32 2, 3))", b"{ i32, [2 x <4 x i8>] }", b"','", b'&z",;"']
-	params = b", ; )\n ".join(args) + b", ; trailing\n"
-	call = b"@f(" + params + b")"
-	actual = []
-	for part in spans(call, 3, len(call) - 1, b","):
-		# Bound the scan to the argument list, excluding both parentheses.
-		actual.append(call[part])
-	if actual != args:
-		# A nested comma must not introduce another argument.
-		sys.exit(f"scanner_lists: unexpected arguments {actual}")
-
-	assignment = b"%x = ; }\n\n ; blank\n " + call
-	add = b"%y = add i32 %x, ; more\n\n 1"
-	source = assignment + b"\n" + add + b"\nret i32 %y"
-	actual = []
-	for part in spans(source, 0, len(source)):
-		# Keep physical trivia within a continued statement.
-		actual.append(source[part])
-	if actual != [assignment, add, b"ret i32 %y"]:
-		# End the final statement at EOF even without a newline.
-		sys.exit(f"scanner_lists: unexpected statements {actual}")
+	"""Check nested argument delimiters and continued statements through EOF."""
+	spans = bootstrap_api().spans
+	folder = Path("tests/fixtures/scanner_lists")
+	expected = json.loads((folder / "expected.json").read_bytes())
+	call = (folder / "arguments.stdin").read_bytes()
+	source = (folder / "statements.stdin").read_bytes()
+	if source.endswith(b"\n"):
+		# The final statement must end at EOF without a newline.
+		sys.exit("scanner_lists: unexpected final newline")
+	# Skip the outer @f( and ) while preserving all interior trivia.
+	actual = {
+		"arguments": [call[part] for part in spans(call, 3, len(call) - 1, b",")],
+		"statements": [source[part] for part in spans(source, 0, len(source))],
+	}
+	for name, parts in actual.items():
+		# Expected slices are authored independently of the scanned input.
+		if parts != [text.encode() for text in expected[name]]:
+			sys.exit(f"scanner_lists: unexpected {name} {parts!r}")
 
 
 def generic_allocation():
