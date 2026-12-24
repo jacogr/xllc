@@ -11,12 +11,12 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import cases as rejection_cases
-from runner_support import build, compiler, inspect_json, llvm, report
 from runner.discovery import legacy
-from runner.operations import binding_args, compile_ir
+from runner.operations import binding_args, compile_ir, report
 from runner.plan import groups
 from runner.profiles import snippets
+from runner.rejections import cases as rejection_cases
+from runner.support import build, compiler, inspect_json, llvm
 
 
 def expansion_probes(group):

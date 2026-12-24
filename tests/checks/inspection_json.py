@@ -7,11 +7,12 @@ from pathlib import Path
 import subprocess
 import sys
 
-from rejection_tests import case_diagnostics, case_sources
 from runner.discovery import legacy
-from runner.operations import binding_args
+from runner.legacy import case_diagnostics
+from runner.operations import binding_args, report
 from runner.plan import groups
-from runner_support import build, compiler, inspect_json, llvm, report, selected
+from runner.rejections import case_sources
+from runner.support import build, compiler, inspect_json, llvm, selected
 
 
 def registered():

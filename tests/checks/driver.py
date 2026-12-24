@@ -16,7 +16,7 @@ from checks.cli import usage_vectors
 from checks.publication import native_driver, native_workspace, write_tool
 from checks.verification import invalid_dominance
 from runner.plan import groups
-from runner_support import build, clang_args, llvm
+from runner.support import build, clang_args, llvm
 
 
 def compilation():

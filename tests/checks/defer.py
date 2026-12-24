@@ -9,9 +9,9 @@ import re
 import subprocess
 import sys
 
-from rejection_tests import cases as rejection_cases
-from runner.operations import compile_ir
-from runner_support import bootstrap, build, llvm, optimize_host, report, run_example, selected
+from runner.operations import bootstrap, compile_ir, report
+from runner.rejections import cases as rejection_cases
+from runner.support import build, llvm, optimize_host, run_example, selected
 
 
 driver = build / "xllc"

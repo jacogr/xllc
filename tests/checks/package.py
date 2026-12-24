@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from runner_support import build
+from runner.support import build
 
 
 def check_package_set(work, root, tools, info):

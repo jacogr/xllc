@@ -10,7 +10,7 @@ import sys
 
 from runner.discovery import _rows
 from runner.profiles import _arguments
-from runner_support import build
+from runner.support import build
 
 
 def usage_vectors(group):

@@ -10,8 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+from runner.operations import report, unique
 from runner.profiles import snippets
-from runner_support import build, inspect_json, report, selected, unique
+from runner.support import build, inspect_json, selected
 
 
 def inspect_usage_guidance(driver, env, base, fixture, expected):

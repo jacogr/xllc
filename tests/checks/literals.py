@@ -7,10 +7,10 @@ from pathlib import Path
 import subprocess
 import sys
 
-from execution_tests import execute_fixtures
-from rejection_tests import named_rejections
+from runner.legacy import execute_fixtures
 from runner.profiles import snippets
-from runner_support import build, inspect_json, llvm, selected
+from runner.rejections import named_rejections
+from runner.support import build, inspect_json, llvm, selected
 
 
 driver = build / "xllc"

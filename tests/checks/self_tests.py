@@ -18,7 +18,7 @@ from checks.ranges import runner_ranges
 from runner import Config, Run
 from runner.operations import Operations
 from runner.plan import groups
-from runner_support import build, development_paths
+from runner.support import build, development_paths
 
 
 def registered():

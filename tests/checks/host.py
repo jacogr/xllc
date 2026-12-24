@@ -14,7 +14,7 @@ import tempfile
 from checks import byte_diagnostics
 from runner.operations import binding_args, ir_command
 from runner.plan import bootstrap_fixture, groups
-from runner_support import build, clang_args, compiler, run_example
+from runner.support import build, clang_args, compiler, run_example
 
 
 def registered():

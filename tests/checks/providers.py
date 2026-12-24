@@ -11,9 +11,9 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import cases
-from runner.operations import binding_args, compile_ir
-from runner_support import bootstrap, build, clang_args, inspect_json, report, selected
+from runner.operations import binding_args, bootstrap, compile_ir, report
+from runner.rejections import cases
+from runner.support import build, clang_args, inspect_json, selected
 
 
 def native_imports():

@@ -11,9 +11,10 @@ import subprocess
 import sys
 import tempfile
 
-from runner_support import bootstrap, bootstrap_api, development_paths, llvm, source_build
+from runner.operations import bootstrap, bootstrap_api
 from runner.plan import groups
 from runner.reproduction import native_fixpoint as verify_fixpoint, native_reproduction
+from runner.support import development_paths, llvm, source_build
 
 
 def registered():
@@ -55,8 +56,7 @@ def _development(job, *, recovery):
 	for package in ("tests/runner", "tests/checks"):
 		# Include registered procedures but leave fixture validators undiscovered.
 		shutil.copytree(package, root / package, ignore=shutil.ignore_patterns("__pycache__"))
-	for path in ("tests/run.py", *Path("tests").glob("*_tests.py"),
-			"tests/runner_support.py", "tests/run/plain.xlls"):
+	for path in ("tests/run.py", "tests/run/plain.xlls"):
 		# No prebuilt compiler or fixture output is copied.
 		shutil.copyfile(path, root / path)
 	# Keep the nested default independent of the outer test filter and compiler.

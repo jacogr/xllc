@@ -10,8 +10,9 @@ import subprocess
 import sys
 import tempfile
 
+from runner.operations import report, unique
 from runner.profiles import snippets
-from runner_support import build, report, selected, unique
+from runner.support import build, selected
 
 
 def native_inspect_imports():

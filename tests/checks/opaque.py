@@ -13,9 +13,9 @@ import subprocess
 import sys
 import tempfile
 
-from runner.operations import compile_ir
+from runner.operations import bootstrap, compile_ir, report, unique
 from runner.profiles import snippets
-from runner_support import bootstrap, build, report, selected, unique
+from runner.support import build, selected
 
 
 def bootstrap_opaque_types(driver, work, sources):

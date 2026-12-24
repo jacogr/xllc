@@ -95,7 +95,9 @@ In `native_reproduction`, independently compile stage 1 expansion with external 
 
 ### Discovery, ownership and prerequisites
 
-Keep `tests/run.py` a thin entry point. Collect configuration, processes, compiler operations, discovery, planning, assertions and reporting in `tests/runner/` as they acquire real consumers. Use the Python standard library. Avoid empty modules or a second framework.
+[tests/run.py](../tests/run.py) selects, prepares and dispatches tests. [checks.registered](../tests/checks/__init__.py) composes the domain registrations in selector order. Add a procedural group to its domain alongside checks with the same prerequisites. Keep shared compiler operations, discovery, planning, assertions and reporting in [tests/runner](../tests/runner/). Use the Python standard library.
+
+For another malformed profile or file expectation, add a row to [invalid_profiles.tsv](../tests/checks/invalid_profiles.tsv) or [invalid_io.tsv](../tests/checks/invalid_io.tsv). The first field is the diagnostic pattern. The second is a JSON string containing the entire rejected manifest, including tabs and newlines. Run `make test TEST=runner_discovery` to check the rejection before compiler preparation.
 
 | Owner | Discovery and execution |
 |---|---|

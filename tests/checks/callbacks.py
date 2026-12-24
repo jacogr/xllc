@@ -11,11 +11,11 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import cases as rejection_cases, check_type_rejection, named_rejections, rejections
 from runner.discovery import legacy
-from runner.operations import compile_ir
+from runner.operations import compile_ir, report
 from runner.plan import groups
-from runner_support import build, inspect_json, llvm, report, selected
+from runner.rejections import cases as rejection_cases, check_type_rejection, named_rejections, rejections
+from runner.support import build, inspect_json, llvm, selected
 
 
 def registered():

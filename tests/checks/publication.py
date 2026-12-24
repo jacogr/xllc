@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from checks.cli import usage_vectors
-from runner_support import build, clang_args, llvm
+from runner.support import build, clang_args, llvm
 
 
 def write_tool(path, script, *, mode):

@@ -11,7 +11,7 @@ import sys
 
 from runner.operations import binding_args, bootstrap_api, unique
 from runner.plan import groups
-from runner_support import build, compiler, llvm, run_example
+from runner.support import build, compiler, llvm, run_example
 
 
 def bootstrap_checks():

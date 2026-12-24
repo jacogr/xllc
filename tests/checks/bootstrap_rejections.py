@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 import sys
 
-from rejection_tests import case_sources
-from runner_support import bootstrap_api, unique
+from runner.operations import bootstrap_api, unique
+from runner.rejections import case_sources
 
 
 def bootstrap_rejections(group):

@@ -17,11 +17,11 @@ from checks.inference import (
 )
 from checks.operands import native_materialized_operands, native_typed_operands
 from checks.traits import native_contexts, native_traits, native_witness_access
-from rejection_tests import cases as rejection_cases
 from runner.discovery import legacy
-from runner.operations import compile_ir
+from runner.operations import compile_ir, report, unique
 from runner.plan import groups
-from runner_support import build, inspect_json, llvm, optimize_host, report, selected, unique
+from runner.rejections import cases as rejection_cases
+from runner.support import build, inspect_json, llvm, optimize_host, selected
 
 
 driver = build / "xllc"

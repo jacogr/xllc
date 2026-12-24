@@ -14,9 +14,9 @@ import tempfile
 from checks import byte_diagnostics
 from checks.bindings import bootstrap_bindings
 from checks.bootstrap_clang import assembly_error, bootstrap_clang
-from runner.operations import compile_ir
+from runner.operations import bootstrap, compile_ir
 from runner.plan import groups
-from runner_support import bootstrap, build, llvm
+from runner.support import build, llvm
 
 
 def registered():

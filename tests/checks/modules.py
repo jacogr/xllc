@@ -12,11 +12,11 @@ import tempfile
 from checks.access import native_managed_access, native_managed_visibility, native_operand_access, native_visibility
 from checks.providers import native_mixed, native_mixed_headers
 from checks.selective import native_selective
-from runner.reproduction import compiler_root
 from runner.discovery import legacy
-from runner.operations import Operations, binding_args
+from runner.operations import Operations, binding_args, bootstrap_api, report, stable_expansion
 from runner.plan import VERSION, groups
-from runner_support import bootstrap_api, build, compiler, inspect_json, llvm, report, run_example, stable_expansion
+from runner.reproduction import compiler_root
+from runner.support import build, compiler, inspect_json, llvm, run_example
 
 
 def registered():

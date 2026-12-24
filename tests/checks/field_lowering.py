@@ -11,12 +11,12 @@ import sys
 
 from checks.expansion import expansion_probes
 from checks.operands import native_expand_operands, native_expand_paths
-from execution_tests import execute_fixtures
-from rejection_tests import check_rejections, named_rejections
-from runner_support import bootstrap, build, compiler, llvm, run_example, unique
 from runner.discovery import legacy, legacy_execution
-from runner.operations import binding_args, compile_ir
+from runner.legacy import execute_fixtures
+from runner.operations import binding_args, bootstrap, compile_ir, unique
 from runner.plan import groups
+from runner.rejections import check_rejections, named_rejections
+from runner.support import build, compiler, llvm, run_example
 
 
 def registered():

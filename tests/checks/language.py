@@ -10,7 +10,7 @@ import sys
 
 from runner.operations import bootstrap, bootstrap_api
 from runner.plan import bootstrap_fixture, groups
-from runner_support import build, compiler, llvm, run_example
+from runner.support import build, compiler, llvm, run_example
 
 
 def registered():

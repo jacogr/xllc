@@ -11,10 +11,10 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import named_rejections
-from runner.operations import compile_ir
+from runner.operations import compile_ir, report, unique
 from runner.profiles import snippets
-from runner_support import build, llvm, report, selected, unique
+from runner.rejections import named_rejections
+from runner.support import build, llvm, selected
 
 
 driver = build / "xllc"
