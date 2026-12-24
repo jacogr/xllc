@@ -1,8 +1,0 @@
-# Copyright (c) 2026 xllc contributors
-# SPDX-License-Identifier: MIT OR Apache-2.0
-
-# Nested inference and erased forwarding must preserve the pointee.
-forwarding	exit	42
-# Both suffix spellings and the discarded result survive alongside an indirect native call.
-forwarding	ir-count	*	3	"call i32 @cell.read(%Cell %v)"
-forwarding	ir-contains	*	"%result.dot = call i32 %fn.dot(i32 %v.dot)"

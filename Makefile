@@ -15,7 +15,7 @@ XLLC_ROOT := src/xllc.xlls
 BINDINGS_DIR ?= vendor/ll-libc/bindings
 ifeq ($(HOST_OS),Darwin)
 # Homebrew clang can point at a stale Command Line Tools SDK.
-SDKROOT ?= $(shell xcrun --show-sdk-path)
+export SDKROOT ?= $(shell xcrun --show-sdk-path)
 LDFLAGS += -isysroot "$(SDKROOT)" --sysroot="$(SDKROOT)"
 else ifeq ($(HOST_OS),Linux)
 # The Linux platform implementation targets glibc.
@@ -81,7 +81,8 @@ WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=
 
 # Never load absolute prerequisites from a different checkout or incomplete build.
 # Verification and cleanup work even if the previous graph is unreadable.
-PREPARE := $(filter-out clean verify test,$(or $(MAKECMDGOALS),build))
+SELECT_ONLY := $(strip $(LIST) $(filter 1,$(PLAN)))
+PREPARE := $(filter-out clean verify $(if $(SELECT_ONLY),test),$(or $(MAKECMDGOALS),build))
 ifneq ($(PREPARE),)
 ifeq ($(shell test -s build/xllc.d && test -f build/settings && \
 	for file in $(INTERMEDIATES) build/xllc; do test -s "$$file" || exit 1; done && \
@@ -132,12 +133,19 @@ FORCE:
 
 # Verify the ordinary compiler generations inside each benchmark run.
 bench: build/xllc
-	python3 -B tests/bench.py
+	python3 -B tools/bench.py
 
-# The runner requests its prerequisites once. Finish explicitly requested
-# builds first so parallel mixed goals cannot race a nested compiler recipe.
-test: | $(filter build build/% bench install package,$(MAKECMDGOALS))
-	python3 -B tests/run.py
+# Provide project tools as data. Selection and previews need no built artifacts.
+JOBS ?= 1
+tool_bin = $(if $(LLVM_BIN),$(LLVM_BIN)/)
+# Make's abspath splits a single path containing spaces into separate words.
+test_path = $(if $(filter /%,$(firstword $(1))),,$(CURDIR)/)$(1)
+test: $(if $(SELECT_ONLY),,build/xllc)
+	@python3 -B tests/run.py tests/suite --artifacts build/tests --jobs "$(JOBS)" \
+		-D root="$(CURDIR)" -D xllc="$(call test_path,$(COMPILER))" -D bootstrap="$(CURDIR)/bootstrap/xllc.py" \
+		-D bindings="$(call test_path,$(BINDINGS_DIR))" \
+		-D clang="$(CLANG)" -D lli="$(tool_bin)lli" -D opt="$(tool_bin)opt" -D dis="$(tool_bin)llvm-dis" \
+		--filter "$(TEST)" $(if $(LIST),--list) $(if $(filter 1,$(PLAN)),--plan) $(if $(filter 1,$(KEEP)),--keep)
 
 clean:
 	rm -rf build

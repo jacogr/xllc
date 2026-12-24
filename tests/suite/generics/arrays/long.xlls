@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Reject an extra element before emitting an out-of-bounds store.
+define void @long() {
+	~a: [1 x i32] = [1, 2]
+	ret void
+}

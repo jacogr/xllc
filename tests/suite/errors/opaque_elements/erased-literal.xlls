@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T, U
+define void @test(ptr %p, ptr(i8) %bytes, ptr(&const) %ro, ptr(U) %src, i32 %n) {
+%p[] = T 42
+ &ret
+}

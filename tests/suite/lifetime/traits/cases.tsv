@@ -1,0 +1,11 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Explicit overrides, derived destroy and failed reads through trait slots.
+dispatch	run	["{xllc}","build","{dir}/traits.xlls","-o","program.bc"]
+dispatch	run	["{lli}","program.bc"]
+
+# Compile separately so the provider cannot see the caller's concrete layout.
+contexts	run	["{xllc}","build","{dir}/client.xlls","-o","client.bc"]
+contexts	run	["{xllc}","build","{dir}/provider.xlls","-o","provider.bc"]
+contexts	run	["{lli}","--extra-module=provider.bc","client.bc"]

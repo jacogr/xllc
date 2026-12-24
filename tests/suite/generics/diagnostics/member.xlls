@@ -1,0 +1,6 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A fixed element count cannot make a dynamic stride constant.
+&generic U
+%Bad = &struct { value: [2 x U] }

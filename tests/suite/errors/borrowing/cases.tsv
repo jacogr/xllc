@@ -1,0 +1,72 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+pointer-slot	run	["{xllc}","expand","{dir}/pointer-slot.xlls","--report","result.json"]
+pointer-slot	exit	1
+pointer-slot	eq	stdout	""
+pointer-slot	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+
+explicit-slot	run	["{xllc}","expand","{dir}/explicit-slot.xlls","--report","result.json"]
+explicit-slot	exit	1
+explicit-slot	eq	stdout	""
+explicit-slot	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 459]}}
+
+scalar	run	["{xllc}","expand","{dir}/scalar.xlls","--report","result.json"]
+scalar	exit	1
+scalar	eq	stdout	""
+scalar	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+
+field	run	["{xllc}","expand","{dir}/field.xlls","--report","result.json"]
+field	exit	1
+field	eq	stdout	""
+field	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 457]}}
+
+readonly	run	["{xllc}","expand","{dir}/readonly.xlls","--report","result.json"]
+readonly	exit	1
+readonly	eq	stdout	""
+readonly	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+
+null	run	["{xllc}","expand","{dir}/null.xlls","--report","result.json"]
+null	exit	1
+null	eq	stdout	""
+null	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 454]}}
+
+undef	run	["{xllc}","expand","{dir}/undef.xlls","--report","result.json"]
+undef	exit	1
+undef	eq	stdout	""
+undef	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 455]}}
+
+poison	run	["{xllc}","expand","{dir}/poison.xlls","--report","result.json"]
+poison	exit	1
+poison	eq	stdout	""
+poison	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 456]}}
+
+typed-null	run	["{xllc}","expand","{dir}/typed-null.xlls","--report","result.json"]
+typed-null	exit	1
+typed-null	eq	stdout	""
+typed-null	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 463]}}
+
+inferred-pointer	run	["{xllc}","expand","{dir}/inferred-pointer.xlls","--report","result.json"]
+inferred-pointer	exit	1
+inferred-pointer	eq	stdout	""
+inferred-pointer	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+
+receiver	run	["{xllc}","expand","{dir}/receiver.xlls","--report","result.json"]
+receiver	exit	1
+receiver	eq	stdout	""
+receiver	json	result.json	/diagnostics/0	{"code": "incompatible_receiver"}
+
+storage	run	["{xllc}","expand","{dir}/storage.xlls","--report","result.json"]
+storage	exit	1
+storage	eq	stdout	""
+storage	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+null-address	run	["{xllc}","expand","{dir}/null-address.xlls","--report","result.json"]
+null-address	exit	1
+null-address	eq	stdout	""
+null-address	json	result.json	/diagnostics/0	{"code": "invalid_reference_address", "location": {"line": 13, "column": 20, "range": [464, 468]}}
+
+readonly-alias	run	["{xllc}","expand","{dir}/readonly-alias.xlls","--report","result.json"]
+readonly-alias	exit	1
+readonly-alias	eq	stdout	""
+readonly-alias	json	result.json	/diagnostics/0	{"code": "readonly_reference"}

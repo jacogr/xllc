@@ -1,5 +1,0 @@
-# Copyright (c) 2026 xllc contributors
-# SPDX-License-Identifier: MIT OR Apache-2.0
-
-# The documented one-byte buffer should retain the first successful write.
-buffer	exit	42

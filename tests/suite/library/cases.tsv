@@ -1,0 +1,51 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+native_bitrows	run	["{xllc}","build","{dir}/native_bitrows.xlls","-I","{bindings}","-o","program.bc"]
+native_bitrows	run	["{lli}","program.bc"]
+native_bitrows	eq	stderr	""
+
+native_fmt	run	["{xllc}","build","{dir}/native_fmt.xlls","-I","{bindings}","-o","program.bc"]
+native_fmt	run	["{lli}","program.bc"]
+native_fmt	eq	stderr	""
+
+native_index	run	["{xllc}","build","{dir}/native_index.xlls","-I","{bindings}","-o","program.bc"]
+native_index	run	["{lli}","program.bc"]
+native_index	eq	stderr	""
+
+native_storage	run	["{xllc}","build","{dir}/native_storage.xlls","-I","{bindings}","-o","program.bc"]
+native_storage	run	["{lli}","program.bc"]
+native_storage	eq	stderr	""
+
+str	run	["{xllc}","build","{dir}/str.xlls","-I","{bindings}","-o","program.bc"]
+str	run	["{lli}","program.bc"]
+str	eq	stderr	""
+
+append	run	["python3","{bootstrap}","build","{dir}/append.xlls","-I","{bindings}","-o","bootstrap.bc"]
+append	run	["{lli}","bootstrap.bc"]
+append	eq	stderr	""
+append	run	["{xllc}","build","{dir}/append.xlls","-I","{bindings}","-o","program.bc"]
+append	run	["{lli}","program.bc"]
+append	eq	stderr	""
+
+reserve	run	["{xllc}","build","{dir}/reserve.xlls","-I","{bindings}","-o","program.bc"]
+reserve	run	["{lli}","program.bc"]
+reserve	eq	stderr	""
+
+collections	run	["{xllc}","build","{dir}/collections.xlls","-I","{bindings}","-o","program.bc"]
+collections	run	["{lli}","program.bc"]
+collections	eq	stderr	""
+
+receiver	run	["{xllc}","build","{dir}/receiver.xlls","-I","{bindings}","-o","program.bc"]
+receiver	run	["{lli}","program.bc"]
+receiver	eq	stderr	""
+
+allocation	run	["python3","{bootstrap}","build","{dir}/allocation.xlls","-I","{bindings}","-o","bootstrap.bc"]
+allocation	run	["{lli}","bootstrap.bc"]
+allocation	run	["{xllc}","build","{dir}/allocation.xlls","-I","{bindings}","-o","native.bc"]
+allocation	run	["{lli}","native.bc"]
+
+ordered	run	["{xllc}","build","{dir}/ordered.xlls","-I","{bindings}","-o","set.bc"]
+ordered	run	["{lli}","set.bc"]
+ordered	run	["{opt}","-O2","set.bc","-o","optimized.bc"]
+ordered	run	["{lli}","optimized.bc"]

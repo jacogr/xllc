@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define void @bad(i1 %flag, i32 %n) {
+entry:
+ &while true { &continue
+ &ret }
+}

@@ -92,13 +92,13 @@ A slice borrows its elements. Copying the header leaves their lifetime unchanged
 
 At `6a43179`, `inspect src/xllc.xlls --symbol %Str` lists six eligible operations. Their individual `--refs` queries report 581 calls across `@str.equal` (400), `@str.slice` (90), `@str.find_byte` (85), `@str.hash` (3), `@str.utf8_next` (2) and `@str.utf8` (1). A byte alias would use `@slice.*` for receiver lookup. Review the direct names and the explicit import in `src/lib/buffer.xlls` before changing the type.
 
-The type query `--refs %Str` finds 679 managed references in 96 files. A separate search for `select .*%Str` finds 58 explicit LLVM operand types on 28 lines in 15 files. These raw positions need marked substitutions if the named layout goes away. Recheck both counts against the adoption base. The pilot keeps `%Str` intact and exercises literals, imports, inferred receivers and rejection of non-byte elements in `make test TEST=native_slice_inventory`.
+The type query `--refs %Str` finds 679 managed references in 96 files. A separate search for `select .*%Str` finds 58 explicit LLVM operand types on 28 lines in 15 files. These raw positions need marked substitutions if the named layout goes away. Recheck both counts against the adoption base. The pilot keeps `%Str` intact and exercises literals, imports, inferred receivers and rejection of non-byte elements in `make test TEST=assets`.
 
 ### Generated inventory
 
 The former build compacted the active headers and generated a static table before bootstrap. The following design records how the retired implementation worked.
 
-The [static pilot](../tests/fixtures/inventory/table.xlls) includes the layouts it uses. Keep entries private and use internal linkage for the view read by a separate including file. Include the layout dependencies before the embedded assets so Python and native traversal agree on depfile order. Selective imports can be visited after the assets in native builds.
+The [static pilot](../tests/suite/assets/table.xlls) includes the layouts it uses. Keep entries private and use internal linkage for the view read by a separate including file. Include the layout dependencies before the embedded assets so Python and native traversal agree on depfile order. Selective imports can be visited after the assets in native builds.
 
 The compiler already uses `%Binding` and `%Bindings` for lexical storage. The generated table uses `%HeaderBinding` and `%HeaderBindings` for the pilot layouts. For an inventory containing just one header, `build/bindings.xlls` would contain these two globals after its layout dependencies.
 
@@ -124,7 +124,7 @@ Use [`inspect --bindings`](tooling.md#inspect-the-active-bindings) to list order
 ## Adoption and distribution review
 
 1. Compiler callers use explicit brace imports and one errno wrapper. The C9 audit remains the independent signature baseline.
-2. Python builds stage 1, stage 1 builds stage 2 and stage 2 builds the final executable. Each translation registers the same explicit `BINDINGS_DIR` tree. Run `make verify` to compare bitcode and `make test TEST=native_fixpoint` to compare expansions and runtime behavior.
+2. Python builds stage 1, stage 1 builds stage 2 and stage 2 builds the final executable. Each translation registers the same explicit `BINDINGS_DIR` tree. Run `make verify` to compare bitcode and `make test TEST=selfhost` to compare expansions and independent bitcode.
 3. Install only the executable under the selected prefix. Keep both licenses in the archive. Exercise a lone relocated executable outside the checkout with and without overrides on Darwin arm64 and Linux arm64 and x86-64. Keep nightly publication separate.
 
 ## Beyond compiler dependencies

@@ -1,0 +1,36 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+callable_types	run	["{xllc}","build","{dir}/callable_types.xlls","-I","{bindings}","-o","program.bc"]
+callable_types	run	["{lli}","program.bc"]
+callable_types	exit	42
+callable_types	eq	stderr	""
+
+callback_calls	run	["{xllc}","build","{dir}/callback_calls.xlls","-I","{bindings}","-o","program.bc"]
+callback_calls	run	["{lli}","program.bc"]
+callback_calls	exit	42
+callback_calls	eq	stderr	""
+
+callback_inference	run	["{xllc}","build","{dir}/callback_inference.xlls","-I","{bindings}","-o","program.bc"]
+callback_inference	run	["{lli}","program.bc"]
+callback_inference	exit	42
+callback_inference	eq	stderr	""
+
+callback_contracts	run	["{xllc}","build","{dir}/callback_contracts.xlls","-I","{bindings}","-o","program.bc"]
+callback_contracts	run	["{lli}","program.bc"]
+callback_contracts	exit	42
+callback_contracts	eq	stderr	""
+
+callback_paths	run	["{xllc}","build","{dir}/callback_paths.xlls","-I","{bindings}","-o","program.bc"]
+callback_paths	run	["{lli}","program.bc"]
+callback_paths	exit	42
+callback_paths	eq	stderr	""
+
+callback_pilot	run	["{xllc}","build","{dir}/callback_pilot.xlls","-I","{bindings}","-o","program.bc"]
+callback_pilot	run	["{lli}","program.bc"]
+callback_pilot	exit	42
+callback_pilot	eq	stderr	""
+
+contract	run	["{xllc}","check","{dir}/callback_mismatches.xlls","--json"]
+contract	exit	1
+contract	json	stdout	/diagnostics/0	{"code":"incompatible_callback","location":{"line":28,"column":10},"related":{"message":"first declaration here"}}

@@ -1,0 +1,164 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+outside-break	run	["{xllc}","expand","{dir}/outside-break.xlls","--report","result.json"]
+outside-break	exit	1
+outside-break	eq	stdout	""
+outside-break	json	result.json	/diagnostics/0	{"code": "outside_loop"}
+outside-break	contains	stderr	"help:"
+
+nested-continue	run	["{xllc}","expand","{dir}/nested-continue.xlls","--report","result.json"]
+nested-continue	exit	1
+nested-continue	eq	stdout	""
+nested-continue	json	result.json	/diagnostics/0	{"code": "outside_loop"}
+nested-continue	contains	stderr	"help:"
+
+after-loop	run	["{xllc}","expand","{dir}/after-loop.xlls","--report","result.json"]
+after-loop	exit	1
+after-loop	eq	stdout	""
+after-loop	json	result.json	/diagnostics/0	{"code": "outside_loop"}
+after-loop	contains	stderr	"help:"
+
+break-value	run	["{xllc}","expand","{dir}/break-value.xlls","--report","result.json"]
+break-value	exit	1
+break-value	eq	stdout	""
+break-value	json	result.json	/diagnostics/0	{"code": "unexpected_loop_operand"}
+break-value	contains	stderr	"help:"
+
+continue-end	run	["{xllc}","expand","{dir}/continue-end.xlls","--report","result.json"]
+continue-end	exit	1
+continue-end	eq	stdout	""
+continue-end	json	result.json	/diagnostics/0	{"code": "missing_terminator"}
+continue-end	contains	stderr	"help:"
+
+return-end	run	["{xllc}","expand","{dir}/return-end.xlls","--report","result.json"]
+return-end	exit	1
+return-end	eq	stdout	""
+return-end	json	result.json	/diagnostics/0	{"code": "missing_terminator"}
+return-end	contains	stderr	"help:"
+
+after-break	run	["{xllc}","expand","{dir}/after-break.xlls","--report","result.json"]
+after-break	exit	1
+after-break	eq	stdout	""
+after-break	json	result.json	/diagnostics/0	{"code": "instruction_after_terminator"}
+after-break	contains	stderr	"help:"
+
+after-continue	run	["{xllc}","expand","{dir}/after-continue.xlls","--report","result.json"]
+after-continue	exit	1
+after-continue	eq	stdout	""
+after-continue	json	result.json	/diagnostics/0	{"code": "instruction_after_terminator"}
+after-continue	contains	stderr	"help:"
+
+local-escape	run	["{xllc}","expand","{dir}/local-escape.xlls","--report","result.json"]
+local-escape	exit	1
+local-escape	eq	stdout	""
+local-escape	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+local-escape	contains	stderr	"help:"
+
+jump-entry	run	["{xllc}","expand","{dir}/jump-entry.xlls","--report","result.json"]
+jump-entry	exit	1
+jump-entry	eq	stdout	""
+jump-entry	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+jump-entry	contains	stderr	"help:"
+
+jump-out	run	["{xllc}","expand","{dir}/jump-out.xlls","--report","result.json"]
+jump-out	exit	1
+jump-out	eq	stdout	""
+jump-out	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+jump-out	contains	stderr	"help:"
+
+jump-in	run	["{xllc}","expand","{dir}/jump-in.xlls","--report","result.json"]
+jump-in	exit	1
+jump-in	eq	stdout	""
+jump-in	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+jump-in	contains	stderr	"help:"
+
+switch-out	run	["{xllc}","expand","{dir}/switch-out.xlls","--report","result.json"]
+switch-out	exit	1
+switch-out	eq	stdout	""
+switch-out	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+switch-out	contains	stderr	"help:"
+
+jump-outer	run	["{xllc}","expand","{dir}/jump-outer.xlls","--report","result.json"]
+jump-outer	exit	1
+jump-outer	eq	stdout	""
+jump-outer	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+jump-outer	contains	stderr	"help:"
+
+condition-type	run	["{xllc}","expand","{dir}/condition-type.xlls","--report","result.json"]
+condition-type	exit	1
+condition-type	eq	stdout	""
+condition-type	json	result.json	/diagnostics/0	{"code": "condition_type_mismatch"}
+condition-type	contains	stderr	"help:"
+
+missing-condition	run	["{xllc}","expand","{dir}/missing-condition.xlls","--report","result.json"]
+missing-condition	exit	1
+missing-condition	eq	stdout	""
+missing-condition	json	result.json	/diagnostics/0	{"code": "missing_condition"}
+missing-condition	contains	stderr	"help:"
+
+missing-body	run	["{xllc}","expand","{dir}/missing-body.xlls","--report","result.json"]
+missing-body	exit	1
+missing-body	eq	stdout	""
+missing-body	json	result.json	/diagnostics/0	{"code": "missing_loop_body"}
+missing-body	contains	stderr	"help:"
+
+else-suffix	run	["{xllc}","expand","{dir}/else-suffix.xlls","--report","result.json"]
+else-suffix	exit	1
+else-suffix	eq	stdout	""
+else-suffix	json	result.json	/diagnostics/0	{"code": "unexpected_loop_suffix"}
+else-suffix	contains	stderr	"help:"
+
+ret-suffix	run	["{xllc}","expand","{dir}/ret-suffix.xlls","--report","result.json"]
+ret-suffix	exit	1
+ret-suffix	eq	stdout	""
+ret-suffix	json	result.json	/diagnostics/0	{"code": "unexpected_loop_suffix"}
+ret-suffix	contains	stderr	"help:"
+
+if-suffix	run	["{xllc}","expand","{dir}/if-suffix.xlls","--report","result.json"]
+if-suffix	exit	1
+if-suffix	eq	stdout	""
+if-suffix	json	result.json	/diagnostics/0	{"code": "unexpected_loop_suffix"}
+if-suffix	contains	stderr	"help:"
+
+unknown-suffix	run	["{xllc}","expand","{dir}/unknown-suffix.xlls","--report","result.json"]
+unknown-suffix	exit	1
+unknown-suffix	eq	stdout	""
+unknown-suffix	json	result.json	/diagnostics/0	{"code": "unexpected_loop_suffix"}
+unknown-suffix	contains	stderr	"help:"
+
+arm-suffix	run	["{xllc}","expand","{dir}/arm-suffix.xlls","--report","result.json"]
+arm-suffix	exit	1
+arm-suffix	eq	stdout	""
+arm-suffix	json	result.json	/diagnostics/0	{"code": "unexpected_arm"}
+arm-suffix	contains	stderr	"help:"
+
+try-integer	run	["{xllc}","expand","{dir}/try-integer.xlls","--report","result.json"]
+try-integer	exit	1
+try-integer	eq	stdout	""
+try-integer	json	result.json	/diagnostics/0	{"code": "invalid_try_result"}
+try-integer	contains	stderr	"help:"
+
+try-void	run	["{xllc}","expand","{dir}/try-void.xlls","--report","result.json"]
+try-void	exit	1
+try-void	eq	stdout	""
+try-void	json	result.json	/diagnostics/0	{"code": "invalid_try_result"}
+try-void	contains	stderr	"help:"
+
+try-missing	run	["{xllc}","expand","{dir}/try-missing.xlls","--report","result.json"]
+try-missing	exit	1
+try-missing	eq	stdout	""
+try-missing	json	result.json	/diagnostics/0	{"code": "missing_condition"}
+try-missing	contains	stderr	"help:"
+
+try-negation	run	["{xllc}","expand","{dir}/try-negation.xlls","--report","result.json"]
+try-negation	exit	1
+try-negation	eq	stdout	""
+try-negation	json	result.json	/diagnostics/0	{"code": "condition_type_mismatch"}
+try-negation	contains	stderr	"help:"
+
+try-end	run	["{xllc}","expand","{dir}/try-end.xlls","--report","result.json"]
+try-end	exit	1
+try-end	eq	stdout	""
+try-end	json	result.json	/diagnostics/0	{"code": "missing_terminator"}
+try-end	contains	stderr	"help:"

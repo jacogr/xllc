@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Return the selected address with its full annotation.
+&generic T
+define ptr(T) @pick(i32 %tag, ptr(T) %p, i32 %tail) { &ret %p }
+
+&generic U
+declare void @same(ptr(U), ptr(U))
+
+; Both locations belong to the parent call, including the complete first argument.
+define void @test(ptr(i16) %a, ptr(i32) %b) {
+	@same(@pick(1, &addr(%a[0]), 2), &addr(%b[0]))
+	ret void
+}

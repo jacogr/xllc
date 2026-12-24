@@ -1,0 +1,112 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+inner-duplicate	run	["{xllc}","expand","{dir}/inner-duplicate.xlls","--report","result.json"]
+inner-duplicate	exit	1
+inner-duplicate	eq	stdout	""
+inner-duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_local_alias"}
+
+duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls","--report","result.json"]
+duplicate	exit	1
+duplicate	eq	stdout	""
+duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_local_alias"}
+
+quoted-duplicate	run	["{xllc}","expand","{dir}/quoted-duplicate.xlls","--report","result.json"]
+quoted-duplicate	exit	1
+quoted-duplicate	eq	stdout	""
+quoted-duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_local_alias", "location": {"line": 17, "column": 1, "range": [365, 367]}}
+
+after-label	run	["{xllc}","expand","{dir}/after-label.xlls","--report","result.json"]
+after-label	exit	1
+after-label	eq	stdout	""
+after-label	json	result.json	/diagnostics/0	{"code": "duplicate_local_alias"}
+
+native-name	run	["{xllc}","expand","{dir}/native-name.xlls","--report","result.json"]
+native-name	exit	1
+native-name	eq	stdout	""
+native-name	json	result.json	/diagnostics/0	{"code": "local_alias_conflict"}
+
+alias-name	run	["{xllc}","expand","{dir}/alias-name.xlls","--report","result.json"]
+alias-name	exit	1
+alias-name	eq	stdout	""
+alias-name	json	result.json	/diagnostics/0	{"code": "local_alias_conflict"}
+
+generic-name	run	["{xllc}","expand","{dir}/generic-name.xlls","--report","result.json"]
+generic-name	exit	1
+generic-name	eq	stdout	""
+generic-name	json	result.json	/diagnostics/0	{"code": "local_alias_conflict"}
+
+generic-alias	run	["{xllc}","expand","{dir}/generic-alias.xlls","--report","result.json"]
+generic-alias	exit	1
+generic-alias	eq	stdout	""
+generic-alias	json	result.json	/diagnostics/0	{"code": "local_alias_conflict"}
+
+self-reference	run	["{xllc}","expand","{dir}/self-reference.xlls","--report","result.json"]
+self-reference	exit	1
+self-reference	eq	stdout	""
+self-reference	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}
+
+forward-reference	run	["{xllc}","expand","{dir}/forward-reference.xlls","--report","result.json"]
+forward-reference	exit	1
+forward-reference	eq	stdout	""
+forward-reference	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}
+
+missing-template	run	["{xllc}","expand","{dir}/missing-template.xlls","--report","result.json"]
+missing-template	exit	1
+missing-template	eq	stdout	""
+missing-template	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 16, "column": 17, "range": [363, 371]}}
+
+raw-query	run	["{xllc}","expand","{dir}/raw-query.xlls","--report","result.json"]
+raw-query	exit	1
+raw-query	eq	stdout	""
+raw-query	json	result.json	/diagnostics/0	{"code": "unknown_query_value"}
+
+trailing-token	run	["{xllc}","expand","{dir}/trailing-token.xlls","--report","result.json"]
+trailing-token	exit	1
+trailing-token	eq	stdout	""
+trailing-token	json	result.json	/diagnostics/0	{"code": "invalid_local_alias", "location": {"line": 16, "column": 17, "range": [363, 374]}}
+
+local-parameter	run	["{xllc}","expand","{dir}/local-parameter.xlls","--report","result.json"]
+local-parameter	exit	1
+local-parameter	eq	stdout	""
+local-parameter	json	result.json	/diagnostics/0	{"code": "invalid_local_alias"}
+
+generic-binder	run	["{xllc}","expand","{dir}/generic-binder.xlls","--report","result.json"]
+generic-binder	exit	1
+generic-binder	eq	stdout	""
+generic-binder	json	result.json	/diagnostics/0	{"code": "misplaced_generic"}
+
+alias-arguments	run	["{xllc}","expand","{dir}/alias-arguments.xlls","--report","result.json"]
+alias-arguments	exit	1
+alias-arguments	eq	stdout	""
+alias-arguments	json	result.json	/diagnostics/0	{"code": "unexpected_type_arguments", "location": {"line": 17, "column": 7, "range": [369, 374]}}
+
+dynamic-array	run	["{xllc}","expand","{dir}/dynamic-array.xlls","--report","result.json"]
+dynamic-array	exit	1
+dynamic-array	eq	stdout	""
+dynamic-array	json	result.json	/diagnostics/0	{"code": "dynamic_member"}
+
+sibling-arm	run	["{xllc}","expand","{dir}/sibling-arm.xlls","--report","result.json"]
+sibling-arm	exit	1
+sibling-arm	eq	stdout	""
+sibling-arm	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}
+
+loop-scope	run	["{xllc}","expand","{dir}/loop-scope.xlls","--report","result.json"]
+loop-scope	exit	1
+loop-scope	eq	stdout	""
+loop-scope	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}
+
+old-prefix	run	["{xllc}","expand","{dir}/old-prefix.xlls","--report","result.json"]
+old-prefix	exit	1
+old-prefix	eq	stdout	""
+old-prefix	json	result.json	/diagnostics/0	{"code": "removed_local_alias_prefix"}
+
+missing-target	run	["{xllc}","expand","{dir}/missing-target.xlls","--report","result.json"]
+missing-target	exit	1
+missing-target	eq	stdout	""
+missing-target	json	result.json	/diagnostics/0	{"code": "invalid_local_alias", "location": {"line": 16, "column": 1, "range": [347, 364]}}
+
+alias-raw	run	["{xllc}","expand","{dir}/alias-raw.xlls","--report","result.json"]
+alias-raw	exit	1
+alias-raw	eq	stdout	""
+alias-raw	json	result.json	/diagnostics/0	{"code": "ambiguous_query_name"}

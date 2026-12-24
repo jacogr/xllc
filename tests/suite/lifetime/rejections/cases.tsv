@@ -1,0 +1,75 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check both the illegal use and its origin where identical owner names recur.
+branch-move	run	["{xllc}","check","{dir}/branch-move.xlls","--json"]
+branch-move	exit	1
+branch-move	json	stdout	/diagnostics/0	{"code":"possibly_moved","location":{"line":14},"related":{"location":{"line":13}}}
+
+deferred-move	run	["{xllc}","check","{dir}/deferred-move.xlls","--json"]
+deferred-move	exit	1
+deferred-move	json	stdout	/diagnostics/0	{"code":"deferred_move","location":{"line":14},"related":{"location":{"line":13}}}
+
+double-reservation	run	["{xllc}","check","{dir}/double-reservation.xlls","--json"]
+double-reservation	exit	1
+double-reservation	json	stdout	/diagnostics/0	{"code":"reserved_owner","location":{"column":24},"related":{"location":{"column":8}}}
+
+borrowed-move	run	["{xllc}","check","{dir}/borrowed-move.xlls","--json"]
+borrowed-move	exit	1
+borrowed-move	json	stdout	/diagnostics/0/code	"borrowed_move"
+
+unconsumed-take	run	["{xllc}","check","{dir}/unconsumed-take.xlls","--json"]
+unconsumed-take	exit	1
+unconsumed-take	json	stdout	/diagnostics/0/code	"unconsumed_take"
+
+failure-after-take	run	["{xllc}","check","{dir}/failure-after-take.xlls","--json"]
+failure-after-take	exit	1
+failure-after-take	json	stdout	/diagnostics/0/code	"failure_after_take"
+
+borrowed-slot	run	["{xllc}","check","{dir}/borrowed-slot.xlls","--json"]
+borrowed-slot	exit	1
+borrowed-slot	json	stdout	/diagnostics/0/code	"managed_lifetime"
+
+loop-slot	run	["{xllc}","check","{dir}/loop-slot.xlls","--json"]
+loop-slot	exit	1
+loop-slot	json	stdout	/diagnostics/0	{"code":"managed_lifetime","location":{"line":14},"related":{"location":{"line":16}}}
+
+readonly-alias	run	["{xllc}","check","{dir}/readonly-alias.xlls","--json"]
+readonly-alias	exit	1
+readonly-alias	json	stdout	/diagnostics/0/code	"readonly_store"
+
+writable-slot	run	["{xllc}","check","{dir}/writable-slot.xlls","--json"]
+writable-slot	exit	1
+writable-slot	json	stdout	/diagnostics/0	{"code":"argument_type_mismatch","message":"expected ptr(ptr(&const i32)), got ptr(ptr(i32))"}
+
+readonly-destroy	run	["{xllc}","check","{dir}/readonly-destroy.xlls","--json"]
+readonly-destroy	exit	1
+readonly-destroy	json	stdout	/diagnostics/0/code	"invalid_reference_argument"
+
+optional-try	run	["{xllc}","check","{dir}/optional-try.xlls","--json"]
+optional-try	exit	1
+optional-try	json	stdout	/diagnostics/0/code	"try_optional"
+
+unchecked-nested	run	["{xllc}","check","{dir}/unchecked-nested.xlls","--json"]
+unchecked-nested	exit	1
+unchecked-nested	json	stdout	/diagnostics/0/code	"unchecked_result"
+
+skip-defer	run	["{xllc}","check","{dir}/skip-defer.xlls","--json"]
+skip-defer	exit	1
+skip-defer	json	stdout	/diagnostics/0	{"code":"native_region_mismatch","location":{"line":12},"related":{"location":{"line":9}}}
+
+defer-try	run	["{xllc}","check","{dir}/defer-try.xlls","--json"]
+defer-try	exit	1
+defer-try	json	stdout	/diagnostics/0/code	"defer_propagation"
+
+destroy-overlap	run	["{xllc}","check","{dir}/destroy-overlap.xlls","--json"]
+destroy-overlap	exit	1
+destroy-overlap	json	stdout	/diagnostics/0	{"code":"duplicate_implementation","location":{"line":13},"related":{"location":{"line":11}}}
+
+duplicate-destroy	run	["{xllc}","check","{dir}/duplicate-destroy.xlls","--json"]
+duplicate-destroy	exit	1
+duplicate-destroy	json	stdout	/diagnostics/0/code	"duplicate_destroy"
+
+void-outcome	run	["{xllc}","check","{dir}/void-outcome.xlls","--json"]
+void-outcome	exit	1
+void-outcome	json	stdout	/diagnostics/0/code	"invalid_defer_outcome"

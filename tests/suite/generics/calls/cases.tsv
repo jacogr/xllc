@@ -1,0 +1,121 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check the erased signature against a handwritten LLVM caller and source inventory.
+abi	run	["{xllc}","expand","{dir}/abi.xlls","-o","out.ll"]
+abi	contains	out.ll	"%Header = type { ptr, i64 }"
+abi	contains	out.ll	"declare void @external(ptr %xllc.out.0, i32, ptr, ptr, ptr, i64 %xllc.size.0, i64 %xllc.align.0, i64 %xllc.size.1, i64 %xllc.align.1)"
+abi	contains	out.ll	"declare void @varargs(i32, i64 %xllc.size.0, i64 %xllc.align.0, ...)"
+abi	contains	out.ll	"define void @never(ptr %xllc.out.0, i64 %xllc.size.0, i64 %xllc.align.0)"
+abi	contains	out.ll	"define ptr @forward(ptr %p, i64 %xllc.size.0, i64 %xllc.align.0)"
+abi	contains	out.ll	"i64 %xllc_.align.0, i64 %xllc_.size.1, i64 %xllc_.align.1, i64 %xllc_.size.2"
+abi	count	out.ll	1	"alloca i64"
+abi	absent	out.ll	"alloca ptr"
+abi	run	["{lli}","out.ll"]
+abi	run	["{xllc}","inspect","{dir}/abi.xlls","--json"]
+abi	json	stdout	/declarations/1	{"name":"@external","return":{"kind":"variable"},"parameters":[{"type":{"spelling":"i32"}},{"type":{"kind":"variable"},"abi":"ptr"},{"mode":"&ref"},{"type":{"spelling":"ptr(T)"}}]}
+
+# The unused binder still has a layout. Check both translators independently.
+layouts	run	["{xllc}","expand","{dir}/generic.xlls","-o","native.ll"]
+layouts	contains	native.ll	"ptr %word, i64 %xllc.size.0, i64 %xllc.align.0, i64 %xllc.size.1, i64 %xllc.align.1)"
+layouts	contains	native.ll	"call i32 @unused(i64 ptrtoint (ptr getelementptr (i8, ptr null, i32 1) to i64), i64 ptrtoint (ptr getelementptr ({ i8, i8 }, ptr null, i32 0, i32 1) to i64))"
+layouts	run	["{lli}","native.ll"]
+layouts	exit	42
+layouts	run	["python3","{bootstrap}","build","{dir}/generic.xlls","-o","bootstrap.bc"]
+layouts	run	["{dis}","bootstrap.bc","-o","-"]
+layouts	contains	stdout	"define i32 @unused(i64 %xllc.size.Element, i64 %xllc.align.Element)"
+layouts	contains	stdout	"ptr %word, i64 %xllc.size.T, i64 %xllc.align.T, i64 %xllc.size.U, i64 %xllc.align.U)"
+layouts	contains	stdout	"call i32 @unused(i64 ptrtoint (ptr getelementptr (i8, ptr null, i32 1) to i64), i64 ptrtoint (ptr getelementptr ({ i8, i8 }, ptr null, i32 0, i32 1) to i64))"
+layouts	run	["{lli}","bootstrap.bc"]
+layouts	exit	42
+
+indirect	run	["{xllc}","expand","{dir}/indirect.xlls","-o","out.ll"]
+indirect	contains	out.ll	"define internal void @first(ptr %xllc.out.0, ptr %xllc.arg.0, i32 %ignored, i64 %xllc.size.0, i64 %xllc.align.0)"
+indirect	contains	out.ll	"@llvm.memmove.p0.p0.i64(ptr %xllc.out.0, ptr %xllc.arg.0, i64 %xllc.size.0, i1 false)"
+indirect	run	["{lli}","out.ll"]
+indirect	exit	42
+
+slots	run	["{xllc}","expand","{dir}/slots.xlls","-o","out.ll"]
+slots	count	out.ll	2	"alloca i8, i64"
+slots	count	out.ll	1	"call i32 @tick("
+slots	run	["{lli}","out.ll"]
+
+arguments	run	["{xllc}","expand","{dir}/nested.xlls","-o","out.ll"]
+arguments	count	out.ll	3	"call i32 @take("
+arguments	contains	out.ll	"getelementptr i32, ptr %p"
+arguments	contains	out.ll	"call ptr @view(ptr "
+arguments	contains	out.ll	"call void @increment(ptr "
+arguments	run	["{lli}","out.ll"]
+arguments	exit	42
+
+evidence	run	["{xllc}","expand","{dir}/evidence.xlls","-o","out.ll"]
+evidence	contains	out.ll	"@sizes(ptr %b, ptr %a, i64 %xllc.size.1, i64 %xllc.align.1, i64 %xllc.size.0, i64 %xllc.align.0)"
+evidence	contains	out.ll	"i64 %xllc.size.0, i64 %xllc.align.0, i64 ptrtoint (ptr getelementptr (ptr, ptr null, i32 1)"
+evidence	contains	out.ll	"@measure(ptr %wrapped, i64 ptrtoint (ptr getelementptr (i32, ptr null, i32 1)"
+evidence	run	["{lli}","out.ll"]
+evidence	exit	42
+
+# Explicit binding bypasses discovery. Neither path may introduce extra reads.
+paths	run	["{xllc}","expand","{dir}/paths.xlls","-o","inferred.ll"]
+paths	count	inferred.ll	1	"call i32 @redirect("
+paths	count	inferred.ll	1	"call ptr @choose("
+paths	count	inferred.ll	1	"call ptr @fixed("
+paths	run	["{xllc}","expand","{dir}/explicit.xlls","-o","explicit.ll"]
+paths	same	inferred.ll	explicit.ll
+paths	run	["{lli}","inferred.ll"]
+paths	exit	42
+
+pending	run	["{xllc}","expand","{dir}/pending.xlls","-o","out.ll"]
+pending	count	out.ll	24	"call ptr @pick("
+pending	run	["{lli}","out.ll"]
+pending	exit	42
+
+headers	run	["{xllc}","expand","{dir}/headers.xlls","-o","out.ll"]
+headers	count	out.ll	1	"%Pair = type { [2 x ptr], ptr, ptr }"
+headers	count	out.ll	1	"%Map = type { %Pair, %Pair, %Pair }"
+headers	run	["{lli}","out.ll"]
+headers	exit	42
+headers	run	["{xllc}","inspect","{dir}/headers.xlls","--json"]
+headers	json	stdout	/declarations/0/fields/1/type	{"spelling":"%Pair(%Pair(K, V), i64)","llvm":"%Pair","arguments":[{"name":"%Pair","arguments":[{"spelling":"K"},{"spelling":"V"}]},{"spelling":"i64"}]}
+
+aliases	run	["{xllc}","expand","{dir}/aliases.xlls","-o","out.ll"]
+aliases	absent	out.ll	"&alias"
+aliases	contains	out.ll	"define i32 @increment(i32 %Word)"
+aliases	run	["{lli}","out.ll"]
+aliases	exit	42
+aliases	run	["python3","{bootstrap}","build","{dir}/aliases.xlls","-o","aliases.bc"]
+aliases	run	["{lli}","aliases.bc"]
+aliases	exit	42
+
+collections	run	["python3","{bootstrap}","build","{dir}/collections.xlls","-o","out.bc"]
+collections	run	["{dis}","out.bc","-o","-"]
+collections	count	stdout	1	"%Map = type { %Array, %Array, %Array }"
+collections	count	stdout	1	"%Array = type { ptr, i64 }"
+collections	run	["{lli}","out.bc"]
+collections	exit	42
+
+locals	run	["python3","{bootstrap}","build","{dir}/locals.xlls","-o","out.bc"]
+locals	run	["{lli}","out.bc"]
+locals	exit	42
+
+inference	run	["python3","{bootstrap}","build","{dir}/inference.xlls","-o","out.bc"]
+inference	run	["{lli}","out.bc"]
+inference	exit	42
+
+wrappers	run	["python3","{bootstrap}","build","{dir}/wrappers.xlls","-o","out.bc"]
+wrappers	run	["{lli}","out.bc"]
+wrappers	exit	4
+
+# Signed byte offsets, overlapping copies and zero strides exercise erased storage.
+storage	run	["{xllc}","expand","{dir}/storage.xlls","-o","out.ll"]
+storage	count	out.ll	1	"declare void @llvm.memmove.p0.p0.i64("
+storage	contains	out.ll	"@llvm.memmove.p0.p0.i64(ptr %xllc.arg.0, ptr %xllc.arg.0,"
+storage	contains	out.ll	"sext i32 %back to i64"
+storage	contains	out.ll	"trunc i128 1 to i64"
+storage	contains	out.ll	"sext i8 -1 to i64"
+storage	contains	out.ll	"getelementptr ptr, ptr %table, i32 0"
+storage	run	["{lli}","out.ll"]
+storage	exit	42
+storage	run	["python3","{bootstrap}","build","{dir}/storage.xlls","-o","bootstrap.bc"]
+storage	run	["{lli}","bootstrap.bc"]
+storage	exit	42

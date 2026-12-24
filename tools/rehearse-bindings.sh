@@ -69,7 +69,7 @@ cmp "$work/version" build/version.txt
 cmp "$work/edited.bc" build/xllc.bc
 echo "Identical compiler bitcode with and without the strcoll edit at $XLLC_BUILD_VERSION"
 
-# Run the normal suite once, including package, installed consumer and reproduction.
+# Run the same command fixtures against the externally registered tree.
 make test JOBS="$jobs"
 make verify
 test ! -e bindings

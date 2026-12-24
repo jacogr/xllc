@@ -1,8 +1,0 @@
-[
-  ["%Bad = &alias %Hidden", "%Hidden", "%Hidden"],
-  ["declare void @take(ptr(%Hidden))", "%Hidden", "%Hidden"],
-  ["&generic T: %Key\ndefine void @use(ptr(T) %x) { ret void }", "%Key", "%Key"],
-  ["%Bad = &struct { bytes: [&Width x i8] }", "&Width", "Width"],
-  ["define i32 @use() { &ret @secret() }", "@secret", "@secret"],
-  ["define ptr @use() { &ret @secret }", "@secret", "@secret"]
-]

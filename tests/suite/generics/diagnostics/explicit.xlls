@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T
+declare void @same(ptr(T), ptr(T))
+
+; An explicit argument constrains both operands even under LLVM pointer erasure.
+&generic K, V
+define void @test(ptr(K) %a, ptr(V) %b) {
+	@same<K>(%a, %b)
+	ret void
+}

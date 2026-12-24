@@ -1,0 +1,23 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+
+&generic T
+declare ptr(T) @make()
+&generic T
+declare T @pick(T, T)
+&generic T
+declare ptr(T) @id(ptr(T))
+&generic A, B
+%Pair = &struct { left: ptr(A), right: ptr(B) }
+&generic A, B
+declare %Pair(A, B) @pair(ptr(A))
+&generic T
+declare %Pair(T, T) @same()
+
+; The unannotated arithmetic result cannot supply initializer evidence.
+define void @probe(ptr %opaque, i16 %small, i32 %wide, ptr(i16) %short) {
+ %raw = add i32 1, 2
+~x: ptr = @make()
+ret void
+}

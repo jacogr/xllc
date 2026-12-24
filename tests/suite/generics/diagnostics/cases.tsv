@@ -1,0 +1,152 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Dynamic values require addresses even when their callers know a fixed type.
+ssa	run	["{xllc}","expand","{dir}/ssa.xlls"]
+ssa	exit	1
+ssa	eq	stdout	""
+ssa	contains	stderr	":6:18: error[erased_ssa_parameter]"
+ssa	contains	stderr	"help: use T ~value for a private copy or &ref T ~value to borrow storage"
+
+load	run	["{xllc}","expand","{dir}/load.xlls"]
+load	exit	1
+load	eq	stdout	""
+load	contains	stderr	":7:7: error[erased_value]"
+load	contains	stderr	"operate on its address"
+
+return	run	["{xllc}","expand","{dir}/return.xlls"]
+return	exit	1
+return	eq	stdout	""
+return	contains	stderr	":6:23: error[missing_return_value]"
+return	contains	stderr	":6:8: note: declared here"
+
+alignment	run	["{xllc}","expand","{dir}/alignment.xlls"]
+alignment	exit	1
+alignment	eq	stdout	""
+alignment	contains	stderr	":7:31: error[constant_operand_required]"
+alignment	contains	stderr	"help: use a literal or a native constant expression"
+
+unknown	run	["{xllc}","expand","{dir}/unknown.xlls"]
+unknown	exit	1
+unknown	contains	stderr	":6:35: error[unknown_type_variable]"
+unknown	contains	stderr	"help: declare the variable with &generic"
+
+member	run	["{xllc}","expand","{dir}/member.xlls"]
+member	exit	1
+member	contains	stderr	":6:30: error[dynamic_member]"
+member	contains	stderr	"help: use ptr(T)"
+
+cycle	run	["{xllc}","expand","{dir}/cycle.xlls"]
+cycle	exit	1
+cycle	contains	stderr	":6:17: error[alias_cycle]"
+cycle	contains	stderr	":6:1: note: first declaration here"
+cycle	run	["python3","{bootstrap}","build","{dir}/cycle.xlls","-o","out.bc"]
+cycle	exit	1
+cycle	contains	stderr	"alias cycle"
+cycle	missing	out.bc
+
+duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls"]
+duplicate	exit	1
+duplicate	contains	stderr	":5:13: error[duplicate_generic_parameter]"
+duplicate	run	["python3","{bootstrap}","build","{dir}/duplicate.xlls","-o","out.bc"]
+duplicate	exit	1
+duplicate	contains	stderr	"duplicate generic variable"
+duplicate	missing	out.bc
+
+# Distinguish a missing layout from invalid type arguments and invalid value arity.
+missing	run	["{xllc}","expand","{dir}/missing.xlls"]
+missing	exit	1
+missing	eq	stdout	""
+missing	contains	stderr	":9:7: error[missing_type_arguments]: cannot infer type argument T"
+missing	contains	stderr	":4:10: note: declared here"
+missing	run	["python3","{bootstrap}","build","{dir}/missing.xlls","-o","out.bc"]
+missing	exit	1
+missing	contains	stderr	"missing layout"
+missing	missing	out.bc
+
+arity	run	["{xllc}","expand","{dir}/arity.xlls"]
+arity	exit	1
+arity	eq	stdout	""
+arity	contains	stderr	":9:13: error[wrong_type_arity]: expected 2 type arguments, got 1"
+arity	contains	stderr	":4:1: note: declared here"
+arity	contains	stderr	"help: supply one type per generic parameter in declaration order"
+arity	run	["python3","{bootstrap}","build","{dir}/arity.xlls","-o","out.bc"]
+arity	exit	1
+arity	contains	stderr	"wrong type argument count"
+arity	missing	out.bc
+
+plain	run	["{xllc}","expand","{dir}/plain.xlls"]
+plain	exit	1
+plain	contains	stderr	":8:13: error[unexpected_type_arguments]"
+plain	contains	stderr	"help: remove the angle-bracketed type list"
+
+unsized	run	["{xllc}","expand","{dir}/unsized.xlls"]
+unsized	exit	1
+unsized	contains	stderr	":9:19: error[unsized_type]"
+unsized	contains	stderr	"help: provide a sized type"
+
+values	run	["{xllc}","expand","{dir}/values.xlls"]
+values	exit	1
+values	contains	stderr	":9:13: error[missing_call_arguments]"
+values	contains	stderr	"help: add parentheses after the type arguments"
+
+arguments	run	["{xllc}","expand","{dir}/arguments.xlls"]
+arguments	exit	1
+arguments	contains	stderr	":9:7: error[wrong_arity]: expected 1 arguments, got 0"
+arguments	contains	stderr	":5:19: note: declared here"
+
+nested	run	["{xllc}","expand","{dir}/nested.xlls"]
+nested	exit	1
+nested	contains	stderr	":11:19: error[argument_type_mismatch]: expected ptr(i32), got ptr(i16)"
+
+reference	run	["{xllc}","expand","{dir}/reference.xlls"]
+reference	exit	1
+reference	contains	stderr	":9:18: error[invalid_reference_argument]: expected ptr(ptr(i32)), got ptr(ptr(i16))"
+reference	contains	stderr	"help: borrow matching storage or pass its address"
+
+snapshot	run	["{xllc}","expand","{dir}/snapshot.xlls"]
+snapshot	exit	1
+snapshot	contains	stderr	":9:22: error[argument_type_mismatch]: expected i32, got ptr(i16)"
+
+output	run	["{xllc}","expand","{dir}/output.xlls"]
+output	exit	1
+output	contains	stderr	":9:7: error[return_type_mismatch]: expected i32, got i16"
+output	contains	stderr	":8:8: note: declared here"
+
+# Capture both evidence sites, even when the operands erase to identical pointers.
+binders	run	["{xllc}","check","{dir}/binders.xlls","--json"]
+binders	exit	1
+binders	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from K and V","location":{"line":10,"range":[279,281]},"related":{"location":{"line":10,"range":[275,277]}}}]
+
+opaque	run	["{xllc}","check","{dir}/opaque.xlls","--json"]
+opaque	exit	1
+opaque	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from ptr and ptr(i8)","location":{"range":[302,308]},"related":{"location":{"range":[295,300]}}}]
+
+path	run	["{xllc}","check","{dir}/path.xlls","--json"]
+path	exit	1
+path	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","location":{"range":[427,439]},"related":{"location":{"range":[400,425]}},"help":"pass arguments with matching annotations for this type variable"}]
+
+explicit	run	["{xllc}","check","{dir}/explicit.xlls","--json"]
+explicit	exit	1
+explicit	json	stdout	/diagnostics/0	{"code":"argument_type_mismatch","message":"expected ptr(K), got ptr(V)","location":{"line":10,"column":15}}
+
+depth	run	["{xllc}","expand","{dir}/depth.xlls"]
+depth	exit	1
+depth	eq	stdout	""
+depth	contains	stderr	":18:3: error[expression_depth]"
+depth	contains	stderr	"help: split the expression into named SSA instructions"
+
+substitution	run	["{xllc}","expand","{dir}/substitution.xlls"]
+substitution	exit	1
+substitution	eq	stdout	""
+substitution	contains	stderr	":20:12: error[type_substitution_limit]"
+substitution	contains	stderr	"help: simplify nested annotations or split the signature"
+
+raw	run	["{xllc}","check","{dir}/raw.xlls","--json"]
+raw	exit	1
+raw	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from K and V","location":{"range":[326,328]},"related":{"location":{"range":[322,324]}}}]
+
+empty	run	["{xllc}","expand","{dir}/empty.xlls"]
+empty	exit	1
+empty	contains	stderr	":9:13: error[wrong_type_arity]: expected 1 type arguments, got 0"
+empty	contains	stderr	":4:1: note: declared here"

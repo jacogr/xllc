@@ -1,0 +1,67 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+help	run	["{xllc}","--help"]
+help	contains	stdout	"Usage: xllc"
+help	contains	stdout	"--emit=bc|ll|asm|obj|wasm|exe"
+help	contains	stdout	"-O0|-O1|-O2|-O3|-Os|-Oz"
+help	contains	stdout	"CLANG, then LLVM_BIN/clang, then clang on PATH"
+help	eq	stderr	""
+
+version	run	["{xllc}","--version"]
+version	contains	stdout	"xllc 0.0."
+version	eq	stderr	""
+
+missing-command	run	["{xllc}"]
+missing-command	exit	2
+missing-command	eq	stdout	""
+missing-command	contains	stderr	"error[missing_command]"
+missing-command	contains	stderr	"Usage: xllc"
+
+extra-input	run	["{xllc}","check","one.xlls","two.xlls"]
+extra-input	exit	2
+extra-input	contains	stderr	"error[invalid_input_count]"
+
+unknown-option	run	["{xllc}","build","{dir}/../answer.v1.xlls","--json"]
+unknown-option	exit	2
+unknown-option	contains	stderr	"error[unknown_option]"
+
+# Reject an ambiguous plan before opening the source or publishing sidecars.
+duplicate-level	run	["{xllc}","build","missing.xlls","-O2","-Oz","-o","out.bc","--report","result.json"]
+duplicate-level	exit	2
+duplicate-level	contains	stderr	"error[invalid_optimization]"
+duplicate-level	missing	out.bc
+duplicate-level	missing	result.json
+
+unknown-suffix	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","answer.bin"]
+unknown-suffix	exit	2
+unknown-suffix	contains	stderr	"error[unknown_output_suffix]"
+
+duplicate-emit	run	["{xllc}","build","{dir}/../answer.v1.xlls","--emit","bc","--emit=ll"]
+duplicate-emit	exit	2
+duplicate-emit	contains	stderr	"error[invalid_emit]"
+
+fixed-bitcode-flags	run	["{xllc}","build","{dir}/../answer.v1.xlls","--emit=bc","--clang-arg=-g"]
+fixed-bitcode-flags	exit	2
+fixed-bitcode-flags	contains	stderr	"error[unexpected_clang_arg]"
+
+no-link-phase	run	["{xllc}","build","{dir}/../answer.v1.xlls","--emit=obj","-lunused"]
+no-link-phase	exit	2
+no-link-phase	contains	stderr	"error[unexpected_link_input]"
+
+dep-target-alone	run	["{xllc}","build","{dir}/../answer.v1.xlls","--emit=bc","--dep-target","app"]
+dep-target-alone	exit	2
+dep-target-alone	contains	stderr	"error[invalid_dep_target]"
+
+# A filename supplied to -o must not enable an unrelated option.
+literal-output	run	["{xllc}","expand","{dir}/../answer.v1.xlls","-o","--stats"]
+literal-output	eq	stdout	""
+literal-output	eq	stderr	""
+literal-output	contains	--stats	"define i32 @main()"
+
+# A forwarded linker option cannot redirect the staged executable.
+link-output	run	["{xllc}","build","{dir}/../answer.v1.xlls","--link-arg=-Wl,-o,redirect","-o","app"]
+link-output	exit	2
+link-output	contains	stderr	"error[invalid_link_arg]"
+link-output	missing	redirect
+link-output	missing	app

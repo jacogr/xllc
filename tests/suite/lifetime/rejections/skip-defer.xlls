@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @drop()
+
+; A native edge cannot jump past a cleanup registration.
+define void @test(i1 %flag) {
+entry:
+	br i1 %flag, label %init, label %end
+init:
+	&defer @drop()
+	br label %end
+end:
+	&ret
+}

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @use(i32)
+declare !i32 @f()
+
+; Cleanup cannot propagate a second failure during exit.
+define !void @test() {
+	&defer @use(&try @f())
+	&ret
+}

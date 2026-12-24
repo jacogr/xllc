@@ -1,0 +1,156 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+plain	run	["python3","{bootstrap}","build","{dir}/plain.xlls","-I","{bindings}","-o","bootstrap.bc"]
+plain	run	["{lli}","bootstrap.bc"]
+plain	exit	42
+plain	eq	stderr	""
+plain	run	["{xllc}","build","{dir}/plain.xlls","-I","{bindings}","-o","program.bc"]
+plain	run	["{lli}","program.bc"]
+plain	exit	42
+plain	eq	stderr	""
+
+variables	run	["python3","{bootstrap}","build","{dir}/variables.xlls","-I","{bindings}","-o","bootstrap.bc"]
+variables	run	["{lli}","bootstrap.bc"]
+variables	exit	42
+variables	eq	stderr	""
+variables	run	["{xllc}","build","{dir}/variables.xlls","-I","{bindings}","-o","program.bc"]
+variables	run	["{lli}","program.bc"]
+variables	exit	42
+variables	eq	stderr	""
+
+scalar	run	["python3","{bootstrap}","build","{dir}/scalar.xlls","-I","{bindings}","-o","bootstrap.bc"]
+scalar	run	["{lli}","bootstrap.bc"]
+scalar	exit	42
+scalar	eq	stderr	""
+scalar	run	["{xllc}","build","{dir}/scalar.xlls","-I","{bindings}","-o","program.bc"]
+scalar	run	["{lli}","program.bc"]
+scalar	exit	42
+scalar	eq	stderr	""
+
+control	run	["python3","{bootstrap}","build","{dir}/control.xlls","-I","{bindings}","-o","bootstrap.bc"]
+control	run	["{lli}","bootstrap.bc"]
+control	exit	42
+control	eq	stderr	""
+control	run	["{xllc}","build","{dir}/control.xlls","-I","{bindings}","-o","program.bc"]
+control	run	["{lli}","program.bc"]
+control	exit	42
+control	eq	stderr	""
+
+storage	run	["python3","{bootstrap}","build","{dir}/storage.xlls","-I","{bindings}","-o","bootstrap.bc"]
+storage	run	["{lli}","bootstrap.bc"]
+storage	exit	42
+storage	eq	stderr	""
+storage	run	["{xllc}","build","{dir}/storage.xlls","-I","{bindings}","-o","program.bc"]
+storage	run	["{lli}","program.bc"]
+storage	exit	42
+storage	eq	stderr	""
+
+literals	run	["python3","{bootstrap}","build","{dir}/literals.xlls","-I","{bindings}","-o","bootstrap.bc"]
+literals	run	["{lli}","bootstrap.bc"]
+literals	exit	42
+literals	eq	stderr	""
+literals	run	["{xllc}","build","{dir}/literals.xlls","-I","{bindings}","-o","program.bc"]
+literals	run	["{lli}","program.bc"]
+literals	exit	42
+literals	eq	stderr	""
+
+calls	run	["python3","{bootstrap}","build","{dir}/calls.xlls","-I","{bindings}","-o","bootstrap.bc"]
+calls	run	["{lli}","bootstrap.bc"]
+calls	exit	42
+calls	eq	stderr	""
+calls	run	["{xllc}","build","{dir}/calls.xlls","-I","{bindings}","-o","program.bc"]
+calls	run	["{lli}","program.bc"]
+calls	exit	42
+calls	eq	stderr	""
+
+conditional	run	["{xllc}","build","{dir}/conditional.xlls","-I","{bindings}","-o","program.bc"]
+conditional	run	["{lli}","program.bc"]
+conditional	exit	42
+conditional	eq	stderr	""
+
+fields	run	["{xllc}","build","{dir}/fields.xlls","-I","{bindings}","-o","program.bc"]
+fields	run	["{lli}","program.bc"]
+fields	exit	42
+fields	eq	stderr	""
+
+loops	run	["{xllc}","build","{dir}/loops.xlls","-I","{bindings}","-o","program.bc"]
+loops	run	["{lli}","program.bc"]
+loops	exit	42
+loops	eq	stderr	""
+
+operands	run	["{xllc}","build","{dir}/operands.xlls","-I","{bindings}","-o","program.bc"]
+operands	run	["{lli}","program.bc"]
+operands	exit	42
+operands	eq	stderr	""
+
+paths	run	["{xllc}","build","{dir}/paths.xlls","-I","{bindings}","-o","program.bc"]
+paths	run	["{lli}","program.bc"]
+paths	exit	42
+paths	eq	stderr	""
+
+inferred_bindings	run	["{xllc}","build","{dir}/inferred_bindings.xlls","-I","{bindings}","-o","program.bc"]
+inferred_bindings	run	["{lli}","program.bc"]
+inferred_bindings	exit	42
+inferred_bindings	eq	stderr	""
+
+local_aliases	run	["{xllc}","build","{dir}/local_aliases.xlls","-I","{bindings}","-o","program.bc"]
+local_aliases	run	["{lli}","program.bc"]
+local_aliases	exit	42
+local_aliases	eq	stderr	""
+
+local_queries	run	["{xllc}","build","{dir}/local_queries.xlls","-I","{bindings}","-o","program.bc"]
+local_queries	run	["{lli}","program.bc"]
+local_queries	exit	42
+local_queries	eq	stderr	""
+
+ssa_fields	run	["{xllc}","build","{dir}/ssa_fields.xlls","-I","{bindings}","-o","program.bc"]
+ssa_fields	run	["{lli}","program.bc"]
+ssa_fields	exit	42
+ssa_fields	eq	stderr	""
+
+addr	run	["{xllc}","build","{dir}/addr.xlls","-I","{bindings}","-o","program.bc"]
+addr	run	["{lli}","program.bc"]
+addr	exit	42
+addr	eq	stderr	""
+
+pointer_operands	run	["{xllc}","build","{dir}/pointer_operands.xlls","-I","{bindings}","-o","program.bc"]
+pointer_operands	run	["{lli}","program.bc"]
+pointer_operands	exit	42
+pointer_operands	eq	stderr	""
+
+materialized_operands	run	["{xllc}","build","{dir}/materialized_operands.xlls","-I","{bindings}","-o","program.bc"]
+materialized_operands	run	["{lli}","program.bc"]
+materialized_operands	exit	42
+materialized_operands	eq	stderr	""
+
+enum_members	run	["{xllc}","build","{dir}/enum_members.xlls","-I","{bindings}","-o","program.bc"]
+enum_members	run	["{lli}","program.bc"]
+enum_members	eq	stderr	""
+
+constants	run	["python3","{bootstrap}","build","{dir}/constants.xlls","-I","{bindings}","-o","bootstrap.bc"]
+constants	run	["{lli}","bootstrap.bc"]
+constants	exit	42
+constants	eq	stderr	""
+constants	run	["{xllc}","build","{dir}/constants.xlls","-I","{bindings}","-o","program.bc"]
+constants	run	["{lli}","program.bc"]
+constants	exit	42
+constants	eq	stderr	""
+
+buffer	run	["python3","{bootstrap}","build","{dir}/buffer.xlls","-I","{bindings}","-o","bootstrap.bc"]
+buffer	run	["{lli}","bootstrap.bc"]
+buffer	exit	42
+buffer	eq	stderr	""
+buffer	run	["{xllc}","build","{dir}/buffer.xlls","-I","{bindings}","-o","program.bc"]
+buffer	run	["{lli}","program.bc"]
+buffer	exit	42
+buffer	eq	stderr	""
+
+skip	run	["python3","{bootstrap}","build","{dir}/skip.xlls","-I","{bindings}","-o","bootstrap.bc"]
+skip	run	["{lli}","bootstrap.bc"]
+skip	exit	2
+skip	eq	stderr	""
+skip	run	["{xllc}","build","{dir}/skip.xlls","-I","{bindings}","-o","program.bc"]
+skip	run	["{lli}","program.bc"]
+skip	exit	2
+skip	eq	stderr	""

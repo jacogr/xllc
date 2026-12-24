@@ -5,13 +5,15 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # G9 review — append and local inference
 
+Historical record. Paths and commands below refer to the suite at the time. For current cases, see the [fixture guide](tooling.md#shared-tests).
+
 This historical report preserves the syntax and measurements from the pilot. See the [language reference](language.md) for current spellings.
 
 **Recommendation.** Keep G7 for the independent snapshot that makes same-array append safe across growth. Keep G8 for operations on a known owner and G9 for locals whose type is clear from their source. Keep direct calls for other namespaces and explicit types at ambiguous boundaries. This pilot still propagates failure with an ordinary boolean. It provides no evidence that append needs G10. The [G9 decision](https://github.com/jacogr/xllc/issues/107) retained these features. See the [native comparison](#native-g9-comparison) for the evidence before production adoption.
 
 ## What changed at the call site
 
-The [collection pilot](../tests/fixtures/pilot/collections.xlls) uses the compiler's binding records. G7 called the shared append helper directly, including when its source was inside the same array.
+The [collection pilot](../tests/suite/library/collections.xlls) uses the compiler's binding records. G7 called the shared append helper directly, including when its source was inside the same array.
 
 ```llvm
 ; G7 passes both addresses explicitly.
@@ -45,11 +47,11 @@ All three finish with the same code. The destination address must come from the 
 &ret true
 ```
 
-G8's checked-in fixture used receivers for reserve in the shared table test and kept direct calls in append. The [G8 receiver comparison](../tests/fixtures/pilot/receiver.xlls) restores just `~snapshot: T` in the G9 fixture. Expanding the G7 fixture at `6de9ce6`, the G8 fixture and this receiver variant with `d4e1738`, and the inferred fixture with G9 produced identical IR (402,540 bytes each) using the same included sources. The shorter forms add no runtime work in this example. The aligned stack slot, two shallow copies and checked grow call remain.
+G8's checked-in fixture used receivers for reserve in the shared table test and kept direct calls in append. The [G8 receiver comparison](../tests/suite/library/receiver.xlls) restores just `~snapshot: T` in the G9 fixture. Expanding the G7 fixture at `6de9ce6`, the G8 fixture and this receiver variant with `d4e1738`, and the inferred fixture with G9 produced identical IR (402,540 bytes each) using the same included sources. The shorter forms add no runtime work in this example. The aligned stack slot, two shallow copies and checked grow call remain.
 
 ## Where inference stops
 
-The [focused cases](../tests/run/generic_locals.xlls) use a producer whose only generic evidence is its result. These two examples have different sources of evidence.
+The [focused cases](../tests/suite/generics/calls/locals.xlls) use a producer whose only generic evidence is its result. These two examples have different sources of evidence.
 
 ```llvm
 ; The field annotation ptr(i32) supplies the result layout.
@@ -79,7 +81,7 @@ Endpoint diffs for `bootstrap/xllc.py` include comments and blank lines. G7 adde
 
 ## Native G7 comparison
 
-The [direct-call fixture](../tests/fixtures/pilot/append.xlls) and the [receiver and inference fixture](../tests/fixtures/pilot/collections.xlls) use the same [append checks](../tests/fixtures/pilot/append_checks.xlls). Both now run through Python and native expansion. Each supplies its own append helper and a small adapter for the binding records.
+The [direct-call fixture](../tests/suite/library/append.xlls) and the [receiver and inference fixture](../tests/suite/library/collections.xlls) use the same [append checks](../tests/suite/library/append_checks.xlls). Both now run through Python and native expansion. Each supplies its own append helper and a small adapter for the binding records.
 
 Run `make test TEST=native_erased` to check the native copy order and execute the G7 fixture. The test follows the snapshot from the original source through growth, checks that the destination uses the reloaded data pointer, and requires the length store to follow the copy. A rejected alignment at full capacity must preserve the data pointer, capacity, length and live contents before a successful retry.
 
@@ -89,7 +91,7 @@ Run `make test TEST=native_receivers` to compare the native LLVM output for the 
 
 ## Native G9 comparison
 
-Run `make test TEST=native_append_parity` to compare the [direct](../tests/fixtures/pilot/append.xlls), [receiver](../tests/fixtures/pilot/receiver.xlls) and [inferred](../tests/fixtures/pilot/collections.xlls) forms. Each includes the same [append checks](../tests/fixtures/pilot/append_checks.xlls) and [reserve comparison](../tests/fixtures/pilot/growth.xlls). The test assembles and executes the exact IR it compared.
+Run `make test TEST=native_append_parity` to compare the [direct](../tests/suite/library/append.xlls), [receiver](../tests/suite/library/receiver.xlls) and [inferred](../tests/suite/library/collections.xlls) forms. Each includes the same [append checks](../tests/suite/library/append_checks.xlls) and [reserve comparison](../tests/suite/library/growth.xlls). The test assembles and executes the exact IR it compared.
 
 ### Results before R4
 
@@ -108,4 +110,4 @@ On arm64 macOS at `0fc2a99`, LLVM 16.0.6 and 22.1.8 each passed all six executio
 
 This comparison supports reviewing receiver and inference choices at [R4](https://github.com/jacogr/xllc/issues/200). Production collections and the bootstrap language remain unchanged.
 
-Run `make test TEST=native_nested_inference` to compare nested calls with explicit type arguments. The [native fixture](../tests/native/nested_inference.xlls) uses numeric defaults to exercise width selection. The Python pilot in `generic_locals.xlls` assumes consistent annotations and passes byte strings to wider pointer parameters. Native validation rejects that pointer mismatch.
+Run `make test TEST=native_nested_inference` to compare nested calls with explicit type arguments. The [native fixture](../tests/suite/generics/calls/nested.xlls) uses numeric defaults to exercise width selection. The Python pilot in `generic_locals.xlls` assumes consistent annotations and passes byte strings to wider pointer parameters. Native validation rejects that pointer mismatch.

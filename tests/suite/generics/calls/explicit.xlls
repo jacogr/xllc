@@ -1,0 +1,53 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &struct { base: ptr(i32) }
+
+; Replace the very pointer being indexed so a late base load selects the wrong item.
+define i32 @redirect(&ref ptr(i32) ~base, ptr(i32) %other, &ref i32 ~calls) {
+	~base = %other
+	~calls = add i32 ~calls, 1
+	&ret 0
+}
+
+; An ordinary nested call contributes its fixed result without running its body.
+define ptr(i32) @fixed(ptr(i32) %p) {
+	&ret %p
+}
+
+; The hint can be opaque. The middle argument must preserve both snapshots.
+&generic T
+define ptr(T) @choose(i32 %before, ptr(T) %hint, ptr(T) %item, i32 %after) {
+	; Return a detectable failure if an index ran during discovery.
+	&if icmp ne i32 %before, 0 { &ret null }
+	; The trailing argument must observe exactly one effect.
+	&if icmp ne i32 %after, 1 { &ret null }
+	&ret %item
+}
+
+; Propagate the complete nested annotation through a second decision.
+&generic T
+define ptr(T) @keep(ptr(T) %p) {
+	&ret %p
+}
+
+; Exercise field, SSA and storage paths across statement boundaries.
+define i32 @main() {
+	~original: i32 = 41
+	~other: i32 = 1
+	~box: %Box
+	~box/base = &addr(~original)
+	~calls: i32 = 0
+	%p = @keep<i32>(&(@choose<i32>(~calls, null, &addr(~box/base[@redirect(&addr(~box/base), &addr(~other), &addr(~calls))]), ~calls)))
+	; The pointer value had to be captured before the index changed its slot.
+	&if icmp ne ptr %p, &addr(~original) { &ret 2 }
+	; The field itself holds the new pointer after the nested call.
+	%q = @keep<i32>(~box/base)
+	; The outer instruction must retain its first replacement across both calls.
+	&ret add i32 %q[], &(@read(@keep<i32>(@fixed(&addr(%p[0])))))
+}
+
+; A final ordinary consumer checks the inferred pointer annotation.
+define i32 @read(ptr(i32) %p) {
+	&ret %p[]
+}

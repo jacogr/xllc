@@ -1,0 +1,143 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owner_relocation.xlls"
+&include "../../../../src/lib/array.xlls"
+&import <stdlib.h> { @realloc, @free }
+
+; Only [0, len) owns values. Growth invalidates every borrowed element address.
+&generic T
+%OwnedArray = &struct { data: ptr(T), len: i64, cap: i64, block: i64 }
+
+@reject_growth = internal global i1 false
+@allocations = internal global i32 0
+
+; A zero target counts attempts without rejecting any of them.
+%Fault = &struct { target: i64, attempts: i64, fired: i1, covered: i64 }
+@allocation_fault = internal global %Fault zeroinitializer
+@producer_fault = internal global %Fault zeroinitializer
+
+; Count the rejected attempt too, and refuse only the requested ordinal.
+define internal i1 @permit(ptr(%Fault) %point) {
+	%point[]/attempts = add i64 %point[]/attempts, 1
+	; Record the actual rejection separately from the observed return status.
+	&if icmp eq i64 %point[]/attempts, %point[]/target {
+		%point[]/fired = true
+		%point[]/covered = or i64 %point[]/covered, &(shl i64 1, &(sub i64 %point[]/target, 1))
+		&ret false
+	}
+	&ret true
+}
+
+; Force real relocation by allocating while the previous block is still live.
+define internal ptr @allocate(i64 %bytes) {
+	%reject = load i1, ptr @reject_growth
+	; Inject a single failure at the allocator boundary for deterministic retries.
+	&if %reject {
+		store i1 false, ptr @reject_growth
+		&ret null
+	}
+	; Reject before acquiring a block or changing any descriptor.
+	&if !@permit(@allocation_fault) { &ret null }
+	%data = @realloc(null, %bytes)
+	; Count only actual backing blocks.
+	&if icmp ne ptr %data, null {
+		%n = load i32, ptr @allocations
+		%next = add i32 %n, 1
+		store i32 %next, ptr @allocations
+	}
+	&ret %data
+}
+
+; Account for each retired block independently of element cleanup.
+define internal void @release(ptr %data, i64 %block) {
+	; Empty descriptors have no allocation.
+	&if icmp eq ptr %data, null { &ret }
+	; A rejected identity must never reach the allocator.
+	&if !@ledger.release(@blocks, %block, %data) { &ret }
+	@free(%data)
+	%n = load i32, ptr @allocations
+	%next = sub i32 %n, 1
+	store i32 %next, ptr @allocations
+	&ret
+}
+
+; Reserve one slot without changing the descriptor on failure.
+&generic T
+define internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
+	; Spare capacity needs no allocator call.
+	&if icmp ult i64 ~items/len, ~items/cap { &ret true }
+	; Limit this pilot to natural alignment supported by the host allocator.
+	&try icmp ule i64 &alignof(T), 8
+	~next: i64 = 2
+	; Double established capacities within the signed index range.
+	&if icmp ne i64 ~items/cap, 0 {
+		; Reject an unrepresentable capacity before allocation.
+		&try @array.add(~items/cap, ~items/cap, &addr(~next))
+	}
+	~bytes: i64
+	; Bound the entire allocation including spare slots.
+	&try @array.bytes(~next, &sizeof(T), &addr(~bytes))
+	%data: ptr(T) = @allocate(~bytes)
+	; The previous allocation and all owners survive rejection.
+	&try icmp ne ptr %data, null
+	%block = @ledger.issue(@blocks, %data)
+	; Only a nonempty prefix has live representations to relocate.
+	&if icmp ne i64 ~items/len, 0 {
+		@memory.slide(%data, ~items/data, ~items/len)
+		@release(~items/data, ~items/block)
+	}
+	~items/block = %block
+	~items/data = %data
+	~items/cap = ~next
+	&ret true
+}
+
+; Accept a separate caller-owned value only after all fallible work.
+&generic T: %Destroy
+define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~value) {
+	; A rejected append leaves the caller responsible for the original owner.
+	&try ~items.reserve()
+	&init ~items/data[~items/len] = &move ~value
+	~items/len = add i64 ~items/len, 1
+	&ret
+}
+
+; Transfer the final element without shrinking backing storage.
+&generic T: %Destroy
+define internal &own ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
+	; An empty prefix has no owner to transfer.
+	&if icmp eq i64 ~items/len, 0 { &none }
+	~items/len = sub i64 ~items/len, 1
+	&ret &extract ~items/data[~items/len]
+}
+
+; Close the hole before any cleanup can observe the shortened prefix.
+&generic T: %Destroy
+define internal &own ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %index) {
+	; Reject invalid indices before extracting anything.
+	&if icmp uge i64 %index, ~items/len { &none }
+	%last = sub i64 ~items/len, 1
+	~removed = &extract ~items/data[%index]
+	; The tail fits the checked allocation and may overlap its destination.
+	&if icmp ne i64 %index, %last {
+		%next = add i64 %index, 1
+		%tail = sub i64 %last, %index
+		@memory.slide(&addr(~items/data[%index]), &addr(~items/data[%next]), %tail)
+	}
+	~items/len = %last
+	&ret &move ~removed
+}
+
+; Retire each remaining owner before releasing its backing storage.
+&generic T: %Destroy
+&builtin destroy
+define internal void @ownedarray.destroy(&ref %OwnedArray(T) ~items) {
+	; Each iteration destroys one extracted owner in descending index order.
+	&while icmp ne i64 ~items/len, 0 {
+		~items/len = sub i64 ~items/len, 1
+		~element = &extract ~items/data[~items/len]
+	}
+	@release(~items/data, ~items/block)
+	&ret
+}

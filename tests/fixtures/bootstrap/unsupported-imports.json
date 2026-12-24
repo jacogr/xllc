@@ -1,7 +1,0 @@
-[
-	"\"shared.xlls\" as ns",
-	"<stdlib.h> as ns",
-	"\"shared.xlls\" { * }",
-	"\"shared.xlls\" { @open as @other }",
-	"\"shared.xlls\" { &Code:: }"
-]

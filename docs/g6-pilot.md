@@ -5,13 +5,15 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # G6 review — shared collection headers
 
+Historical record. Paths and commands below refer to the suite at the time. For current cases, see the [fixture guide](tooling.md#shared-tests).
+
 This historical report preserves the syntax and measurements from the pilot. See the [language reference](language.md) for current spellings.
 
 **Recommendation.** Keep fixed headers and transparent aliases for repeated operations on collections. The shared reserve call takes one owner and a count. It removes the opportunity to pair one table's data with another table's capacity or length. Keep G4 for independent pointer slots. Leave production unchanged until native expansion supports these forms. Neither reserve nor the concrete field writes in this pilot require G7 erased copies. Decide that scope separately on [#104](https://github.com/jacogr/xllc/issues/104).
 
 ## Two tables and three interfaces
 
-The [executable comparison](../tests/fixtures/pilot/collections.xlls) imports the actual [binding and definition records](../src/module/bindings.xlls), the [G4 wrapper](../tests/fixtures/pilot/typed.xlls) and the [raw allocator](../src/lib/array.xlls). Production uses these two headers and five-argument calls.
+The [executable comparison](../tests/suite/library/collections.xlls) imports the actual [binding and definition records](../src/module/bindings.xlls), the [G4 wrapper](../tests/suite/library/typed.xlls) and the [raw allocator](../src/lib/array.xlls). Production uses these two headers and five-argument calls.
 
 ```llvm
 %Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }
@@ -71,6 +73,6 @@ The comparison pins all compiler inputs to `c41cf0d`. Counts include comments an
 
 ## Native reserve comparison
 
-Run `make test TEST=generic_reserve` with the native compiler selected. [The reserve fixture](../tests/fixtures/pilot/reserve.xlls) compares the concrete tables and aliased headers using the same [growth checks](../tests/fixtures/pilot/growth.xlls) as the Python append pilot. Direct calls keep reserve independent of receiver syntax. Only the raw allocator calls need opaque slot views. Production collections remain unchanged.
+Run `make test TEST=generic_reserve` with the native compiler selected. [The reserve fixture](../tests/suite/library/reserve.xlls) compares the concrete tables and aliased headers using the same [growth checks](../tests/suite/library/growth.xlls) as the Python append pilot. Direct calls keep reserve independent of receiver syntax. Only the raw allocator calls need opaque slot views. Production collections remain unchanged.
 
-`make test TEST=native_aliases` checks the native IR for one header, one grow body and two calls with each record's stride. The reproduction suite compares both the reserve result and the recursive [alias example](../tests/run/generic_aliases.xlls) against the bootstrap.
+`make test TEST=native_aliases` checks the native IR for one header, one grow body and two calls with each record's stride. The reproduction suite compares both the reserve result and the recursive [alias example](../tests/suite/generics/calls/aliases.xlls) against the bootstrap.

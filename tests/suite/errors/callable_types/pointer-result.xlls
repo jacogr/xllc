@@ -1,0 +1,6 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Fn = &alias i32 (&const ptr(i8), ...)
+declare void @apply(ptr(%Fn))
+declare void @bad(ptr(i8) (i32))

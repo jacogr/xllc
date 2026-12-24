@@ -1,0 +1,22 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+duplicate-param	run	["{xllc}","expand","{dir}/duplicate-param.xlls","--report","result.json"]
+duplicate-param	exit	1
+duplicate-param	eq	stdout	""
+duplicate-param	json	result.json	/diagnostics/0	{"code": "duplicate_binding"}
+
+scalar-field	run	["{xllc}","expand","{dir}/scalar-field.xlls","--report","result.json"]
+scalar-field	exit	1
+scalar-field	eq	stdout	""
+scalar-field	json	result.json	/diagnostics/0	{"code": "invalid_field_base"}
+
+unknown-root	run	["{xllc}","expand","{dir}/unknown-root.xlls","--report","result.json"]
+unknown-root	exit	1
+unknown-root	eq	stdout	""
+unknown-root	json	result.json	/diagnostics/0	{"code": "unknown_ssa_type"}
+
+unknown-type	run	["{xllc}","expand","{dir}/unknown-type.xlls","--report","result.json"]
+unknown-type	exit	1
+unknown-type	eq	stdout	""
+unknown-type	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}

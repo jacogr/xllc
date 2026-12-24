@@ -1,0 +1,45 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check stdout stays machine-readable even when both optional reports run.
+verify	run	["{xllc}","check","{dir}/../answer.v1.xlls","--stats","--json","--report","check.json"]
+verify	json	stdout		{"success":true,"diagnostics":[]}
+verify	contains	stderr	"xllc stats:"
+verify	contains	stderr	"committed: functions=2"
+verify	json	check.json		{"version":2,"command":"check","success":true,"diagnostics":[],"sources_complete":true,"invocations":[{"stage":"check","stdin":"expanded_ir","exit_code":0}]}
+verify	contains	check.json	"-emit-llvm-only"
+verify	missing	answer.v1.bc
+
+# The report fingerprints the actual fixture and lists committed definitions in order.
+expansion	run	["{xllc}","expand","{dir}/../answer.v1.xlls","-o","out.ll","--report","expand.json"]
+expansion	eq	stdout	""
+expansion	json	expand.json		{"version":2,"command":"expand","success":true,"emit":"ll","output":"out.ll","hash_algorithm":"fnv1a64","invocations":[]}
+expansion	json	expand.json	/inputs	[{"source":0,"bytes":333,"hash":"80f62b1bf5b40ea2"}]
+expansion	json	expand.json	/functions	[{"name":"@increment"},{"name":"@main"}]
+expansion	json	expand.json	/stats/declarations	{"functions":2,"definitions":2,"parameters":1}
+expansion	run	["{xllc}","expand","{dir}/../answer.v1.xlls"]
+expansion	same	stdout	out.ll
+
+# Native and bootstrap builds must escape a logical Make target identically.
+dependencies	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","app.bc","--depfile","native.d","--dep-target","build #$% file.bc"]
+dependencies	contains	native.d	"build\\ \\#$$\\%\\ file.bc: "
+dependencies	contains	native.d	"answer.v1.xlls"
+dependencies	absent	native.d	"app.bc"
+dependencies	missing	build #$% file.bc
+dependencies	run	["python3","{bootstrap}","build","{dir}/../answer.v1.xlls","-o","build #$% file.bc","--depfile","bootstrap.d"]
+dependencies	same	native.d	bootstrap.d
+dependencies	run	["{lli}","build #$% file.bc"]
+dependencies	exit	42
+
+invalid-target-name	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","out.bc","--depfile","out.d","--dep-target","bad:target"]
+invalid-target-name	exit	1
+invalid-target-name	contains	stderr	"error[invalid_depfile_name]"
+invalid-target-name	missing	out.d
+invalid-target-name	missing	out.bc
+
+# A report error changes the command status while preserving the check document.
+report-write	run	["{xllc}","check","{dir}/../answer.v1.xlls","--json","--report","missing/report.json"]
+report-write	exit	1
+report-write	json	stdout		{"success":true,"diagnostics":[]}
+report-write	contains	stderr	"error[report_write_failed]"
+report-write	missing	missing/report.json

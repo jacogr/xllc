@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; &include "ignored.xlls"
+	&include "nested/left.xlls" ; Visit the shared leaf here.
+&include "right.xlls"
+
+; The left arm calls the later right arm through a shared module signature.
+define i32 @main() {
+	&ret @left()
+}

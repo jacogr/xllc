@@ -1,0 +1,56 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Normalize the requested ABI before testing the exact triple and OS guards.
+gnu	run	["{xllc}","expand","{dir}/profile.xlls","--target=x86_64-linux-gnu","--report","profile.json"]
+gnu	env	CLANG	"./missing-clang"
+gnu	json	profile.json	/target	{"triple":"x86_64-unknown-linux-gnu","os":"linux","arch":"x86_64","pointer_width":"64"}
+gnu	contains	stdout	"target triple = \"x86_64-unknown-linux-gnu\""
+gnu	contains	stdout	"@linux ="
+gnu	contains	stdout	"@gnu ="
+gnu	contains	stdout	"@width64 ="
+gnu	absent	stdout	"@width32"
+gnu	absent	stdout	"@darwin"
+
+darwin	run	["{xllc}","expand","{dir}/profile.xlls","--target=aarch64-apple-macos14.4","--report","profile.json"]
+darwin	json	profile.json	/target	{"triple":"arm64-apple-macosx14.4.0","os":"darwin","arch":"aarch64","pointer_width":"64"}
+darwin	contains	stdout	"@darwin ="
+darwin	absent	stdout	"@linux"
+darwin	absent	stdout	"@gnu"
+
+# A leading root triple selects guards without adding a second header.
+authored	run	["{xllc}","expand","{dir}/authored.xlls"]
+authored	count	stdout	1	"target triple = \"wasm32-unknown-unknown\""
+authored	count	stdout	1	"target datalayout = "
+authored	contains	stdout	"define i32 @answer()"
+
+conflicting-cli	run	["{xllc}","expand","{dir}/authored.xlls","--target=x86_64-linux-gnu","-o","out.ll"]
+conflicting-cli	exit	1
+conflicting-cli	contains	stderr	"error[target_mismatch]"
+conflicting-cli	missing	out.ll
+
+conflicting-layout	run	["{xllc}","check","{dir}/conflict.xlls","--json","--report","failure.json"]
+conflicting-layout	exit	1
+conflicting-layout	json	stdout	/diagnostics/0	{"code":"target_mismatch","location":{"line":5}}
+conflicting-layout	json	failure.json	/invocations	[]
+
+unknown-property	run	["{xllc}","expand","{dir}/profile.xlls","--target=custom-V1"]
+unknown-property	exit	1
+unknown-property	contains	stderr	"error[unavailable_target_property]"
+
+invalid-guard	run	["{xllc}","expand","{dir}/invalid-guard.xlls"]
+invalid-guard	exit	1
+invalid-guard	contains	stderr	"error[invalid_include_guard]"
+
+duplicate-target	run	["{xllc}","expand","--target=wasm32-unknown-unknown","{dir}/profile.xlls","--target=wasm32-unknown-unknown"]
+duplicate-target	exit	2
+duplicate-target	contains	stderr	"error[duplicate_target]"
+
+# The same request fails at usage time or source selection depending on origin.
+explicit-exe	run	["{xllc}","build","{dir}/profile.xlls","--target=wasm32-unknown-unknown","--emit=exe"]
+explicit-exe	exit	2
+explicit-exe	contains	stderr	"error[unsupported_target_command]"
+authored-exe	run	["{xllc}","build","{dir}/authored.xlls"]
+authored-exe	exit	1
+authored-exe	contains	stderr	"error[unsupported_target_command]"
+authored-exe	missing	authored

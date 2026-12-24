@@ -1,0 +1,57 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+address	run	["{xllc}","expand","{dir}/address.xlls","--report","result.json"]
+address	exit	1
+address	eq	stdout	""
+address	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+
+stored	run	["{xllc}","expand","{dir}/stored.xlls","--report","result.json"]
+stored	exit	1
+stored	eq	stdout	""
+stored	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+
+reverse	run	["{xllc}","expand","{dir}/reverse.xlls","--report","result.json"]
+reverse	exit	1
+reverse	eq	stdout	""
+reverse	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+
+hidden	run	["{xllc}","expand","{dir}/hidden.xlls","--report","result.json"]
+hidden	exit	1
+hidden	eq	stdout	""
+hidden	json	result.json	/diagnostics/0	{"code": "incompatible_callback"}
+
+write	run	["{xllc}","expand","{dir}/write.xlls","--report","result.json"]
+write	exit	1
+write	eq	stdout	""
+write	json	result.json	/diagnostics/0	{"code": "incompatible_callback"}
+
+opaque	run	["{xllc}","expand","{dir}/opaque.xlls","--report","result.json"]
+opaque	exit	1
+opaque	eq	stdout	""
+opaque	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+
+nested	run	["{xllc}","expand","{dir}/nested.xlls","--report","result.json"]
+nested	exit	1
+nested	eq	stdout	""
+nested	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+
+direct-code	run	["{xllc}","expand","{dir}/direct-code.xlls","--report","result.json"]
+direct-code	exit	1
+direct-code	eq	stdout	""
+direct-code	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+alias-code	run	["{xllc}","expand","{dir}/alias-code.xlls","--report","result.json"]
+alias-code	exit	1
+alias-code	eq	stdout	""
+alias-code	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 7, "column": 18, "range": [173, 185]}}
+
+direct-void	run	["{xllc}","expand","{dir}/direct-void.xlls","--report","result.json"]
+direct-void	exit	1
+direct-void	eq	stdout	""
+direct-void	json	result.json	/diagnostics/0	{"code": "invalid_callback_parameter", "location": {"line": 4, "column": 28, "range": [112, 123]}}
+
+alias-void	run	["{xllc}","expand","{dir}/alias-void.xlls","--report","result.json"]
+alias-void	exit	1
+alias-void	eq	stdout	""
+alias-void	json	result.json	/diagnostics/0	{"code": "invalid_callback_parameter", "location": {"line": 6, "column": 19, "range": [149, 160]}}

@@ -1,0 +1,73 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Promote an opaque snapshot, retain its spans through growth and reject bad paths.
+sources	run	["{xllc}","build","{dir}/native_source.xlls","-I","{bindings}","-o","probe.bc"]
+sources	run	["cp","-R","{dir}/data/sources","build"]
+sources	run	["{lli}","probe.bc"]
+sources	eq	stderr	""
+
+# Traverse quoted names and nested lists before reporting the mismatched closer.
+scanner	run	["{xllc}","build","{dir}/native_scanner.xlls","-I","{bindings}","-o","probe.bc"]
+scanner	run	["cp","{dir}/data/scan.bin","scan.bin"]
+scanner	run	["{lli}","probe.bc"]
+scanner	exit	1
+scanner	eq	stderr	"scan.bin:11:3: error[mismatched_closing_delimiter]: mismatched closing delimiter\n  | ([)\n  |   ^\nscan.bin:11:2: note: group opened here\nhelp: close this group with ']'\n"
+
+# The same four-byte range covers two UTF-8 characters or four ASCII characters.
+diagnostic	run	["{xllc}","build","{dir}/native_diagnostic.xlls","-I","{bindings}","-o","probe.bc"]
+diagnostic	run	["cp","{dir}/data/decl.bin","{dir}/data/use.bin","."]
+diagnostic	run	["{lli}","probe.bc"]
+diagnostic	exit	1
+diagnostic	eq	stderr	"use.bin:1:9: error[type_mismatch]: expected 'i32', found 'éé'\n  | &\"éé\" éé\n  |       ^^\ndecl.bin:1:1: note: parameter declared here\nhelp: use i32\n"
+diagnostic	run	["cp","{dir}/data/tab.bin","use.bin"]
+diagnostic	run	["{lli}","probe.bc"]
+diagnostic	exit	1
+diagnostic	eq	stderr	"use.bin:2:2: error[type_mismatch]: expected 'i32', found 'i128'\n  | \ti128\n  | \t^^^^\ndecl.bin:1:1: note: parameter declared here\nhelp: use i32\n"
+
+# Escape controls and replace malformed UTF-8 in both keys and values.
+json	run	["{xllc}","build","{dir}/native_json.xlls","-I","{bindings}","-o","probe.bc"]
+json	run	["cp","{dir}/data/json-input.bin","."]
+json	run	["{lli}","probe.bc"]
+json	json	stdout	/nested	[{},[],null,true,"",0,9223372036854775807]
+json	json	stdout	/numbers	{"min":-9223372036854775808,"max":18446744073709551615}
+json	json	stdout	/flag	false
+json	json	stdout	/nothing	null
+json	json	stdout		{"\u0000\u0001\t\n\"\\café雪🪴�|�Z":"\u0000\u0001\t\n\"\\café雪🪴�|�Z"}
+json	count	stdout	1	"\n"
+json	absent	stdout	"\"optional\""
+
+# Reject duplicate facts across value kinds without losing the original bytes.
+report	run	["{xllc}","build","{dir}/native_report.xlls","-I","{bindings}","-o","probe.bc"]
+report	run	["{lli}","probe.bc"]
+report	exit	1
+report	json	stdout	/diagnostics/0	{"code":"sample_error","data_truncated":true,"data":{"original":"\"\\\u0000\n","offset":-42}}
+
+# Distinguish a measured zero from a phase that never ran.
+timing	run	["{xllc}","build","{dir}/native_timing.xlls","-I","{bindings}","-o","probe.bc"]
+timing	run	["{lli}","probe.bc"]
+timing	eq	stdout	""
+timing	contains	stderr	"load: 0 ns (0.000 ms, 0.00%)"
+timing	contains	stderr	"total: 0 ns (0.000 ms, 0.00%)"
+timing	absent	stderr	"collect"
+
+# Source map spans must survive worker teardown and module assembly.
+scalar	run	["{xllc}","build","{dir}/native_scalar.xlls","-I","{bindings}","-o","probe.bc"]
+scalar	run	["cp","{dir}/../language/scalar.xlls","."]
+scalar	run	["{lli}","probe.bc"]
+scalar	eq	stderr	""
+
+# Field lists retain order and escaped bytes even after scratch storage is reused.
+fields	run	["{xllc}","build","{dir}/native_fields.xlls","-I","{bindings}","-o","probe.bc"]
+fields	run	["cp","{dir}/data/fields-missing.xlls","."]
+fields	run	["{lli}","probe.bc"]
+fields	json	stdout	/diagnostics/0/location/range	[307,311]
+fields	json	stdout	/diagnostics/0/related/location/range	[85,90]
+fields	json	stdout	/diagnostics/0	{"code":"unknown_field","data":{"type":"%Node","field":"nope","available":["z","a","m","b","c","d","e","f","g"]}}
+fields	json	stdout	/diagnostics/1	{"data_truncated":true,"data":{"available":["z","a","\"","b","c","d","e","f","g","h"],"empty":[]}}
+
+# Ordinary and imported occurrence IDs remain distinct after table growth.
+candidates	run	["{xllc}","build","{dir}/native_candidates.xlls","-I","{bindings}","-o","probe.bc"]
+candidates	run	["cp","-R","{dir}/data/candidates","."]
+candidates	run	["{lli}","probe.bc"]
+candidates	eq	stderr	""

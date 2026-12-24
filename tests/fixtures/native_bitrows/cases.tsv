@@ -1,7 +1,0 @@
-# Copyright (c) 2026 xllc contributors
-# SPDX-License-Identifier: MIT OR Apache-2.0
-
-# Check fixed row dimensions, word boundaries and reflexive reachability.
-native_bitrows	bindings
-native_bitrows	exit	0
-native_bitrows	stderr	""

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../callbacks/callback_library.xlls"
+declare i32 @wide(&const i64, &const i64)
+declare i32 @write(&ref i32, &ref i32)
+declare i32 @read(&const i32, &const i32)
+define void @bad(ptr(i32) %base, &const i32 ~key, ptr(&const i32) %const, &const i64 ~large) {
+  %result = @find(%base, 2, ~key, @wide)
+  &ret
+}

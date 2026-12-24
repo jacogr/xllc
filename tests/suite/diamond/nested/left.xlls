@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include ".././main.xlls"
+&include "../shared data.ll"
+@left_msg = private constant ptr &z"&include \22ignored.xlls\22"
+%Box = &struct { value: i32 }
+
+; The type must survive the shared leaf's final unterminated comment.
+define i32 @left() {
+	~box: %Box
+	~box/value = @base()
+	&ret @right(&addr(~box))
+}

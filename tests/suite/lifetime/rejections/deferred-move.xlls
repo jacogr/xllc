@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare void @read(i32)
+
+; Late evaluation requires the original binding at scope exit.
+define void @test() {
+	~a = @make()
+	&defer @read(~a/n)
+	~b = &move ~a
+	&ret
+}

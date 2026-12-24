@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Width = 4
+&enum Code { Base = 8, Next }
+%Raw = type opaque
+%Pair = &struct { left: ptr(%Raw), right: [&Width x i8] }
+%Alias = &alias %Pair
+@next = global i32 &Code::Next
+@text = constant [11 x i8] c"&Code::Next" ; &Code::Next
+declare i32 @external(ptr, ...)

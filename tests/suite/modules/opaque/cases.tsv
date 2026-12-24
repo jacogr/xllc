@@ -1,0 +1,25 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+shared	run	["{xllc}","expand","{dir}/main.xlls"]
+shared	count	stdout	1	"%Handle = type opaque"
+shared	contains	stdout	"call ptr @make()"
+shared	contains	stdout	"call void @take(ptr "
+shared	run	["{xllc}","check","{dir}/main.xlls"]
+
+# Qualifying the target changes the declaration, not the set of references.
+identity	run	["{xllc}","inspect","{dir}/main.xlls","--refs","%Handle","--json"]
+identity	json	stdout	/target	{"name":"%Handle","target_source":1}
+identity	json	stdout	/references	[{"source":0,"range":[227,237]},{"source":1,"range":[119,126]},{"source":2,"range":[130,137]}]
+identity	run	["{xllc}","inspect","{dir}/main.xlls","--refs","b::%Handle","--json"]
+identity	json	stdout	/target	{"name":"%Handle","target_source":2}
+identity	json	stdout	/references	[{"source":0,"range":[227,237]},{"source":1,"range":[119,126]},{"source":2,"range":[130,137]}]
+
+unsized	run	["{xllc}","inspect","{dir}/layout.xlls","--usage","--json"]
+unsized	exit	1
+unsized	json	stdout	/diagnostics/0	{"code":"unsized_type","location":{"range":[234,236]},"related":{"message":"opaque type declared here","location":{"range":[85,92]}}}
+unsized	contains	stdout	"/opaque/create.xlls"
+
+concrete-conflict	run	["{xllc}","inspect","{dir}/conflict.xlls","--json"]
+concrete-conflict	exit	1
+concrete-conflict	json	stdout	/diagnostics	[{"code":"duplicate_type_definition","location":{"line":5,"column":1},"related":{"location":{"line":4,"column":1}}}]

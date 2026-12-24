@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { left: i32, right: ptr(i8) }
+define void @bad() {
+%x: %Missing = freeze i32 0
+ret void
+}

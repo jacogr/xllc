@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i16 @bad(ptr signext)
+
+; Only integer operands can request an extension.
+define i16 @caller() {
+	&ret @bad(null)
+}

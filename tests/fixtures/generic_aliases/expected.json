@@ -1,6 +1,0 @@
-{
-	"direct-cycle": "alias cycle",
-	"indirect-cycle": "alias cycle",
-	"generic-cycle": "alias cycle",
-	"missing-arguments": "missing type arguments"
-}

@@ -1,5 +1,0 @@
-[
-  "api::@test = global i32 1",
-  "declare i32 api::@test(i32)",
-  "define i32 api::@test(i32 %x) { ret i32 %x }"
-]

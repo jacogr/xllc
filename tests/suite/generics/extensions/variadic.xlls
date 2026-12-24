@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i16 @bad(i16 zeroext, ...)
+
+; A supported fixed prefix does not describe the variadic ABI.
+define i16 @caller() {
+	&ret @bad(0)
+}

@@ -1,9 +1,0 @@
-# Copyright (c) 2026 xllc contributors
-# SPDX-License-Identifier: MIT OR Apache-2.0
-# case	code	selection
-sort-width	conflicting_type_arguments	@wide
-find-width	conflicting_type_arguments	@wide
-mutable-comparator	incompatible_callback	@write
-protected-result	readonly_store	%result[]
-protected-base	argument_type_mismatch	%const
-key-width	conflicting_type_arguments	~large

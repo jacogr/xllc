@@ -1,0 +1,50 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Cross-target optimization must fold sizeof using the Wasm pointer layout.
+layout	run	["{xllc}","build","{dir}/../targets/profile.xlls","--target=wasm32-unknown-unknown","-O2","-o","size.ll","--report","size.json"]
+layout	json	size.json	/target	{"triple":"wasm32-unknown-unknown","os":"unknown","arch":"wasm32","pointer_width":"32"}
+layout	contains	size.ll	"@width32 ="
+layout	contains	size.ll	"@browser ="
+layout	absent	size.ll	"@width64"
+layout	contains	size.ll	"ret i64 4"
+layout	absent	size.json	"-isysroot"
+
+interface	run	["{xllc}","expand","{dir}/interface.xlls","--target=wasm32-unknown-unknown"]
+interface	contains	stdout	"\"wasm-import-module\"=\"env\" \"wasm-import-name\"=\"inc\""
+interface	contains	stdout	"\"wasm-export-name\"=\"result\""
+interface	contains	stdout	"call i32 @host(i32 41)"
+interface	run	["{xllc}","check","{dir}/interface.xlls","--target=wasm32-unknown-unknown","--json"]
+interface	json	stdout		{"success":true,"diagnostics":[]}
+interface	run	["{xllc}","build","{dir}/interface.xlls","--target=wasm32-unknown-unknown","-o","module.o"]
+interface	contains	module.o	"\u0000asm\u0001\u0000\u0000\u0000"
+interface	contains	module.o	"result"
+
+incomplete-import	run	["{xllc}","check","{dir}/incomplete.xlls","--target=wasm32-unknown-unknown","--json"]
+incomplete-import	exit	1
+incomplete-import	json	stdout	/diagnostics/0	{"code":"ineligible_call","location":{"line":8}}
+
+native-interface	run	["{xllc}","check","{dir}/interface.xlls","--json"]
+native-interface	exit	1
+native-interface	json	stdout	/diagnostics/0/code	"ineligible_call"
+
+target-override	run	["{xllc}","build","{dir}/interface.xlls","--target=wasm32-unknown-unknown","-o","module.o","--clang-arg=--target=x86_64-linux-gnu"]
+target-override	exit	2
+target-override	contains	stderr	"error[invalid_clang_arg]"
+
+unsafe-link-arg	run	["{xllc}","build","{dir}/interface.xlls","--target=wasm32-unknown-unknown","-o","module.wasm","--link-arg=-Wl,--allow-undefined"]
+unsafe-link-arg	exit	2
+unsafe-link-arg	contains	stderr	"error[invalid_link_arg]"
+
+# A missing required export prevents publication even with wasm-ld installed.
+# Check the actual command plan, independent of the installed linker diagnostic.
+link-plan	run	["{xllc}","build","{dir}/../targets/authored.xlls","--emit=wasm","--link-arg=-Wl,--export=missing","--link-arg=-Wl,--export-if-defined=optional","--report","link.json"]
+link-plan	exit	1
+link-plan	json	link.json		{"emit":"wasm","success":false,"failed_stage":"link","invocations":[{"stage":"compile","exit_code":0},{"stage":"link"}]}
+link-plan	json	link.json	/invocations/1/argv/2	"-Wl,--export=missing"
+link-plan	json	link.json	/invocations/1/argv/3	"-Wl,--export-if-defined=optional"
+link-plan	count	link.json	2	"--target=wasm32-unknown-unknown"
+link-plan	contains	link.json	"-nostdlib"
+link-plan	contains	link.json	"-Wl,--no-entry"
+link-plan	contains	link.json	"-Wl,--export-memory"
+link-plan	missing	authored.wasm

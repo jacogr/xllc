@@ -1,0 +1,18 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&binding c <probe.h>
+&export @probe as @adjust
+
+; Match the C object on each supported host. Linux arm64 uses plain slots.
+&cfg(os = "darwin") {
+	declare zeroext i16 @probe(i16 zeroext, i8 signext)
+}
+&cfg(os = "linux") {
+	&cfg(arch = "x86_64") {
+		declare zeroext i16 @probe(i16 zeroext, i8 signext)
+	}
+	&cfg(arch = "aarch64") {
+		declare i16 @probe(i16, i8)
+	}
+}

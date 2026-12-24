@@ -1,0 +1,158 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+init-skip	run	["{xllc}","expand","{dir}/init-skip.xlls","--report","result.json"]
+init-skip	exit	1
+init-skip	eq	stdout	""
+init-skip	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+init-skip	contains	stderr	"help:"
+init-skip	contains	stderr	"note:"
+init-skip	contains	stderr	"at line "
+
+ref-skip	run	["{xllc}","expand","{dir}/ref-skip.xlls","--report","result.json"]
+ref-skip	exit	1
+ref-skip	eq	stdout	""
+ref-skip	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+ref-skip	contains	stderr	"help:"
+ref-skip	contains	stderr	"note:"
+ref-skip	contains	stderr	"at line "
+
+compact-skip	run	["{xllc}","expand","{dir}/compact-skip.xlls","--report","result.json"]
+compact-skip	exit	1
+compact-skip	eq	stdout	""
+compact-skip	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+compact-skip	contains	stderr	"help:"
+compact-skip	contains	stderr	"note:"
+compact-skip	contains	stderr	"at line "
+
+back-edge	run	["{xllc}","expand","{dir}/back-edge.xlls","--report","result.json"]
+back-edge	exit	1
+back-edge	eq	stdout	""
+back-edge	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+back-edge	contains	stderr	"help:"
+back-edge	contains	stderr	"note:"
+back-edge	contains	stderr	"at line "
+
+quoted-target	run	["{xllc}","expand","{dir}/quoted-target.xlls","--report","result.json"]
+quoted-target	exit	1
+quoted-target	eq	stdout	""
+quoted-target	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+quoted-target	contains	stderr	"help:"
+quoted-target	contains	stderr	"note:"
+quoted-target	contains	stderr	"at line "
+
+sibling-jump	run	["{xllc}","expand","{dir}/sibling-jump.xlls","--report","result.json"]
+sibling-jump	exit	1
+sibling-jump	eq	stdout	""
+sibling-jump	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+sibling-jump	contains	stderr	"help:"
+sibling-jump	contains	stderr	"note:"
+sibling-jump	contains	stderr	"at line "
+
+exit-jump	run	["{xllc}","expand","{dir}/exit-jump.xlls","--report","result.json"]
+exit-jump	exit	1
+exit-jump	eq	stdout	""
+exit-jump	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+exit-jump	contains	stderr	"help:"
+exit-jump	contains	stderr	"note:"
+exit-jump	contains	stderr	"at line "
+
+switch-skip	run	["{xllc}","expand","{dir}/switch-skip.xlls","--report","result.json"]
+switch-skip	exit	1
+switch-skip	eq	stdout	""
+switch-skip	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+switch-skip	contains	stderr	"help:"
+switch-skip	contains	stderr	"note:"
+switch-skip	contains	stderr	"at line "
+
+switch-default	run	["{xllc}","expand","{dir}/switch-default.xlls","--report","result.json"]
+switch-default	exit	1
+switch-default	eq	stdout	""
+switch-default	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+switch-default	contains	stderr	"help:"
+switch-default	contains	stderr	"note:"
+switch-default	contains	stderr	"at line "
+
+indirect	run	["{xllc}","expand","{dir}/indirect.xlls","--report","result.json"]
+indirect	exit	1
+indirect	eq	stdout	""
+indirect	json	result.json	/diagnostics/0	{"code": "unsupported_native_edge"}
+indirect	contains	stderr	"help:"
+
+invoke	run	["{xllc}","expand","{dir}/invoke.xlls","--report","result.json"]
+invoke	exit	1
+invoke	eq	stdout	""
+invoke	json	result.json	/diagnostics/0	{"code": "unsupported_native_edge"}
+invoke	contains	stderr	"help:"
+
+switch-ssa	run	["{xllc}","expand","{dir}/switch-ssa.xlls","--report","result.json"]
+switch-ssa	exit	1
+switch-ssa	eq	stdout	""
+switch-ssa	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+switch-ssa	contains	stderr	"help:"
+
+switch-load	run	["{xllc}","expand","{dir}/switch-load.xlls","--report","result.json"]
+switch-load	exit	1
+switch-load	eq	stdout	""
+switch-load	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+switch-load	contains	stderr	"help:"
+
+closed-arms	run	["{xllc}","expand","{dir}/closed-arms.xlls","--report","result.json"]
+closed-arms	exit	1
+closed-arms	eq	stdout	""
+closed-arms	json	result.json	/diagnostics/0	{"code": "instruction_after_terminator"}
+closed-arms	contains	stderr	"help:"
+
+after-ret	run	["{xllc}","expand","{dir}/after-ret.xlls","--report","result.json"]
+after-ret	exit	1
+after-ret	eq	stdout	""
+after-ret	json	result.json	/diagnostics/0	{"code": "instruction_after_terminator"}
+after-ret	contains	stderr	"help:"
+
+open-arm	run	["{xllc}","expand","{dir}/open-arm.xlls","--report","result.json"]
+open-arm	exit	1
+open-arm	eq	stdout	""
+open-arm	json	result.json	/diagnostics/0	{"code": "missing_terminator"}
+open-arm	contains	stderr	"help:"
+
+local-escape	run	["{xllc}","expand","{dir}/local-escape.xlls","--report","result.json"]
+local-escape	exit	1
+local-escape	eq	stdout	""
+local-escape	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+local-escape	contains	stderr	"help:"
+
+condition-type	run	["{xllc}","expand","{dir}/condition-type.xlls","--report","result.json"]
+condition-type	exit	1
+condition-type	eq	stdout	""
+condition-type	json	result.json	/diagnostics/0	{"code": "condition_type_mismatch"}
+condition-type	contains	stderr	"help:"
+
+repeated-negation	run	["{xllc}","expand","{dir}/repeated-negation.xlls","--report","result.json"]
+repeated-negation	exit	1
+repeated-negation	eq	stdout	""
+repeated-negation	json	result.json	/diagnostics/0	{"code": "invalid_condition"}
+repeated-negation	contains	stderr	"help:"
+
+missing-condition	run	["{xllc}","expand","{dir}/missing-condition.xlls","--report","result.json"]
+missing-condition	exit	1
+missing-condition	eq	stdout	""
+missing-condition	json	result.json	/diagnostics/0	{"code": "missing_condition"}
+missing-condition	contains	stderr	"help:"
+
+missing-body	run	["{xllc}","expand","{dir}/missing-body.xlls","--report","result.json"]
+missing-body	exit	1
+missing-body	eq	stdout	""
+missing-body	json	result.json	/diagnostics/0	{"code": "missing_arm_body"}
+missing-body	contains	stderr	"help:"
+
+detached-else	run	["{xllc}","expand","{dir}/detached-else.xlls","--report","result.json"]
+detached-else	exit	1
+detached-else	eq	stdout	""
+detached-else	json	result.json	/diagnostics/0	{"code": "unexpected_arm"}
+detached-else	contains	stderr	"help:"
+
+second-else	run	["{xllc}","expand","{dir}/second-else.xlls","--report","result.json"]
+second-else	exit	1
+second-else	eq	stdout	""
+second-else	json	result.json	/diagnostics/0	{"code": "unexpected_arm"}
+second-else	contains	stderr	"help:"

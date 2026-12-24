@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Entry = &struct { value: i32 }
+define void @bad(%Entry %item) {
+  %item/value()
+  &ret
+}

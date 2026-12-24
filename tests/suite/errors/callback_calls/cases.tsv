@@ -1,0 +1,67 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+arity	run	["{xllc}","expand","{dir}/arity.xlls","--report","result.json"]
+arity	exit	1
+arity	eq	stdout	""
+arity	json	result.json	/diagnostics/0	{"code": "wrong_arity", "location": {"line": 5, "column": 8, "range": [141, 146]}}
+
+width	run	["{xllc}","expand","{dir}/width.xlls","--report","result.json"]
+width	exit	1
+width	eq	stdout	""
+width	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}
+
+type-arguments	run	["{xllc}","expand","{dir}/type-arguments.xlls","--report","result.json"]
+type-arguments	exit	1
+type-arguments	eq	stdout	""
+type-arguments	json	result.json	/diagnostics/0	{"code": "unexpected_type_arguments", "location": {"line": 5, "column": 11, "range": [144, 149]}}
+
+opaque	run	["{xllc}","expand","{dir}/opaque.xlls","--report","result.json"]
+opaque	exit	1
+opaque	eq	stdout	""
+opaque	json	result.json	/diagnostics/0	{"code": "invalid_callback"}
+
+data	run	["{xllc}","expand","{dir}/data.xlls","--report","result.json"]
+data	exit	1
+data	eq	stdout	""
+data	json	result.json	/diagnostics/0	{"code": "invalid_callback"}
+
+variadic	run	["{xllc}","expand","{dir}/variadic.xlls","--report","result.json"]
+variadic	exit	1
+variadic	eq	stdout	""
+variadic	json	result.json	/diagnostics/0	{"code": "ineligible_call"}
+
+native	run	["{xllc}","expand","{dir}/native.xlls","--report","result.json"]
+native	exit	1
+native	eq	stdout	""
+native	json	result.json	/diagnostics/0	{"code": "invalid_callback"}
+
+void	run	["{xllc}","expand","{dir}/void.xlls","--report","result.json"]
+void	exit	1
+void	eq	stdout	""
+void	json	result.json	/diagnostics/0	{"code": "void_value", "location": {"line": 4, "column": 42, "range": [126, 131]}}
+
+protected	run	["{xllc}","expand","{dir}/protected.xlls","--report","result.json"]
+protected	exit	1
+protected	eq	stdout	""
+protected	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+
+standalone-types	run	["{xllc}","expand","{dir}/standalone-types.xlls","--report","result.json"]
+standalone-types	exit	1
+standalone-types	eq	stdout	""
+standalone-types	json	result.json	/diagnostics/0	{"code": "unexpected_type_arguments", "location": {"line": 5, "column": 6, "range": [127, 132]}}
+
+field-data	run	["{xllc}","expand","{dir}/field-data.xlls","--report","result.json"]
+field-data	exit	1
+field-data	eq	stdout	""
+field-data	json	result.json	/diagnostics/0	{"code": "invalid_callback", "location": {"line": 6, "column": 3, "range": [152, 163]}}
+
+index-opaque	run	["{xllc}","expand","{dir}/index-opaque.xlls","--report","result.json"]
+index-opaque	exit	1
+index-opaque	eq	stdout	""
+index-opaque	json	result.json	/diagnostics/0	{"code": "invalid_callback", "location": {"line": 5, "column": 3, "range": [123, 132]}}
+
+path-types	run	["{xllc}","expand","{dir}/path-types.xlls","--report","result.json"]
+path-types	exit	1
+path-types	eq	stdout	""
+path-types	json	result.json	/diagnostics/0	{"code": "unexpected_type_arguments", "location": {"line": 5, "column": 12, "range": [141, 146]}}

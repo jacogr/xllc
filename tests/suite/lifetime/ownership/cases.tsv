@@ -1,0 +1,47 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Import only constructors and counters. The private payload still needs destruction.
+private-owner	run	["{xllc}","build","{dir}/root.xlls","-o","program.bc"]
+private-owner	run	["{lli}","program.bc"]
+
+# Each trace program exits 42 only after checking every scenario.
+acquisition	run	["{xllc}","build","{dir}/owned_bindings.xlls","-o","program.bc"]
+acquisition	run	["{lli}","program.bc"]
+acquisition	exit	42
+
+moves	run	["{xllc}","build","{dir}/owner_moves.xlls","-o","program.bc"]
+moves	run	["{lli}","program.bc"]
+moves	exit	42
+moves	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
+moves	run	["{lli}","optimized.bc"]
+moves	exit	42
+
+# Entry transfers, provisional takes, failed argument preparation and retry.
+transfers	run	["{xllc}","build","{dir}/owner_parameters.xlls","-o","program.bc"]
+transfers	run	["{lli}","program.bc"]
+transfers	exit	42
+transfers	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
+transfers	run	["{lli}","optimized.bc"]
+transfers	exit	42
+
+# The registry checks live identities during relocation and nested clone rollback.
+slots-rollback	run	["{xllc}","build","{dir}/owner_slots.xlls","-I","{bindings}","-o","program.bc"]
+slots-rollback	run	["{lli}","program.bc"]
+slots-rollback	exit	42
+slots-rollback	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
+slots-rollback	run	["{lli}","optimized.bc"]
+slots-rollback	exit	42
+
+# Fallible status selects cleanup independently of a false payload.
+conditional-defer	run	["{xllc}","build","{dir}/conditional_defer.xlls","-o","program.bc"]
+conditional-defer	run	["{lli}","program.bc"]
+conditional-defer	exit	42
+
+# Boolean exits must evaluate the condition once before destroying its inputs.
+boolean-defer	run	["{xllc}","build","{dir}/boolean_defer.xlls","-o","program.bc"]
+boolean-defer	run	["{lli}","program.bc"]
+boolean-defer	exit	42
+boolean-defer	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
+boolean-defer	run	["{lli}","optimized.bc"]
+boolean-defer	exit	42

@@ -1,5 +1,0 @@
-{
-	"prefix": ["Type.PointerExtra"],
-	"duplicate": ["Flag"],
-	"enum-collision": ["Type.Pointer"]
-}

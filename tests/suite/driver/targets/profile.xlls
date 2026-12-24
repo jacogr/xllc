@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Guard selection precedes expansion and uses the selected target width.
+&cfg(pointer_width="32") { @width32 = constant i32 32 }
+&cfg(pointer_width="64") { @width64 = constant i32 64 }
+&cfg(arch="wasm32") { @browser = constant i32 1 }
+&cfg(os="linux") { @linux = constant i32 1 }
+&cfg(os="darwin") { @darwin = constant i32 1 }
+&cfg(target="x86_64-unknown-linux-gnu") { @gnu = constant i32 1 }
+
+; LLVM must use the selected pointer layout during constant folding.
+define i64 @width() {
+	&ret &sizeof(ptr)
+}

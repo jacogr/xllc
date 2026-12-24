@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "create.xlls"
+%Alias = &alias %Handle
+
+; A pointer needs no layout, but dereferencing it does.
+define void @read(ptr(%Alias) %p) {
+  ~v = %p[]
+  &ret
+}

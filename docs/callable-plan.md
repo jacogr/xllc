@@ -77,7 +77,7 @@ On Darwin arm64, `build/xllc expand --stats` gave these arena measurements again
 | Input | Permanent before | Permanent after | Peak worker before | Peak worker after |
 |---|---:|---:|---:|---:|
 | `src/xllc.xlls` | 1,716,088 B | 1,704,968 B | 74,536 B | 74,536 B |
-| `tests/native/traits.xlls` | 14,848 B | 14,632 B | 4,952 B | 4,576 B |
+| `tests/suite/lifetime/traits/traits.xlls` | 14,848 B | 14,632 B | 4,952 B | 4,576 B |
 
 The compiler gained seven functions. Its expanded IR changed from 3,808,709 to 3,808,444 bytes. Eight representative inputs retained identical expanded IR and inspection JSON. Text and JSON for `@probe`, `@run` and the generic owner cleanup in `@generic` also matched. The query definition and its indirect call still use three pointers.
 
@@ -116,14 +116,14 @@ FP5 resolves direct names, [indirect operands](language.md#indirect-calls) and t
 
 ### Typed sort and search pilot
 
-The [pilot library](../tests/native/callback_library.xlls) keeps the C11 `qsort` and `bsearch` declarations together. Both comparators receive two read-only, erased addresses through `ptr(i32 (ptr(&const), ptr(&const)))`. The two explicit LLVM calls inside the library form the boundary where the wrapper supplies the element guarantee. Neither comparator receives hidden layout arguments.
+The [pilot library](../tests/suite/callbacks/callback_library.xlls) keeps the C11 `qsort` and `bsearch` declarations together. Both comparators receive two read-only, erased addresses through `ptr(i32 (ptr(&const), ptr(&const)))`. The two explicit LLVM calls inside the library form the boundary where the wrapper supplies the element guarantee. Neither comparator receives hidden layout arguments.
 
 - `@sort` takes a writable `ptr(T)`, an element count and a `%Compare(T)`. It derives the stride from `&sizeof(T)`. Ranges shorter than two elements need no sort.
 - `@find` takes a read-only base, count, borrowed key and the same comparator type. The key must have the element type. Search an already sorted range with the same ordering. An empty range or miss returns null. A hit can select any matching element and remains valid only while its storage is live and unmoved.
 
 C returns a plain pointer from `bsearch`. The wrapper exposes only `ptr(&const T)` because the result aliases the input. The [S6 review](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/binding-suggestions.md#results-at-2a15149) still applies to any public binding. Coordinate adoption with [B2](https://github.com/jacogr/xllc/issues/455) and replace the pilot declarations with imports if the catalogue gains these names.
 
-Run `make test TEST=native_callback_pilot` for the [integer and record examples](../tests/native/callback_pilot.xlls). The caller must supply a valid comparator and a live contiguous range of the stated count for nonempty input. Only use non-owning, byte-relocatable elements of positive size. The generic signature cannot establish these preconditions. The pilot neither moves owners nor changes the bootstrap.
+Run `make test TEST=callbacks/callback_pilot` for the [integer and record examples](../tests/suite/callbacks/callback_pilot.xlls). The caller must supply a valid comparator and a live contiguous range of the stated count for nonempty input. Only use non-owning, byte-relocatable elements of positive size. The generic signature cannot establish these preconditions. The pilot neither moves owners nor changes the bootstrap.
 
 The compiler's [outgoing call ordering](../src/commands/inspect_calls.xlls) merges linked lists and coalesces repeated deferred sites. The [reference index](../src/commands/inspect_refs.xlls) merges scratch-backed runs and finds the first site at or after a source position. A lookup for any equal element would lose that lower bound. Keep both algorithms until a migration demonstrates equivalent behavior and a concrete benefit.
 

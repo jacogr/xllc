@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The back edge and the second spelling must not duplicate definitions.
+&include "lib/left.xlls"
+&include "right.xlls"
+&include "./lib/left.xlls"
+
+; Both arms see the same leaf.
+define i32 @main() {
+  %a = @left()
+  %b = @right()
+  %total = add i32 %a, %b
+  ret i32 %total
+}

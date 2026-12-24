@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &struct { n: i32, p: ptr(i32), cells: [3 x i32] }
+%Wrapper = &struct { node: %Node }
+%Node = &struct { parent: ptr(%Wrapper), texts: [2 x %Alias] }
+%Alias = &alias %Text
+%Text = &struct { data: ptr(&const i8), len: i64 }
+%Legacy = &struct { data: ptr(i8), len: i64 }
+&generic T
+%Array = &struct { data: ptr(T) }
+; Forward the captured subtree through the erased value ABI.
+&generic T
+define T @identity(T ~value) {
+  &ret ~value
+}
+declare void @legacy(ptr)
+declare void @bytes(ptr(i8))
+declare void @change(&ref i32)
+declare void @byte(&ref i8)
+declare void @box.mutate(&ref %Box)
+declare void @base(%Array)
+declare void @erase(&ref %Array)
+declare void @unsafe(ptr(ptr(&const i32)))
+declare void @take(%Array(ptr(&const i32)))
+; Each failing statement is isolated from other access errors.
+define void @test(&const %Box ~b, &const [2 x i32] ~a, ptr(&const i32) %p, ptr(ptr(i32)) %pp, ptr(&const ptr(i32)) %pi, ptr(ptr(&const i32)) %ip, %Array(ptr(&const i32)) ~items, %Array(ptr(i32)) ~plain, ptr(&const) %opaque) {
+  ~b/n = 2
+  &ret
+}

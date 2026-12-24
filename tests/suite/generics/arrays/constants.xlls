@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = type <{i32, i32}>
+
+; Keep both a type-prefixed operand and nested LLVM aggregates intact.
+define i32 @main() {
+	~typed: [2 x i32] = [2 x i32] [i32 1, i32 2]
+	~nested: [1 x [2 x i32]] = [[2 x i32] [i32 1, i32 2]]
+	~pairs: [1 x %Pair] = [%Pair <{i32 1, i32 2}>]
+	~empty: [0 x i32] = []
+	&ret sub i32 ~typed[1], ~nested[0][1]
+}

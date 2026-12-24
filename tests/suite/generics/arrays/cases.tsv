@@ -1,0 +1,46 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+order	run	["{xllc}","expand","{dir}/order.xlls","-o","out.ll"]
+order	contains	out.ll	"store [2 x i32] [i32 1, i32 2]"
+order	count	out.ll	3	"call i32 @push("
+order	run	["{lli}","out.ll"]
+order	run	["{opt}","-passes=default<O2>","out.ll","-o","optimized.bc"]
+order	run	["{lli}","optimized.bc"]
+
+constants	run	["{xllc}","expand","{dir}/constants.xlls","-o","out.ll"]
+constants	contains	out.ll	"store [1 x [2 x i32]] [[2 x i32] [i32 1, i32 2]]"
+constants	contains	out.ll	"store [1 x %Pair] [%Pair <{i32 1, i32 2}>]"
+constants	run	["{lli}","out.ll"]
+
+short	run	["{xllc}","expand","{dir}/short.xlls"]
+short	exit	1
+short	contains	stderr	":6:18: error[array_initializer_count]: array initializer expected 2, got 1"
+
+long	run	["{xllc}","expand","{dir}/long.xlls"]
+long	exit	1
+long	contains	stderr	":6:18: error[array_initializer_count]: array initializer expected 1, got 2"
+
+missing	run	["{xllc}","expand","{dir}/missing.xlls"]
+missing	exit	1
+missing	contains	stderr	":6:21: error[missing_list_element]"
+
+mismatch	run	["{xllc}","check","{dir}/mismatch.xlls","--json"]
+mismatch	exit	1
+mismatch	json	stdout	/diagnostics/0	{"code":"storage_type_mismatch","location":{"line":6,"column":22,"range":[199,204]}}
+
+hidden	run	["{xllc}","expand","{dir}/hidden.xlls"]
+hidden	exit	1
+hidden	contains	stderr	":6:22: error[unknown_binding]"
+
+mixed	run	["{xllc}","expand","{dir}/mixed.xlls"]
+mixed	exit	1
+mixed	contains	stderr	":6:26: error[mixed_array_initializer]"
+
+reverse	run	["{xllc}","expand","{dir}/reverse.xlls"]
+reverse	exit	1
+reverse	contains	stderr	":6:22: error[mixed_array_initializer]"
+
+borrow	run	["{xllc}","expand","{dir}/borrow.xlls"]
+borrow	exit	1
+borrow	contains	stderr	":7:8: error[managed_lifetime]"

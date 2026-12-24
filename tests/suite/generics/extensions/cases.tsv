@@ -1,0 +1,100 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check exact placement even on hosts where the C ABI ignores upper bits.
+native	run	["{xllc}","expand","{dir}/main.xlls","-I","{dir}/api.xlls"]
+native	count	stdout	1	"declare zeroext i16 @probe(i16 zeroext, i8 signext)"
+native	contains	stdout	"define signext i8 @delta(i8 signext %x)"
+native	contains	stdout	"define zeroext i1 @enabled(i1 zeroext %x)"
+native	contains	stdout	"ret i8 %x"
+native	contains	stdout	"ret i1 %x"
+native	count	stdout	1	"call zeroext i1 @enabled(i1 zeroext true)"
+native	count	stdout	1	"call signext i8 @delta(i8 signext -7)"
+native	count	stdout	1	"call zeroext i16 @probe(i16 zeroext 65535, i8 signext %step)"
+native	absent	stdout	"@adjust"
+
+bootstrap	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","{dir}/api.xlls","-o","out.bc"]
+bootstrap	run	["{dis}","out.bc","-o","-"]
+bootstrap	count	stdout	1	"declare zeroext i16 @probe(i16 zeroext, i8 signext)"
+bootstrap	contains	stdout	"define signext i8 @delta(i8 signext %x)"
+bootstrap	contains	stdout	"define zeroext i1 @enabled(i1 zeroext %x)"
+bootstrap	contains	stdout	"ret i8 %x"
+bootstrap	contains	stdout	"ret i1 %x"
+bootstrap	count	stdout	1	"call zeroext i1 @enabled(i1 zeroext true)"
+bootstrap	count	stdout	1	"call signext i8 @delta(i8 signext -7)"
+bootstrap	count	stdout	1	"call zeroext i16 @probe(i16 zeroext -1, i8 signext %step)"
+bootstrap	absent	stdout	"@adjust"
+
+# Compile C independently and run both callers against that same host object.
+object	run	["{clang}","-std=c11","-O2","-c","{dir}/probe.c","-o","probe.o"]
+object	run	["{xllc}","build","{dir}/main.xlls","-I","{dir}/host.xlls","-o","native.bc"]
+object	run	["{lli}","--extra-object=probe.o","native.bc"]
+object	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","{dir}/host.xlls","-o","bootstrap.bc"]
+object	run	["{lli}","--extra-object=probe.o","bootstrap.bc"]
+
+result	run	["{xllc}","expand","{dir}/result.xlls","-I","{dir}/api.xlls"]
+result	exit	1
+result	contains	stderr	"error[conflicting_import]"
+result	run	["python3","{bootstrap}","build","{dir}/result.xlls","-I","{dir}/api.xlls","-o","out.bc"]
+result	exit	1
+result	contains	stderr	"conflicting extension attributes"
+
+operand	run	["{xllc}","expand","{dir}/operand.xlls","-I","{dir}/api.xlls"]
+operand	exit	1
+operand	contains	stderr	"error[conflicting_import]"
+operand	run	["python3","{bootstrap}","build","{dir}/operand.xlls","-I","{dir}/api.xlls","-o","out.bc"]
+operand	exit	1
+operand	contains	stderr	"conflicting extension attributes"
+
+callback	run	["{xllc}","expand","{dir}/callback.xlls"]
+callback	exit	1
+callback	contains	stderr	"error[incompatible_callback]: expected callback i16 (i16), got zeroext i16 (i16 signext)"
+
+alias	run	["{xllc}","expand","{dir}/alias.xlls"]
+alias	exit	1
+alias	contains	stderr	":9:7: error[ineligible_call]"
+alias	run	["python3","{bootstrap}","build","{dir}/alias.xlls","-o","out.bc"]
+alias	exit	1
+alias	contains	stderr	"unavailable shorthand signature"
+
+parameter	run	["{xllc}","expand","{dir}/parameter.xlls"]
+parameter	exit	1
+parameter	contains	stderr	":9:7: error[ineligible_call]"
+parameter	run	["python3","{bootstrap}","build","{dir}/parameter.xlls","-o","out.bc"]
+parameter	exit	1
+parameter	contains	stderr	"unavailable shorthand signature"
+
+combined	run	["{xllc}","expand","{dir}/combined.xlls"]
+combined	exit	1
+combined	contains	stderr	"error[ineligible_call]"
+combined	run	["python3","{bootstrap}","build","{dir}/combined.xlls","-o","out.bc"]
+combined	exit	1
+combined	contains	stderr	"unavailable shorthand signature"
+
+wide	run	["{xllc}","expand","{dir}/wide.xlls"]
+wide	exit	1
+wide	contains	stderr	"error[ineligible_call]"
+wide	run	["python3","{bootstrap}","build","{dir}/wide.xlls","-o","out.bc"]
+wide	exit	1
+wide	contains	stderr	"unavailable shorthand signature"
+
+variadic	run	["{xllc}","expand","{dir}/variadic.xlls"]
+variadic	exit	1
+variadic	contains	stderr	"error[ineligible_call]"
+variadic	run	["python3","{bootstrap}","build","{dir}/variadic.xlls","-o","out.bc"]
+variadic	exit	1
+variadic	contains	stderr	"unavailable shorthand signature"
+
+pointer	run	["{xllc}","expand","{dir}/pointer.xlls"]
+pointer	exit	1
+pointer	contains	stderr	"error[ineligible_call]"
+pointer	run	["python3","{bootstrap}","build","{dir}/pointer.xlls","-o","out.bc"]
+pointer	exit	1
+pointer	contains	stderr	"unavailable shorthand signature"
+
+convention	run	["{xllc}","expand","{dir}/convention.xlls"]
+convention	exit	1
+convention	contains	stderr	"error[ineligible_call]"
+convention	run	["python3","{bootstrap}","build","{dir}/convention.xlls","-o","out.bc"]
+convention	exit	1
+convention	contains	stderr	"unavailable shorthand signature"
