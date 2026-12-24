@@ -240,6 +240,47 @@ sys.exit(3)
 				check.assertIn("print(42)", commands)
 				check.assertNotIn("PATH=", commands)
 
+		check_plain_rejections(root, check)
+
+
+def check_plain_rejections(root, check):
+	"""Exercise exact argv, diagnostic matching and process failures without LLVM."""
+	from runner.plan import plan, resolve
+	from runner.schedule import run_selected
+
+	folder = root / "tests/fixtures/plain"
+	folder.mkdir(parents=True)
+	names = ("valid", "wrong", "partial", "status", "crash")
+	(folder / "cases.tsv").write_text("".join(f"{name}\tstderr-error\tbad\n" for name in names))
+	(folder / "cases.xlls").write_text("".join(f"; case module {name}\n{name}\n" for name in names))
+	tool = root / "build/xllc"
+	tool.write_text("""#!/bin/sh
+# A report or binding flag would exercise a different command.
+test "$#" = 2 && test "$1" = expand || exit 2
+case "$(cat "$2")" in
+	wrong) echo 'error[bad_name]' >&2; exit 1 ;;
+	partial) echo 'partial IR' ;;
+	status) echo 'error[bad]' >&2; exit 2 ;;
+	crash) echo 'error[bad]' >&2; kill -TERM $$ ;;
+esac
+echo 'probe: error[bad]: detail' >&2
+exit 1
+""")
+	tool.chmod(0o755)
+	config = Config(root, {**os.environ, "KEEP": "1"})
+	specs = resolve(plan(config, (), "plain"))
+	lines = []
+	check.assertFalse(run_selected(config, specs, 1, emit=lambda text, **kw: lines.extend(text.splitlines())))
+	work, = [Path(line.removeprefix("artifacts: ")) for line in lines if line.startswith("artifacts: ")]
+	message = (work / "failure.txt").read_text()
+	check.assertIn("PASS plain/valid", message)
+	check.assertIn("expected error[bad] on stderr", message)
+	check.assertIn("stdout differs", message)
+	check.assertIn("expected exit 1, got 2", message)
+	check.assertIn("killed by signal", message)
+	check.assertEqual((work / "commands.txt").read_text().count("expand (timeout 15s)"), len(names))
+	check.assertEqual((work / "cases/valid/source.xlls").read_bytes(), b"valid")
+
 
 def check_host_layout(job):
 	"""Compare fixed and dynamic strides and preserve non-host layout choices."""

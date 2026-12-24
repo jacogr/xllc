@@ -21,6 +21,5 @@ ret void
 }
 ; case statement unknown-root
 %x = %unknown/left
-
 ; case statement unknown-type
 %x: %Missing = freeze i32 0

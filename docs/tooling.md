@@ -528,6 +528,12 @@ Use `make test TEST=runner/io/binary KEEP=1` to see the [binary fixture](../test
 - For a driver snippet with `initial` files, the runner writes `source.xlls` beside those files so relative includes and embeds resolve in the case directory. Reserve that name for the snippet. Real source paths and shared program builds keep their original locations.
 - Use `file PATH VALUE` or a file under `<case>.files/` to compare output bytes. The runner checks nested files and allows extra outputs. Use `exists PATH` for a regular file and `absent PATH` to forbid any entry. Give each path one final expectation. Paths must stay inside the working directory. Run `make test TEST=runner/shared/publish` to check both IR and report publication.
 
+### Plain expansion errors
+
+Use a standalone `stderr-error` row for a failure that must be observed with plain `expand SOURCE`. The [binding cases](../tests/fixtures/native_expand_bindings/cases.tsv) require exit 1, empty stdout and the literal `error[CODE]` anywhere on stderr within 15 seconds. The command writes no report. Use `error` for report and range checks.
+
+Separate the name, `stderr-error` and code with tabs. Only a fixture-relative `source` row may accompany the preset. Real files keep all bytes. For a generated snippet, one final line ending separates the case from the next marker or end of file. Leave an extra line ending to include one in the submitted bytes.
+
 ### JSON expectations
 
 Run `make test TEST=runner/shared/symbols` for an inspect response and `make test TEST=runner/profiles/broken` for a diagnostic. JSON rows normally read stdout. Machine commands keep their framing, exit and diagnostic checks. An `error` row on expand or build makes its rejection report available to the same assertions while requiring silent stdout.

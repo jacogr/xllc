@@ -1,0 +1,7 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+duplicate-param	stderr-error	duplicate_binding
+scalar-field	stderr-error	invalid_field_base
+unknown-root	stderr-error	unknown_ssa_type
+unknown-type	stderr-error	unknown_named_type

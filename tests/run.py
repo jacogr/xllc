@@ -3360,7 +3360,7 @@ def native_expand_sections():
 	subprocess.run([llvm / "llvm-as", "-o", build / "sections-private.bc"], input=result.stdout, check=True)
 
 
-def native_expand_bindings():
+def native_expand_bindings_lowering():
 	"""Verify entry setup, source annotations and sparse collision checks."""
 	source = build / "local-bindings.xlls"
 	output = build / "bindings.bc"
@@ -3394,11 +3394,11 @@ def native_expand_bindings():
 			or result.stdout.count(b"store ") != 1 or b"%right = extractvalue %Pair %pair, 1 ; keep" not in result.stdout
 			or b"extractvalue %Pair %copy, 0" not in result.stdout):
 		# Direct references must not introduce slots or stores alongside the copied parameter.
-		sys.exit(f"native_expand_bindings: wrong entry or local extraction: {result}")
+		sys.exit(f"native_expand_bindings_lowering: wrong entry or local extraction: {result}")
 	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
 	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
 		# The SSA parameter and the original aggregate remain usable after entry setup.
-		sys.exit("native_expand_bindings: wrong execution result")
+		sys.exit("native_expand_bindings_lowering: wrong execution result")
 	run_example("native_bindings", 0, "tests/native", stderr=b"")
 	source = build / "bindings-negative.xlls"
 
@@ -3407,7 +3407,7 @@ def native_expand_bindings():
 		# The header, hoisted slot and entry store must all separate x from ptr.
 		if result.returncode or result.stderr or result.stdout.count(spelling) != 3:
 			# Check the generated instructions even if a future LLVM accepts fused tokens.
-			sys.exit(f"native_expand_bindings: wrong compact type {spelling!r}: {result}")
+			sys.exit(f"native_expand_bindings_lowering: wrong compact type {spelling!r}: {result}")
 	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
 
 	for first, second in (
@@ -3419,10 +3419,8 @@ def native_expand_bindings():
 		result = expand(b'define i32 @coexist(%Pair %p) {\n  ' + first + b'\n  ' + second + b'\n  ret i32 %x\n}')
 		if result.returncode or result.stderr or result.stdout.count(b"%x = extractvalue %Pair %p, 0") != 1:
 			# Plain, annotated and escaped dotted names all remain independent.
-			sys.exit(f"native_expand_bindings: SSA name collision: {result}")
+			sys.exit(f"native_expand_bindings_lowering: SSA name collision: {result}")
 		subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
-
-	check_rejections("native_expand_bindings", build / "xllc", source)
 
 	for alternate in (b"ret i32 0", b"br label %join"):
 		# Changing only the other arm determines whether the annotated value dominates.
@@ -3430,14 +3428,14 @@ def native_expand_bindings():
 			b'yes:\n %v: i32 = add i32 1, 2\n br label %join\nno:\n ' + alternate + b'\njoin:\n ret i32 %v\n}')
 		if result.returncode or result.stderr:
 			# Expansion retains both uses and leaves graph validation to LLVM.
-			sys.exit(f"native_expand_bindings: premature dominance check: {result}")
+			sys.exit(f"native_expand_bindings_lowering: premature dominance check: {result}")
 		verified = subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, capture_output=True)
 		if alternate.startswith(b"ret"):
 			# The defining arm is the sole predecessor of the join.
 			verified.check_returncode()
 		elif not verified.returncode or b"dominate" not in verified.stderr:
 			# A bypass edge makes the same raw SSA use invalid.
-			sys.exit(f"native_expand_bindings: missing dominance rejection: {verified}")
+			sys.exit(f"native_expand_bindings_lowering: missing dominance rejection: {verified}")
 
 
 def native_expand_scalar():
@@ -7751,7 +7749,7 @@ def registered():
 		*groups(native_expand_function, native=True, context=True),
 		*groups(native_expand_module, native_record_order, native=True),
 		*groups(
-			native_expand_sections, legacy(native_expand_bindings), legacy(native_expand_scalar, execute=True),
+			native_expand_sections, native_expand_bindings_lowering, legacy(native_expand_scalar, execute=True),
 			legacy(native_expand_operands, execute=True), native=True, bindings=True
 		),
 		*groups(legacy(native_expand_paths, "expand_paths", "opaque_elements", execute=True), native=True),
