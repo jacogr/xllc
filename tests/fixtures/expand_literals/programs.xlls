@@ -1,0 +1,55 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module leaf
+@".xllc\2Estr.1" = global i8 0
+@leaf = constant ptr &z"last"
+; case module ordering
+@first = constant ptr &z"one"
+; Return both constant pointers without instruction prerequisites.
+define { ptr, ptr } @pair() { &ret { ptr &z"two", ptr &z"three" } }
+; Raw returns also participate in the module sequence.
+define ptr @raw() { ret ptr &z"four" }
+&include "literal-leaf.xlls"
+; &s"ignored"
+; case module layout
+%Node = &struct { tag: i8, next: ptr(%Node), flag: i8 }
+&const Count = 2
+@nodes = constant i64 &sizeof([&Count x %Node])
+@node_align = constant i64 &alignof(%Node)
+@packed = constant i64 &sizeof(<{i8,ptr(i8)}>)
+@vector = constant i64 &sizeof(<2 x ptr(i8)>)
+; Ask LLVM for a named record stride.
+define i64 @direct() { &ret &sizeof(%Node) }
+; Compute the equivalent anonymous stride with named instructions.
+define i64 @named() {
+ %size = &sizeof({ i8, ptr(i8), i8 })
+ ret i64 %size
+}
+; Match concrete queries even when the pointer references a variable.
+&generic T
+define i64 @pointer_align() { &ret &alignof(ptr(T)) }
+; A named alignment uses the second field offset.
+define i64 @named_align() {
+ %a = &alignof(%Node)
+ ret i64 %a
+}
+; Packed record alignment is independent of pointer width.
+define i64 @packed_align() { ret i64 &alignof(<{ i8, ptr }>) }
+; Use an embedded query in a raw instruction.
+define i64 @width() { ret i64 &sizeof(ptr(%Node)) }
+; case module address-space
+target datalayout = "e-p:64:64-p1:32:32"
+; The measured pointer belongs to the narrower address space.
+define i64 @size() { &ret &sizeof(ptr addrspace(1)) }
+; Preserve the same element spelling inside a named array query.
+define i64 @array() {
+ %n = &sizeof([4 x ptr addrspace(1)])
+ ret i64 %n
+}
+; case module unsized
+%Loop = &struct { item: %Loop }
+%Scalable = &struct { items: <vscale x 2 x i32> }
+@recursive = constant i64 &sizeof(%Loop)
+@varying = constant i64 &sizeof(%Scalable)
+@pointer = constant i64 &sizeof(ptr(%Scalable))
