@@ -1,0 +1,7 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check exact substitutions, binary data and both internal arity errors.
+native_fmt	bindings
+native_fmt	exit	0
+native_fmt	stderr	""

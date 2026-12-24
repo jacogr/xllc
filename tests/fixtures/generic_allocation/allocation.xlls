@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "typed.xlls"
+&include "../pilot/typed.xlls"
 &include "../../../src/module/functions.xlls"
 &include "../../../src/module/bindings.xlls"
 &import <stdlib.h> { @free }

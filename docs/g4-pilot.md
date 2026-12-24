@@ -15,7 +15,7 @@ Run `make test TEST=allocation` with `LLVM_BIN` set to the toolchain directory. 
 
 - With compiler sources at `60ece99` on arm64 macOS, Python 3.14.2 and native B produced programs that exited zero with empty output. Both passed LLVM 16.0.6 and 22.1.8 under `lli` and after linking with Clang `-O2`. Both also passed LLVM 22 AddressSanitizer.
 - All nine inferred size and alignment pairs agreed across translators. Supplying `<%Type>` at the descriptor site and `<%Binding>` at the four binding sites gave byte-identical IR to inference within each translator. Python emitted 456,620 bytes and native B emitted 464,086 bytes.
-- Each rejected creation preserved the output pointer, its child link, the arena head and its cursor. Each rejected reserve preserved data, capacity, length and the first live record. The [fixture](../tests/fixtures/pilot/allocation.xlls) covers zero stride, excessive alignment and checked arithmetic failures. A separate mismatched explicit type produced `invalid_reference_argument` at `&~out` and left an existing expansion file intact.
+- Each rejected creation preserved the output pointer, its child link, the arena head and its cursor. Each rejected reserve preserved data, capacity, length and the first live record. The [fixture](../tests/fixtures/generic_allocation/allocation.xlls) covers zero stride, excessive alignment and checked arithmetic failures. A separate mismatched explicit type produced `invalid_reference_argument` at `&~out` and left an existing expansion file intact.
 - This pilot assumes 64-bit pointers and alignment up to eight bytes. It does not force allocator exhaustion or relocation, or measure performance. Keep explicit initialization, cleanup and address reacquisition after growth.
 
 The live [function interface](../src/module/functions.xlls) now delegates descriptor creation to [`@type.address`](../src/module/type.xlls), which also handles views and variable flags. R1 should preserve that logic and review failure publication at its callers. The [bindings table](../src/module/bindings.xlls) already uses a local opaque slot view. The pilot moves that conversion into the wrapper and leaves the live sites unchanged.
@@ -24,7 +24,7 @@ The live [function interface](../src/module/functions.xlls) now delegates descri
 
 **Recommendation for the scope review.** Keep the G1–G3 implementation and the two [pilot wrappers](../tests/fixtures/pilot/typed.xlls) as tested examples. Prefer inference where the caller already supplies a typed output slot. Keep explicit type arguments for calls that lack evidence. Leave the live compiler on its existing raw helpers until native expansion can translate the same calls.
 
-The pilot uses the compiler at `92a675c`. It changes neither the translator nor production sources. The [executable fixture](../tests/fixtures/pilot/allocation.xlls) includes the real parameter and binding definitions, the arena and the realloc-based array implementation. Run it with `make test TEST=generic_allocation LLVM_BIN=/path/to/llvm/bin`.
+The pilot uses the compiler at `92a675c`. It changes neither the translator nor production sources. The [executable fixture](../tests/fixtures/generic_allocation/allocation.xlls) includes the real parameter and binding definitions, the arena and the realloc-based array implementation. Run it with `make test TEST=generic_allocation LLVM_BIN=/path/to/llvm/bin`.
 
 ### What changes at the two sites
 

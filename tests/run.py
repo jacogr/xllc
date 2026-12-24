@@ -138,15 +138,10 @@ def scanner_lists():
 			sys.exit(f"scanner_lists: unexpected {name} {parts!r}")
 
 
-def generic_allocation():
-	"""Run the isolated typed pilot with production records and allocation helpers."""
-	run_example("allocation", 0, "tests/fixtures/pilot", stderr=b"")
-
-
 def native_allocation():
 	"""Compare the pilot layout operands and reject mismatched output annotations."""
 	driver = build / "xllc"
-	path = Path("tests/fixtures/pilot/allocation.xlls")
+	path = Path("tests/fixtures/generic_allocation/allocation.xlls")
 	stage1 = runpy.run_path(bootstrap)
 	baseline = stage1["expand"](stage1["read_module"](path, registrations=binding_args()[1:]))
 	native = subprocess.check_output([driver, "expand", path, *binding_args()], timeout=15)
@@ -1094,16 +1089,6 @@ def constants_errors():
 			sys.exit(f"constants_errors: unexpected result for {key!r}: {result.stderr!r}")
 
 
-def native_str():
-	"""Exercise borrowed string operations independently of the compiler driver."""
-	run_example("str", 0, "tests/native")
-
-
-def native_storage():
-	"""Check non-moving blocks, checked growth and owned byte storage."""
-	run_example("native_storage", 0, "tests/native")
-
-
 def link_host_fixture(name):
 	"""Use the compiler's host, linker and SDK flags for executable fixtures."""
 	source = Path("tests/native") / f"{name}.xlls"
@@ -1226,11 +1211,6 @@ def native_json():
 		sys.exit(f"native_json: unexpected decoded document: {obj!r}")
 
 
-def native_fmt():
-	"""Check exact substitutions, binary data and both internal arity errors."""
-	run_example("native_fmt", 0, "tests/native", stderr=b"")
-
-
 def native_diagnostic():
 	"""Require one actionable error after the worker's temporary storage is gone."""
 	(build / "decl.xlls").write_bytes(b"i32 %value\n")
@@ -1275,16 +1255,6 @@ def native_scanner():
 			report += f"build/scan.xlls:11:{opener}: note: group opened here\n"
 		report += f"help: {help_text}\n"
 		run_example("native_scanner", 1, "tests/native", stderr=report.encode())
-
-
-def native_bitrows():
-	"""Check fixed row dimensions, word boundaries and reflexive reachability."""
-	run_example("native_bitrows", 0, "tests/native", stderr=b"")
-
-
-def native_index():
-	"""Check byte hashing, wrapped probes, duplicate IDs and checked table growth."""
-	run_example("native_index", 0, "tests/native", stderr=b"")
 
 
 def native_inspect_imports():
@@ -7699,7 +7669,7 @@ def registered():
 			bootstrap_record_order,
 		),
 		bootstrap_fixture("generic"),
-		*groups(generic_allocation, shared=True, bindings=True),
+		bootstrap_fixture("generic_allocation", shared=True),
 		*groups(generic_aliases, shared=True),
 		*groups(generic_reserve, shared=True, bindings=True),
 		*groups(bootstrap_fallible, bootstrap_defer, generic_locals),
@@ -7742,11 +7712,13 @@ def registered():
 			native_codegen, native_link, native_catalogue_link, native_catalogue_report, native=True
 		),
 		*groups(native_forward, native_saved_reports, native_build, native=True),
-		*groups(native_str, shared=True),
-		*groups(
-			native_storage, native_process, native_assembler, native_source, native_fmt, native_json,
-			native_diagnostic, native_scanner, native_bitrows, native_index, shared=True, bindings=True
-		),
+		bootstrap_fixture("native_str", shared=True),
+		bootstrap_fixture("native_storage", shared=True),
+		*groups(native_process, native_assembler, native_source, shared=True, bindings=True),
+		bootstrap_fixture("native_fmt", shared=True),
+		*groups(native_json, native_diagnostic, native_scanner, shared=True, bindings=True),
+		bootstrap_fixture("native_bitrows", shared=True),
+		bootstrap_fixture("native_index", shared=True),
 		*groups(native_edges, native=True, bindings=True),
 		# The include walker, collector and interface checks own separate generated inputs.
 		*groups(native_include, native=True, context=True, parallel=True, bindings=True),
