@@ -266,7 +266,7 @@ Prefer direct calls where the implementation is statically known. For a table sl
 
 ### Destruction hooks
 
-> The native compiler uses `&hook destroy` on functions. The [proposed generic hook bound](ownership.md#destruction-hooks-and-ms4) remains under review.
+> The native compiler uses `&hook destroy` on functions. The [generic hook plan](hook-bounds.md) describes the replacement for the trait bridge below and the rules for trivial elements.
 
 [Direct registration and receiver calls](language.md#functions-and-direct-calls) are available in the native compiler. The [single-method trait mapping](language.md#traits-and-constrained-calls) is available for concrete and generic implementations.
 
