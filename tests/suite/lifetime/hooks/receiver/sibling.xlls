@@ -1,0 +1,6 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Root visibility cannot authorize a sibling's receiver call.
+&include "provider.xlls"
+&include "consumer.xlls"
