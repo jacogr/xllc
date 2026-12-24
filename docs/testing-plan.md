@@ -85,7 +85,7 @@ Native `build` accepts one nonempty `--dep-target TARGET` with `--depfile PATH` 
 
 ### Reproduction and CI
 
-Keep `make verify` a bare comparison of existing stage-2 and final bitcode. Never rebuild a mismatch. CI Build runs `make STATS=1` then `make verify`. All other checks belong to CI Test.
+Keep `make verify` a bare comparison of existing stage-2 and final bitcode. Never rebuild a mismatch. `CI / Build / Verify` runs `make STATS=1` then `make verify` on pull requests and master. Master release jobs package optimized executables independently. Keep the fixture suite in CI Test.
 
 Use the three ordinary executables in `native_fixpoint`. Compare compiler text across generations using one explicit binding directory, resolved header paths and ordered sources, bitcode, representative behavior, diagnostics and output preservation. Keep evidence paths distinct by generation. Benchmark the verified final binary with fingerprints and workload evidence local to each benchmark run.
 

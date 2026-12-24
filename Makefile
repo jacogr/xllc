@@ -5,6 +5,8 @@ COMPILER ?= build/xllc
 PREFIX ?= /usr/local
 export COMPILER LLVM_BIN TEST LIST PLAN MAKE STATS
 
+# Apply release optimization only when turning final bitcode into an executable.
+FINAL_FLAGS ?=
 CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
 
 # Select the platform once for both the compiler and its reproduction tests.
@@ -58,7 +60,7 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	trap 'rm -f "$$binary" "$$settings"' EXIT; \
 	trap 'exit 1' HUP INT TERM; \
 	settings=$$(mktemp build/settings.XXXXXX); \
-	"$$CLANG" $(LDFLAGS) build/xllc.bc -o "$$binary"; \
+	"$$CLANG" $(LDFLAGS) $(FINAL_FLAGS) build/xllc.bc -o "$$binary"; \
 	$(WRITE_SETTINGS) > "$$settings"; \
 	test ! -d build/xllc && test ! -d build/settings || exit 1; \
 	mv -f "$$binary" build/xllc; \
@@ -75,7 +77,7 @@ WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=
 	$(call quote,checkout=$(CURDIR)) $(call quote,root=$(XLLC_ROOT)) $(call quote,BINDINGS_DIR=$(BINDINGS_DIR)) \
 	$(call quote,LLVM_BIN=$(LLVM_BIN)) \
 	$(call quote,CLANG=$(CLANG)) $(call quote,LDFLAGS=$(LDFLAGS)) $(call quote,python=$(PYTHON_TOOL)) \
-	bootstrap=clang native=clang $(call quote,clang=$(CLANG_TOOL))
+	$(call quote,FINAL_FLAGS=$(FINAL_FLAGS)) bootstrap=clang native=clang $(call quote,clang=$(CLANG_TOOL))
 
 # Never load absolute prerequisites from a different checkout or incomplete build.
 # Verification and cleanup work even if the previous graph is unreadable.

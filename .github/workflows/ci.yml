@@ -12,9 +12,8 @@ permissions:
   contents: read
 
 jobs:
-  pr-build:
-    name: Build
-    if: github.event_name == 'pull_request'
+  verify:
+    name: Build / Verify
     runs-on: ubuntu-26.04
     env:
       LLVM_BIN: /usr/lib/llvm-21/bin
@@ -28,8 +27,8 @@ jobs:
       - name: Compare stage-2 and final bitcode
         run: make verify
 
-  build:
-    name: Build / ${{ matrix.platform }}
+  release:
+    name: Build / Release / ${{ matrix.platform }}
     if: github.event_name == 'push'
     strategy:
       fail-fast: false
@@ -59,13 +58,10 @@ jobs:
         run: |
           uname -sm
           "$LLVM_BIN/clang" --version
-      - name: Build stage 1, stage 2 and the final compiler
-        run: make STATS=1 2>&1
-      - name: Compare stage-2 and final bitcode
-        run: make verify
-      - name: Package the compiler and run the relocated consumer
+      - name: Build and package the optimized compiler
+        run: make package STATS=1 FINAL_FLAGS=-O3 2>&1
+      - name: Verify the package and run the relocated consumer
         run: |
-          make -o build/xllc package
           python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}"
       - name: Exercise downloaded verification on the checked archive
         # The nightly uses the same verifier after checking public download digests.
@@ -167,7 +163,7 @@ jobs:
 
   packages:
     name: Verify native package set
-    needs: build
+    needs: release
     if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     steps:
