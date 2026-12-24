@@ -6,9 +6,9 @@
 import subprocess
 import sys
 
-from rejection_tests import named_rejections
 from runner.plan import bootstrap_fixture, groups
-from runner_support import build, compiler, run_example
+from runner.rejections import named_rejections
+from runner.support import build, compiler, run_example
 
 
 def registered():

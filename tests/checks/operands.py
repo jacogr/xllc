@@ -9,10 +9,10 @@ import runpy
 import subprocess
 import sys
 
-from execution_tests import execute_fixture, execute_fixtures
-from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_type_rejection
-from runner.operations import compile_ir
-from runner_support import bootstrap, build, llvm, report, run_example, selected
+from runner.legacy import case_diagnostics, execute_fixture, execute_fixtures
+from runner.operations import bootstrap, compile_ir, report
+from runner.rejections import case_sources, cases as rejection_cases, check_type_rejection
+from runner.support import build, llvm, run_example, selected
 
 
 def native_expand_operands():

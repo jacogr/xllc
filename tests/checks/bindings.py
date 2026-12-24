@@ -22,8 +22,10 @@ from checks.opaque import native_opaque_types
 from checks.package import native_package
 from checks.providers import native_imports
 from runner.discovery import legacy
+from runner.operations import bootstrap, report
 from runner.plan import groups
-from runner_support import bootstrap, build, fingerprint, llvm, report, selected
+from runner.reproduction import fingerprint
+from runner.support import build, llvm, selected
 
 
 def registered():

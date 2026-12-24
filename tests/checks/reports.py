@@ -11,10 +11,10 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import named_rejections
-from runner_support import build, fingerprint, llvm, report, unique
-from runner.operations import binding_args
-from runner.reproduction import compiler_root
+from runner.operations import binding_args, report, unique
+from runner.rejections import named_rejections
+from runner.reproduction import compiler_root, fingerprint
+from runner.support import build, llvm
 
 
 def native_machine_report():

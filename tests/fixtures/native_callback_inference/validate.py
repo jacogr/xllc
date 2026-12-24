@@ -3,7 +3,7 @@
 
 """Check evidence order and repair guidance in the callback reports."""
 
-from runner_support import selected
+from runner.support import selected
 
 
 def validate(ctx, results):

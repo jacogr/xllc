@@ -9,9 +9,9 @@ import subprocess
 import sys
 import tempfile
 
-from runner.operations import compile_ir
+from runner.operations import compile_ir, unique
 from runner.profiles import snippets
-from runner_support import build, inspect_json, llvm, selected, unique
+from runner.support import build, inspect_json, llvm, selected
 
 
 def check_owner_api(driver):

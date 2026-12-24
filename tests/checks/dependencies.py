@@ -10,7 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-from runner_support import bootstrap, build
+from runner.operations import bootstrap
+from runner.support import build
 
 
 def native_depfile():

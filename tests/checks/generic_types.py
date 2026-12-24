@@ -9,10 +9,10 @@ import sys
 
 from checks.bootstrap_generics import check_aliases, check_append, check_reserve, check_storage
 from checks.generic_calls import check_execution
-from rejection_tests import cases as rejection_cases
-from runner.operations import binding_args, compile_ir
+from runner.operations import binding_args, compile_ir, report
 from runner.profiles import snippets
-from runner_support import build, llvm, report, selected
+from runner.rejections import cases as rejection_cases
+from runner.support import build, llvm, selected
 
 
 driver = build / "xllc"

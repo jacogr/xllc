@@ -10,7 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-from runner_support import bootstrap, build, llvm
+from runner.operations import bootstrap
+from runner.support import build, llvm
 
 
 def clang_command():

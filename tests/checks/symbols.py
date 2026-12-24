@@ -10,8 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-from runner.operations import binding_args
-from runner_support import build, inspect_json, report, selected
+from runner.operations import binding_args, report
+from runner.support import build, inspect_json, selected
 
 
 driver = build / "xllc"

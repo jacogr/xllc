@@ -10,8 +10,8 @@ import shutil
 import subprocess
 import sys
 
-from runner.reproduction import compiler_root, fingerprint
-from runner.operations import Operations, binding_args, bootstrap, bootstrap_api, report, stable_expansion, unique
+from .reproduction import compiler_root
+from .operations import Operations, binding_args, report, stable_expansion
 
 
 llvm = Path(os.environ.get("LLVM_BIN", ""))

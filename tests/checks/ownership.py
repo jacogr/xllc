@@ -11,10 +11,10 @@ import shlex
 import subprocess
 import sys
 
-from rejection_tests import cases as rejection_cases, check_type_rejection
-from runner.operations import binding_args, compile_ir
+from runner.operations import binding_args, compile_ir, report, unique
 from runner.profiles import snippets
-from runner_support import build, llvm, optimize_host, report, selected, unique
+from runner.rejections import cases as rejection_cases, check_type_rejection
+from runner.support import build, llvm, optimize_host, selected
 
 
 driver = build / "xllc"

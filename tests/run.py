@@ -1,47 +1,16 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+"""Select, prepare and dispatch the requested compiler checks."""
+
 from pathlib import Path
 import sys
 
-from checks import assets, bootstrap_generics, bootstrap_modules, bootstrap_symbols, inspection, language, results, self_tests
-from checks import bindings, callbacks, control_flow, development, driver, expansion, field_lowering, host, inspection_json, modules, targets, type_checks, verification
-from checks.bindings import native_binding_metadata
-from checks.catalogue import native_catalogue_link, native_catalogue_report
-from runner_support import build
+from checks import registered
 from runner import Config
+from runner.plan import plan, prepare, resolve
 from runner.schedule import run_selected, workers
-from runner.plan import groups, plan, prepare, resolve
-
-
-def registered():
-	"""Keep selector order and build requirements together during migration."""
-	return (
-		*self_tests.registered(),
-		*bootstrap_modules.registered(),
-		*bootstrap_generics.registered(),
-		*language.registered(),
-		*bootstrap_symbols.registered(),
-		*bindings.registered(),
-		*targets.registered(),
-		*verification.registered(),
-		*assets.registered(),
-		*driver.compilation(),
-		*groups(native_catalogue_link, native_catalogue_report, native=True),
-		*driver.publication(),
-		*host.registered(),
-		*modules.registered(),
-		*inspection.registered(),
-		*callbacks.registered(),
-		*inspection_json.registered(),
-		*expansion.registered(),
-		*field_lowering.registered(),
-		*control_flow.registered(),
-		*results.registered(),
-		*type_checks.registered(),
-		*groups(native_binding_metadata, native=True),
-		*development.registered(),
-	)
+from runner.support import build
 
 
 def main():

@@ -9,9 +9,10 @@ import re
 import subprocess
 import sys
 
-from runner.legacy import case_diagnostics
-from runner.profiles import snippets
-from runner_support import report, selected, unique
+from .legacy import case_diagnostics
+from .profiles import snippets
+from .operations import report, unique
+from .support import selected
 
 
 def named_rejections(group):

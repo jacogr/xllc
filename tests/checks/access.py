@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 
-from runner_support import build, inspect_json, report, run_example, selected
+from runner.operations import report
+from runner.support import build, inspect_json, run_example, selected
 
 
 def inspect_usage(root, status):

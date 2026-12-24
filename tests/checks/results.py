@@ -12,12 +12,12 @@ import sys
 from checks.defer import native_conditional_defer, native_defer
 from checks.owner_contracts import native_owner_contracts
 from checks.ownership import native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots
-from rejection_tests import cases as rejection_cases
 from runner.discovery import legacy
-from runner.operations import compile_ir
+from runner.operations import compile_ir, report, unique
 from runner.plan import groups
 from runner.profiles import snippets
-from runner_support import build, llvm, optimize_host, report, selected, unique
+from runner.rejections import cases as rejection_cases
+from runner.support import build, llvm, optimize_host, selected
 
 
 fixtures = Path("tests/fixtures")

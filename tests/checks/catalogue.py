@@ -13,8 +13,8 @@ import subprocess
 import sys
 import tempfile
 
-from runner.operations import binding_args
-from runner_support import bootstrap, build, clang_args, inspect_json, llvm, project_headers, report, selected, unique
+from runner.operations import binding_args, bootstrap, report, unique
+from runner.support import build, clang_args, inspect_json, llvm, project_headers, selected
 
 
 def _vectors(path):

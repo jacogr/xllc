@@ -7,7 +7,8 @@ import re
 import sys
 
 from checks.bootstrap_rejections import bootstrap_rejections
-from runner_support import bootstrap, run_example
+from runner.operations import bootstrap
+from runner.support import run_example
 
 
 def generic_locals():

@@ -11,11 +11,11 @@ import sys
 
 from checks.bootstrap_rejections import bootstrap_rejections
 from checks.generic_locals import generic_locals
-from rejection_tests import named_rejections
-from runner.operations import compile_ir
+from runner.operations import bootstrap, compile_ir
 from runner.plan import bootstrap_fixture, groups
 from runner.profiles import snippets
-from runner_support import bootstrap, build, llvm, run_example
+from runner.rejections import named_rejections
+from runner.support import build, llvm, run_example
 
 
 def registered():

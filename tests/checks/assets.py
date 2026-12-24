@@ -11,12 +11,12 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import cases as rejection_cases, named_rejections
 from runner.discovery import legacy
-from runner.operations import binding_args, compile_ir
+from runner.operations import binding_args, bootstrap, compile_ir, report, unique
 from runner.plan import groups
 from runner.profiles import snippets
-from runner_support import bootstrap, build, llvm, report, selected, unique
+from runner.rejections import cases as rejection_cases, named_rejections
+from runner.support import build, llvm, selected
 
 
 fixtures = Path("tests/fixtures")

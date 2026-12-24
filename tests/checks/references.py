@@ -11,9 +11,9 @@ import subprocess
 import sys
 import tempfile
 
-from runner.operations import Operations
+from runner.operations import Operations, report, unique
 from runner.profiles import snippets
-from runner_support import build, report, selected, unique
+from runner.support import build, selected
 
 
 def expected_sites(base, rows):

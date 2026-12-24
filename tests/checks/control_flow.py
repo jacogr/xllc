@@ -15,13 +15,13 @@ from checks.generic_calls import (
 from checks.generic_types import native_aliases, native_erased, native_generic_headers, native_slots
 from checks.literals import native_expand_literals
 from checks.operands import check_operand_rejections
-from execution_tests import execute_fixtures
-from rejection_tests import case_sources, rejections
 from runner.discovery import legacy, legacy_execution
-from runner.operations import compile_ir
+from runner.legacy import execute_fixtures
+from runner.operations import bootstrap, compile_ir
 from runner.plan import groups
 from runner.profiles import snippets
-from runner_support import bootstrap, build, llvm
+from runner.rejections import case_sources, rejections
+from runner.support import build, llvm
 
 
 driver = build / "xllc"

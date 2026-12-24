@@ -12,9 +12,9 @@ import sys
 
 from checks.dependencies import native_depfile
 from checks.cli import usage_vectors
-from runner_support import build, clang_args, report, selected
-from runner.operations import binding_args
+from runner.operations import binding_args, report
 from runner.plan import groups
+from runner.support import build, clang_args, selected
 
 
 def registered():

@@ -9,9 +9,10 @@ import sys
 import tempfile
 
 from checks.bootstrap_generics import check_append
-from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_type_rejection
-from runner.operations import binding_args, compile_ir
-from runner_support import build, inspect_json, llvm, report, selected
+from runner.legacy import case_diagnostics
+from runner.operations import binding_args, compile_ir, report
+from runner.rejections import case_sources, cases as rejection_cases, check_type_rejection
+from runner.support import build, inspect_json, llvm, selected
 
 
 driver = build / "xllc"

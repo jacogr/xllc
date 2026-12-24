@@ -12,9 +12,9 @@ import subprocess
 import sys
 
 from checks.bootstrap_generics import check_append, check_reserve
-from rejection_tests import cases as rejection_cases
-from runner.operations import binding_args, compile_ir
-from runner_support import bootstrap, build, llvm, report, run_example, selected, unique
+from runner.operations import binding_args, bootstrap, compile_ir, report, unique
+from runner.rejections import cases as rejection_cases
+from runner.support import build, llvm, run_example, selected
 
 
 driver = build / "xllc"

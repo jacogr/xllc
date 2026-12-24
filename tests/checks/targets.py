@@ -14,8 +14,8 @@ import tempfile
 from checks.cli import usage_vectors
 from checks.wasm import native_wasm_interface, native_wasm_link
 from checks.target_profiles import native_profiles, native_target_driver, native_target_guards, native_target_header
-from runner_support import build, llvm
 from runner.plan import groups
+from runner.support import build, llvm
 from checks.reports import native_machine_report, native_standalone, native_stats
 from runner.profiles import snippets
 
