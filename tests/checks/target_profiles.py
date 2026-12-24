@@ -323,7 +323,7 @@ def native_target_driver(job):
 
 	def run(emit, *options, error=None, tool=None):
 		"""Collect the exact arguments even for failed backend requests."""
-		args = ["check"] if emit == "check" else ["build", "--emit=" + emit, "-o", output, "--depfile", deps]
+		args = [emit] if emit in ("inspect", "expand", "check") else ["build", "--emit=" + emit, "-o", output, "--depfile", deps]
 		report.write_bytes(b"old")
 		ops.run(emit, [ops.config.native, *args, main, *options, "--report", report],
 			status=int(error is not None), env={**env, "CLANG": str(tool or env["CLANG"])}, inputs=[main])
@@ -380,6 +380,23 @@ def native_target_driver(job):
 
 	output.write_bytes(b"keep")
 	deps.write_bytes(b"keep")
+	# Clang can silently raise a 10.15 ARM64 deployment to 11. Preserve the
+	# selected profile on tool-free routes, but never let a product drift.
+	old = "aarch64-apple-macos10.15"
+	header = f'target triple = "{old}"\n'
+	main.write_text(header + body)
+	arguments(run("inspect"), "arm64-apple-macosx10.15.0", 0)
+	arguments(run("expand", "--target=arm64-apple-macos10.15"), "arm64-apple-macosx10.15.0", 0)
+	for kind in ("obj", "exe"):
+		# A root error is located at the triple. CLI errors precede reporting.
+		doc = run(kind, error="unsupported_target")
+		if doc["invocations"] or doc["diagnostics"][0]["location"]["line"] != 1:
+			sys.exit(f"native_target_driver: unsupported deployment reached Clang {doc}")
+		report.write_bytes(b"keep")
+		ops.run("deployment-option", [ops.config.native, "build", main, "--target=arm64-apple-macos10.15",
+			"--emit=" + kind, "-o", output, "--depfile", deps, "--report", report], status=2, inputs=[main])
+		if report.read_bytes() != b"keep" or output.read_bytes() != b"keep" or deps.read_bytes() != b"keep":
+			sys.exit("native_target_driver: rejected deployment replaced output")
 	for name in (f"{foreign}-linux-gnu", f"{cpu}-linux-musl", "unknown-backend"):
 		# A root-selected incompatible executable must fail before compilation.
 		main.write_text(f'target triple = "{name}"\n' + body)

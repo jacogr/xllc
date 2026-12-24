@@ -80,6 +80,29 @@ define private i1 @profile.take(&ref %Str ~rest, %Str %prefix) {
 	&ret true
 }
 
+; Clang silently raises older arm64 macOS deployments to 11 in Mach-O.
+; Check the normalized deployment before compiling, never during inspection.
+define internal i1 @profile.supports_deployment(&ref %TargetProfile ~target) {
+	; Only a registered versioned Darwin profile has a known deployment.
+	&if !@str.equal(~target/os, &"darwin") { &ret true }
+	~version: %Str = ~target/triple
+	; Implicit Darwin has no version and keeps the compiler's defaults.
+	&if !@profile.take(~version, &"arm64-apple-macosx") { &ret true }
+	~major: i64 = 0
+	~pos: i64 = 0
+	; Normalization guarantees decimal components. Stop at eleven to bound
+	; arithmetic even when a spelling has many digits or leading zeroes.
+	&while icmp ult i64 ~pos, ~version/len {
+		%byte = ~version/data[~pos]
+		; A dot ends the major component before reaching the minimum.
+		&if icmp eq i8 %byte, '.' { &ret false }
+		~major = add i64 &(mul i64 ~major, 10), &(zext i8 &(sub i8 %byte, '0') to i64)
+		&if icmp uge i64 ~major, 11 { &ret true }
+		~pos = add i64 ~pos, 1
+	}
+	&ret false
+}
+
 ; Count one to three nonempty decimal components. Zero leaves the triple opaque.
 define private i64 @profile.version(%Str %text) {
 	~parts: i64 = 1

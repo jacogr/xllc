@@ -155,6 +155,10 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 	&if !@profile.valid(~target/triple) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_directive", &"invalid LLVM target triple for compilation", &"supply a nonempty target name or remove the directive for native defaults")
 	}
+	; An older arm64 deployment cannot be represented faithfully by the backend.
+	&if !@profile.supports_deployment(~target) {
+		&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target", &"arm64 compilation requires macOS 11 or later", &"select macOS 11 or later, or use inspect or expand")
+	}
 	; A source-selected target becomes known only after loading the root.
 	&if @str.equal(~ctx/report/plan/emit, &"exe") {
 		&if !@profile.native_link(~target) {

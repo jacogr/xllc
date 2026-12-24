@@ -23,7 +23,7 @@ A nonempty `CLANG` supplies one executable name without shell processing. Otherw
 
 Only implicit native and registered host-compatible profiles may link. The current native registry covers Linux GNU on x86_64 and aarch64 and versioned macOS on Apple silicon. The OS and architecture must both match. Musl, unspecified Linux environments and freestanding Wasm require non-linking output. An incompatible CLI request fails during planning. A source-selected target gets the same check during root loading.
 
-On Darwin, the single-shot compiler clears Apple deployment settings before selecting Clang for an explicit target. Only compatible Darwin builds retain the host SDK. The same explicit deployment version reaches both the object and executable through the target argument. Without a target, Clang keeps its usual deployment defaults.
+On Darwin, the single-shot compiler clears Apple deployment settings before selecting Clang for an explicit target. Only compatible Darwin builds retain the host SDK. ARM64 compilation requires macOS 11 or later because Clang silently raises earlier deployments to 11. Inspect and expand still accept older versions. The same explicit deployment version reaches both the object and executable through the target argument. Without a target, Clang keeps its usual deployment defaults.
 
 ```sh
 xllc build main.xlls -o main.bc
