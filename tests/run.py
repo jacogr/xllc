@@ -36,6 +36,7 @@ from checks.modules import (
 	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
 )
 from checks.operands import native_expand_operands, native_expand_paths
+from checks.target_profiles import native_profiles
 from checks.owner_contracts import check_owner_api
 from execution_tests import execute_fixtures
 from module_tests import (
@@ -7333,6 +7334,7 @@ def registered():
 		*groups(native_machine_report, native_target, native_target_expand, native_target_compile, native=True),
 		# Standalone only reads the prepared compiler and sources and buffers its report.
 		*groups(native_standalone, native=True, context=True, isolated=True, bindings=True),
+		*groups(native_profiles, shared=True, context=True, bindings=True),
 		*groups(clang_ir),
 		*groups(native_check, native=True, context=True, parallel=True, bindings=True),
 		*groups(native_depfile, native=True),

@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../lib/str.xlls"
+&include "../lib/buffer.xlls"
 
 &import "../lib/platform.xlls" { &System.IsDarwin }
 
@@ -14,7 +15,9 @@
 
 ; A zero-initialized input graph defaults to the supported 64-bit native host.
 define internal void @profile.default(&ref %TargetProfile ~target) {
-	; An explicit profile is already complete.
+	; An opaque explicit triple has no OS and must never inherit host properties.
+	&if icmp ne i64 ~target/triple/len, 0 { ret void }
+	; A previously initialized native profile is already complete.
 	&if icmp ne i64 ~target/os/len, 0 { ret void }
 	~target/os = select i1 &(icmp eq i32 &System.IsDarwin, 1), %Str &"darwin", %Str &"linux"
 	~target/arch = select i1 &(icmp eq i32 &NativeArm, 1), %Str &"aarch64", %Str &"x86_64"
@@ -22,7 +25,7 @@ define internal void @profile.default(&ref %TargetProfile ~target) {
 	ret void
 }
 
-; Match the complete freestanding target name before publishing any fields.
+; Keep the public CLI restricted to the complete freestanding target name.
 define internal i1 @profile.select(&ref %TargetProfile ~target, %Str %name) {
 	&try @str.equal(%name, &"wasm32-unknown-unknown")
 	~target/triple = %name
@@ -31,5 +34,102 @@ define internal i1 @profile.select(&ref %TargetProfile ~target, %Str %name) {
 	~target/pointer_width = &"32"
 	; LLVM 21+ Wasm layout, including the ABI alignment of i128.
 	~target/layout = &"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
+	&ret true
+}
+
+; Consume a recognized prefix without changing the original diagnostic spelling.
+define private i1 @profile.take(&ref %Str ~rest, %Str %prefix) {
+	&try icmp uge i64 ~rest/len, %prefix/len
+	&try @str.equal(@str.slice(~rest, 0, %prefix/len), %prefix)
+	~rest = @str.slice(~rest, %prefix/len, ~rest/len)
+	&ret true
+}
+
+; Count one to three nonempty decimal components. Zero leaves the triple opaque.
+define private i64 @profile.version(%Str %text) {
+	~parts: i64 = 1
+	~digit: i1 = false
+	~i: i64 = 0
+	; Validate before writing any normalized bytes, retaining the supplied digits.
+	&while icmp ult i64 ~i, %text/len {
+		~byte: i8 = %text/data[~i]
+		; Each dot needs a preceding digit and room for another component.
+		&if icmp eq i8 ~byte, '.' {
+			&if !~digit { &ret 0 }
+			&if icmp eq i64 ~parts, 3 { &ret 0 }
+			~parts = add i64 ~parts, 1
+			~digit = false
+		} &else {
+			; The unsigned difference also rejects bytes below zero.
+			&if icmp uge i8 &(sub i8 ~byte, '0'), 10 { &ret 0 }
+			~digit = true
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret select i1 ~digit, i64 ~parts, i64 0
+}
+
+; Resolve an internal choice. The profile borrows the original bytes or the
+; caller's initially empty normalization buffer. Only allocation failure is fatal.
+define internal i1 @profile.resolve(&ref %TargetProfile ~target, %Str %name, &ref %Buffer ~normalized) {
+	~target = zeroinitializer
+	; No explicit spelling leaves the host driver in control of triple and layout.
+	&if icmp eq i64 %name/len, 0 {
+		@profile.default(~target)
+		&ret true
+	}
+	; Wasm has a known OS value even though its spelling is "unknown".
+	&if @profile.select(~target, %name) { &ret true }
+	~target/triple = %name
+	%split = @str.find_byte(%name, '-')
+	; Unrecognized spellings retain only their exact triple.
+	&if icmp eq i64 %split, -1 { &ret true }
+	%arch = @str.slice(%name, 0, %split)
+	~rest: %Str = @str.slice(%name, &(add i64 %split, 1), %name/len)
+	%arm = @str.equal(%arch, &"aarch64")
+	; Darwin aliases require an explicit macOS version, never a kernel version.
+	&if @profile.take(~rest, &"apple-macos") {
+		&if xor i1 &(or i1 %arm, &(@str.equal(%arch, &"arm64"))), true { &ret true }
+		; Accept both macos and macosx before the version.
+		@profile.take(~rest, &"x")
+		%parts = @profile.version(~rest)
+		&if icmp eq i64 %parts, 0 { &ret true }
+		&try @buffer.append(~normalized, &"arm64-apple-macosx")
+		&try @buffer.append(~normalized, ~rest)
+		; Pad missing minor and patch components without guessing a deployment major.
+		&if icmp ult i64 %parts, 3 { &try @buffer.append(~normalized, &".0") }
+		&if icmp eq i64 %parts, 1 { &try @buffer.append(~normalized, &".0") }
+		~target/triple = @buffer.view(~normalized)
+		~target/os = &"darwin"
+		~target/arch = &"aarch64"
+		~target/pointer_width = &"64"
+		~target/layout = &"e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+		&ret true
+	}
+	; Only the two supported Linux architectures admit vendor abbreviation.
+	&if xor i1 &(or i1 %arm, &(@str.equal(%arch, &"x86_64"))), true { &ret true }
+	~explicit: i1 = @profile.take(~rest, &"unknown-")
+	; A pc vendor remains distinct from unknown even when their layouts agree.
+	&if !~explicit { ~explicit = @profile.take(~rest, &"pc-") }
+	%gnu = @str.equal(~rest, &"linux-gnu")
+	; Never infer an environment from a bare Linux triple.
+	&if !%gnu {
+		&if !@str.equal(~rest, &"linux-musl") { &ret true }
+	}
+	; Insert the missing vendor for GNU and musl only.
+	&if !~explicit {
+		&try @buffer.append(~normalized, %arch)
+		&try @buffer.append(~normalized, &"-unknown-")
+		&try @buffer.append(~normalized, ~rest)
+		~target/triple = @buffer.view(~normalized)
+	}
+	; A musl triple must not select glibc declarations.
+	&if !%gnu { &ret true }
+	~target/os = &"linux"
+	~target/arch = %arch
+	~target/pointer_width = &"64"
+	~target/layout = select i1 %arm,
+		%Str &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32",
+		%Str &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 	&ret true
 }

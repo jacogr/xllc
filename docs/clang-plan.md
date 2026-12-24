@@ -119,10 +119,11 @@ have a normalized triple and known properties. Opaque profiles retain their
 triple and leave the other fields empty. An empty OS alone must never trigger
 native defaults. Wasm's literal OS value `unknown` is a known value.
 
-Use one static layout per supported ABI. These are candidate native layouts
-observed with Apple Clang 21 and upstream Clang 22. Confirm them on supported
-CI toolchains in tests only. Reuse W2b's Wasm layout. Review any drift before
-changing the profile. A static comparison cannot attest to an arbitrary
+The internal registry uses one static layout per supported ABI. Run
+`make test TEST=native_profiles` to compare the three native layouts below
+and W2b's Wasm layout against the selected Clang. Apple Clang 21 and upstream
+Clang 22 agreed on all four. Only the test queries layouts. Review any drift
+before changing a profile. A static comparison cannot attest to an arbitrary
 vendor backend.
 
 | Profile | LLVM layout |
