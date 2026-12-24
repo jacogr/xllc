@@ -286,7 +286,7 @@ Each caller imports the libc declarations and constants it uses with explicit br
 
 ### V1 process execution
 
-Resolve `llvm-as` from `LLVM_BIN` when set or search `PATH` otherwise. The assembler layer prepares a null-terminated argument vector for `llvm-as -o -`. Write the completed module to a `tmpfile()` stream, check the write, flush and seek to the beginning. The caller supplies and retains ownership of stdin and stdout descriptors. Use `/dev/null` for `check` and a pending destination file for `build`. Release acquired streams on every return through an owning wrapper.
+For check, [select Clang](tooling.md#native-verification) and verify expanded IR in a single invocation. For build, resolve `llvm-as` from `LLVM_BIN` when set or search `PATH` otherwise. Both routes pass a null-terminated argument vector to the shared IR stream wrapper. Write the completed module to a `tmpfile()` stream, check the write, flush and seek to the beginning. The caller supplies and retains ownership of stdin and stdout descriptors. Use `/dev/null` for `check` and a pending destination file for `build`. Release acquired streams on every return through an owning wrapper.
 
 Keep `lib/process.xlls` synchronous and independent of compiler state. `@process.run` takes the argument vector, input and output descriptors and a result reference. It owns a second temporary stream for stderr. Return the captured bytes in a caller-owned buffer alongside the result kind, code and failed operation.
 

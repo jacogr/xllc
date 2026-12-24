@@ -21,7 +21,7 @@ The [CI workflow](../.github/workflows/ci.yml) uses these toolchains on master. 
 
 The macOS arm64 Test job and the additional Linux x86-64 Test job with LLVM 23 are paused during the [scheduler review](https://github.com/jacogr/xllc/issues/770).
 
-This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. The Python bootstrap needs [Clang 21+ or a verified Apple build](tooling.md#clang-ir-verification). Native verification and unoptimized bitcode still use `llvm-as`. Clang also handles host code generation, optimization and linking. To use a packaged executable, see [native archives](distribution.md).
+This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. The Python bootstrap and [native verification](tooling.md#native-verification) require [Clang 21+ or a verified Apple build](tooling.md#clang-ir-verification). Native build still uses `llvm-as`. Clang also handles host code generation, optimization and linking. To use a packaged executable, see [native archives](distribution.md).
 
 ## Build the compiler
 

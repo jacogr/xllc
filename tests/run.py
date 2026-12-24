@@ -5994,10 +5994,10 @@ def native_check(job):
 	driver = (build / "xllc").resolve()
 
 	def exercise(root):
-		"""Keep the controlled assembler and its inputs until the coordinator finishes."""
+		"""Keep the controlled Clang and its inputs until the coordinator finishes."""
 		root.mkdir()
 		source = root / "main.xlls"
-		tool = root / "llvm-as"
+		tool = root / "clang"
 
 		def check(status, *expected, inputs=(source,), **env):
 			"""Compare text and JSON for the same invocation, including the original tool message."""
@@ -6015,7 +6015,7 @@ def native_check(job):
 			if not status:
 				# The text mode has no success report.
 				if result.stderr:
-					# Successful assembly warnings must not escape capture.
+					# Successful verification warnings must not escape capture.
 					sys.exit(f"native_check: unexpected stderr: {result}")
 				return
 			error, = doc["diagnostics"]
@@ -6061,25 +6061,47 @@ def native_check(job):
 		if result.returncode != 1 or b"error[output_write_failed]" not in result.stderr:
 			# Failed JSON publication must leave human reporting enabled.
 			sys.exit(f"native_check: missed report write failure: {result}")
-		error = check(1, b"error[llvm_launch_failed]", bytes(tool), b"LLVM_BIN", LLVM_BIN=str(root))
+		error = check(1, b"error[llvm_launch_failed]", bytes(tool), b"LLVM_BIN", CLANG="", LLVM_BIN=str(root))
 		data = error["data"]
 		if data["executable"] != str(tool) or data["selection"] != "LLVM_BIN" or not data["errno"]:
 			# Keep the executable with spaces intact and expose the system error.
 			sys.exit(f"native_check: missing launch facts: {error}")
-		check(1, b"error[llvm_launch_failed]", b"llvm-as", b"PATH", LLVM_BIN="", PATH=str(root))
-		tool.write_text("#!/bin/sh\ncat >/dev/null\nprintf 'discard me'\nprintf '%s' \"$REPORT\" >&2\nexit \"$STATUS\"\n")
+		check(1, b"error[llvm_launch_failed]", b"clang", b"PATH", CLANG="", LLVM_BIN="", PATH=str(root))
+		banner = b"clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test\n"
+		prefix = b"clang: warning: missing SDK\n" + banner
+
+		# Count process launches independently of the driver's invocation report.
+		trace = root / "trace"
+		tool.write_text('#!/bin/sh\necho "$@" >> trace\ncat >/dev/null\nprintf "discard me"\nprintf "%s" "$REPORT" >&2\nexit "$STATUS"\n')
 		tool.chmod(0o755)
+		for action in ("inspect", "expand", "check"):
+			# Only check may reach the driver and it must not probe first.
+			subprocess.run([driver, action, source], cwd=root, capture_output=True, check=True, timeout=15,
+				env=dict(os.environ, CLANG=str(tool), REPORT=prefix.decode(), STATUS="0"))
+		if trace.read_text().splitlines() != [
+				"-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -Xclang -emit-llvm-only -o -"]:
+			# A second invocation would indicate a capability or version probe.
+			sys.exit(f"native_check: unexpected tool calls: {trace.read_text()}")
 
 		def reject(report, *parts):
-			"""Exit 127 without a launch record is an ordinary assembler rejection."""
-			return check(1, report, *parts, LLVM_BIN=str(root), REPORT=report.decode(), STATUS="127")
+			"""A frontend exit 127 remains distinct from an exec failure."""
+			return check(1, report, *parts, CLANG=str(tool), REPORT=(prefix + report).decode(), STATUS="127")
 
-		check(0, LLVM_BIN=str(root), REPORT="warning", STATUS="0")
-		reject(b"", b"without diagnostics", b"status 127", bytes(tool))
-		message = b'llvm-as: <stdin>:4:12: error: "load"\nmore\n'
+		# A successful wrapper without an admitted frontend cannot claim verification.
+		for identity in (b"", banner * 2, banner.rstrip() + b" extra", b"warning: " + banner, banner.replace(b"21.", b"20."),
+				banner.replace(b"LLVM 21.1.8", b"LLVM 21."),
+				b"clang -cc1 version 22.0.0 (clang-2100.4.1.1) default target test\n",
+				b"clang -cc1 version 21.0.0 (clang-2000.1) default target test\n"):
+			# Reject a missing, malformed or unsupported identity even with exit zero.
+			check(1, b"unsupported_clang", CLANG=str(tool), REPORT=identity.decode(), STATUS="0")
+		for identity in (prefix, banner.replace(b"21.", b"25."),
+				b"clang -cc1 version 21.0.0 (clang-2100.4.1.1) default target test\n"):
+			# The selected executable takes priority over an empty tool directory.
+			check(0, CLANG=str(tool), LLVM_BIN=str(root / "absent"), REPORT=identity.decode(), STATUS="0")
+		message = b'<stdin>:4:12: error: "load"\nmore\n'
 		error = reject(message, b"main.xlls:3:7:", b"generated IR")
 		data = error["data"]
-		if (error["message"].encode() != message or data["exit_code"] != 127 or data["origin"] != "generated" or
+		if (error["message"].encode() != prefix + message or data["exit_code"] != 127 or data["origin"] != "generated" or
 				(data["ir_line"], data["ir_column"]) != (4, 12) or selected(source.read_bytes(), error["location"]) != "~n"):
 			# Retain the full operand span separately from the reported IR coordinates.
 			sys.exit(f"native_check: wrong generated origin: {error}")
@@ -6094,15 +6116,26 @@ def native_check(job):
 				"<stdin>:18446744073709551617:1: error:", "other:1:1: error:", "note: <stdin>:1:1: error:"):
 			# Invalid coordinates and unrelated messages must stay unlocated.
 			reject(header.encode(), b"xllc: error[llvm_rejected_ir]")
+		# An instruction dump cannot relocate an earlier verifier error.
+		reject(b"error: invalid LLVM IR input: verifier\n<stdin>:1:1: error: later", b"xllc: error[llvm_rejected_ir]")
 		source.write_bytes(b'@text = global ptr &z"hello"\n')
 		reject(b"<stdin>:2:1: error: separator", b"xllc: error[llvm_generated_ir]")
 		tool.write_text("#!/bin/sh\nprintf partial >&2\nkill -TERM $$\n")
-		check(1, b"error[llvm_signaled]", b"partial", b"signal 15", LLVM_BIN=str(root))
+		check(1, b"error[llvm_signaled]", b"partial", b"signal 15", CLANG="", LLVM_BIN=str(root))
 		source.write_bytes(b'&include "missing.xlls"\n')
-		check(1, b"missing.xlls", LLVM_BIN=str(root))
+		check(1, b"missing.xlls", CLANG="", LLVM_BIN=str(root))
+		# Reject authored target choices before either compiled route launches a tool.
+		for directive in (b'target triple = "wasm32-unknown-unknown"', b'target datalayout = "e-p:32:32"'):
+			source.write_bytes(directive + b"\n")
+			check(1, b"unsupported_target_directive", CLANG=str(tool))
+			result = subprocess.run([driver, "build", source, "-o", root / "bad.bc"], capture_output=True, timeout=15)
+			if result.returncode != 1 or b"unsupported_target_directive" not in result.stderr or (root / "bad.bc").exists():
+				# A build must not publish a silently retargeted module.
+				sys.exit(f"native_check: accepted target {result}")
 		# LLVM reports column one twice on a bare-CR line. Never blame the global.
 		source.write_bytes(b"@abc = global i32 1\rinvalid\n")
-		check(1, b"xllc: error[llvm_generated_ir]", b"invalid")
+		# Clang prints only the prefix before CR in the excerpt.
+		check(1, b"xllc: error[llvm_generated_ir]", b"<stdin>:1:1: error:")
 		# An ordinary CRLF still gives the next line its own exact source position.
 		source.write_bytes(b"@abc = global i32 1\r\ninvalid\r\n")
 		check(1, b"main.xlls:2:1: error[llvm_rejected_ir]", b"invalid")
@@ -7247,13 +7280,20 @@ def native_machine_report():
 				# Per-function clocks play no part in this comparison.
 				sys.exit(f"native_machine_report: inconsistent {key}: {totals}")
 		for command, args, sink in (("check", ["--json"], "/dev/null"), ("build", ["-o", output], "staged_bitcode")):
-			# Both commands use the same assembler with different output redirections.
+			# Check verifies through one frontend while build still stages assembled bitcode.
+			stage = "check" if command == "check" else "assemble"
+			program = Path(os.environ.get("CLANG") or "clang").name if command == "check" else "llvm-as"
+			flags = ["-o", "-"]
+			if command == "check":
+				# The identity comes from the same process, without code generation.
+				flags = ["-x", "ir", "-", "-Xclang", "-v", "-O0", "-c", "-emit-llvm", "-Xclang",
+					"-disable-llvm-passes", "-Xclang", "-emit-llvm-only", *flags]
 			doc = compare(command, *args)
 			tool, = doc["invocations"]
-			if (tool["stage"] != "assemble" or Path(tool["argv"][0]).name != "llvm-as"
-					or tool["argv"][1:] != ["-o", "-"] or tool["cwd"] != str(root)
+			if (tool["stage"] != stage or Path(tool["argv"][0]).name != program
+					or tool["argv"][1:] != flags or tool["cwd"] != str(root)
 					or tool["stdout"] != sink or tool["exit_code"] != 0
-					or tool["duration_ns"] != doc["stats"]["timing_ns"]["assemble"]):
+					or tool["duration_ns"] != doc["stats"]["timing_ns"][stage]):
 				# Only compare a sample with itself, never a wall-clock threshold.
 				sys.exit(f"native_machine_report: wrong invocation: {tool}")
 
@@ -7261,17 +7301,17 @@ def native_machine_report():
 		if result.returncode or b"xllc stats:" not in result.stderr or not json.loads(result.stdout)["success"]:
 			# Both views can be requested together in either option order.
 			sys.exit(f"native_machine_report: combined options failed: {result}")
-		doc = compare("check", "--json", status=1, LLVM_BIN=str(root / "absent tools"))
+		doc = compare("check", "--json", status=1, CLANG="", LLVM_BIN=str(root / "absent tools"))
 		tool, = doc["invocations"]
-		if doc["failed_stage"] != "assemble" or not tool["errno"] or not tool["operation"] or "exit_code" in tool:
+		if doc["failed_stage"] != "check" or not tool["errno"] or not tool["operation"] or "exit_code" in tool:
 			# A failed exec cannot be reported as a child exit.
 			sys.exit(f"native_machine_report: missing launch metadata: {doc}")
-		tool_path = root / "llvm-as"
+		tool_path = root / "clang"
 		for script, key, value in (("exit 7", "exit_code", 7), ("kill -TERM $$", "signal", 15)):
 			# Distinguish tool exit and termination from launch failure.
 			tool_path.write_text("#!/bin/sh\n" + script + "\n")
 			tool_path.chmod(0o755)
-			doc = compare("check", "--json", status=1, LLVM_BIN=str(root))
+			doc = compare("check", "--json", status=1, CLANG="", LLVM_BIN=str(root))
 			if doc["invocations"][0].get(key) != value:
 				# The original process result must outlive captured stderr.
 				sys.exit(f"native_machine_report: lost process outcome: {doc}")
@@ -7419,6 +7459,7 @@ def native_stats():
 	prepared = ["load", "collect", "resolve"]
 	expanded = [*prepared, "expand"]
 	verified = [*expanded, "assemble"]
+	checked = [*expanded, "check"]
 
 	def rows(summary, phases):
 		"""Check the exact integer partition before any human unit rounding."""
@@ -7495,8 +7536,8 @@ def native_stats():
 		compare(["inspect", source, "--json"], [*prepared, "inspect"])
 		compare(["expand", source], [*expanded, "publish"])
 		compare(["expand", source, "-o", root], [*expanded, "publish"], 1)
-		compare(["check", source, "--json"], verified)
-		compare(["check", source, "--json"], verified, 1, LLVM_BIN=str(root))
+		compare(["check", source, "--json"], checked)
+		compare(["check", source, "--json"], checked, 1, CLANG="", LLVM_BIN=str(root))
 		compare(["build", source, "-o", output], [*verified, "publish"])
 		compare(["build", source, "--emit=bc", "-o", root], [*verified, "publish"], 1)
 		compare(["check"], [], 2)
@@ -7509,7 +7550,7 @@ def native_stats():
 		if json.loads(result.stdout) != {"success": True, "diagnostics": []}:
 			# A format flag after the timing flag still requests one ordinary document.
 			sys.exit(f"native_stats: invalid JSON: {result}")
-		rows(result.stderr, verified)
+		rows(result.stderr, checked)
 
 		# A failed function allocates scratch, names and a literal before rollback.
 		bad = (b'define ptr @bad(i32 ~n) {\n ~s: ptr = &z"discard"\n'

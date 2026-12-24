@@ -44,7 +44,7 @@ define internal i1 @tool.resolve(&ref %Buffer ~path, %Str %name, &ref %Str ~sele
 }
 
 ; Commit the entire IR before handing the borrowed input descriptor to execvp.
-define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
+define private void @ir.invoke(ptr(%FILE) %stream, ptr(ptr) %argv, i64 %count, %Str %stage, %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	; Empty modules may use a null data pointer.
 	&if icmp ne i64 %ir/len, 0 {
 		%written = @fwrite(%ir/data, 1, %ir/len, %stream)
@@ -70,12 +70,8 @@ define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output,
 		@process.fail(~result/process, &ProcessOp::Descriptor, @system.errno())
 		&ret
 	}
-	~argv: [4 x ptr] = zeroinitializer
-	~argv[0] = ~result/executable/data
-	~argv[1] = &z"-o"
-	~argv[2] = &z"-"
 	; A failed verbose write must not launch an unreported process.
-	&if !@invocation.show(~result/verbose, &s"assemble", &addr(~argv[0]), 3) {
+	&if !@invocation.show(~result/verbose, %stage, %argv, %count) {
 		~result/noticeFailed = true
 		@process.fail(~result/process, &ProcessOp::Write, @system.errno())
 		&ret
@@ -83,7 +79,7 @@ define private void @assembler.invoke(ptr(%FILE) %stream, %Str %ir, i32 %output,
 	; Measure only the process boundary, including launch, wait and capture.
 	%start = @system.monotonic_ns(%clock)
 	~result/invoked = true
-	@process.run(&addr(~argv[0]), %input, %output, ~result/process)
+	@process.run(%argv, %input, %output, ~result/process)
 	@timing.stop(%clock, %start, ~result/elapsed)
 	&ret
 }
@@ -99,6 +95,15 @@ define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assem
 		@process.fail(~result/process, &ProcessOp::Resolve, &ENOMEM)
 		&ret false
 	}
+	~argv: [4 x ptr] = zeroinitializer
+	~argv[0] = ~result/executable/data
+	~argv[1] = &z"-o"
+	~argv[2] = &z"-"
+	&ret @ir.run(&addr(~argv[0]), 3, &"assemble", %ir, %output, %clock, ~result)
+}
+
+; Feed a complete expanded module to one driver invocation and capture its stderr.
+define internal i1 @ir.run(ptr(ptr) %argv, i64 %count, %Str %stage, %Str %ir, i32 %output, i32 %clock, &ref %Assembler.Result ~result) {
 	; A closed output must not become the temporary input when tmpfile reuses its fd.
 	&try @process.validate(%output, &ProcessOp::Output, ~result/process)
 	%stream = @tmpfile()
@@ -107,7 +112,7 @@ define internal i1 @assembler.run(%Str %ir, i32 %output, i32 %clock, &ref %Assem
 		@process.fail(~result/process, &ProcessOp::Temporary, @system.errno())
 		&ret false
 	}
-	@assembler.invoke(%stream, %ir, %output, %clock, ~result)
+	@ir.invoke(%stream, %argv, %count, %stage, %ir, %output, %clock, ~result)
 	; Use the same cleanup precedence as the capture stream and duplicate descriptors.
 	&if icmp ne i32 &(@fclose(%stream)), 0 {
 		@process.fail(~result/process, &ProcessOp::Close, @system.errno())

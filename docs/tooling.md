@@ -11,7 +11,7 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 
 ## Clang IR verification
 
-Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The Python bootstrap uses Clang. Native check and native O0 bitcode still use `llvm-as`.
+Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The Python bootstrap uses Clang for bitcode. Native check uses this verification mode. Native build still uses `llvm-as` for assembly.
 
 For the [Clang migration](clang-plan.md), require upstream Clang 21 or later or a verified Apple build. Apple build `clang-2100.4.1.1` passed on Darwin arm64. Qualify Apple builds by their build identifier independently of upstream major versions. Use the `clang -cc1 version` banner from `-Xclang -v` on the actual IR command. Allow preceding SDK warnings and retain the complete diagnostic stream. Reject an unknown or unsupported identity before publishing output. Do not query a separate version, cache a result or retry with another backend.
 
@@ -103,7 +103,9 @@ Run `xllc build input.xlls -o output.bc` to publish the same module verified by 
 
 ## Native verification
 
-Run `xllc check input.xlls` to verify the same IR that `expand` emits. Set `LLVM_BIN` to the directory containing `llvm-as` or leave it empty to search `PATH`. The driver discards bitcode and returns 0 silently on success, 1 on failure and 2 for invalid usage.
+Run `xllc check input.xlls` to verify expanded IR through one Clang invocation. A nonempty `CLANG` names a single executable. Otherwise the driver selects `LLVM_BIN/clang` or searches `PATH` for `clang`. Check runs the IR reader without optimization, code generation or a published artifact. It returns 0 silently on success, 1 on failure and 2 for invalid usage.
+
+The same invocation supplies the [frontend identity](#clang-ir-verification). A missing or unsupported identity yields `unsupported_clang` even on exit 0. Check and build reject active authored LLVM target triples and data layouts with `unsupported_target_directive` until the native driver can validate them. Use `expand` to preserve authored IR. Inspection and expansion remain tool-free.
 
 An `llvm_rejected_ir` diagnostic retains tool stderr. A recognized stdin error points to the copied source byte or the source expression that generated the instruction. A position without an origin is labeled `llvm_generated_ir`. Verifier messages without a position stay unlocated. The driver distinguishes `llvm_launch_failed`, `llvm_system_failed` and `llvm_signaled` from an ordinary nonzero exit.
 
@@ -435,7 +437,7 @@ build/xllc inspect src/xllc.xlls -I "$BINDINGS_DIR" --usage --json
 
 ### Standalone compiler checks
 
-Run `make test TEST=native_standalone` to check the selected compiler root and every filesystem source in its active `inspect --usage --json` inventory. Each file must pass `xllc check` as its own entry point, including LLVM assembly. The test also checks each root’s usage report for inaccessible references, including cross-file private access and dependencies supplied only by siblings. Recursive includes are supported. No active compiler source currently requires a fragment exception.
+Run `make test TEST=native_standalone` to check the selected compiler root and every filesystem source in its active `inspect --usage --json` inventory. Each file must pass `xllc check` as its own entry point, including Clang verification. The test also checks each root’s usage report for inaccessible references, including cross-file private access and dependencies supplied only by siblings. Recursive includes are supported. No active compiler source currently requires a fragment exception.
 
 The summary reports the host, root count and number of usage groups in the full compiler. Run on both Darwin and Linux to cover their respective platform selections. Each run checks virtual headers through their importers and excludes embedded data. This group runs in `make test` and therefore in `CI / Test` on master. Incremental builds and `CI / Build` skip it.
 

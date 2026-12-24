@@ -306,6 +306,8 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @machine.duration(~out, &s"inspect", ~time/inspect)
 	; Omit skipped expand timing while retaining measured zero.
 	&try @machine.duration(~out, &s"expand", ~time/expand)
+	; Record only an attempted verification.
+	&try @machine.duration(~out, &"check", ~time/check)
 	; Omit skipped assemble timing while retaining measured zero.
 	&try @machine.duration(~out, &s"assemble", ~time/assemble)
 	; Direct bitcode builds never sample optimization.
@@ -469,7 +471,15 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; No attempted process is represented by an empty array.
 	&try @json.field.array(~out, &s"invocations")
 	; Only the actual process boundary records an invocation.
-	&if icmp ne i64 ~run/assemble/count, 0 {
+	&if @str.equal(~run/compile/stage, &"check") {
+		; A failed stream setup has no invocation to serialize.
+		&if icmp ne i64 ~run/compile/count, 0 {
+			%checkCwd = @realpath(&z".", null)
+			%checked = @machine.tool(~out, ~run/compile, ~ctx/timing/check, %checkCwd)
+			@free(%checkCwd)
+			&try %checked
+		}
+	} &elif icmp ne i64 ~run/assemble/count, 0 {
 		%cwd = @realpath(&z".", null)
 		~ok: i1 = @machine.tool(~out, ~run/assemble, ~ctx/timing/assemble, %cwd)
 		; An assembler rejection precludes a second invocation.
