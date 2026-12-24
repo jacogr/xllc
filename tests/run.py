@@ -13,11 +13,6 @@ import sys
 import tempfile
 
 from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, native_embed, native_named_bytes, native_slice_inventory
-from binding_tests import (
-	native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_explicit_bindings, native_installed_bindings,
-	native_catalogue, native_catalogue_report, native_catalogue_link,
-	native_binding_metadata,
-)
 from discovery_tests import runner_discovery
 from document_tests import runner_documents
 from job_tests import runner_jobs, runner_schedule
@@ -27,11 +22,10 @@ from driver_tests import (
 	native_saved_reports,
 )
 from checks import bootstrap_generics, bootstrap_modules, bootstrap_symbols, inspection, language, results
-from checks import callbacks, control_flow, expansion, field_lowering, host, inspection_json, modules, targets, type_checks
-from checks.cli import native_cli, usage_vectors
-from checks.inspect_imports import native_inspect_imports
-from checks.opaque import native_opaque_types
-from checks.providers import native_imports
+from checks import bindings, callbacks, control_flow, expansion, field_lowering, host, inspection_json, modules, targets, type_checks
+from checks.bindings import native_binding_metadata
+from checks.catalogue import native_catalogue_link, native_catalogue_report
+from checks.cli import usage_vectors
 from runner_support import (
 	bootstrap, bootstrap_api, build, compiler, development_paths, fingerprint, inspect_json, llvm,
 	project_headers, report, run_example, selected, source_build, unique,
@@ -50,226 +44,6 @@ def plain(job):
 	ops = Operations(job, job.group.case("plain"))
 	program = ops.compile_bc("run/plain.xlls", Path("plain.bc"))
 	ops.execute(program, status=42)
-
-
-def native_import_calls():
-	"""Verify selected declarations, mapped operands and execution through the host ABI."""
-	driver = build / "xllc"
-	probe = Path("tests/native/import_calls.xlls")
-	env = dict(os.environ)
-	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
-	link = clang + shlex.split(os.environ.get("LDFLAGS", ""))
-	with tempfile.TemporaryDirectory(dir=build, prefix="import calls ") as folder:
-		work = Path(folder).resolve()
-
-		def expand(path):
-			"""Return exact expanded bytes so every untouched source gap is testable."""
-			return subprocess.run([driver, "expand", path, *binding_args()], env=env, capture_output=True, check=True, timeout=15).stdout
-
-		ir = expand(probe)
-		expected = [b"declare ptr @malloc(i64)", b"declare i64 @strlen(ptr)", b"declare void @free(ptr)", b"declare i32 @printf(ptr, ...)"]
-		if [line for line in ir.splitlines() if line.startswith(b"declare ")] != expected or b"::" in ir or b"&import" in ir:
-			# One declaration per used physical name, in use order including the child.
-			sys.exit(f"native_import_calls: unexpected activation {ir!r}")
-		for operand in (b"@length = global ptr @strlen", b"@callback = global ptr @malloc", b"call ptr %fn(i64 8)",
-				b"call i32 (ptr, ...) @printf(ptr @format, i32 42)"):
-			# A generated wrapper or rewritten call argument would change the native operand.
-			if operand not in ir:
-				# Report the precise identity that failed to survive lowering.
-				sys.exit(f"native_import_calls: missing {operand!r}")
-		bc = work / "host.bc"
-		app = work / "host"
-		subprocess.run([driver, "build", probe, *binding_args(), "-o", bc], env=env, check=True, timeout=30)
-		subprocess.run([*link, bc, "-o", app], check=True, timeout=30)
-		run = subprocess.run([app], capture_output=True, timeout=10)
-		if run.returncode or run.stdout != b"42\n" or run.stderr:
-			# Both direct and indirect allocations must succeed before printf runs.
-			sys.exit(f"native_import_calls: host execution {run}")
-
-		api = work / "api.xlls"
-		api.write_text("declare i32 @test(i32)\ndeclare void @unused()\n")
-		root = work / "main.xlls"
-		registration = '&import "api.xlls" as api'
-		callback = "@cb = global ptr api::@test\n"
-		raw = '; api::@test\n@"api::test" = global i32 1\n@api.test = global i32 2\n@"api::@test" = global i32 3\n'
-		for existing in ("declare i32 @test(i32)", 'declare ccc i32 @"test"(i32)', "define i32 @test(i32 %a) { ret i32 %a }"):
-			# A compatible explicit symbol can appear after its qualified reference.
-			root.write_text(registration + " ; keep\n" + raw + callback + existing + "\n")
-			name = '@"test"' if '"' in existing else "@test"
-			expected_ir = " ; keep\n" + raw + callback.replace("api::@test", name) + existing + "\n"
-			if expand(root) != expected_ir.encode():
-				# Only the registered directive and the qualified operand may change.
-				sys.exit(f"native_import_calls: changed native bytes for {existing}")
-			subprocess.run([driver, "check", root], check=True, timeout=15)
-		root.write_text(registration + "\n@test = global i32 1\n")
-		if expand(root) != b"\n@test = global i32 1\n":
-			# An unused provider cannot reserve a physical name or emit declarations.
-			sys.exit("native_import_calls: unused provider activated")
-		for invalid in ("api::@test = global i32 1", "declare i32 api::@test(i32)", "define i32 api::@test(i32 %x) { ret i32 %x }"):
-			# A qualified declaration must fail even when the requested export exists.
-			root.write_text(registration + "\n" + invalid + "\n" + callback)
-			error = inspect_json(root, 1)["diagnostics"][0]
-			if error["code"] != "qualified_declaration" or selected(root.read_bytes(), error["location"]) != "api::@test" or error["location"]["line"] != 2:
-				# The valid callback is a separate occurrence on the next line.
-				sys.exit(f"native_import_calls: declaration position {error}")
-		for conflict in ("@test = global i32 1", "declare void @test(i32)", "declare i32 @test(i64)",
-				"declare i32 @test(i32, ...)", "declare fastcc i32 @test(i32)", "declare i32 @test(i32 signext)",
-				"declare i32 @test(i32) nounwind", "define internal i32 @test(i32 %x) { ret i32 %x }"):
-			# Occupied symbols and uncertain ABI compatibility need both physical origins.
-			root.write_text(registration + "\n" + conflict + "\n" + callback)
-			error = inspect_json(root, 1)["diagnostics"][0]
-			if error["code"] != "conflicting_import" or error["location"]["path"] != str(api) or error["related"]["location"]["path"] != str(root):
-				# A later LLVM error would lose one of the declarations.
-				sys.exit(f"native_import_calls: conflict {conflict} gave {error}")
-		root.write_text(registration + "\n" + callback + "define i32 @use() {\n  &ret @test(1)\n}\n")
-		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
-		if result.returncode != 1 or b"error[missing_import]" not in result.stderr:
-			# Activation cannot authorize an unqualified shorthand call.
-			sys.exit(f"native_import_calls: implicit lookup {result}")
-		second = work / "second.xlls"
-		child = work / "child.xlls"
-		second.write_text("declare i32 @other(i32)\n&export @other as @test\n")
-		child.write_text('&import "second.xlls" as api\n@child = global ptr api::@test\n')
-		root.write_text(registration + '\n&include "child.xlls"\n' + callback)
-		independent = expand(root)
-		if b"@child = global ptr @other" not in independent or b"@cb = global ptr @test" not in independent:
-			# A spelling alone cannot select a physical function across source files.
-			sys.exit(f"native_import_calls: wrong source binding {independent}")
-		second.write_text("declare i32 @test(i64)\n")
-		error = inspect_json(root, 1)["diagnostics"][0]
-		if error["code"] != "conflicting_import" or error["related"]["location"]["path"] != str(second):
-			# Separate namespaces still share one physical LLVM module.
-			sys.exit(f"native_import_calls: cross-provider mismatch {error}")
-		root.write_text(registration + "\n@cb = global i32 api::@test\n")
-		error = report(subprocess.run([driver, "check", root, "--json"], capture_output=True, timeout=20), 1)["diagnostics"][0]
-		if error["code"] != "llvm_rejected_ir" or selected(root.read_bytes(), error["location"]) != "api::@test":
-			# LLVM sees the shorter physical identifier, while the user sees the full use.
-			sys.exit(f"native_import_calls: mapped LLVM diagnostic {error}")
-		api.write_text('declare i32 @"name.with.dot"(i32)\n&export @name.with.dot as @test\n')
-		root.write_text(registration + "\ndefine i32 @use() {\n  &ret api::@test(3)\n}\n")
-		if b'call i32 @"name.with.dot"(i32 3)' not in expand(root):
-			# An exposed alias can select a quoted physical callee without mangling.
-			sys.exit("native_import_calls: quoted physical name lost")
-		subprocess.run([driver, "check", root], check=True, timeout=15)
-
-
-def check_package_set(work, root, tools, info):
-	"""Exercise the data-only set check using synthetic platform labels on one host."""
-	import hashlib
-
-	verify_set = runpy.run_path("tools/verify_package.py")["verify_set"]
-	artifacts = work / "artifacts"
-	version, revision = info["version"], info["revision"]
-
-	def write(host, **changes):
-		"""Recompute the digest even for mismatched payloads to isolate each check."""
-		directory = artifacts / ("xllc-" + host)
-		directory.mkdir(parents=True, exist_ok=True)
-		(root / "manifest.json").write_text(json.dumps({**info, "platform": host, **changes}))
-		name = f"xllc-{version}-{host}"
-		archive = directory / (name + ".tar.gz")
-		with archive.open("wb") as stream:
-			# These archives exercise set membership only and are never executed.
-			tools["write_archive"](root, stream, name)
-		checksum = directory / (archive.name + ".sha256")
-		checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
-		return checksum
-
-	def reject(reason):
-		"""Require failure for the intended invariant rather than an incidental error."""
-		try:
-			verify_set(artifacts, version, revision)
-		except ValueError as error:
-			# A different diagnostic could hide a broken earlier fixture.
-			if reason in str(error):
-				return
-			raise
-		sys.exit(f"native_package: accepted invalid set, expected {reason}")
-
-	write("linux-x86_64")
-	write("linux-arm64")
-	reject("each native platform")
-	sidecar = write("darwin-arm64")
-	verify_set(artifacts, version, revision)
-	sidecar.write_text("bad checksum\n")
-	reject("checksum mismatch")
-	sidecar.unlink()
-	reject("expected only")
-	for mismatch in ({"revision": "0" * 40}, {"version": "0.0.0"}, {"platform": "linux-arm64"}):
-		# Each member must identify the same checkout and its assigned host.
-		write("darwin-arm64", **mismatch)
-		reject("manifest mismatch")
-	# Recomputed checksums must not hide a changed license or a legacy header tree.
-	license_file = root / "LICENSE-MIT"
-	license_file.write_bytes(b"stale license\n")
-	write("darwin-arm64")
-	reject("mismatched LICENSE-MIT")
-	shutil.copyfile("LICENSE-MIT", license_file)
-	header = root / "share/xllc/bindings/stdio.xlls"
-	header.parent.mkdir(parents=True)
-	header.write_bytes(b"stale binding\n")
-	write("darwin-arm64")
-	reject("invalid archive layout")
-
-
-def native_package():
-	"""Verify a native package independently of its temporary install prefix."""
-	from nightly_tests import check_recovery
-	import hashlib
-	import platform
-	import tarfile
-
-	tools = runpy.run_path("tools/package.py")
-	for system, machine, expected in (
-		("Linux", "x86_64", "linux-x86_64"),
-		("Linux", "aarch64", "linux-arm64"),
-		("Darwin", "arm64", "darwin-arm64"),
-	):
-		# Native runners and archive consumers share these exact platform names.
-		if tools["platform_name"](system, machine) != expected:
-			# Catch differences between uname and the Test matrix.
-			sys.exit(f"native_package: unexpected platform for {system} {machine}")
-
-	with tempfile.TemporaryDirectory(dir=build, prefix="package test ") as folder:
-		work = Path(folder).resolve()
-		archive = tools["package"](work)
-		version = "0.0." + (build / "version.txt").read_text().strip()
-		host = sys.platform + "-" + platform.machine().replace("aarch64", "arm64")
-		name = f"xllc-{version}-{host}"
-		digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-		checksum = work / (archive.name + ".sha256")
-		if archive.name != name + ".tar.gz" or checksum.read_text() != f"{digest}  {archive.name}\n":
-			# The sidecar must work from any directory containing the pair.
-			sys.exit(f"native_package: incorrect name or checksum for {archive}")
-		files = {"bin/xllc": build / "xllc", "README.md": Path("docs/distribution.md"),
-			"LICENSE-MIT": Path("LICENSE-MIT"), "LICENSE-APACHE": Path("LICENSE-APACHE")}
-		expected = sorted(f"{name}/{path}" for path in [*files, "manifest.json"])
-		with tarfile.open(archive, "r:gz") as payload:
-			# Require exactly the expected relative regular files before extracting.
-			if sorted(payload.getnames()) != expected or not all(item.isfile() for item in payload):
-				# Reject duplicates, links, staging names and unrelated checkout files.
-				sys.exit(f"native_package: unexpected contents {payload.getnames()}")
-			payload.extractall(work)
-		root = work / name
-		for relative, source in files.items():
-			# Check the actual final compiler and unmodified distribution inputs.
-			if (root / relative).read_bytes() != source.read_bytes():
-				# A matching version alone cannot distinguish the two generations.
-				sys.exit(f"native_package: wrong contents for {relative}")
-		revision = version.split("-")[-1]
-		if Path(".git").exists():
-			# A Git checkout must retain the full revision for cross-host comparison.
-			revision = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-		info = json.loads((root / "manifest.json").read_bytes())
-		if info != {"version": version, "platform": host, "revision": revision}:
-			# Only portable build identity belongs in the manifest.
-			sys.exit(f"native_package: unexpected metadata {info}")
-		actual = subprocess.check_output([root / "bin/xllc", "--version"], cwd=work, text=True, timeout=15)
-		if actual != f"xllc {version}\n":
-			# The extracted executable must run independently of the staging prefix.
-			sys.exit(f"native_package: unexpected version {actual!r}")
-		check_package_set(work, root, tools, info)
-		check_recovery()
 
 
 def native_check(job):
@@ -1518,19 +1292,7 @@ def registered():
 		*bootstrap_generics.registered(),
 		*language.registered(),
 		*bootstrap_symbols.registered(),
-		*groups(native_cli, native=True),
-		*groups(
-			native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes,
-			native=True
-		),
-		*groups(native_inspect_bindings, native=True, context=True),
-		*groups(native_explicit_bindings, native_installed_bindings, native=True),
-		# Nightly packaging patches the process environment, module path and clock.
-		*groups(native_package, native=True, barrier=True),
-		*groups(native_catalogue, legacy(native_imports), native=True, bindings=True),
-		*groups(native_opaque_types, native=True),
-		*groups(native_import_calls, native=True, bindings=True),
-		*groups(native_inspect_imports, native=True),
+		*bindings.registered(),
 		*targets.registered(),
 		*groups(clang_ir),
 		*groups(native_check, native=True, context=True, parallel=True, bindings=True),

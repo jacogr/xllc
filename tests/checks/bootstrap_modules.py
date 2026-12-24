@@ -11,8 +11,8 @@ import subprocess
 import sys
 import tempfile
 
-from binding_tests import bootstrap_bindings
 from checks import byte_diagnostics
+from checks.bindings import bootstrap_bindings
 from checks.bootstrap_clang import assembly_error, bootstrap_clang
 from runner.operations import compile_ir
 from runner.plan import groups

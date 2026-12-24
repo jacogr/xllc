@@ -1,0 +1,5 @@
+[
+  "declare i32 @test(i32)",
+  "declare ccc i32 @\"test\"(i32)",
+  "define i32 @test(i32 %a) { ret i32 %a }"
+]
