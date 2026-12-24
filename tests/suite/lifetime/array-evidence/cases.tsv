@@ -1,0 +1,28 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check the unoptimized protocol independently of LLVM's loop decisions.
+evidence	run	["{xllc}","expand","{dir}/client.xlls","-I","{bindings}","--function","@integers"]
+evidence	contains	stdout	"call void @array.release("
+evidence	contains	stdout	", ptr null)"
+evidence	run	["{xllc}","expand","{dir}/client.xlls","-I","{bindings}"]
+evidence	contains	stdout	"internal constant { ptr, i64, i64, ptr }"
+evidence	contains	stdout	", ptr null }"
+evidence	contains	stdout	"store ptr %xllc.impl.0, ptr "
+evidence	contains	stdout	"call void @provider(ptr %xllc.arg.0, i64 %xllc.size.0, i64 %xllc.align.0, ptr %xllc.impl.0)"
+evidence	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@mixed","--json"]
+evidence	json	stdout	/symbol/generics/0/constraints	[{"name":"%Length"},{"name":"&hook destroy"}]
+evidence	json	stdout	/symbol/calls	[{"spelling":"length","target":{"name":"@length"}},{"spelling":"destroy","target":{"name":"&hook destroy"}}]
+
+# Compile independently at every level. The same ledger checks all shapes and routes.
+o0	run	["{xllc}","build","{dir}/client.xlls","-I","{bindings}","-O0","-o","client.bc"]
+o0	run	["{xllc}","build","{dir}/provider.xlls","-I","{bindings}","-O0","-o","provider.bc"]
+o0	run	["{lli}","--extra-module=provider.bc","client.bc"]
+
+o1	run	["{xllc}","build","{dir}/client.xlls","-I","{bindings}","-O1","-o","client.bc"]
+o1	run	["{xllc}","build","{dir}/provider.xlls","-I","{bindings}","-O1","-o","provider.bc"]
+o1	run	["{lli}","--extra-module=provider.bc","client.bc"]
+
+o3	run	["{xllc}","build","{dir}/client.xlls","-I","{bindings}","-O3","-o","client.bc"]
+o3	run	["{xllc}","build","{dir}/provider.xlls","-I","{bindings}","-O3","-o","provider.bc"]
+o3	run	["{lli}","--extra-module=provider.bc","client.bc"]

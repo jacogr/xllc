@@ -1,0 +1,20 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/array.xlls"
+
+declare void @retire(ptr)
+
+; The same loop runs in both modules. Only the element evidence varies.
+&generic T: &hook destroy
+&hook destroy
+define internal void @array.release(&ref %Array(T) ~items) {
+	~remaining = ~items/len
+	; Release the live prefix in reverse order before retiring the backing.
+	&while icmp ne i64 ~remaining, 0 {
+		~remaining = sub i64 ~remaining, 1
+		~items/data[~remaining].destroy()
+	}
+	@retire(~items/data)
+	&ret
+}

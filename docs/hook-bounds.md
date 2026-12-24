@@ -61,6 +61,6 @@ The physical argument list stays the same, but an older callee may dereference a
 
 1. [TD1 #939](https://github.com/jacogr/xllc/issues/939) guards explicit and automatic indirect destruction. The [erased boundary fixture](../tests/suite/lifetime/nullable/boundary.xlls) supplies null and non-null tables through raw LLVM calls. Run `make test TEST=lifetime/nullable` to check the protocol.
 2. [TD2 #303](https://github.com/jacogr/xllc/issues/303) supplies null arguments for proven trivial values. Check aliases, pointers, missing handle hooks, empty hooks and mixed bounds.
-3. [TD3 #940](https://github.com/jacogr/xllc/issues/940) verifies forwarded and separately compiled contexts, element order, surviving pointees and exactly-once backing releases. Compare integer, buffer and nested integer arrays at `-O0`, `-O1` and `-O3`.
+3. [TD3 #940](https://github.com/jacogr/xllc/issues/940) [compares array cleanup](array-cleanup.md) at `-O0`, `-O1` and `-O3`. The fixtures verify release order, surviving pointees and separate compilation. Loop and branch survival are observations only.
 
-A null table avoids an indirect call. A loop may still visit every element. Record whether the branch or loop survives under each optimization level without making optimizer behavior a test requirement. Review those results before considering further changes. No source predicate, extra flag, bulk ABI or specialization is required.
+A null table avoids an indirect call. A loop may still visit every element. Review the measured residual work before considering a source predicate, extra flag, bulk ABI or specialization.
