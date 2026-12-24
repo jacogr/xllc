@@ -1,14 +1,45 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Exercise source composition and module interfaces in private worker directories."""
+"""Register module checks and exercise source composition and module interfaces."""
 
+import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 
+from checks.access import native_managed_access, native_managed_visibility, native_operand_access, native_visibility
+from checks.providers import native_mixed, native_mixed_headers
+from checks.selective import native_selective
 from reproduction import compiler_root
-from runner.operations import Operations
-from runner_support import bootstrap_api, inspect_json, stable_expansion
+from runner.discovery import legacy
+from runner.operations import Operations, binding_args
+from runner.plan import VERSION, groups
+from runner_support import bootstrap_api, build, compiler, inspect_json, llvm, report, run_example, stable_expansion
+
+
+def registered():
+	"""Keep shared paths serial and run independent module graphs in private jobs."""
+	return (
+		*groups(native_edges, native=True, bindings=True),
+		# The include walker, collector and interface checks own separate generated inputs.
+		*groups(native_include, native=True, context=True, parallel=True, bindings=True),
+		*groups(native_module, shared=True, assets=(VERSION,), context=True, parallel=True, bindings=True),
+		*groups(native_types, native_functions, shared=True, context=True, parallel=True, bindings=True),
+		*groups(native_candidates, native_visibility, shared=True, bindings=True),
+		*groups(
+			native_managed_visibility, native_managed_access, native_operand_access, native_selective,
+			legacy(native_mixed), native_mixed_headers, native=True
+		),
+		# Private provider and resolver roots allow these adjacent checks to overlap.
+		*groups(native_external_views, shared=True, context=True, parallel=True, bindings=True),
+		*groups(native_physical, native=True, context=True, parallel=True),
+		*groups(
+			native_resolve, shared=True, assets=(VERSION,), context=True, parallel=True,
+			bindings=True
+		),
+	)
 
 
 def _fixture(job, *, example=False):
@@ -532,3 +563,89 @@ def native_resolve(job):
 		if result.returncode != 1 or error not in result.stderr or note not in result.stderr:
 			# Both source sites must survive inclusion and index growth.
 			sys.exit(f"native_resolve: unexpected conflict for {second!r}: {result}")
+
+
+def native_edges():
+	"""Compare physical directive ranges in discovery and both inspection formats."""
+	helper = build / "native_edges.bc"
+	subprocess.run([compiler, "build", "tests/native/native_edges.xlls", *binding_args(), "-o", helper], check=True)
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		base = Path(directory)
+		(base / "sub").mkdir()
+		(base / "asset").write_bytes(b'\0\xff&include "missing"')
+		files = [base / name for name in ("root.xlls", "sub/peer.xlls", "a.xlls", "sub/common.ll", "leaf.ll", "stdlib.xlls")]
+		other = {"darwin": "linux", "linux": "darwin"}[sys.platform]
+		active = f'&cfg(os="{sys.platform}") &include "sub/peer.xlls"'
+		repeat = '&include "./sub/peer.xlls"'
+		first = '&import "a.xlls" as a'
+		alias = '&import "./a.xlls" as alias'
+		second = '&import <stdlib.h> as b'
+		files[0].write_bytes((f'&cfg(os="{sys.platform}") {{\n'
+			'@data = constant ptr &embed z"asset"\n' + first + '\n}\n'
+			+ f'&cfg(os="{other}") &include "missing"\n  {active} ; active\r\n'
+			+ f'{repeat}\n{repeat}\n{alias}\n{second}\n').encode())
+		files[1].write_text('&include "../root.xlls"\n; One physical body.\ndefine void @peer() { ret void }\n')
+		files[2].write_text('&include "sub/common.ll"\n')
+		files[3].write_text('&include "../leaf.ll"\n')
+		files[4].write_text('declare void @leaf()\n')
+		files[5].write_text('&binding c <stdlib.h>\n&include "./sub/common.ll"\n')
+
+		def edge(source, target, directive, last=False):
+			"""Locate the complete directive independently in the original bytes."""
+			data = files[source].read_bytes()
+			token = directive.encode()
+			start = data.rindex(token) if last else data.index(token)
+			return source, target, int(directive.startswith("&import")), start, start + len(token)
+
+		# Ordinary discovery precedes provider loading, including forward registrations.
+		expected = [
+			edge(0, 1, active), edge(1, 0, '&include "../root.xlls"'),
+			edge(0, 1, repeat), edge(0, 1, repeat, last=True),
+			edge(0, 2, first), edge(2, 3, '&include "sub/common.ll"'), edge(3, 4, '&include "../leaf.ll"'),
+			edge(0, 2, alias), edge(0, 5, second), edge(5, 3, '&include "./sub/common.ll"'),
+		]
+		env = os.environ.copy()
+		trace = subprocess.check_output([llvm / "lli", helper, files[0], files[5]], env=env, timeout=15)
+		actual = [tuple(map(int, row.split())) for row in trace.splitlines()]
+		# A second provider may replay common.ll without duplicating its nested edge.
+		if actual != expected:
+			sys.exit(f"native_edges: expected {expected}, got {actual}")
+
+		# Compare the two projections against independently located physical sites.
+		args = [build / "xllc", "inspect", files[0], "-I", files[5]]
+		doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
+		text = subprocess.check_output(args, env=env, timeout=15).decode()
+		paths = [str(path.resolve()) for path in files]
+		rows, lines = [], []
+		for source, target, kind, start, end in expected:
+			# Compute one-based byte coordinates before decoding any UTF-8.
+			prefix = files[source].read_bytes()[:start]
+			line = prefix.count(b"\n") + 1
+			column = start - prefix.rfind(b"\n")
+			label = ("include", "import")[kind]
+			rows.append({"source": source, "provider_source": target, "kind": label, "range": [start, end]})
+			lines.append(f"{paths[source]}:{line}:{column}  edge {label} source {source} provider {target} "
+				f"range [{start}, {end})  {paths[target]}")
+		if doc["sources"] != paths or doc["edges"] != rows or [row for row in text.splitlines() if "  edge " in row] != lines:
+			# Repeated providers and include back edges must retain their original order.
+			sys.exit(f"native_edges: inventory differs from discovery: {doc} {text}")
+
+
+def native_candidates():
+	"""Keep ordinary, inactive and emitting occurrence IDs separate across growth."""
+	base = build / "candidates"
+	base.mkdir(exist_ok=True)
+	root = base / "root.xlls"
+	(base / "shared.ll").write_text("declare void @common()\n")
+	(base / "a.xlls").write_text('&include "shared.ll"\ndeclare void @"taken"()\n'
+		'declare void @idle()\ndeclare void @on()\ndeclare void @f()\n')
+	(base / "b.xlls").write_text('&include "./shared.ll"\ndeclare i64 @taken()\n'
+		'declare i64 @idle()\ndeclare void @"on"()\n')
+	# Fill sixteen ordinary slots so the imported header forces a reallocation.
+	root.write_text('&const Value = 1\ndeclare void @f()\n@g = external global i8\n'
+		'declare void @"\\66"()\ndefine void @f() { ret void }\n@g = global i8 1\n'
+		'define i32 @taken() { ret i32 0 }\n&include "shared.ll"\n'
+		'@hook = global ptr ns::@on\n@ref = global ptr ns::@f\n'
+		+ "".join(f"declare void @extra{i}()\n" for i in range(6))
+		+ '&import "a.xlls" as ns\n&import "./a.xlls" as again\n&import "b.xlls" as ns\n')
+	run_example("native_candidates", 0, "tests/native", stderr=b"")
