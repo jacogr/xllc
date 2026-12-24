@@ -319,7 +319,8 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 	&try @build.compile(~ctx, ~ir)
 	~final: ptr(%Artifact) = &addr(~space/compiled)
 	; Only a successfully sealed object can enter the link step.
-	&if @str.equal(~ctx/report/plan/emit, &"exe") {
+	%emit = ~ctx/report/plan/emit
+	&if or i1 &(@str.equal(%emit, &"exe")), &(@str.equal(%emit, &"wasm")) {
 		&try @link.run(~ctx)
 		~final = &addr(~space/linked)
 	}

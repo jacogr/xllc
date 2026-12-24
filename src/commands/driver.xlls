@@ -51,6 +51,8 @@ define private i1 @driver.format(&ref %BuildPlan ~plan, &ref %Str ~suffix) {
 	&if @driver.match(~plan, ~suffix, &s"asm", &s".s") { &ret true }
 	; Relocatable object.
 	&if @driver.match(~plan, ~suffix, &s"obj", &s".o") { &ret true }
+	; A Wasm module links separately from the native executable route.
+	&if @driver.match(~plan, ~suffix, &"wasm", &".wasm") { &ret true }
 	&ret @driver.match(~plan, ~suffix, &s"exe", zeroinitializer)
 }
 
@@ -238,13 +240,26 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 	; An unknown explicit format or an unrecognized inferred suffix is a usage error.
 	&if !@driver.format(~run/plan, ~suffix) {
 		; An explicit kind is independent of the destination spelling.
-		&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj or exe") }
+		&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj, wasm or exe") }
 		&ret @cli.usage(~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
+	}
+	%wasm = @str.equal(~run/plan/emit, &"wasm")
+	; A missing CLI triple may still be supplied by the initial root header.
+	&if %wasm {
+		&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
+			&if !@profile.wasm_link(~ctx/inputs/target) {
+				&ret @cli.usage(~ctx, &"unsupported_target_command", &"Wasm output requires --target=wasm32-unknown-unknown")
+			}
+		}
 	}
 	; Resolve inferred and explicit executables before opening files or selecting Clang.
 	&if @str.equal(~run/plan/emit, &"exe") {
 		; Source selection checks the same policy once the root has been loaded.
 		&if !@profile.native_link(~ctx/inputs/target) {
+			; The default output is still a native executable.
+			&if @profile.wasm_link(~ctx/inputs/target) {
+				&ret @cli.usage(~ctx, &"unsupported_target_command", &"wasm32 requires --emit=wasm or a non-linking output such as --emit=obj")
+			}
 			&ret @cli.usage(~ctx, &"unsupported_target_command", &"target cannot use the native linker, use --emit=obj or a registered host-compatible target")
 		}
 	}
@@ -258,8 +273,17 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 	; A non-linking build must never silently discard requested dependencies.
 	&if icmp ne i64 ~run/plan/linkCount, 0 {
 		; Format inference must finish before this combination is checked.
-		&if !@str.equal(~run/plan/emit, &s"exe") {
-			&ret @cli.usage(~ctx, &s"unexpected_link_input", &s"link arguments require executable output")
+		&if %wasm {
+			~i: i64 = 0
+			; Validate each forwarded field after output inference, preserving input order.
+			&while icmp ult i64 ~i, ~run/plan/linkCount {
+				&if !@forward.wasm(@machine.string(~run/plan/links[~i])) {
+					&ret @cli.usage(~ctx, &"invalid_link_arg", &"Wasm accepts --link-input .o or .a and one --link-arg=-Wl,--export=NAME or --link-arg=-Wl,--export-if-defined=NAME per option")
+				}
+				~i = add i64 ~i, 1
+			}
+		} &elif !@str.equal(~run/plan/emit, &s"exe") {
+			&ret @cli.usage(~ctx, &s"unexpected_link_input", &s"link arguments require executable or Wasm output")
 		}
 	}
 	~run/stage = &s"plan"

@@ -5,7 +5,7 @@
 &import <errno.h> { &ENOENT }
 &import <stdio.h> { @fopen, @fclose, @fileno, &SEEK_END }
 &import <stdlib.h> { @free, @realpath }
-&import <unistd.h> { @close, @fsync, @readlink, @lseek, @access, &X_OK }
+&import <unistd.h> { @close, @fsync, @read, @readlink, @lseek, @access, &X_OK }
 
 ; Add one canonical input and retain any symlink spelling required by Make.
 define private i1 @link.input(&ref %Context ~ctx, ptr %path) {
@@ -71,7 +71,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 	&ref ~plan: %BuildPlan = ~ctx/report/plan
 	&ref ~space: %Workspace = ~ctx/report/workspace
 	&ref ~tool: %Invocation = ~ctx/report/link
-	; Beyond the explicit arguments, nine slots cover clang, object, -o pair, target, SDK triple and null.
+	; Beyond the explicit arguments, nine slots cover clang, object, -o pair, target, three SDK or Wasm flags and null.
 	~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/linkCount, 9), &sizeof(ptr))
 	; An allocation failure is not a process attempt.
 	&try icmp ne ptr ~tool/argv, null
@@ -99,6 +99,12 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 		; An incomplete vector must never appear as an attempted link.
 		~tool/count = 0
 		&ret false
+	}
+	; A freestanding Wasm module has neither native startup files nor a main.
+	&if @str.equal(~plan/emit, &"wasm") {
+		@clang.arg(~tool, &z"-nostdlib")
+		@clang.arg(~tool, &z"-Wl,--no-entry")
+		@clang.arg(~tool, &z"-Wl,--export-memory")
 	}
 	~tool/argv[~tool/count] = null
 	~tool/stage = &s"link"
@@ -147,6 +153,16 @@ define private i1 @link.invoke(&ref %Context ~ctx) {
 	&ret true
 }
 
+; Read the core Wasm magic and version from the newly reopened output.
+define private i1 @link.wasm_header(i32 %fd) {
+	~bytes: [8 x i8] = zeroinitializer
+	&try icmp eq i64 &(@read(%fd, &addr(~bytes[0]), 8)), 8
+	~header: %Str = zeroinitializer
+	~header/data = &addr(~bytes[0])
+	~header/len = 8
+	&ret @str.equal(~header, &"\00asm\01\00\00\00")
+}
+
 ; A linker can replace or remove its destination. Check the actual file after it exits.
 define internal i1 @link.run(&ref %Context ~ctx) {
 	~ctx/report/stage = &s"link"
@@ -176,15 +192,25 @@ define internal i1 @link.run(&ref %Context ~ctx) {
 	&if icmp eq ptr %stream, null {
 		; Suppress a stale artifact path when the linker removed the placeholder.
 		&if icmp eq i32 &(@system.errno()), &ENOENT { ~file/owned = null }
-		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot open linked executable", &s"check the Clang driver")
+		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot open linked output", &s"check the Clang driver")
 	}
 	%fd = @fileno(%stream)
-	%nonempty = icmp sgt i64 &(@lseek(%fd, 0, &SEEK_END)), 0
-	%executable = icmp eq i32 &(@access(~file/owned, &X_OK)), 0
+	%wasm = @str.equal(~ctx/report/plan/emit, &"wasm")
+	~valid: i1
+	; A Wasm module needs a versioned header, independent of host mode bits.
+	&if %wasm {
+		~valid = @link.wasm_header(%fd)
+	} &else {
+		%nonempty = icmp sgt i64 &(@lseek(%fd, 0, &SEEK_END)), 0
+		~valid = and i1 %nonempty, &(icmp eq i32 &(@access(~file/owned, &X_OK)), 0)
+	}
 	%synced = icmp eq i32 &(@fsync(%fd)), 0
 	%closed = icmp eq i32 &(@fclose(%stream)), 0
-	; Preserve the linker's mode and publish only complete executable files.
-	&if xor i1 &(and i1 &(and i1 %nonempty, %executable), &(and i1 %synced, %closed)), true {
+	; Close the staged output even when validation failed.
+	&if xor i1 &(and i1 ~valid, &(and i1 %synced, %closed)), true {
+		&if %wasm {
+			&ret @stage.error(~ctx/diagnostics, &"invalid_link_output", &"cannot finalize Wasm module", &"check the Wasm header, version and available space")
+		}
 		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot finalize linked executable", &s"check executable permissions and available space")
 	}
 	&ret @workspace.promote(~ctx, ~file)

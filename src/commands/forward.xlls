@@ -92,6 +92,22 @@ define private i1 @forward.linker(%Str %word) {
 	&ret xor i1 ~value, true
 }
 
+; A Wasm link accepts only explicit objects, archives and individual exports.
+define internal i1 @forward.wasm(%Str %word) {
+	; The parser has already excluded option-like and response-file paths.
+	&if icmp ne i8 %word/data[0], '-' {
+		&try icmp uge i64 %word/len, 2
+		%ext = @str.slice(%word, &(sub i64 %word/len, 2), %word/len)
+		&ret or i1 &(@str.equal(%ext, &".o")), &(@str.equal(%ext, &".a"))
+	}
+	; Clang splits every comma, even inside a single forwarded argument.
+	&try @forward.matches(%word, &"-Wl,--export= -Wl,--export-if-defined=", true)
+	%equals = @str.find_byte(%word, '=')
+	%start = add i64 %equals, 1
+	&try icmp ult i64 %start, %word/len
+	&ret icmp eq i64 &(@str.find_byte(@str.slice(%word, %start, %word/len), ',')), -1
+}
+
 ; Forward trusted, self-contained switches, reserving phase, inputs and output for xllc.
 define internal i1 @forward.allowed(%Str %word, i1 %link) {
 	; Both phases own their input and output selection.

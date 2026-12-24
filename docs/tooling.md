@@ -97,7 +97,7 @@ build/xllc check tests/native/callable_types.xlls --target=wasm32-unknown-unknow
 build/xllc build tests/native/callable_types.xlls --target=wasm32-unknown-unknown -O2 -o build/wasm-profile.o
 ```
 
-Choose `.bc`, `.ll`, `.s` or `.o` for bitcode, LLVM text, assembly or a relocatable object. All optimization levels use the selected layout and triple. For Wasm, the driver invokes Clang once without host SDK or deployment flags and performs no link. The object has no startup files or linked libc. Wasm executable requests, including the default build without a suffix or format, fail before tool launch. The CLI option triggers this check before loading the module. A source triple triggers it during root header selection. Forwarded target overrides are rejected. Run `make test TEST=native_target_compile` for ABI, backend and publication checks.
+Choose `.bc`, `.ll`, `.s` or `.o` for bitcode, LLVM text, assembly or a relocatable object. All optimization levels use the selected layout and triple. For these outputs, the Wasm driver invokes Clang once without host SDK or deployment flags. The object has no startup files or linked libc. Native executable requests for Wasm, including the default build without a suffix or format, fail before tool launch. The CLI option triggers this check before loading the module. A source triple triggers it during root header selection. Forwarded target overrides are rejected. Run `make test TEST=native_target_compile` for ABI, backend and publication checks.
 
 To call a host function from Wasm, give the declaration an explicit module and field name. The following module imports `env.inc` and requests the export `result`. The [direct call rules](language.md#functions-and-direct-calls) apply. Run `make test TEST=native_wasm_interface` to check shorthand and source aliases.
 
@@ -105,6 +105,15 @@ To call a host function from Wasm, give the declaration an explicit module and f
 declare i32 @host(i32) "wasm-import-module"="env" "wasm-import-name"="inc"
 define i32 @answer() "wasm-export-name"="result" { &ret @host(41) }
 ```
+
+Save the example as `build/answer.xlls`. With a matching `wasm-ld` on PATH, build a [freestanding module](driver.md#freestanding-wasm-modules) and run it with Node.js.
+
+```sh
+build/xllc build build/answer.xlls --target=wasm32-unknown-unknown -O2 -o build/answer.wasm
+node -e 'const m = new WebAssembly.Module(require("fs").readFileSync("build/answer.wasm")); console.log(new WebAssembly.Instance(m, {env: {inc: n => n + 1}}).exports.result())'
+```
+
+Expect `42`. The normal `make test TEST=native_wasm_link` check uses a controlled link step and requires neither Node.js nor LLD.
 
 Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#function-type-and-literal-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 
