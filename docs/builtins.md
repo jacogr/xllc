@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **37 named operations**. The first column lists each spelling once. The native compiler recognizes all of them. The [Python bootstrap](bootstrap.md) recognizes 26 in a smaller set of contexts. **Both** identifies a shared spelling. Python may support only some of the examples. **Native** means Stage 2 only.
+XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 26 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 11 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -26,7 +26,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&const` | Both | `&const Limit = 64` defines a literal. Native code also uses `&const T ~x` for a read-only borrow and `ptr(&const T)` for a protected pointee. |
+| `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. For read-only access, use `&const T ~x` or `ptr(&const T)` in native code. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. |
@@ -48,7 +48,9 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 | `&operand` | Native | `&operand(~x)` evaluates once and emits the LLVM type and operand together. |
 | `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. |
 
-[Queries](queries.md) do not execute their operands. In an address, computing the path can evaluate an index. In a typed operand, evaluating the value can also load storage. For a bare `%Name`, all four queries require a unique match across visible types and in-scope SSA values.
+Python accepts type inputs for layout and closed types for substitution. Native [queries](queries.md) also accept values without executing them. For a bare `%Name`, all four native queries require a unique match across visible types and in-scope SSA values.
+
+In an address, computing the path can evaluate an index. In a typed operand, evaluating the value can also load storage.
 
 ## Structured control and outcomes
 
@@ -64,7 +66,7 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 | `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. |
 | `&fail` | Both | Return failure from a fallible producer. |
 | `&none` | Native | Return absence from an optional producer. |
-| `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome. |
+| `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome in [both stages](bootstrap.md#conditional-cleanup). |
 
 See [control flow](language.md#structured-control-flow), [fallible and optional results](language.md#fallible-and-optional-producers) and [lexical cleanup](language.md#lexical-cleanup). In particular, a successful false payload differs from a failed call.
 
@@ -88,7 +90,7 @@ See [owned bindings](language.md#owned-bindings), [transferring arguments](langu
 | Form | Meaning |
 |---|---|
 | `&(add i32 %x, 1)`, `&(@read())` | Materialize a nested instruction or call once. There is no keyword between the sigil and the opening parenthesis. |
-| `&"hi"`, `&z"hi"`, `&s"hi"` | Both stages treat bare inline and file bytes as slices. The optional `s` makes this explicit. Use `&z"hi"` or `&embed z"file"` for a terminated pointer. |
+| `&"hi"`, `&z"hi"`, `&s"hi"` | Both stages default to a slice. Write `s` for an explicit slice or `z` for a terminated pointer. The [same prefixes](syntax.md#byte-literals-and-files) follow `&embed`, as in `&embed s"file"`. |
 | `&Limit`, `&Buffer.InitialCapacity`, `&State::Ready` | User-defined constants and enum members start with an uppercase letter. A namespace can qualify the entire reference, as in `lexer::&Token::Identifier`. |
 
 ## Consistency checks for changes
