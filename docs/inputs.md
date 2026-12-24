@@ -16,7 +16,23 @@ OS guards, input ownership, command reports and both build depfile writers are i
 &cfg(os = "linux") &include "host/linux.xlls"
 ```
 
-Python and native source loading select the same host OS. Put the selector and the include or opening brace on one physical line. An inline include must have a valid relative path even when inactive.
+Both compilers default to the native host. The bootstrap accepts the same
+guard syntax and only builds for its host. Native module inspection can
+select `--target=wasm32-unknown-unknown` before loading the root. The same
+profile applies to includes, quoted imports and registered bindings.
+
+| Profile | `os` | `arch` | `pointer_width` |
+| --- | --- | --- | --- |
+| Apple silicon | `darwin` | `aarch64` | `64` |
+| Linux | `linux` | `x86_64` or `aarch64` | `64` |
+| Freestanding Wasm | `unknown` | `wasm32` | `32` |
+
+Use one selector per guard with a quoted value. Nest blocks to combine
+tests. Invalid selector names and values produce an error. For example,
+`&cfg(arch = "wasm32")` selects Wasm on either host. Both native OS
+branches are inactive for that target.
+
+Put the selector and the include or opening brace on one physical line. An inline include must have a valid relative path even when inactive.
 
 Use a block for complete module statements. Active declarations belong to the enclosing scope and retain their original source locations.
 
@@ -31,7 +47,7 @@ Use a block for complete module statements. Active declarations belong to the en
 
 Both loaders balance delimiters outside comments and literals. They skip nested predicates, symbols and all file access inside inactive blocks. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies. Selection supports up to 64 nested blocks per source. Function-local guards and else branches are unsupported.
 
-Use the same root for all commands, tests and generations. The compiler shares one [platform wrapper](../src/lib/platform.xlls) and selects the physical errno accessor in the header. Keep the SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc. Wider conditional compilation and cross-target selection are deferred.
+Use the same root for all commands, tests and generations. The compiler shares one [platform wrapper](../src/lib/platform.xlls) and selects the physical errno accessor in the header. Keep the SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc.
 
 ## Ownership and discovery
 
@@ -40,7 +56,7 @@ Use the same root for all commands, tests and generations. The compiler shares o
     path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1
 }
 %Inputs = &struct {
-    requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
+    target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
 }
 %Source = &struct {
     input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1

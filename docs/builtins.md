@@ -14,7 +14,7 @@ Count a word once even when it has several uses. [Literal prefixes, nesting and 
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&binding` | Both | Use `&binding c <stdio.h>` or `&binding web <web/dom>` on a catalogue’s first meaningful line. See [logical binding keys](bindings.md#logical-binding-keys). |
-| `&cfg` | Both | `&cfg(os = "linux") { … }` selects module statements by host. A single include can follow the guard directly. |
+| `&cfg` | Both | `&cfg(arch = "wasm32") { … }` selects module statements by [target](inputs.md#host-guards). Test `os`, `arch` or `pointer_width` on a block or one inline include. |
 | `&include` | Both | `&include "types.xlls"` composes a source relative to its requester. |
 | `&import` | Both | `&import <stdio.h> { @puts }` selects names. Native code also supports `as io` for namespace access. |
 | `&export` | Both | `&export @foo_create as @create` changes the public spelling and preserves the physical symbol. |

@@ -355,6 +355,17 @@ define private i1 @machine.function(&ref %Json ~out, &ref %Sources ~files, &ref 
 	&ret @json.end_object(~out)
 }
 
+; Describe the selected source profile independently of the host tool invocations.
+define private i1 @machine.profile(&ref %Json ~out, &ref %TargetProfile ~target) {
+	&try @json.field.object(~out, &"target")
+	&try @json.field.string(~out, &"triple", ~target/triple)
+	&try @json.field.string(~out, &"os", ~target/os)
+	&try @json.field.string(~out, &"arch", ~target/arch)
+	&try @json.field.string(~out, &"pointer_width", ~target/pointer_width)
+	&try @json.field.string(~out, &"layout", ~target/layout)
+	&ret @json.end_object(~out)
+}
+
 ; Complete a separate versioned document without touching stdout or its diagnostic flag.
 define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %success) {
 	&ref ~run: %RunReport = ~ctx/report
@@ -368,6 +379,8 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&try @json.field.string(~out, &s"command", @machine.string(~run/command))
 	; Input inventory paths are canonical, unlike this requested root.
 	&try @json.field.string(~out, &s"source", @machine.string(~run/source))
+	; Usage errors never reach the report renderer.
+	&try @machine.profile(~out, ~ctx/inputs/target)
 	; Build records the derived destination even without an explicit path.
 	&if icmp ne ptr ~run/output, null {
 		; Retain the requested destination even when publication fails.

@@ -41,6 +41,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect --bindings (KEY \| --key=KEY) [-I PATH] [--stats] --source` | Write the exact selected header bytes to stdout |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
+| `xllc inspect input.xlls --target=wasm32-unknown-unknown --json` | Select the freestanding Wasm source graph without invoking LLVM |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report cross-file uses, behaviour dependencies and import suggestions without running LLVM |
 | `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
@@ -57,6 +58,10 @@ Run `build/xllc expand tests/native/materialized_operands.xlls --function @dispa
 The fragment contains only the definition, ending at its closing brace. It can refer to globals, types, declarations, literal storage and generated adapters omitted from the output. Generated names may differ from full expansion. Use ordinary `expand` for a complete module. A focused `-o` refuses input paths and replaces the destination by rename after a successful write.
 
 Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals and loops share a nesting limit of 64. Use explicit LLVM for variadic and attribute-sensitive calls. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
+
+Use `build/xllc inspect tests/native/callable_types.xlls --target=wasm32-unknown-unknown --report build/wasm-profile.json --json` to inspect a module under the [Wasm guards](inputs.md#host-guards). The version 2 sidecar includes a `target` object with string fields `triple`, `os`, `arch`, `pointer_width` and `layout`. Native defaults leave `triple` and `layout` empty and preserve authored LLVM directives. The static Wasm layout uses the LLVM 21+ ABI with 128-bit alignment for `i128`. Inspection needs no backend probe, SDK or configuration file.
+
+Only source inspection accepts the target option. Supply the complete triple once. Standalone binding discovery, verification, expansion and builds reject it before input loading or publication. Register any needed interfaces explicitly with `-I`. Run `make test TEST=native_target` to check selection and diagnostics.
 
 Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#function-type-and-literal-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 

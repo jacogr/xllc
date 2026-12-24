@@ -164,6 +164,80 @@ define i32 @main() {
 			sys.exit(f"native_optimized: wrong short circuit or cleanup: {doc}")
 
 
+def native_target():
+	"""Select one graph before touching inputs and keep Wasm inspection tool-free."""
+	driver = (build / "xllc").resolve()
+	bootstrap = Path("bootstrap/xllc.py").resolve()
+	arch = "aarch64" if os.uname().machine == "arm64" else os.uname().machine
+	triple = "wasm32-unknown-unknown"
+	flag = "--target=" + triple
+	with tempfile.TemporaryDirectory(dir=build) as directory:
+		work = Path(directory).resolve()
+		root = work / "main.xlls"
+		api = work / "api"
+		api.write_text('&binding web <demo>\n&cfg(os="unknown") { declare i32 @foreign() }\n'
+			'&cfg(pointer_width="64") { declare i32 @local() }\n')
+		(work / "small").write_text('&cfg(pointer_width="32") { @size32 = constant i32 1 }\n')
+		(work / "large").write_text('&cfg(pointer_width="64") { @size64 = constant i32 1 }\n')
+		root.write_text('&cfg(arch="wasm32") &include "small"\n'
+			f'&cfg(arch="{arch}") &include "large"\n'
+			'&cfg(os="unknown") {\n&import <demo> { @foreign }\n@fn = constant ptr @foreign\n}\n'
+			f'&cfg(os="{sys.platform}") {{\n&import <demo> {{ @local }}\n@fn = constant ptr @local\n}}\n')
+		report = work / "profile.json"
+
+		def run(*args, status=0):
+			"""Any dependency on the installed target tools must fail."""
+			result = subprocess.run([driver, *args], cwd=work, capture_output=True, timeout=15,
+				env={**os.environ, "LLVM_BIN": str(work), "CLANG": str(work / "absent")})
+			if result.returncode != status:
+				sys.exit(f"native_target: unexpected status {result}")
+			return result
+
+		for options, target, symbol, size, leaf in (
+			([], {"triple": "", "os": sys.platform, "arch": arch, "pointer_width": "64", "layout": ""},
+				"@local", "@size64", "large"),
+			([flag], {"triple": triple, "os": "unknown", "arch": "wasm32", "pointer_width": "32",
+				"layout": "e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"},
+				"@foreign", "@size32", "small"),
+		):
+			# The provider and the root must agree on the active declaration.
+			info = json.loads(run("inspect", root, "-Iapi", *options, "--report", report, "--json").stdout)
+			if (json.loads(report.read_bytes())["target"] != target
+					or {row["name"] for row in info["declarations"]} != {size, "@fn", symbol}
+					or set(info["sources"]) != {str(root), str(work / leaf), str(api)}):
+				sys.exit(f"native_target: incorrect source graph {info}")
+		run("inspect", flag, root, "-Iapi", "--symbol", "@foreign", "--json")
+		# Python has no cross-target switch. Compare the host selection in bitcode.
+		subprocess.run([sys.executable, bootstrap, "build", root, "-Iapi", "-o", "native.bc"],
+			cwd=work, check=True, timeout=15)
+		ir = subprocess.check_output([llvm / "llvm-dis", work / "native.bc", "-o", "-"], timeout=15)
+		if b"@size64" not in ir or b"@local" not in ir or b"@foreign" in ir or b"target triple" in ir or b"target datalayout" in ir:
+			sys.exit(f"native_target: bootstrap selected the wrong profile {ir!r}")
+
+		# Reject unsupported routes before discovery, tool execution or publication.
+		report.write_bytes(b"keep")
+		for args, code in (
+			(["inspect", "--target=wasm32", "missing"], b"unsupported_target"),
+			(["inspect", flag, "missing", flag], b"duplicate_target"),
+			(["inspect", "--bindings", flag], b"unsupported_target_command"),
+			(["check", "missing", flag], b"unsupported_target_command"),
+			(["expand", flag, "missing", "-o", "out"], b"unsupported_target_command"),
+			(["build", "missing", flag, "-o", "out.bc"], b"unsupported_target_command"),
+			(["build", flag, "missing"], b"unsupported_target_command"),
+		):
+			error = run(*args, "-Imissing", "--report", report, status=2)
+			if code not in error.stderr or report.read_bytes() != b"keep":
+				sys.exit(f"native_target: failed preflight {error}")
+		for selector in ('arch="32"', 'pointer_width="wasm32"', 'pointer_width=32'):
+			# A malformed selector cannot silently discard a branch in either loader.
+			root.write_text(f'&cfg({selector}) {{}}\n')
+			error = run("inspect", root, flag, status=1)
+			result = subprocess.run([sys.executable, bootstrap, "build", root, "-o", "bad.bc"],
+				cwd=work, capture_output=True, timeout=15)
+			if b"invalid_include_guard" not in error.stderr or result.returncode != 1 or b"invalid include guard" not in result.stderr:
+				sys.exit(f"native_target: invalid predicate accepted {error} {result}")
+
+
 def native_codegen():
 	"""Link host assembly and objects externally and check the compiler's stage boundaries."""
 	driver = (build / "xllc").resolve()
@@ -496,6 +570,7 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 		for prefix in ("--clang-arg=", "--link-arg="):
 			# Reject both joined and separate driver-owned forms before any filesystem changes.
 			for value in ("", "-", "--", "extra.o", "@opts", "-o", "-oescape", "--output=escape", "-c", "-S", "-E",
+					"--target=wasm32-unknown-unknown", "-target", "-arch",
 					"-x", "-xc", "-emit-llvm", "-O3", "-fsyntax-only", "-save-temps", "-Xclang", "-Xlinker",
 					"-Wl,-o,escape", "-Wl,--output=escape", "-Wl,@opts", "-Wl,extra.o", "-Wl,-shared"):
 				# Neither phase may redirect output, change the product or add untracked inputs.
