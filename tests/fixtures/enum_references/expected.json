@@ -1,0 +1,10 @@
+{
+	"missing-member": ["unknown_symbolic_literal"],
+	"unknown-owner": ["unknown_symbolic_literal"],
+	"dotted-constant": ["unknown_symbolic_literal"],
+	"missing-member-name": ["invalid_enum_reference"],
+	"missing-owner": ["invalid_enum_reference"],
+	"lowercase": ["invalid_enum_reference"],
+	"extra-part": ["invalid_enum_reference"],
+	"unknown-namespace": ["unknown_import_namespace"]
+}

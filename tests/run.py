@@ -42,7 +42,10 @@ from execution_tests import execute_fixtures
 from module_tests import (
 	native_imports, native_managed_access, native_managed_visibility, native_mixed, native_operand_access, native_visibility,
 )
-from rejection_tests import case_diagnostics, case_sources, cases as rejection_cases, check_rejections, check_type_rejection, rejections
+from rejection_tests import (
+	case_diagnostics, case_sources, cases as rejection_cases, check_rejections, check_type_rejection,
+	named_rejections, rejections,
+)
 from runner_support import (
 	bootstrap, bootstrap_api, build, compiler, development_paths, fingerprint, inspect_json, llvm,
 	project_headers, report, run_example, selected, source_build, unique,
@@ -3287,23 +3290,14 @@ def check_removed_syntax(driver):
 	"""Both front ends reject retired spellings before invoking LLVM."""
 	expand = runpy.run_path(bootstrap)["expand"]
 	source = build / "removed-syntax.xlls"
-	prefix = b"%S = &struct { x: i32 }\n&enum E { X }\n"
-	for body, code, hint, reason in (
-		(b"define i32 @f(&unpack %S %s) { &ret 0 }", b"removed_unpack", b"%name/field", "removed &unpack parameter"),
-		(b"define i32 @f(%S %s) {\n &unpack %s\n &ret %s.x\n}", b"removed_unpack", b"%name/field", "removed &unpack statement"),
-		(b"define i32 @f(%S ~s) { ret i32 ~s.x }", b"invalid_field_name", b"use /", "use /"),
-		(b"define void @f(%S ~s) {\n ~s.x = 2\n &ret\n}", b"invalid_field_name", b"use /", "use /"),
-		(b"define i32 @f(ptr(%S) %p) { &ret %p[].x }", b"invalid_field_name", b"use /", "use /"),
-		(b"@x = global i32 &E.X", b"invalid_enum_reference", b"&Owner::Member", "&E::X"),
-		(b"%A = &struct { a: [&E.X x i8] }", b"invalid_enum_reference", b"&Owner::Member", "&E::X"),
-	):
+	for name, data, (code, hint, reason) in named_rejections("removed_syntax"):
 		# Isolate each use so an earlier failure cannot mask acceptance.
-		data = prefix + body + b"\n"
 		source.write_bytes(data)
 		result = subprocess.run([driver, "expand", source], capture_output=True, timeout=10)
-		if result.returncode != 1 or result.stdout or b"error[" + code + b"]" not in result.stderr or hint not in result.stderr:
+		if (result.returncode != 1 or result.stdout or f"error[{code}]".encode() not in result.stderr
+				or hint.encode() not in result.stderr):
 			# Migration errors must explain the replacement without emitting partial IR.
-			sys.exit(f"native_expand_fields: missing migration diagnostic for {body!r}: {result}")
+			sys.exit(f"native_expand_fields: missing migration diagnostic for {name}: {result}")
 		try:
 			expand(data)
 		except ValueError as error:
@@ -3313,7 +3307,7 @@ def check_removed_syntax(driver):
 				raise
 		else:
 			# LLVM cannot identify which dotted names used to come from unpack.
-			sys.exit(f"native_expand_fields: bootstrap accepted {body!r}")
+			sys.exit(f"native_expand_fields: bootstrap accepted {name}")
 
 
 def native_expand_fields():
@@ -5497,20 +5491,15 @@ def native_expand_literals():
 			[("Width", "Width", "2"), ("Base", "Base", "41"), ("Identifier", "Identifier", "42")]):
 		# A second lookup key cannot introduce another member or change its identity.
 		sys.exit(f"native_expand_literals: changed enum identity {owner}")
-	for use, code in (("&Token::Missing", "unknown_symbolic_literal"),
-			("&Status::Success", "unknown_symbolic_literal"), ("&Token::Expected", "unknown_symbolic_literal"),
-			("&Token::", "invalid_enum_reference"), ("&::Identifier", "invalid_enum_reference"),
-			("&Token::lower", "invalid_enum_reference"), ("&Token::Identifier::More", "invalid_enum_reference"),
-			("lexer::&Token::Identifier", "unknown_import_namespace")):
-		# A declared dotted constant never grants a member spelling, even under a real enum owner.
-		root.write_bytes(b"@bad = constant i32 " + use.encode() + b"\n" + data)
+	for name, token, (code,) in named_rejections("enum_references"):
+		# Keep the operand's newline before the shared enum declarations.
+		root.write_bytes(b"@bad = constant i32 " + token + data)
 		result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
-		start = 0
-		marker = b"^" * (len(use) - start)
-		if (not result.returncode or result.stdout or f":1:{21 + start}: error[{code}]".encode() not in result.stderr or
+		marker = b"^" * len(token.removesuffix(b"\n"))
+		if (not result.returncode or result.stdout or f":1:21: error[{code}]".encode() not in result.stderr or
 				marker not in [line.split(b"|")[-1].strip() for line in result.stderr.splitlines()]):
 			# Require the complete original token as the highlighted source range.
-			sys.exit(f"native_expand_literals: {use}: {result}")
+			sys.exit(f"native_expand_literals: {name}: {result}")
 
 	# Check untyped arguments and byte initializers, then inspect the literal fixture's IR.
 	ir = execute_fixtures("native_expand_literals", output)["literals"]

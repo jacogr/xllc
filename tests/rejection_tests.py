@@ -10,7 +10,25 @@ import subprocess
 import sys
 
 from runner.legacy import case_diagnostics
+from runner.profiles import snippets
 from runner_support import report, selected, unique
+
+
+def named_rejections(group):
+	"""Pair byte-preserving snippets with diagnostic expectations for procedural checks."""
+	folder = Path("tests/fixtures") / group
+	sources = snippets(folder / "cases.xlls")
+	expected = json.loads((folder / "expected.json").read_text(), object_pairs_hook=unique)
+	if not sources or not isinstance(expected, dict) or sources.keys() != expected.keys():
+		# Never silently skip a renamed probe or an orphaned expectation.
+		sys.exit(f"{group}: missing or mismatched rejection cases")
+	for name, source in sources.items():
+		# The owner unpacks its specific code, guidance or selection fields.
+		fields = expected[name]
+		if not isinstance(fields, list) or not fields or not all(isinstance(v, str) and v.strip() for v in fields):
+			# Empty substrings would accept every diagnostic.
+			sys.exit(f"{group}: invalid diagnostic for {name}")
+		yield name, source, fields
 
 
 def case_sources(group, folder):
