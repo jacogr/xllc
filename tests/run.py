@@ -28,6 +28,7 @@ from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand, native_target_compile,
 )
+from checks import bootstrap_symbols
 from checks.bootstrap_rejections import bootstrap_rejections
 from checks.cli import native_cli, usage_vectors
 from checks.generic_locals import generic_locals
@@ -1000,45 +1001,6 @@ def bootstrap_fallible():
 			# An unsupported status use cannot reach the assembler.
 			continue
 		sys.exit(f"bootstrap_fallible: accepted {case!r}")
-
-
-def include():
-	"""Check layout placement, depth-first value order and module-wide numbering."""
-	ir = run_example("include", 42)
-	if not (ir.index(b"%Box =") < ir.index(b"define i32 @base()")
-			< ir.index(b"define i32 @left()") < ir.index(b"define i32 @right")):
-		# The record moves ahead of the shared leaf. The leaf still precedes both arms.
-		sys.exit("include: wrong depth-first order")
-	if (b"@left_msg = private constant ptr @.xllc.str.0" not in ir or
-			b"@right_msg = private constant ptr @.xllc.str.1" not in ir):
-		# Both arms must draw names from the same module counter.
-		sys.exit("include: literal numbering restarted across dependencies")
-
-
-def include_missing():
-	"""Require a missing dependency to fail with the requested filename."""
-	path = build / "include-missing.xlls"
-	path.write_bytes(b'&include "absent dependency.xlls"')
-	result = subprocess.run([compiler, "build", path, "-o", build / "missing.bc"], stderr=subprocess.PIPE)
-	if not result.returncode or b"absent dependency.xlls" not in result.stderr:
-		# A generic assembler failure would not identify the missing file.
-		sys.exit(f"include_missing: unexpected result {result.returncode}, {result.stderr!r}")
-
-
-def constants_errors():
-	"""Require unknown and duplicate keys to fail with the original qualified name."""
-	path = build / "constant-error.xlls"
-	for source, key in (
-		(b"&const Type.Pointer = 1\n@x = constant i32 &Type.PointerExtra", b"Type.PointerExtra"),
-		(b"&const Flag = false\n&const Flag = true", b"Flag"),
-		(b"&enum Type { Pointer }\n&const Type.Pointer = 2", b"Type.Pointer"),
-	):
-		# Each failure must come from the shared symbol table before assembly.
-		path.write_bytes(source)
-		result = subprocess.run([compiler, "build", path, "-o", build / "constant-error.bc"], stderr=subprocess.PIPE)
-		if not result.returncode or key not in result.stderr or b"Traceback" in result.stderr:
-			# An unrelated compiler exception cannot stand in for a brief diagnostic.
-			sys.exit(f"constants_errors: unexpected result for {key!r}: {result.stderr!r}")
 
 
 def link_host_fixture(name):
@@ -5898,9 +5860,7 @@ def registered():
 		bootstrap_fixture("skip", shared=True),
 		bootstrap_fixture("buffer", shared=True),
 		bootstrap_fixture("try_condition", shared=True),
-		*groups(include, include_missing, shared=True),
-		bootstrap_fixture("constants", shared=True),
-		*groups(constants_errors, shared=True),
+		*bootstrap_symbols.registered(),
 		*groups(native_cli, native=True),
 		*groups(
 			native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes,

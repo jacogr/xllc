@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module prefix
+&const Type.Pointer = 1
+@x = constant i32 &Type.PointerExtra
+; case module duplicate
+&const Flag = false
+&const Flag = true
+; case module enum-collision
+&enum Type { Pointer }
+&const Type.Pointer = 2
