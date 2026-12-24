@@ -283,7 +283,8 @@ def native_target():
 		for line, code, args in usage_vectors("native_target"):
 			# The missing provider and stale report expose any work done before rejection.
 			error = run(*args, "-Imissing", "--report", report, status=2)
-			if code.encode() not in error.stderr or report.read_bytes() != b"keep":
+			prefix = f"xllc: error[{code}]: ".encode()
+			if not error.stderr.startswith(prefix) or report.read_bytes() != b"keep":
 				# Check the diagnostic and publication boundary for every route.
 				sys.exit(f"native_target: native_target.tsv:{line}: failed preflight {error}")
 		for selector in ('arch="32"', 'pointer_width="wasm32"', 'pointer_width=32'):

@@ -5691,9 +5691,12 @@ def native_check(job):
 				("unknown_binding", 2), ("unknown_binding", 5)]:
 			# Do not lose earlier diagnostics when releasing a failed function.
 			sys.exit(f"native_check: expected both function errors: {doc}")
-		for _, code, inputs in usage_vectors("native_check"):
+		for line, code, inputs in usage_vectors("native_check"):
 			# Keep the paired text and JSON probes and their directory snapshot together.
-			check(2, code.encode(), inputs=inputs)
+			error = check(2, inputs=inputs)
+			if error["code"] != code or "location" in error:
+				# check() already requires stderr to start with this diagnostic's full header.
+				sys.exit(f"native_check: native_check.tsv:{line}: expected unlocated {code}, got {error}")
 		source.write_bytes(b"%Node = &struct { x: i32, y: i32 }\ndefine i32 @f(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n")
 		error = check(1, b"unknown_field", b"x, y")
 		if (error["data"] != {"type": "%Node", "field": "nope", "available": ["x", "y"]} or

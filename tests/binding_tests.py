@@ -763,7 +763,7 @@ def native_inspect_bindings():
 			# A final JSON flag requests the usual structured usage error.
 			if report(result, 2)["diagnostics"][0]["code"] != code:
 				sys.exit(f"native_inspect_bindings: native_inspect_bindings.tsv:{line}: wrong usage error {args}")
-		elif result.returncode != 2 or code.encode() not in result.stderr or result.stdout:
+		elif result.returncode != 2 or result.stdout or not result.stderr.startswith(f"xllc: error[{code}]: ".encode()):
 			# Human usage diagnostics belong exclusively on stderr.
 			sys.exit(f"native_inspect_bindings: native_inspect_bindings.tsv:{line}: accepted {args}")
 	with tempfile.TemporaryDirectory(dir=build, prefix="headers ") as folder:
