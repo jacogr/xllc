@@ -24,7 +24,7 @@ from document_tests import runner_documents
 from job_tests import runner_jobs, runner_schedule
 from range_tests import runner_ranges
 from driver_tests import (
-	native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
+	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand,
 )
 from checks.modules import (
@@ -7748,6 +7748,7 @@ def registered():
 		*groups(native_machine_report, native_target, native_target_expand, native=True),
 		# Standalone only reads the prepared compiler and sources and buffers its report.
 		*groups(native_standalone, native=True, context=True, isolated=True, bindings=True),
+		*groups(clang_ir),
 		*groups(native_check, native=True, context=True, parallel=True, bindings=True),
 		*groups(native_depfile, native=True),
 		*groups(bootstrap_embed),
