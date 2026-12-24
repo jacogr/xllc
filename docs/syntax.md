@@ -95,11 +95,11 @@ See [Y9](callable-plan.md#y9-read-only-access) for the read-only spelling migrat
 | [Y7 #295](https://github.com/jacogr/xllc/issues/295) | Y6 | Convert remaining fixtures, generators and active reference material. |
 | [Y8 #296](https://github.com/jacogr/xllc/issues/296) | Y7 | Remove transitional support and unpack-only machinery. Verify before M. |
 
-Python remains build-only and needs no catalogue implementation. The compiler builds from clean source with Python and LLVM. Compare A and B expanding the same migrated inputs, reproduce C from B and run the existing tests. Check both host roots through CI. No prior binary is required.
+Y1–Y8 required no catalogue support in Python. The [current bootstrap](bootstrap.md#controlled-imports) supports explicit binding registration and selected imports. Both hosts build from the same guarded root without a prior binary.
 
 ## Y17–Y23
 
-[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 through Y22 have landed. Y23 covers the final audit. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
+[Migration tracker](https://github.com/jacogr/xllc/issues/697). The tables below record the migration. See the [built-in index](builtins.md) for stage coverage and the [language reference](language.md) for current syntax.
 
 ### Declarations and operands
 
@@ -185,9 +185,9 @@ Quoted LLVM text, comments and ampersands at the end of slice payloads are data.
 
 ### Delivery and dependencies
 
-Follow [the completed storage migration](storage-operands.md#delivery-and-migration) and [callable work](callable-plan.md). Use [the inventory](https://github.com/jacogr/xllc/pull/695) as the baseline. Schedule this track after the [UB5 installed consumer](https://github.com/jacogr/xllc/issues/680) to avoid two concurrent migrations of the binding catalogue. That sequencing is a coordination choice. The syntax itself has no dependency on registration flags.
+This series followed [the completed storage migration](storage-operands.md#delivery-and-migration) and [callable work](callable-plan.md). The [inventory](https://github.com/jacogr/xllc/pull/695) and [UB5 installed consumer](https://github.com/jacogr/xllc/issues/680) established the baseline.
 
-[Libc coverage](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/libc-coverage.md) and [test runner work](testing-plan.md) can continue. Coordinate changes to the same header, generator or fixture with its current owner. Refresh open batches after the record and string changes. Keep one owner for each test as it moves out of Python. Neither track needs to finish first. Preserve existing ownership gates and deferred work.
+The Y21 inventory predates the extraction of [libc bindings](bindings.md). Check the pinned catalogue with `-I vendor/ll-libc/bindings`. The [installed consumer](../tools/verify_package.py) exercises registration independently of the compiler source tree.
 
 | Step | Needs | Deliverable |
 |---|---|---|

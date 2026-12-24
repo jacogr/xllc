@@ -81,7 +81,7 @@ define internal i1 @is_pointer(i32 %kind) {
 
 `&Type::Pointer` expands to `2`. `&Exit::Usage` and `&Exit::Data` expand to `64` and `65`. The emitted comparison is `icmp eq i32 %kind, 2`. The directives themselves emit no LLVM declarations, storage or instructions.
 
-- A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Native compilation also accepts decimal floating literals and [named inline strings and embedded files](inputs.md#named-bytes). Exclude expressions, aliases to other constants and size queries.
+- A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Native compilation also accepts decimal floating literals and [named inline strings and embedded files](inputs.md#named-bytes). Use `&const Size = &len(&Asset)` to name the logical byte count of a byte constant. Native code also accepts a literal string or embed request directly inside this query. Other expressions, aliases to constants and layout queries are excluded.
 - Use `&Owner::Member` for an enum member. Its internal key `Owner.Member` shares the constant table. Writing `&Owner.Member` for that member is an error. Standalone constants such as `&Buffer.InitialCapacity` keep their dots. Start at zero. An explicit decimal integer resets the current value. The next implicit member takes the preceding value plus one. Allow a trailing comma, multiline member lists and repeated numeric values. Reject duplicate symbolic keys, including collisions between a member and a qualified constant.
 - Resolve includes first. Collect definitions across the entire module before expanding references, including forward uses in other files. Include paths remain literal. An enum creates no LLVM type. `%Type` and `&Type::Pointer` can coexist. The surrounding LLVM construct supplies the literal's type.
 - Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type::Pointer`, `@f(&Exit::Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. This includes unquoted numeric positions in metadata and attributes such as `!0 = !{i32 &Answer}` and `call void @consume(ptr align &Alignment %p)`. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
@@ -117,7 +117,9 @@ The following grammar sketches the extension boundaries. `type` and `instruction
 include     = [ hostGuard ] "&include" quotedRelativePath
 guardBlock  = hostGuard "{" { moduleStatement } "}"
 hostGuard   = "&cfg" "(" "os" "=" ( '"darwin"' | '"linux"' ) ")"
-constant    = "&const" symbol "=" (decimal | decimalFloat | "true" | "false" | character)
+constant    = "&const" symbol "=" (decimal | decimalFloat | "true" | "false" | character | bytes | byteLength)
+bytes       = "&" [ "s" | "z" ] quotedString | "&embed" [ "s" | "z" ] quotedRelativePath
+byteLength  = "&len" "(" (bytes | "&" symbol) ")"
 enumeration = "&enum" upperName "{" member { "," member } [ "," ] "}"
 member      = upperName [ "=" decimal ]
 symbol      = upperName { "." upperName }
@@ -150,7 +152,7 @@ argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
 rhs         = argument | instruction | "&extract" path
 condition   = [ "!" ] rhs | (local | [ "&own" ] mutable) "=" call
 propagate   = "&try" [ "!" ] rhs
-return      = "&ret" [ rhs ]
+return      = "&ret" [ rhs ] | "&fail" | "&none"
 conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
 loop        = "&while" condition block
 defer       = "&defer" [ "(" ( "success" | "failure" ) ")" ] call
