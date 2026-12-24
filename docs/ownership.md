@@ -73,6 +73,20 @@ Preserve the result before cleanup and ensure any returned address remains valid
 
 Require structured returns where cleanup is pending. Native labels create no lexical scope. Assign a fresh region ID after each registration, including synthetic cleanups. Native edges can stay inside the same structured region and cleanup state. Reject forward jumps skipping registration, backward jumps repeating it, and unprovable indirect or exceptional exits in protected code. Python may assume controlled native edges and reject obvious bypasses. Stage 2 validates the edges with source locations. No exception unwinding is implied.
 
+### Compiler cleanup pilots
+
+Start with resources whose release is already explicit. Use the same code in all three generations. A zeroed buffer is safe to destroy. An ordinary descriptor assignment copies the pointer and does nothing to prevent both copies from freeing it.
+
+| Pilot | Obligation | Evidence for adoption |
+|---|---|---|
+| [MS1](https://github.com/jacogr/xllc/issues/918) | Keep scratch storage local in `@include.input`. Register cleanup as each resource becomes safe to release. | Partial construction, missing paths, failed reads and cache hits leave no borrowed path in the input inventory or diagnostics. |
+| [MS2](https://github.com/jacogr/xllc/issues/919) | Replace one buffer with another or detach the allocation into an owning record. Empty the source immediately. | In `@sidecar.separate`, finish reading the old directory view before replacement. In `@input.read`, the input releases even partially read bytes. Ordinary `@buffer.view` remains a borrow. |
+| [MS3](https://github.com/jacogr/xllc/issues/920) | Try failure-only cleanup in `@depfile.stage` after creating a temporary file. | Creation failure cannot remove someone else's file. A write, sync or close failure removes ours. Success leaves it for publication. |
+
+Review after MS3. Compare the resulting code and failure paths, check the affected fixtures and verify the three-generation build. Keep explicit cleanup where it makes release order or error handling clearer. These pilots do not check whether a borrowed view survives reallocation.
+
+Before using native ownership in compiler sources, demonstrate equivalent bootstrap behavior for one real buffer destructor. Review whole-local moves next, then unconditional transfers. Leave transfers conditional on success for a separate decision.
+
 ## Owning a binding
 
 A registered destructor tells XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic registration can supply [single-method trait membership](language.md#traits-and-constrained-calls). See [parameter transfers](language.md#transferring-arguments) for the call boundary.
