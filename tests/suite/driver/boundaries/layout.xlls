@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Packet = &struct { delta: i8, address: ptr, value: i16 }
+declare i32 @check_layout(ptr, i64, i64)
+
+; Store a self-pointer between narrow fields to expose internal and tail padding.
+define i32 @main() {
+	~packet: %Packet = zeroinitializer
+	~packet/delta = -7
+	~packet/address = &addr(~packet)
+	~packet/value = 65535
+	&ret @check_layout(&addr(~packet), &sizeof(%Packet), &alignof(%Packet))
+}
