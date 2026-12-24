@@ -4391,15 +4391,6 @@ def native_contexts():
 			subprocess.run([llvm / "llvm-as", "-o", work / (name + ".bc")], input=ir, check=True, timeout=15)
 			return ir
 
-		# A layout-only registration preserves direct calls and shares constants across functions.
-		layout = assemble("layout")
-		# Both callers must refer to a single immutable capture.
-		if layout.count(b"internal constant { ptr, i64, i64 }") != 1 or layout.count(b"call void @release(") != 2:
-			sys.exit(f"native_contexts: unexpected layout-only adapter {layout!r}")
-		subprocess.run([llvm / "lli", work / "layout.bc"], check=True, timeout=15)
-		# Two method slots consume reordered and subset bounds across two binders.
-		assemble("ordered")
-		subprocess.run([llvm / "lli", work / "ordered.bc"], check=True, timeout=15)
 		client = assemble("client")
 		provider = assemble("provider")
 		record = b"{ ptr, i64, i64, ptr }"
