@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import cases as rejection_cases
+from rejection_tests import cases as rejection_cases, named_rejections
 from runner.operations import binding_args, compile_ir
 from runner_support import bootstrap, build, llvm, report, selected, unique
 
@@ -460,23 +460,16 @@ define i32 @main() {
 		run("build", *args)
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 		before = output.read_bytes(), deps.read_bytes()
-		for expr, code, location in (
-				(b"&len(&Unknown)", "unknown_symbolic_literal", "&Unknown"),
-				(br'&len(&s"\q")', "invalid_string_escape", r'&s"\q"'),
-				(b"&len(&Size)", "invalid_constant_length", None),
-				(b"&len(&Bad)", "invalid_constant_length", None),
-				(b"&len([3 x i8])", "invalid_constant_length", None),
-				(b"&len(&Inline, &File.Data)", "invalid_constant_length", None),
-				(b"&len(&Inline) extra", "invalid_constant_length", None)):
+		for name, expr, (code, location) in named_rejections("byte_lengths"):
 			# Even unused initializers must be validated before any output is published.
-			leaf.write_bytes(valid + b"&const Bad = " + expr + b"\n")
+			leaf.write_bytes(valid + b"&const Bad = " + expr)
 			raw, failure = run("build", *args, status=1)
 			error = failure["diagnostics"][0]
 			if (raw or error["code"] != code or error["location"]["path"] != str(leaf)
-					or selected(leaf.read_bytes(), error["location"]) != (location or expr.decode())
+					or selected(leaf.read_bytes(), error["location"]) != location
 					or before != (output.read_bytes(), deps.read_bytes())):
 				# Recovery preserves original offsets and the last successful output pair.
-				sys.exit(f"native_byte_lengths: incorrect failure {expr} {error}")
+				sys.exit(f"native_byte_lengths: incorrect failure {name} {error}")
 		leaf.write_bytes(valid + br'''@backing = constant ptr &embed z"data.bin"
 ; Trigger a late error after an earlier operand requested backing storage.
 define i64 @late() {
