@@ -13,6 +13,19 @@ from runner.profiles import _arguments
 from runner_support import build
 
 
+def usage_vectors(group):
+	"""Read ordered usage diagnostics and preserve empty command-line arguments."""
+	# The source-only development test copies checks without the discovery tree.
+	table = Path(__file__).with_name(f"{group}.tsv")
+	rows = _rows(table)
+	if not rows:
+		# An empty table must not silently drop all usage checks.
+		sys.exit(f"{group}: no usage vectors in {table}")
+	for line, code, vector in rows:
+		# Keep the raw argument boundaries, including the empty command.
+		yield line, code, _arguments((vector,), table.parent)
+
+
 def native_cli():
 	"""Check the native driver's exit status and keep both output streams distinct."""
 	driver = build / "xllc"
@@ -31,17 +44,10 @@ def native_cli():
 			# Include both streams so linker or runtime failures remain visible.
 			sys.exit(f"native_cli: unexpected {option} response: {result}")
 
-	# The source-only development test copies checks without the discovery tree.
-	table = Path(__file__).with_name("native_cli.tsv")
-	rows = _rows(table)
-	if not rows:
-		# An empty table must not silently drop all usage checks.
-		sys.exit(f"native_cli: no usage vectors in {table}")
-	for line, code, vector in rows:
-		# Keep the raw argument boundaries, including the empty command.
-		args = _arguments((vector,), table.parent)
+	for line, code, args in usage_vectors("native_cli"):
+		# Each usage failure must identify the expected diagnostic before the help text.
 		result = subprocess.run([driver, *args], capture_output=True)
 		prefix = f"xllc: error[{code}]: ".encode()
 		if result.returncode != 2 or result.stdout or b"Usage: xllc" not in result.stderr or not result.stderr.startswith(prefix):
 			# A crash or silent failure cannot substitute for actionable guidance.
-			sys.exit(f"native_cli: {table}:{line}: unexpected usage response: {result}")
+			sys.exit(f"native_cli: native_cli.tsv:{line}: unexpected usage response: {result}")
