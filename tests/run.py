@@ -13,7 +13,6 @@ import sys
 import tempfile
 
 from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, native_embed, native_named_bytes, native_slice_inventory
-from callback_tests import native_callback_calls_lowering, native_callback_contracts, native_callback_inference_lowering, native_callback_paths, native_callback_pilot
 from binding_tests import (
 	native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes, native_inspect_bindings, native_explicit_bindings, native_installed_bindings,
 	native_catalogue, native_catalogue_report, native_catalogue_link,
@@ -28,6 +27,7 @@ from driver_tests import (
 	native_saved_reports, native_target, native_target_expand, native_target_compile,
 )
 from checks import bootstrap_generics, bootstrap_modules, bootstrap_symbols, byte_diagnostics, inspection, language, results
+from checks import callbacks, inspection_json
 from checks.bootstrap_generics import check_aliases, check_append, check_reserve, check_storage
 from checks.cli import native_cli, usage_vectors
 from checks.inspect_imports import native_inspect_imports
@@ -647,194 +647,6 @@ def native_candidates():
 		+ "".join(f"declare void @extra{i}()\n" for i in range(6))
 		+ '&import "a.xlls" as ns\n&import "./a.xlls" as again\n&import "b.xlls" as ns\n')
 	run_example("native_candidates", 0, "tests/native", stderr=b"")
-
-
-def inspect_generics(path):
-	"""Bind only the next declaration and compare its interface before erasure."""
-	folder = Path("tests/fixtures/inspect_generics")
-	inputs = case_sources(folder.name, folder)
-	path.write_text(inputs.pop("interface"))
-	data = path.read_bytes()
-	native, pair, decl, impl = inspect_json(path)["declarations"]
-	element = pair["fields"][0]["type"]["element"]["element"]
-	if ("generics" in native or [selected(data, p) for p in pair["generics"]] != ["T", "Value_2"] or
-			element["kind"] != "variable" or selected(data, element) != "Value_2" or
-			decl["parameters"][2]["type"]["kind"] != "named" or
-			impl["generics"][0]["name"] != "V" or impl["return"]["kind"] != "variable" or
-			selected(data, impl["return"]) != "V" or "llvm" in impl["return"]):
-		# Declaration and occurrence ranges must retain their own source spelling.
-		sys.exit(f"incorrect variable bindings: {pair}, {decl}, {impl}")
-	text = subprocess.run([build / "xllc", "inspect", path], capture_output=True, timeout=15, check=True)
-	if b":2:13  generic Value_2\n" not in text.stdout:
-		# The second parameter starts at its own byte column.
-		sys.exit(f"missing binder location: {text}")
-	# Duplicate binders, escaped variables and conflicting signatures cite the later occurrence.
-	positions = {
-		"duplicate": (1, 13), "escaped": (3, 21), "dynamic-member": (2, 29), "reference-mode": (4, 14),
-		"binder-order": (4, 11), "pointer-depth": (4, 11), "binder-count": (4, 11),
-	}
-	expected = case_diagnostics(folder.name, folder, inputs)
-	for name, source in inputs.items():
-		# Exercise invalid binders and mismatches with identical erased pointers.
-		code, site = expected[name]
-		path.write_text(source)
-		error, = inspect_json(path, 1)["diagnostics"]
-		data = source.encode()
-		location = error["location"]
-		start = location["range"][0]
-		point = data.count(b"\n", 0, start) + 1, start - data.rfind(b"\n", 0, start)
-		if (error["code"] != code or not error.get("help") or selected(data, location) != site
-				or point != (location["line"], location["column"])
-				or data.count(site.encode()) > 1 and point != positions.get(name)):
-			# The selected bytes and reported coordinates must identify the same authored token.
-			sys.exit(f"inspect_generics: {name} expected {code} at {site!r} in\n{source}got {error}")
-
-
-def native_callable_types():
-	"""Check structural signatures, native fallback and unsized function aliases."""
-	driver = build / "xllc"
-	path = Path("tests/native/callable_types.xlls")
-	data = path.read_bytes()
-	rows = {row["name"]: row for row in inspect_json(path)["declarations"]}
-	visit = rows["%Visit"]["target"]["element"]
-	callback, = visit["parameters"]
-	nested = callback["type"]["element"]
-	reader, writer = nested["parameters"]
-	if (visit["kind"] != "function" or not visit["variadic"] or visit["return"]["element"]["spelling"] != "i8"
-			or nested["variadic"] or nested["return"]["spelling"] != "i32" or reader["mode"] != "&const"
-			or reader["abi"] != "ptr" or reader["type"]["name"] != "%Item" or writer["mode"] != "&ref"
-			or not writer["type"]["readonly"] or selected(data, writer) != "&ref ptr(&const i32)" or "name" in writer):
-		# The pointer, function and each anonymous argument own distinct ranges.
-		sys.exit(f"native_callable_types: incorrect nested callback: {visit}")
-	flush = rows["%Hooks"]["fields"][1]["type"]["element"]
-	if flush["parameters"] or flush["return"]["spelling"] != "void":
-		# An empty list has no implicit void parameter.
-		sys.exit(f"native_callable_types: wrong nullary signature: {flush}")
-	factory = rows["@factory"]["parameters"][0]["type"]["element"]
-	if factory["return"]["element"]["spelling"] != "i8" or factory["parameters"][0]["type"]["spelling"] != "i32":
-		# The result annotation and the argument group belong to one signature.
-		sys.exit(f"native_callable_types: lost pointer result: {factory}")
-	raw = rows["@native"]["parameters"][0]["type"]["element"]
-	if raw["kind"] != "native" or selected(data, raw) != "i32 (ptr addrspace(1))":
-		# Unsupported native conventions must not acquire an ordinary signature.
-		sys.exit(f"native_callable_types: lost native syntax: {raw}")
-	text = subprocess.check_output([driver, "inspect", path, "--symbol", "%Comparator"], timeout=15)
-	if b"canonical ptr(i32 (ptr, ptr))" not in text:
-		# The alias resolves through a bare function type.
-		sys.exit(f"native_callable_types: missing canonical callback: {text!r}")
-	ir = subprocess.check_output([driver, "expand", path], timeout=15)
-	if b"call i32 (ptr, ptr) %callback(ptr null, ptr null)" not in ir:
-		# The signature annotation erases while native call syntax survives.
-		sys.exit("native_callable_types: changed raw indirect call")
-	program = build / "callable-types.bc"
-	compile_ir(ir, program, timeout=15)
-	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
-		# Exercise the declaration and definition with equivalent spellings.
-		sys.exit("native_callable_types: unexpected indirect result")
-
-	source = build / "callable-type-error.xlls"
-	header = "%Fn = &alias i32 (&const ptr(i8), ...)\ndeclare void @apply(ptr(%Fn))\n"
-	for change in ("i64 (&const ptr(i8), ...)", "i32 (&ref ptr(i8), ...)", "i32 (&const ptr(i32), ...)", "i32 (&const ptr(i8))"):
-		# Change exactly one source fact while preserving the erased outer pointer.
-		source.write_text(header + f"declare void @apply(ptr({change}))\n")
-		error, = inspect_json(source, 1)["diagnostics"]
-		if error["code"] != "conflicting_function_signatures":
-			# The disagreement must be diagnosed before assembly.
-			sys.exit(f"native_callable_types: accepted {change}: {error}")
-	for signature in ("i32 (T)", "T (i8)"):
-		# A bare variable has no fixed by-value ABI during forwarding.
-		source.write_text(f"&generic T\n%Dependent = &alias ptr({signature})\ndeclare void @apply(%Dependent(i32))\n")
-		error, = inspect_json(source, 1)["diagnostics"]
-		if error["code"] != "generic_callback":
-			# Do not lose a binder while erasing its enclosing pointer.
-			sys.exit(f"native_callable_types: incorrect dependent callback diagnostic: {error}")
-	# Select the attempted value use of %Fn after its alias and pointer declaration.
-	positions = {"stored": (3, 26), "parameter": (3, 19)}
-	inputs, expected = rejection_cases("native_callable_types", Path("tests/fixtures/callable_types"))
-	for name, use in inputs.items():
-		# Aliasing a function cannot create a size, stride or value representation.
-		check_type_rejection(driver, source, name, header + use, *expected[name], position=positions.get(name))
-
-
-def native_inspect_json():
-	"""Check source navigation, nested descriptors and independent diagnostics."""
-	inspect_generics(build / "generics.xlls")
-	base = (build / "inventory").resolve()
-	base.mkdir(exist_ok=True)
-	root = base / "root.xlls"
-	child = base / 'café.xlls'
-	empty = base / "empty.xlls"
-	empty.write_bytes(b"")
-	if inspect_json(empty)["edges"] != []:
-		# A command root has no implicit incoming directive.
-		sys.exit("native_inspect_json: unexpected edge for empty root")
-	root.write_text('&const Width = 3\n&include "empty.xlls"\n&include "café.xlls"\n'
-		'&include "empty.xlls"\n@tail = external global i8\n')
-	child.write_bytes(('; 雪\r\n%Node = &struct { next: ptr(%Node) }\r\n'
-		'declare ptr(%Node) @walk(&ref [2 x ptr([&Width x %Node])] ~nodes, ptr, ...)\n'
-		'%Packed = type\n  <{ i32, i8 }>\n'
-		'@"quoted\\22" = private constant %Str &s"hidden initializer"\n'
-		'@future = extension "alias"\n&include "root.xlls"\n').encode())
-	doc = inspect_json(root)
-	items = doc["declarations"]
-	if (doc["sources"] != list(map(str, (root, empty, child))) or
-			[item["source"] for item in items] != [0, 2, 2, 2, 2, 2, 0] or
-			[item["name"] for item in items] != ["Width", "%Node", "@walk", "%Packed", '@"quoted\\22"', "@future", "@tail"]):
-		# A repeated empty include must neither disappear nor shift later IDs.
-		sys.exit(f"unexpected inventory order: {doc}")
-	width, node, walk, packed, quoted, future, tail = items
-	data = child.read_bytes()
-	field, = node["fields"]
-	if (width["value"] != "3" or selected(data, node) != "%Node = &struct { next: ptr(%Node) }" or
-			selected(data, node, "name_range") != "%Node" or selected(data, field) != "next: ptr(%Node)" or
-			selected(data, field, "name_range") != "next" or field["type"]["element"]["name"] != "%Node" or
-			selected(data, packed, "rhs_range") != packed["rhs"] or packed["rhs"] != "<{ i32, i8 }>" or "fields" in packed):
-		# Multibyte trivia and CRLF must not shift original byte selections.
-		sys.exit(f"incorrect layout ranges: {items}")
-	arg, bare = walk["parameters"]
-	view = arg["type"]
-	pointer = view["element"]
-	array = pointer["element"]
-	if (arg["mode"] != "&ref" or arg["abi"] != "ptr" or selected(data, arg, "name_range") != "~nodes" or
-			view["kind"] != "array" or pointer["kind"] != "pointer" or pointer["llvm"] != "ptr" or
-			array["kind"] != "array" or array["count"] != "3" or selected(data, array, "count_range") != "&Width" or
-			array["llvm"] != "[3 x %Node]" or array["element"]["name"] != "%Node" or
-			walk["return"]["element"]["name"] != "%Node" or not walk["variadic"] or walk["definition"] or
-			"name" in bare or "name_range" in bare or "element" in bare["type"] or "llvm" in bare["type"]):
-		# The source signature contains information erased from the call ABI.
-		sys.exit(f"unexpected signature: {walk}")
-	if (quoted["storage"] != "constant" or quoted["linkage"] != "private" or not quoted["definition"] or
-			tail["definition"] or tail["linkage"] != "external" or "hidden initializer" in str(doc) or
-			set(future) != {"kind", "name", "source", "range", "name_range"}):
-		# Uncertain assignments retain navigation without guessed properties.
-		sys.exit(f"unexpected global classification: {items}")
-
-	child.write_text("declare void @f()\n")
-	root.write_text('&include "café.xlls"\n@f = global i8 0\n')
-	error, = inspect_json(root, 1)["diagnostics"]
-	if (error["code"] != "conflicting_global_and_function" or error["data"] or "data_truncated" in error or
-			error["location"] != {"path": str(root), "line": 2, "column": 1, "range": [22, 24]} or
-			error["related"]["location"] != {"path": str(child), "line": 1, "column": 14, "range": [13, 15]}):
-		# Each site must remain navigable without the inspection source table.
-		sys.exit(f"unexpected conflict: {error}")
-	root.write_text("%Bad = &struct { a: i8, b: i8, b: i32 }\n")
-	error, = inspect_json(root, 1)["diagnostics"]
-	if error["code"] != "duplicate_field" or error["data"] != {"field": "b", "first_ordinal": 1} or type(error["data"]["first_ordinal"]) is not int:
-		# An ordinal is a JSON integer even when its value is one.
-		sys.exit(f"incorrect field facts: {error}")
-	missing = base / 'absent"\\\n.xlls'
-	error, = inspect_json(missing, 1)["diagnostics"]
-	usage, = inspect_json(None, 2)["diagnostics"]
-	if (error["code"] != "unreadable_source" or error["data"] != {"path": str(missing)} or
-			usage["code"] != "invalid_input_count" or "location" in usage or "location" in error):
-		# Missing input and unreadable roots have no original byte locations.
-		sys.exit(f"unexpected unlocated errors: {error}, {usage}")
-	output = build / "native_report.bc"
-	subprocess.run([compiler, "build", "tests/native/native_report.xlls", *binding_args(), "-o", output], check=True)
-	error, = report(subprocess.run([llvm / "lli", output], capture_output=True, timeout=10), 1)["diagnostics"]
-	if error["data"] != {"original": '"\\\0\n', "offset": -42} or error.get("data_truncated") is not True:
-		# The first value survives rejection of the duplicate integer key.
-		sys.exit(f"incorrect incomplete facts: {error}")
 
 
 def native_expand():
@@ -4487,12 +4299,8 @@ def registered():
 			bindings=True
 		),
 		*inspection.registered(),
-		*groups(
-			legacy(native_callable_types), native_callback_contracts, native_callback_calls_lowering,
-			native_callback_inference_lowering, native_callback_paths, legacy(native_callback_pilot),
-			native=True
-		),
-		*groups(legacy(native_inspect_json, "inspect_generics"), native=True, bindings=True),
+		*callbacks.registered(),
+		*inspection_json.registered(),
 		*groups(legacy(native_expand), native=True),
 		*groups(native_expand_function, native=True, context=True),
 		*groups(native_expand_module, native_record_order, native=True),

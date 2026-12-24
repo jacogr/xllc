@@ -1,0 +1,8 @@
+{
+	"return-type": ["conflicting_function_signatures"],
+	"reference-mode": ["conflicting_function_signatures"],
+	"pointee-type": ["conflicting_function_signatures"],
+	"variadic": ["conflicting_function_signatures"],
+	"dependent-argument": ["generic_callback"],
+	"dependent-result": ["generic_callback"]
+}
