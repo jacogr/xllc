@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module duplicate-field
+%Bad = &struct { a: i32, a: i64 }
+; case module unknown-type
+%Bad = &struct { a: %Missing }
+; case module missing-binding
+define i32 @bad() { &ret ~missing }
+; case module invalid-ir
+invalid IR

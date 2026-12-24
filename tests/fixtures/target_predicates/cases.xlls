@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module numeric-arch
+&cfg(arch="32") {}
+; case module arch-width
+&cfg(pointer_width="wasm32") {}
+; case module unquoted-width
+&cfg(pointer_width=32) {}
