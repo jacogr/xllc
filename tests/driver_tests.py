@@ -14,12 +14,7 @@ import sys
 import tempfile
 
 from checks.cli import usage_vectors
-from runner_support import build, llvm
-
-
-def clang_args():
-	"""Use one executable name even when its path contains spaces."""
-	return [os.environ.get("CLANG") or str(llvm / "clang")]
+from runner_support import build, clang_args, llvm
 
 
 def invalid_dominance():
@@ -104,7 +99,7 @@ define i32 @main() {
 		missing = str(base / "missing clang")
 		clang = base / "host clang"
 		# This symlink targets a single executable, including any spaces in its path.
-		clang.symlink_to(Path(shutil.which(os.environ.get("CLANG") or str(llvm / "clang"))).absolute())
+		clang.symlink_to(Path(shutil.which(clang_args()[0])).absolute())
 		sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip() if sys.platform == "darwin" else ""
 		raw = subprocess.check_output([driver, "expand", src], cwd=base,
 			env={**os.environ, "CLANG": missing, "LLVM_BIN": missing})
