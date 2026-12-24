@@ -11,8 +11,81 @@ import subprocess
 import sys
 import tempfile
 
-from rejection_tests import rejections
-from runner_support import build, llvm, report, selected
+from rejection_tests import cases as rejection_cases, check_type_rejection, named_rejections, rejections
+from runner.discovery import legacy
+from runner.operations import compile_ir
+from runner.plan import groups
+from runner_support import build, inspect_json, llvm, report, selected
+
+
+def registered():
+	"""Keep callback execution and rejection selectors in their existing order."""
+	return (
+		*groups(
+			legacy(native_callable_types), native_callback_contracts, native_callback_calls_lowering,
+			native_callback_inference_lowering, native_callback_paths, legacy(native_callback_pilot),
+			native=True
+		),
+	)
+
+
+def native_callable_types():
+	"""Check structural signatures, native fallback and unsized function aliases."""
+	driver = build / "xllc"
+	path = Path("tests/native/callable_types.xlls")
+	data = path.read_bytes()
+	rows = {row["name"]: row for row in inspect_json(path)["declarations"]}
+	visit = rows["%Visit"]["target"]["element"]
+	callback, = visit["parameters"]
+	nested = callback["type"]["element"]
+	reader, writer = nested["parameters"]
+	if (visit["kind"] != "function" or not visit["variadic"] or visit["return"]["element"]["spelling"] != "i8"
+			or nested["variadic"] or nested["return"]["spelling"] != "i32" or reader["mode"] != "&const"
+			or reader["abi"] != "ptr" or reader["type"]["name"] != "%Item" or writer["mode"] != "&ref"
+			or not writer["type"]["readonly"] or selected(data, writer) != "&ref ptr(&const i32)" or "name" in writer):
+		# The pointer, function and each anonymous argument own distinct ranges.
+		sys.exit(f"native_callable_types: incorrect nested callback: {visit}")
+	flush = rows["%Hooks"]["fields"][1]["type"]["element"]
+	if flush["parameters"] or flush["return"]["spelling"] != "void":
+		# An empty list has no implicit void parameter.
+		sys.exit(f"native_callable_types: wrong nullary signature: {flush}")
+	factory = rows["@factory"]["parameters"][0]["type"]["element"]
+	if factory["return"]["element"]["spelling"] != "i8" or factory["parameters"][0]["type"]["spelling"] != "i32":
+		# The result annotation and the argument group belong to one signature.
+		sys.exit(f"native_callable_types: lost pointer result: {factory}")
+	raw = rows["@native"]["parameters"][0]["type"]["element"]
+	if raw["kind"] != "native" or selected(data, raw) != "i32 (ptr addrspace(1))":
+		# Unsupported native conventions must not acquire an ordinary signature.
+		sys.exit(f"native_callable_types: lost native syntax: {raw}")
+	text = subprocess.check_output([driver, "inspect", path, "--symbol", "%Comparator"], timeout=15)
+	if b"canonical ptr(i32 (ptr, ptr))" not in text:
+		# The alias resolves through a bare function type.
+		sys.exit(f"native_callable_types: missing canonical callback: {text!r}")
+	ir = subprocess.check_output([driver, "expand", path], timeout=15)
+	if b"call i32 (ptr, ptr) %callback(ptr null, ptr null)" not in ir:
+		# The signature annotation erases while native call syntax survives.
+		sys.exit("native_callable_types: changed raw indirect call")
+	program = build / "callable-types.bc"
+	compile_ir(ir, program, timeout=15)
+	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
+		# Exercise the declaration and definition with equivalent spellings.
+		sys.exit("native_callable_types: unexpected indirect result")
+
+	source = build / "callable-type-error.xlls"
+	header = "%Fn = &alias i32 (&const ptr(i8), ...)\ndeclare void @apply(ptr(%Fn))\n"
+	# Vary one erased signature fact or use a bare variable without a fixed ABI.
+	for name, data, (code,) in named_rejections("callable_signatures"):
+		source.write_bytes(data)
+		error, = inspect_json(source, 1)["diagnostics"]
+		if error["code"] != code:
+			# Require the specific signature or forwarding error before assembly.
+			sys.exit(f"native_callable_types: expected {code} for {name}: {error}")
+	# Select the attempted value use of %Fn after its alias and pointer declaration.
+	positions = {"stored": (3, 26), "parameter": (3, 19)}
+	inputs, expected = rejection_cases("native_callable_types", Path("tests/fixtures/callable_types"))
+	for name, use in inputs.items():
+		# Aliasing a function cannot create a size, stride or value representation.
+		check_type_rejection(driver, source, name, header + use, *expected[name], position=positions.get(name))
 
 
 def native_callback_contracts():
