@@ -1,0 +1,11 @@
+{
+	"duplicate": ["duplicate_destroy", "~x.destroy()"],
+	"sites": {"own": "~b", "constraint": "&addr(~b)"},
+	"applications": {
+		"builtin": [["builtin"], "ptr(&const i8)", "i32", "invalid_reference_argument"],
+		"explicit": [["explicit"], "ptr(&const i8)", "i32", "invalid_reference_argument"],
+		"leaf": [["subset", "declaration"], "i32", "%Leaf", "missing_implementation"],
+		"nested": [["subset", "declaration"], "%Box(i32)", "%Box(%Leaf)", "missing_implementation"]
+	},
+	"link": ["%Leaf", "%Box(%Leaf)"]
+}

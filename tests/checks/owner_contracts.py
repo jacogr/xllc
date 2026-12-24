@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 
+from runner.operations import compile_ir
 from runner.profiles import snippets
-from runner_support import build, inspect_json, selected, unique
+from runner_support import build, inspect_json, llvm, selected, unique
 
 
 def check_owner_api(driver):
@@ -68,3 +69,18 @@ def check_owner_api(driver):
 		reject("sibling", support["sibling"])
 		api.write_bytes(provider + support["sibling"])
 		inspect_json(root)
+
+
+def native_owner_contracts():
+	"""Check ownership at the authored API before any call or local adoption."""
+	driver = build / "xllc"
+	check_owner_api(driver)
+
+	# Import only the constructors and counter, leaving the type and cleanup private.
+	ir = subprocess.check_output([driver, "expand", "tests/native/contracts/root.xlls"], timeout=15)
+	if b"define i1 @acquire(ptr %xllc.out.0, i1 %ok)" not in ir or b"define i1 @next(ptr %xllc.out.0)" not in ir:
+		# The return ABI must carry only status and payload.
+		sys.exit(f"native_owner_contracts: changed result ABI: {ir!r}")
+	program = build / "owner-contracts.bc"
+	compile_ir(ir, program, timeout=15)
+	subprocess.run([llvm / "lli", program], check=True, timeout=15)

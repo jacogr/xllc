@@ -41,7 +41,8 @@ from checks.operands import native_expand_operands, native_expand_paths
 from checks.wasm import native_wasm_interface
 from checks.target_profiles import native_profiles, native_target_driver, native_target_guards, native_target_header
 from checks.usage import native_inspect_usage
-from checks.owner_contracts import check_owner_api
+from checks.owner_contracts import native_owner_contracts
+from checks.ownership import native_owned_bindings, native_owner_moves, native_owner_parameters, native_owner_slots
 from checks.results import native_result_bindings, native_result_producers, native_result_propagation
 from checks.selective import native_selective
 from checks.traits import native_traits, native_witness_access
@@ -54,7 +55,7 @@ from rejection_tests import (
 	named_rejections, rejections,
 )
 from runner_support import (
-	bootstrap, bootstrap_api, build, compiler, development_paths, fingerprint, inspect_json, llvm,
+	bootstrap, bootstrap_api, build, compiler, development_paths, fingerprint, inspect_json, llvm, optimize_host,
 	project_headers, report, run_example, selected, source_build, unique,
 )
 from runner import Config
@@ -3427,12 +3428,6 @@ def native_receivers():
 			sys.exit(f"native_receivers: {case} expected {code} at {site!r} for\n{body}got {error}")
 
 
-def optimize_host(job, program, output):
-	"""Keep legacy paths and deadlines while recording host optimization for replay."""
-	ops = Operations(job, job.group.case(program.stem))
-	ops.optimize(program.absolute(), output.absolute(), cwd=Path.cwd(), timeout=15)
-
-
 def native_nested_propagation(job):
 	"""Check nested call continuations, snapshots and placement restrictions."""
 	driver = build / "xllc"
@@ -3653,267 +3648,6 @@ def native_conditional_defer(job):
 			or not error.get("help")):
 		# The diagnostic must select the move that would invalidate cleanup.
 		sys.exit(f"native_conditional_defer: wrong deferred move diagnostic: {error}")
-
-
-def native_owner_contracts():
-	"""Check ownership at the authored API before any call or local adoption."""
-	driver = build / "xllc"
-	check_owner_api(driver)
-
-	# Import only the constructors and counter, leaving the type and cleanup private.
-	ir = subprocess.check_output([driver, "expand", "tests/native/contracts/root.xlls"], timeout=15)
-	if b"define i1 @acquire(ptr %xllc.out.0, i1 %ok)" not in ir or b"define i1 @next(ptr %xllc.out.0)" not in ir:
-		# The return ABI must carry only status and payload.
-		sys.exit(f"native_owner_contracts: changed result ABI: {ir!r}")
-	program = build / "owner-contracts.bc"
-	compile_ir(ir, program, timeout=15)
-	subprocess.run([llvm / "lli", program], check=True, timeout=15)
-
-
-def native_owned_bindings(job):
-	"""Verify acquisition, lexical ordering and physical destructor calls."""
-	driver = build / "xllc"
-	path = Path("tests/native/owned_bindings.xlls")
-	ir = subprocess.check_output([driver, "expand", path], timeout=15)
-	local = ir.split(b"define internal i32 @local(", 1)[1].split(b"\n}", 1)[0]
-	if (local.count(b"alloca i1") != 3 or local.count(b"load i1, ptr") != 3
-			or local.count(b"store i1 true") != 3 or local.count(b"store i1 false") != 3
-			or local.count(b'call void @"release resource"') != 2 or local.count(b"call void @release_box(") != 1):
-		# Each explicit or inferred owner has one private flag, never the ordinary copy.
-		sys.exit(f"native_owned_bindings: unexpected local cleanup: {local!r}")
-	loop = ir.split(b"define internal void @loop(", 1)[1].split(b"\n}", 1)[0]
-	if (loop.count(b"alloca i1") != 1 or loop.count(b"store i1 true") != 1
-			or loop.find(b"alloca i1") > loop.find(b"call i1 @next(")
-			or loop.find(b"store i1 true") < loop.find(b"br i1")):
-		# Allocation belongs to entry while activation belongs to the present edge.
-		sys.exit(f"native_owned_bindings: unexpected loop activation: {loop!r}")
-	generic = ir.split(b"define internal void @generic(", 1)[1].split(b"\n}", 1)[0]
-	if not re.search(rb"call void %\S+\(ptr %\S+, ptr %xllc.impl.0\)", generic):
-		# Erased destruction borrows the bound slot and its original context.
-		sys.exit(f"native_owned_bindings: missing destroy context: {generic!r}")
-	program = build / "owned-bindings.bc"
-	optimized = build / "owned-bindings-opt.bc"
-	compile_ir(ir, program, timeout=15)
-	optimize_host(job, program, optimized)
-	for binary in (program, optimized):
-		# Observe successful and failed acquisitions both before and after optimization.
-		result = subprocess.run([llvm / "lli", binary], timeout=15)
-		if result.returncode != 42:
-			# The fixture assigns each violated cleanup invariant its own exit code.
-			sys.exit(f"native_owned_bindings: {binary} returned {result.returncode}")
-
-	source = build / "owner-cases.xlls"
-	base = ("%Destroy = &trait { &builtin destroy\n void @destroy(&ref Self) }\n"
-		"&generic T\n%Box = &struct { p: ptr(T) }\n&generic V: %Destroy\ndeclare void @use(&ref V)\n")
-	# Two bound operations can share a slot number while using distinct contexts.
-	bound = (base + "%Touch = &trait { void @touch(&ref Self) }\n&generic T: %Destroy + %Touch\n"
-		"define void @test(T ~arg) {\n &own ~x = ~arg\n ~x.touch()\n &ret\n}\n")
-	source.write_text(bound)
-	control = subprocess.check_output([driver, "expand", source], timeout=15)
-	if re.findall(rb"call void %\S+\(ptr %\S+, ptr %xllc\.impl\.(\d+)\)", control) != [b"1", b"0"]:
-		# The ordinary method runs first and automatic destruction follows it.
-		sys.exit(f"native_owned_bindings: wrong dispatch contexts: {control!r}")
-	source.write_text(bound.replace("~x.touch()", "~x.destroy()"))
-	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-	error, = report(result, 1)["diagnostics"]
-	if error["code"] != "duplicate_destroy" or selected(source.read_bytes(), error["location"]) != "~x.destroy()":
-		# Only the destroy role consumes this tracked generic receiver.
-		sys.exit(f"native_owned_bindings: missing bound destruction conflict: {error}")
-
-	bare = "declare void @drop(&ref %Box)\n"
-	subset = ("&generic T: %Destroy\n&impl %Destroy for %Box(T) { destroy = @drop }\n"
-		"&generic U\ndeclare void @drop(&ref %Box(U))\n")
-	leaf = "%Leaf = &struct { n: i32 }\n&builtin destroy\ndeclare void @leaf(&ref %Leaf)\n"
-	for declarations, invalid, valid, code in (
-		("&builtin destroy\n" + bare, "ptr(&const i8)", "i32", "invalid_reference_argument"),
-		("&impl %Destroy for %Box { destroy = @drop }\n" + bare, "ptr(&const i8)", "i32", "invalid_reference_argument"),
-		(leaf + subset, "i32", "%Leaf", "missing_implementation"),
-		(leaf + subset, "%Box(i32)", "%Box(%Leaf)", "missing_implementation"),
-	):
-		# Compare the same application through an owning declaration and an ordinary constraint.
-		for prefix, use, site in (("&own ", "", "~b"), ("", " @use(&addr(~b))\n", "&addr(~b)")):
-			# Only the element type changes between the rejected and accepted receiver.
-			probe = (base + declarations + "; Select destruction for this application.\ndefine void @test() {\n "
-				+ prefix + "~b: %Box(E) = zeroinitializer\n" + use + " &ret\n}\n")
-			source.write_text(probe.replace("(E)", "(" + invalid + ")"))
-			result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
-			error, = report(result, 1)["diagnostics"]
-			if error["code"] != code or selected(source.read_bytes(), error["location"]) != site or not error.get("help"):
-				# Synthetic destruction must preserve the same access and membership requirements.
-				sys.exit(f"native_owned_bindings: invalid destroy application: {error}")
-			source.write_text(probe.replace("(E)", "(" + valid + ")"))
-			control = subprocess.check_output([driver, "expand", source], timeout=15)
-			compile_ir(control, program, timeout=15)
-			if prefix and b"call void @drop(ptr " not in control.split(b"define void @test()", 1)[1].split(b"\n}", 1)[0]:
-				# Checking an association must preserve the direct destructor ABI.
-				sys.exit(f"native_owned_bindings: missing direct destructor: {control!r}")
-
-	# A bound on the association alone must not create a reference to the declaration-only leaf.
-	implementation = subset.replace("declare void @drop(&ref %Box(U))",
-		"; This physical method needs layouts alone.\ndefine void @drop(&ref %Box(U) ~box) { &ret }")
-	link = shlex.split(os.environ.get("CLANG") or str(llvm / "clang")) + shlex.split(os.environ.get("LDFLAGS", ""))
-	executable = build / "owner-subset"
-	for element in ("%Leaf", "%Box(%Leaf)"):
-		# The nested form must validate recursively without constructing either table.
-		source.write_text(base + leaf + implementation + "; Trigger direct destruction on return.\n"
-			+ "define i32 @main() {\n &own ~b: %Box(" + element + ") = zeroinitializer\n &ret 0\n}\n")
-		control = subprocess.check_output([driver, "expand", source], timeout=15)
-		if b"@.xllc.table." in control or b"@.xllc.adapter." in control or b"call void @leaf(" in control:
-			# Check the emitted symbols even on targets whose linker discards unused functions.
-			sys.exit(f"native_owned_bindings: unexpected witness for {element}: {control!r}")
-		compile_ir(control, program, timeout=15)
-		# Link without optimization so dead code removal cannot hide an unresolved symbol.
-		subprocess.run([*link, "-O0", program, "-o", executable], check=True, timeout=30)
-		subprocess.run([executable], check=True, timeout=15)
-
-	# The native return precedes the template's managed return. Other sites follow their declarations.
-	positions = {
-		"no-initializer": (10, 1), "discarded": (10, 1), "assigned-ssa": (10, 6), "nested-call": (10, 6),
-		"reassign": (11, 1), "copy-local": (11, 9), "copy-argument": (11, 6), "raw-return": (11, 1),
-	}
-	inputs, expected = rejection_cases("native_owned_bindings", Path("tests/fixtures/owned_bindings"))
-	for name, body in inputs.items():
-		if name == "unconstrained":
-			# Only this probe needs a rigid parameter without a destruction constraint.
-			body = body.replace("define void @test()", "&generic T\ndefine void @test(T ~arg)")
-		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
-
-
-def native_owner_moves(job):
-	"""Verify whole transfers, reachable joins and registration reuse."""
-	driver = build / "xllc"
-	path = Path("tests/native/owner_moves.xlls")
-	ir = subprocess.check_output([driver, "expand", path], timeout=15)
-	restore = ir.split(b"define internal i1 @restore(", 1)[1].split(b"\n}", 1)[0]
-	if restore.count(b"alloca i1") != 2 or restore.count(b"store i1 true") != 3:
-		# Three acquisitions share two registrations and two active flags.
-		sys.exit(f"native_owner_moves: unexpected flags: {restore!r}")
-	program = build / "owner-moves.bc"
-	optimized = build / "owner-moves-opt.bc"
-	compile_ir(ir, program, timeout=15)
-	optimize_host(job, program, optimized)
-	for binary in (program, optimized):
-		# Observe successful and failed acquisitions both before and after optimization.
-		result = subprocess.run([llvm / "lli", binary], timeout=15)
-		if result.returncode != 42:
-			# The fixture assigns each violated cleanup invariant its own exit code.
-			sys.exit(f"native_owner_moves: {binary} returned {result.returncode}")
-
-	source = build / "move-cases.xlls"
-	# Distinguish the rejected use from the acquisition, move or alias declaration.
-	positions = {
-		"double-move": (11, 12), "read-field": (11, 7), "write-field": (11, 1), "address": (11, 12),
-		"self-move": (10, 1), "move-borrow": (10, 12), "move-alias": (11, 12),
-		"read-alias": (12, 7), "read-path": (12, 7), "read-group": (12, 7), "read-group-address": (12, 7),
-		"read-typed": (12, 7), "read-typed-pointer": (12, 7), "read-raw-pointer": (12, 7),
-		"branch-read": (11, 7), "branch-restore": (11, 1), "return-else": (11, 12), "loop-break": (12, 12),
-	}
-	# A pending borrow points at the deferred operand, while a later use points at the move.
-	first_move = ("&move ~a", (10, 6))
-	alias_move = ("&move ~a", (11, 6))
-	origins = {
-		"double-move": first_move, "read-field": first_move, "write-field": first_move, "address": first_move,
-		"self-move": ("~a", (9, 1)), "defer-field": ("~field", (11, 14)),
-		"read-alias": alias_move, "read-path": alias_move, "read-group": alias_move,
-		"read-group-address": alias_move, "read-typed": alias_move,
-		"defer-typed-pointer": ("~f", (11, 14)), "read-typed-pointer": alias_move,
-		"defer-raw-pointer": ("~f", (11, 14)), "read-raw-pointer": alias_move,
-		"defer-read": ("~a", (10, 14)), "defer-address": ("~a", (10, 19)),
-		"branch-read": ("&move ~a", (10, 15)), "branch-restore": ("&move ~a", (10, 15)),
-		"return-else": ("&move ~a", (10, 30)), "loop-break": ("&move ~a", (10, 18)),
-		"loop-continue": ("~a", (9, 1)),
-	}
-	inputs, expected = rejection_cases("native_owner_moves", Path("tests/fixtures/owner_moves"))
-	if origins.keys() - inputs.keys():
-		# Renaming a case must not silently drop its related-location assertion.
-		sys.exit(f"native_owner_moves: missing cases for {origins.keys() - inputs.keys()}")
-	for name, body in inputs.items():
-		# Keep both ends of a failed transfer actionable.
-		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
-
-
-def native_owner_parameters(job):
-	"""Verify entry commitments, grouped acceptance and retry cleanup."""
-	driver = build / "xllc"
-	path = Path("tests/native/owner_parameters.xlls")
-	ir = subprocess.check_output([driver, "expand", path], timeout=15)
-	forward = ir.split(b"define internal i1 @forward(", 1)[1].split(b"\n}", 1)[0]
-	if forward.count(b"%Resource %xllc.arg.") < 2 or b"alloca i1" in forward or b'@"release resource"' in forward:
-		# Provisional forwarding uses ordinary payloads without competing cleanup.
-		sys.exit(f"native_owner_parameters: unexpected provisional ABI: {forward!r}")
-	program = build / "owner-parameters.bc"
-	optimized = build / "owner-parameters-opt.bc"
-	compile_ir(ir, program, timeout=15)
-	optimize_host(job, program, optimized)
-	for binary in (program, optimized):
-		# Observe successful and failed acquisitions both before and after optimization.
-		result = subprocess.run([llvm / "lli", binary], timeout=15)
-		if result.returncode != 42:
-			# The fixture assigns each violated cleanup invariant its own exit code.
-			sys.exit(f"native_owner_parameters: {binary} returned {result.returncode}")
-
-	source = build / "transfer-cases.xlls"
-	# The second argument can invalidate a reservation made earlier on the same line.
-	positions = {
-		"take-infallible": (16, 19), "take-optional": (16, 18), "unnamed-owner": (16, 18),
-		"signature": (16, 13), "copy-owner": (18, 6), "take-temporary": (18, 14), "unchecked": (18, 1),
-		"double-reservation": (18, 23), "read-reserved": (18, 20),
-		"accepted-use": (19, 7), "conditional-use": (19, 7), "entered-use": (18, 45),
-	}
-	# Preserve the original borrow, reservation or commitment even across a failing edge.
-	origins = {
-		"copy-owner": ("~a", (17, 1)), "double-reservation": ("&move ~a", (18, 7)),
-		"read-reserved": ("&move ~a", (18, 10)), "borrow-and-move": ("~a", (18, 15)),
-		"index-borrow": ("~a", (18, 1)), "field-borrow": ("~a", (18, 1)), "try-borrow": ("~a", (18, 1)),
-		"alias-borrow": ("~f", (19, 1)), "typed-alias-borrow": ("~f", (19, 1)), "nested-borrow": ("~a", (18, 1)),
-		"accepted-use": ("&move ~a", (18, 14)), "conditional-use": ("&move ~a", (18, 13)),
-		"entered-use": ("&move ~a", (18, 12)), "unconsumed": ("~r", (16, 29)),
-		"fail-after-move": ("&move ~r", (17, 6)), "try-after-use": ("&move ~r", (17, 6)),
-		"try-enter": ("&move ~r", (17, 13)), "conditional-fail": ("&move ~r", (17, 16)),
-		"second-unconsumed": ("~b", (16, 42)),
-	}
-	inputs, expected = rejection_cases("native_owner_parameters", Path("tests/fixtures/owner_parameters"))
-	if origins.keys() - inputs.keys():
-		# Renaming a case must not silently drop its related-location assertion.
-		sys.exit(f"native_owner_parameters: missing cases for {origins.keys() - inputs.keys()}")
-	for name, body in inputs.items():
-		# Check the complete contract in isolation, including the failing edge.
-		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name), origin=origins.get(name))
-
-
-def native_owner_slots(job):
-	"""Verify external slot lifetimes, overlapping relocation and return preservation."""
-	driver = build / "xllc"
-	path = Path("tests/native/owner_slots.xlls")
-	ir = subprocess.check_output([driver, "expand", path, *binding_args()], timeout=15)
-	install = ir.split(b"define internal i1 @install(", 1)[1].split(b"\n}", 1)[0]
-	dst = re.search(rb"(%\S+) = getelementptr %Resource, ptr %dst,", install)
-	tmp = re.search(rb"call i1 @acquire\(ptr (%\S+),", install)
-	if not dst or not tmp or dst[1] == tmp[1] or install.count(b"call i64 @index(") != 1:
-		# The fallible producer must have private storage and a single captured target.
-		sys.exit(f"native_owner_slots: unsafe result publication: {install!r}")
-	remove = ir.split(b"define internal i1 @slots.remove(", 1)[1].split(b"\n}", 1)[0]
-	if remove.count(b"call void @llvm.memmove.") != 2 or b"alloca i1" in remove:
-		# Erased relocation and return each copy once without an intermediate owner.
-		sys.exit(f"native_owner_slots: unexpected erased transfer: {remove!r}")
-	program = build / "owner-slots.bc"
-	optimized = build / "owner-slots-opt.bc"
-	compile_ir(ir, program, timeout=15)
-	optimize_host(job, program, optimized)
-	for binary in (program, optimized):
-		# Observe successful and failed acquisitions both before and after optimization.
-		result = subprocess.run([llvm / "lli", binary], timeout=15)
-		if result.returncode != 42:
-			# The fixture assigns each violated cleanup invariant its own exit code.
-			sys.exit(f"native_owner_slots: {binary} returned {result.returncode}")
-
-	source = build / "slot-cases.xlls"
-	# In move-in-index the index consumes the owner before the initializer tries to move it again.
-	positions = {"move-in-index": (14, 34), "copy-owner": (14, 14), "use-after-init": (15, 6)}
-	inputs, expected = rejection_cases("native_owner_slots", Path("tests/fixtures/owner_slots"))
-	for name, body in inputs.items():
-		# Check the authored operand and its guidance before LLVM verification.
-		check_type_rejection(driver, source, name, body, *expected[name], position=positions.get(name))
 
 
 def native_indirect(job):
