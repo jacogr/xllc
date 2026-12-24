@@ -1,0 +1,14 @@
+[
+  ["define void @run() {\n call void @\"se\\63ret\"()\n ret void\n}", "@\"se\\63ret\"", "@secret"],
+  ["declare void @use(ptr)\ndefine void @run() {\n call void @use(ptr @secret)\n ret void\n}", "@secret", "@secret"],
+  ["@table = constant [1 x ptr] [ptr @secret]", "@secret", "@secret"],
+  ["!0 = !{ptr @secret}", "@secret", "@secret"],
+  ["declare void @run() prefix ptr @secret", "@secret", "@secret"],
+  ["define void @run() {\n %v = freeze %Hidden zeroinitializer\n ret void\n}", "%Hidden", "%Hidden"],
+  ["define void @run() {\n %v = freeze %\"Hid\\64en\" zeroinitializer\n ret void\n}", "%\"Hid\\64en\"", "%Hidden"],
+  ["define void @run() {\nblockaddress:\n %v = freeze %Hidden zeroinitializer\n ret void\n}", "%Hidden", "%Hidden"],
+  ["%Outer = type { %Hidden }", "%Hidden", "%Hidden"],
+  ["@value = global %Hidden zeroinitializer", "%Hidden", "%Hidden"],
+  ["declare void @run(ptr byval(%Hidden) %Hidden)", "%Hidden", "%Hidden"],
+  ["define void @run(i32 %Hidden) {\n ~x: %Hidden = zeroinitializer\n ret void\n}", "%Hidden", "%Hidden"]
+]

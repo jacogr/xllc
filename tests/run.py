@@ -27,22 +27,16 @@ from driver_tests import (
 	native_saved_reports, native_target, native_target_expand, native_target_compile,
 )
 from checks import bootstrap_generics, bootstrap_modules, bootstrap_symbols, byte_diagnostics, inspection, language, results
-from checks import callbacks, expansion, field_lowering, inspection_json, type_checks
+from checks import callbacks, expansion, field_lowering, inspection_json, modules, type_checks
 from checks.bootstrap_generics import check_aliases, check_append, check_reserve, check_storage
 from checks.cli import native_cli, usage_vectors
 from checks.inspect_imports import native_inspect_imports
-from checks.modules import (
-	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
-)
 from checks.opaque import native_opaque_types
 from checks.operands import check_operand_rejections
+from checks.providers import native_imports
 from checks.wasm import native_wasm_interface, native_wasm_link
 from checks.target_profiles import native_profiles, native_target_driver, native_target_guards, native_target_header
-from checks.selective import native_selective
 from execution_tests import execute_fixtures
-from module_tests import (
-	native_imports, native_managed_access, native_managed_visibility, native_mixed, native_operand_access, native_visibility,
-)
 from rejection_tests import (
 	case_sources, cases as rejection_cases, check_rejections,
 	named_rejections, rejections,
@@ -55,7 +49,7 @@ from runner import Config
 from runner.discovery import legacy, legacy_execution
 from runner.schedule import run_selected, workers
 from runner.operations import Operations, binding_args, compile_ir, ir_command
-from runner.plan import VERSION, bootstrap_fixture, groups, plan, prepare, resolve
+from runner.plan import bootstrap_fixture, groups, plan, prepare, resolve
 from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint as verify_fixpoint, native_reproduction
 
@@ -367,154 +361,6 @@ def native_package():
 			sys.exit(f"native_package: unexpected version {actual!r}")
 		check_package_set(work, root, tools, info)
 		check_recovery()
-
-
-def native_edges():
-	"""Compare physical directive ranges in discovery and both inspection formats."""
-	helper = build / "native_edges.bc"
-	subprocess.run([compiler, "build", "tests/native/native_edges.xlls", *binding_args(), "-o", helper], check=True)
-	with tempfile.TemporaryDirectory(dir=build) as directory:
-		base = Path(directory)
-		(base / "sub").mkdir()
-		(base / "asset").write_bytes(b'\0\xff&include "missing"')
-		files = [base / name for name in ("root.xlls", "sub/peer.xlls", "a.xlls", "sub/common.ll", "leaf.ll", "stdlib.xlls")]
-		other = {"darwin": "linux", "linux": "darwin"}[sys.platform]
-		active = f'&cfg(os="{sys.platform}") &include "sub/peer.xlls"'
-		repeat = '&include "./sub/peer.xlls"'
-		first = '&import "a.xlls" as a'
-		alias = '&import "./a.xlls" as alias'
-		second = '&import <stdlib.h> as b'
-		files[0].write_bytes((f'&cfg(os="{sys.platform}") {{\n'
-			'@data = constant ptr &embed z"asset"\n' + first + '\n}\n'
-			+ f'&cfg(os="{other}") &include "missing"\n  {active} ; active\r\n'
-			+ f'{repeat}\n{repeat}\n{alias}\n{second}\n').encode())
-		files[1].write_text('&include "../root.xlls"\n; One physical body.\ndefine void @peer() { ret void }\n')
-		files[2].write_text('&include "sub/common.ll"\n')
-		files[3].write_text('&include "../leaf.ll"\n')
-		files[4].write_text('declare void @leaf()\n')
-		files[5].write_text('&binding c <stdlib.h>\n&include "./sub/common.ll"\n')
-
-		def edge(source, target, directive, last=False):
-			"""Locate the complete directive independently in the original bytes."""
-			data = files[source].read_bytes()
-			token = directive.encode()
-			start = data.rindex(token) if last else data.index(token)
-			return source, target, int(directive.startswith("&import")), start, start + len(token)
-
-		# Ordinary discovery precedes provider loading, including forward registrations.
-		expected = [
-			edge(0, 1, active), edge(1, 0, '&include "../root.xlls"'),
-			edge(0, 1, repeat), edge(0, 1, repeat, last=True),
-			edge(0, 2, first), edge(2, 3, '&include "sub/common.ll"'), edge(3, 4, '&include "../leaf.ll"'),
-			edge(0, 2, alias), edge(0, 5, second), edge(5, 3, '&include "./sub/common.ll"'),
-		]
-		env = os.environ.copy()
-		trace = subprocess.check_output([llvm / "lli", helper, files[0], files[5]], env=env, timeout=15)
-		actual = [tuple(map(int, row.split())) for row in trace.splitlines()]
-		# A second provider may replay common.ll without duplicating its nested edge.
-		if actual != expected:
-			sys.exit(f"native_edges: expected {expected}, got {actual}")
-
-		# Compare the two projections against independently located physical sites.
-		args = [build / "xllc", "inspect", files[0], "-I", files[5]]
-		doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
-		text = subprocess.check_output(args, env=env, timeout=15).decode()
-		paths = [str(path.resolve()) for path in files]
-		rows, lines = [], []
-		for source, target, kind, start, end in expected:
-			# Compute one-based byte coordinates before decoding any UTF-8.
-			prefix = files[source].read_bytes()[:start]
-			line = prefix.count(b"\n") + 1
-			column = start - prefix.rfind(b"\n")
-			label = ("include", "import")[kind]
-			rows.append({"source": source, "provider_source": target, "kind": label, "range": [start, end]})
-			lines.append(f"{paths[source]}:{line}:{column}  edge {label} source {source} provider {target} "
-				f"range [{start}, {end})  {paths[target]}")
-		if doc["sources"] != paths or doc["edges"] != rows or [row for row in text.splitlines() if "  edge " in row] != lines:
-			# Repeated providers and include back edges must retain their original order.
-			sys.exit(f"native_edges: inventory differs from discovery: {doc} {text}")
-
-
-def native_mixed_headers():
-	"""Check exact provider contracts, export scope and references in active headers."""
-	driver = build / "xllc"
-	with tempfile.TemporaryDirectory(dir=build, prefix="provider headers ") as folder:
-		work = Path(folder).resolve()
-		root = work / "root.xlls"
-		api = work / "api"
-		left = work / "a"
-		right = work / "b"
-		root.write_text('&import "api" as ns\n@cb = global ptr ns::@f\n')
-		for first, second in (("fastcc", "coldcc"), ("coldcc", "fastcc")):
-			# Unmodelled conventions cannot share a header even with identical operands.
-			api.write_text(f"declare {first} void @f()\ndeclare {second} void @f()\n")
-			error = inspect_json(root, 1)["diagnostics"][0]
-			if error["code"] != "conflicting_import" or selected(api.read_bytes(), error["location"]) != "@f":
-				sys.exit(f"native_mixed_headers: conflicting ABI accepted {error}")
-		left.write_text("declare void @f()\n")
-		right.write_text("declare extern_weak void @f()\n")
-		for first, second in (("a", "b"), ("b", "a")):
-			# Keep registration order fixed and vary only the activating operands.
-			root.write_text('&import "a" as a\n&import "b" as b\n'
-				f'@{first} = global ptr {first}::@f\n@{second} = global ptr {second}::@f\n')
-			error = inspect_json(root, 1)["diagnostics"][0]
-			result = subprocess.run([driver, "expand", root], capture_output=True, timeout=15)
-			if (error["code"] != "conflicting_import" or result.returncode != 1 or result.stdout
-					or b"error[conflicting_import]" not in result.stderr):
-				sys.exit(f"native_mixed_headers: inconsistent linkage rejection {error} {result}")
-		root.write_text('&import "api" as ns\n@cb = global ptr ns::@go\n')
-		for first, second in (("a", "b"), ("b", "a")):
-			# Only b can supply the declaration for its own mapping in this graph.
-			api.write_text(f'&include "{first}"\n&include "{second}"\n')
-			right.write_text("declare void @f()\n&export @f as @go\n")
-			doc = inspect_json(root)
-			binding = doc["imports"][0]["bindings"][0]
-			ir = subprocess.check_output([driver, "expand", root], timeout=15)
-			if (doc["sources"][binding["source"]] != str(right) or ir.count(b"declare void @f()") != 1
-					or b"@cb = global ptr @f" not in ir):
-				sys.exit(f"native_mixed_headers: order-dependent override {binding} {ir!r}")
-			right.write_text("&export @f as @go\n")
-			# A sibling's declaration alone cannot authorize an override.
-			if inspect_json(root, 1)["diagnostics"][0]["code"] != "unknown_export":
-				sys.exit("native_mixed_headers: sibling export accepted")
-		left.write_text("%T = &struct { n: i32 }\n&enum Len { Two = 2 }\n")
-		for name, header, lowered, sites in (
-			("@g", "@g = external global [&Count x i8]", "@g = external global [2 x i8]", []),
-			("@g", "@g = external global [ty::&Len::Two x ty::%T]", "@g = external global [2 x %T]",
-				[("ty::&Len::Two", "Two"), ("ty::%T", "%T")]),
-			("@func", "declare void @func(ty::%T)", "declare void @func(%T)", [("ty::%T", "%T")]),
-		):
-			# Use separate requesters so earliest-site grouping cannot hide a missing header.
-			root.write_text(f'&import "api" {{ {name} }}\n')
-			api.write_text('&import "a" as ty\n&const Count = 2\n' + header + "\n")
-			ir = subprocess.check_output([driver, "expand", root], timeout=15)
-			compile_ir(ir, work / "out.bc", timeout=15)
-			doc = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)
-			actual = [(selected(api.read_bytes(), row), selected(left.read_bytes(), row, "target_range"))
-				for row in doc["usage"] if row["kind"] == "namespace" and doc["sources"][row["source"]] == str(api)
-				and doc["sources"][row["target_source"]] == str(left)]
-			if lowered.encode() not in ir or actual != sites or len(doc["usage"]) != len(sites):
-				sys.exit(f"native_mixed_headers: incorrect header or provenance {ir!r} {doc['usage']}")
-
-
-def native_candidates():
-	"""Keep ordinary, inactive and emitting occurrence IDs separate across growth."""
-	base = build / "candidates"
-	base.mkdir(exist_ok=True)
-	root = base / "root.xlls"
-	(base / "shared.ll").write_text("declare void @common()\n")
-	(base / "a.xlls").write_text('&include "shared.ll"\ndeclare void @"taken"()\n'
-		'declare void @idle()\ndeclare void @on()\ndeclare void @f()\n')
-	(base / "b.xlls").write_text('&include "./shared.ll"\ndeclare i64 @taken()\n'
-		'declare i64 @idle()\ndeclare void @"on"()\n')
-	# Fill sixteen ordinary slots so the imported header forces a reallocation.
-	root.write_text('&const Value = 1\ndeclare void @f()\n@g = external global i8\n'
-		'declare void @"\\66"()\ndefine void @f() { ret void }\n@g = global i8 1\n'
-		'define i32 @taken() { ret i32 0 }\n&include "shared.ll"\n'
-		'@hook = global ptr ns::@on\n@ref = global ptr ns::@f\n'
-		+ "".join(f"declare void @extra{i}()\n" for i in range(6))
-		+ '&import "a.xlls" as ns\n&import "./a.xlls" as again\n&import "b.xlls" as ns\n')
-	run_example("native_candidates", 0, "tests/native", stderr=b"")
 
 
 def check_borrowing(driver):
@@ -2953,23 +2799,7 @@ def registered():
 		*byte_diagnostics.selected_checks(),
 		bootstrap_fixture("native_bitrows", shared=True),
 		bootstrap_fixture("native_index", shared=True),
-		*groups(native_edges, native=True, bindings=True),
-		# The include walker, collector and interface checks own separate generated inputs.
-		*groups(native_include, native=True, context=True, parallel=True, bindings=True),
-		*groups(native_module, shared=True, assets=(VERSION,), context=True, parallel=True, bindings=True),
-		*groups(native_types, native_functions, shared=True, context=True, parallel=True, bindings=True),
-		*groups(native_candidates, native_visibility, shared=True, bindings=True),
-		*groups(
-			native_managed_visibility, native_managed_access, native_operand_access, native_selective,
-			legacy(native_mixed), native_mixed_headers, native=True
-		),
-		# Private provider and resolver roots allow these adjacent checks to overlap.
-		*groups(native_external_views, shared=True, context=True, parallel=True, bindings=True),
-		*groups(native_physical, native=True, context=True, parallel=True),
-		*groups(
-			native_resolve, shared=True, assets=(VERSION,), context=True, parallel=True,
-			bindings=True
-		),
+		*modules.registered(),
 		*inspection.registered(),
 		*callbacks.registered(),
 		*inspection_json.registered(),
