@@ -15,11 +15,11 @@ The [CI workflow](../.github/workflows/ci.yml) uses these toolchains on master. 
 
 | Host | Active CI jobs | Host requirements for linking |
 |---|---|---|
-| Linux x86-64 | Build and Test with LLVM 21 | glibc development files and system linker |
+| Linux x86-64 | Build and Test with LLVM 21, additional Test with LLVM 23 | glibc development files and system linker |
 | Linux arm64 | Build and Test with LLVM 21 | glibc development files and system linker |
-| macOS Apple silicon | Build with Homebrew LLVM 22 | Active developer tools and macOS SDK |
+| macOS Apple silicon | Build and Test with Homebrew LLVM 22 | Active developer tools and macOS SDK |
 
-The macOS arm64 Test job and the additional Linux x86-64 Test job with LLVM 23 are paused during the [scheduler review](https://github.com/jacogr/xllc/issues/770).
+Master pushes run the full test matrix. Pull requests run only `Build / Verify`.
 
 This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. The Python bootstrap and [native verification](tooling.md#native-verification) require [Clang 21+ or a verified Apple build](tooling.md#clang-ir-verification). All native builds use Clang directly. Executables add a separate link invocation. To use a packaged executable, see [native archives](distribution.md).
 

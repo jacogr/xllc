@@ -89,7 +89,10 @@ jobs:
             runner: ubuntu-26.04-arm
             workers: 4
             llvm_bin: /usr/lib/llvm-21/bin
-          # Restore Darwin arm64 with three workers at the #770 scheduler review.
+          - platform: darwin-arm64
+            runner: macos-26
+            workers: 3
+            llvm_bin: /opt/homebrew/opt/llvm@22/bin
     runs-on: ${{ matrix.runner }}
     env:
       LLVM_BIN: ${{ matrix.llvm_bin }}
@@ -98,7 +101,10 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-      - name: Show native host and preinstalled toolchain
+      - name: Install matching LLVM 22 tools on Apple silicon
+        if: matrix.platform == 'darwin-arm64'
+        run: brew install llvm@22
+      - name: Show native host and toolchain
         run: |
           uname -sm
           "$LLVM_BIN/clang" --version
@@ -123,8 +129,7 @@ jobs:
   # LLVM 23 is stable. Two majors back is already the native Linux x86-64 job (21).
   test-llvm-23:
     name: Test / linux-x86_64 / LLVM 23
-    # Restore the push condition at the #770 scheduler review.
-    if: ${{ false }}
+    if: github.event_name == 'push'
     runs-on: ubuntu-26.04
     env:
       LLVM_BIN: /usr/lib/llvm-23/bin
