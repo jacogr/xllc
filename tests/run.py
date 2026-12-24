@@ -12,7 +12,6 @@ import subprocess
 import sys
 import tempfile
 
-from asset_tests import bootstrap_embed, native_assets, native_byte_lengths, native_embed, native_named_bytes, native_slice_inventory
 from discovery_tests import runner_discovery
 from document_tests import runner_documents
 from job_tests import runner_jobs, runner_schedule
@@ -21,7 +20,7 @@ from driver_tests import (
 	clang_ir, native_build, native_codegen, native_forward, native_link, native_optimized,
 	native_saved_reports,
 )
-from checks import bootstrap_generics, bootstrap_modules, bootstrap_symbols, inspection, language, results
+from checks import assets, bootstrap_generics, bootstrap_modules, bootstrap_symbols, inspection, language, results
 from checks import bindings, callbacks, control_flow, expansion, field_lowering, host, inspection_json, modules, targets, type_checks
 from checks.bindings import native_binding_metadata
 from checks.catalogue import native_catalogue_link, native_catalogue_report
@@ -31,7 +30,6 @@ from runner_support import (
 	project_headers, report, run_example, selected, source_build, unique,
 )
 from runner import Config
-from runner.discovery import legacy
 from runner.schedule import run_selected, workers
 from runner.operations import Operations, binding_args
 from runner.plan import groups, plan, prepare, resolve
@@ -1297,11 +1295,9 @@ def registered():
 		*groups(clang_ir),
 		*groups(native_check, native=True, context=True, parallel=True, bindings=True),
 		*groups(native_depfile, native=True),
-		*groups(bootstrap_embed),
-		*groups(native_slice_inventory, native_embed, native=True),
-		*groups(native_assets, native=True, bindings=True),
+		*assets.registered(),
 		*groups(
-			legacy(native_named_bytes), native_byte_lengths, native_driver, native_workspace, native_optimized,
+			native_driver, native_workspace, native_optimized,
 			native_codegen, native_link, native_catalogue_link, native_catalogue_report, native=True
 		),
 		*groups(native_forward, native_saved_reports, native_build, native=True),

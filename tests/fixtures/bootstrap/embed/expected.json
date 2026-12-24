@@ -1,0 +1,6 @@
+{
+	"argument": ["argument_type_mismatch"],
+	"storage": ["storage_type_mismatch"],
+	"annotation": ["storage_type_mismatch"],
+	"return": ["return_type_mismatch"]
+}

@@ -1,0 +1,62 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module leaf
+%Bytes = &struct { data: ptr(i8), len: i64 }
+@slice = internal constant %Bytes &embed "binary"
+@pointer = internal constant ptr &embed z"alias"
+@empty = internal constant %Bytes &embed s"empty"
+; Raw instructions and direct returns use the same backing symbols.
+define ptr @raw() { ret ptr &embed z"./binary" }
+; The named slice type comes from the signature.
+define %Bytes @get() { &ret &embed s"alias" }
+; A later escaped global forces all asset names into a fresh namespace.
+@".xllc\2Eembed.2" = private constant i8 1
+; case module main
+&include "nested/leaf.xlls"
+; A managed call argument must preserve the complete binary slice.
+define i64 @length(%Bytes %bytes) {
+	&ret %bytes/len
+}
+; Compare addresses across functions, global initializers and local values.
+define i32 @main() {
+	~data: %Bytes = &embed "nested/binary"
+	~ptr: ptr(i8) = &embed z"nested/alias"
+	~empty: ptr(i8) = &embed z"nested/empty"
+	%p = load ptr, ptr @pointer
+	%a: %Bytes = load %Bytes, ptr @slice
+	%b: %Bytes = call %Bytes @get()
+	%e: %Bytes = load %Bytes, ptr @empty
+	; A slice includes every payload byte, including the initial zero.
+	&if icmp ne i64 ~data/len, 256 { &ret 1 }
+	; Pointer and slice forms must share the same first byte.
+	&if icmp ne ptr ~data/data, ~ptr { &ret 2 }
+	; Both globals use the same snapshot.
+	&if icmp ne ptr %a/data, %p { &ret 3 }
+	; Check direct and raw returns across the include boundary.
+	&if icmp ne ptr %b/data, &(call ptr @raw()) { &ret 4 }
+	; The root and included function must agree.
+	&if icmp ne ptr ~ptr, %b/data { &ret 5 }
+	; The last non-ASCII byte must survive LLVM escaping.
+	&if icmp ne i8 ~ptr[255], -1 { &ret 6 }
+	; Termination occurs immediately after the physical payload.
+	&if icmp ne i8 ~ptr[256], 0 { &ret 7 }
+	; Empty assets have no logical payload.
+	&if icmp ne i64 %e/len, 0 { &ret 8 }
+	; The empty backing still has a readable terminator.
+	&if icmp ne i8 ~empty[], 0 { &ret 9 }
+	; Use the default slice as a contextual call argument.
+	~len: i64 = @length(&embed "nested/binary")
+	&if icmp ne i64 ~len, 256 { &ret 10 }
+	&ret 0
+}
+; trailing comment
+; case module snapshot
+@a = constant ptr &embed z"nested/binary"
+@b = constant { ptr, i64 } &embed "nested/binary"
+@unused = constant ptr &embed z"nested/empty"
+; case module rollback
+define ptr @bad() {
+ ~p: ptr = &embed z"nested/binary"
+ &ret ~unknown
+}

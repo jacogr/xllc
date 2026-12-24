@@ -175,7 +175,7 @@ At `2b52aba` the bootstrap token scanner found 90 bare inline literals in `src/`
 |---|---|---|
 | `tests/run/generic_locals.xlls`, inferred `~text` | Tested the old pointer default by dereferencing the byte | Check the inferred slice length and dereference an explicit pointer |
 | `tests/fixtures/expand/cases.xlls` and `tests/fixtures/expand_literals/cases.xlls` | Invalid hex and short escapes | Keep the escape diagnostics |
-| `tests/asset_tests.py`, `native_byte_lengths` | Count two decoded bytes through `&len` without creating a backing global | Keep the representation-independent count |
+| `tests/checks/assets.py`, `native_byte_lengths` | Count two decoded bytes through `&len` without creating a backing global | Keep the representation-independent count |
 | `tests/run.py`, `native_diagnostic` | Two UTF-8 input samples and their expected excerpts pin byte offsets | Preserve the bytes |
 | `tests/run.py`, inactive host guard | Deliberately unterminated quoted input | Keep the scanner error |
 | `bootstrap/xllc.py` | Five token recognition and lowering checks, including pointer inference | Switch the inline default in both translators |

@@ -1,0 +1,22 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module defaults
+%Bytes = &struct { data: ptr(i8), len: i64 }
+@raw = constant [2 x i8] c"&\22"
+; Check the logical length, any embedded zero and the backing terminator.
+define i1 @slice(%Bytes %bytes, i64 %count) {
+	; A slice counts authored zeroes but excludes the extra terminator.
+	&if icmp ne i64 %bytes/len, %count { &ret false }
+	; Even an empty literal has a readable backing zero.
+	&if icmp ne i8 %bytes/data[%count], 0 { &ret false }
+	; Nonempty inputs include an authored zero between two other bytes.
+	&if icmp ne i64 %count, 0 { &ret icmp eq i8 %bytes/data[1], 0 }
+	&ret true
+}
+; Only z passes a pointer directly.
+define i1 @pointer(ptr(i8) %data, i64 %count) {
+	&ret icmp eq i8 %data[%count], 0
+}
+; Compare inline and file representations in the same managed calls.
+define i32 @main() {
