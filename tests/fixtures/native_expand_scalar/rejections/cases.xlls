@@ -8,79 +8,57 @@ define void @bad(i32 ~arg) {
 }
 ; case statement self-init
 ~x: i32 = ~x
-
 ; case statement self-add
 ~x: i32 = add i32 1, ~x
-
 ; case statement self-address
 ~x: ptr = &addr(~x)
-
 ; case statement missing-target
 ~missing/field = ~rhs
-
 ; case statement redeclare-before-rhs
 ~x: i32
 ~x: i32 = ~missing
-
 ; case statement shadow-param
 ~arg: i32
-
 ; case statement null-init
 ~x: i32 = null
-
 ; case statement null-store
 ~x: i32
 ~x = null
-
 ; case statement null-param
 ~arg = null
-
 ; case statement null-array
 ~x: [2 x i32] = null
-
 ; case statement mixed-store
 store i32 42, ptr &addr(~arg) %v = add i32 ~arg, 0
-
 ; case statement scalar-width
 ~x: i64 = ~arg
-
 ; case statement pointer-type
 ~x: ptr(i8) = &addr(~arg)
-
 ; case statement saved-width
 %x = ~arg
 ~y: i64 = %x
-
 ; case statement saved-address
 %address = &addr(~arg)
 ~p: ptr(i8) = %address
-
 ; case statement typed-result
 %bad: i64 = ~arg
-
 ; case statement missing-value
 ~x: i32 =
-
 ; case statement branch-end
 ~x: i32
 br label %next
 next:
-
 ; case statement after-branch
 br label %next
 ~x: i32
 next:
-
 ; case statement switch-end
 ~x: i32
 switch i32 0, label %next []
 next:
-
 ; case statement scalar-field
 %v = add i32 1, ~arg/field
-
 ; case statement scalar-index
 ret i32 ~arg[0]
-
 ; case statement phi-load
 %x = phi i32 [ ~arg, %start ]

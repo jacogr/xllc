@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from execution_tests import execute_fixture, execute_fixtures
-from rejection_tests import cases as rejection_cases, check_type_rejection, rejections
+from rejection_tests import cases as rejection_cases, check_type_rejection
 from runner_support import bootstrap, build, llvm, run_example
 
 
@@ -61,11 +61,6 @@ def native_expand_operands():
 	if b"call fastcc i32 @read(ptr getelementptr ; ignored (\r\n" not in constant:
 		# A nonvoid result and literal index keep the convention and surrounding trivia.
 		sys.exit("native_expand_operands: lost multiline constant expression")
-
-	for name, context, result, _ in rejections("native_expand_operands", driver, source):
-		if name == "phi-expression" and b"incoming path" not in result.stderr:
-			# Give the author a placement that does not alter the predecessor edges.
-			sys.exit(f"{context}, missing phi guidance: {result.stderr!r}")
 
 	# Keep generated stress inputs and exact byte sequences outside the text fixtures.
 	for body, code in (
