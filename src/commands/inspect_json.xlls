@@ -177,15 +177,8 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 	&try @inspect.json.generics(~out, ~fn/signature/generics)
 	; The directive precedes the signature and has a separate byte range.
 	&if icmp ne i64 ~fn/destroy/end, 0 {
-		; Trait prototypes retain the bridge's own spelling and source range.
-		&if ~fn/method {
-			&try @json.field.string(~out, &s"builtin", &s"destroy")
-			&try @json.range(~out, &s"builtin_range", ~fn/destroy)
-		} &else {
-			; Only a direct registration contributes hook metadata.
-			&try @json.field.string(~out, &s"hook", &s"destroy")
-			&try @json.range(~out, &s"hook_range", ~fn/destroy)
-		}
+		&try @json.field.string(~out, &s"hook", &s"destroy")
+		&try @json.range(~out, &s"hook_range", ~fn/destroy)
 	}
 	; Functions and global assignments occupy distinct inventory kinds.
 	&try @json.field.string(~out, &s"kind", &s"function")
@@ -564,8 +557,15 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		&try @json.field.string(~out, &s"use", ~row[]/use)
 		; Deferred argument calls share the registration's execution context.
 		&try @json.field.boolean(~out, &s"deferred", ~row[]/deferred)
-		; Unknown and indirect operands supply no invented signature.
-		&if icmp ne i64 ~row[]/candidate, -1 {
+		; The request has a real source range but no source prototype.
+		&if icmp ne i64 ~row[]/hook/end, 0 {
+			&try @json.field.object(~out, &s"target")
+			&try @json.field.unsigned(~out, &s"source", &(zext i32 ~row[]/hook/file to i64))
+			&try @json.field.string(~out, &s"name", &s"&hook destroy")
+			&try @json.range(~out, &s"range", ~row[]/hook)
+			&try @json.field.unsigned(~out, &s"slot", ~row[]/slot)
+			&try @json.end_object(~out)
+		} &elif icmp ne i64 ~row[]/candidate, -1 {
 			~target: %Decl
 			~prototype: %Function
 			@outgoing.interface(~files, ~module, ~row[], ~target, ~prototype)

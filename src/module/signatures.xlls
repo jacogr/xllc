@@ -16,7 +16,7 @@ define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 			; A shorter list cannot provide this table.
 			&try icmp ne ptr ~right, null
 			; Equal arity cannot compensate for a reordered list.
-			&try icmp eq i64 ~left[]/trait, ~right[]/trait
+			&try icmp eq ptr ~left[]/trait, ~right[]/trait
 			~left = ~left[]/next
 			~right = ~right[]/next
 		}

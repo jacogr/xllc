@@ -4,12 +4,12 @@
 &include "contracts.xlls"
 
 ; Call the provider directly with ordered hidden tables.
-&generic T: %Destroy + %Read
+&generic T: &hook destroy + %Read
 declare !i64 @provider(&ref T, i1)
 
 ; This generic registration derives the destroy capability for each application.
 &hook destroy
-&generic T: %Destroy
+&generic T: &hook destroy
 declare void @drop_box(&ref %Box(T))
 
 ; A separately declared implementation supplies a nonconventional target.
@@ -44,7 +44,7 @@ define internal !i64 @fixed(&ref %Box(%Box(%Buffer)) ~outer, i1 %ok) {
 }
 
 ; Both branches require the same invocation-local contexts for the two layers.
-&generic U: %Read + %Destroy
+&generic U: %Read + &hook destroy
 define internal !i64 @dynamic(&ref %Box(%Box(U)) ~outer, i1 %ok) {
 	; Early failure must still use the correct entry record.
 	&if !%ok { &ret &try @provider(&addr(~outer), false) }

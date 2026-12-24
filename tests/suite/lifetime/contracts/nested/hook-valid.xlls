@@ -4,7 +4,7 @@
 &include "hook.xlls"
 
 ; The bound satisfies the innermost generic obligation.
-&generic V: %Destroy
+&generic V: &hook destroy
 declare &own %Box(%Box(V)) @make()
 
 ; A concrete registration satisfies the same obligation.

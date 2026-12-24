@@ -203,4 +203,4 @@ The Y21 inventory predates the extraction of [libc bindings](bindings.md). Check
 
 Each step must build from clean source with Python and LLVM and pass `make verify` for stage-2 and final bitcode. Migrate affected live examples and producers with their consumers. Preserve explicit diagnostics for old syntax where practical. No permanent compatibility aliases. Check native passthrough, `native_fixpoint`, `native_reproduction` and the supported host matrix before closure.
 
-The syntax migration ended with 37 named built-ins. The [current index](builtins.md) also lists `&hook` while `&builtin` remains available for trait methods. Adding `&struct` and retiring `&type` cancel out. `&operand` replaces `&typed`. Keep both roles of `&const`, ordinary and filtered `&defer`, nested materialization and the explicit slice prefix.
+The syntax migration ended with 37 named built-ins. The [current index](builtins.md) lists `&hook` in place of the retired `&builtin`. Adding `&struct` and retiring `&type` cancel out. `&operand` replaces `&typed`. Keep both roles of `&const`, ordinary and filtered `&defer`, nested materialization and the explicit slice prefix.

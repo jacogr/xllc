@@ -34,6 +34,11 @@ define internal i1 @parameter.transfers(i32 %mode) {
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
 	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
 }
+; A trait owns ordered signatures. Implementations retain exact physical targets.
+%Method = &struct {
+	full: %Span, name: %Str, site: %Span, decl: i64, slot: i64, signature: %Signature
+}
+%Trait = &struct { decl: i64, methods: ptr(%Method), len: i64, self: %Generics }
 ; A declaration keeps its identity, body and emission names.
 %Function = &struct {
 	method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), definition: i1,

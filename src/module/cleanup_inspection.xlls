@@ -46,7 +46,7 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 		; Retain the declaring trait and slot independently of worker storage.
 		&if icmp ne ptr ~owner/call/dispatch, null {
 			&ref ~method: %Method = ~owner/call/dispatch[]/method[]
-			~row[]/target = ~work/inputs/module[]/data[~method/decl]/name
+			~row[]/target = ~owner/call/dispatch[]/bound[]/name
 			~row[]/slot = ~method/slot
 		} &else {
 			~row[]/target = ~work/inputs/module[]/data[~owner/call/fn[]/decl]/name

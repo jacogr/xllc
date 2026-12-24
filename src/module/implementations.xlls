@@ -243,7 +243,7 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 		; Alias normalization may reveal a hidden self-dependency.
 		&while icmp ne ptr ~bound, null {
 			; Requesting this very trait again cannot reach a leaf.
-			&if icmp eq i64 ~bound[]/trait, ~id {
+			&if icmp eq ptr ~bound[]/trait, ~module/data[~id]/trait {
 				&ret @resolve.conflict(~parser/diagnostics[], ~head, ~bound[]/site, &s"implementation_cycle", &s"implementation requires itself", &s"bind the trait on a proper receiver argument")
 			}
 			~bound = ~bound[]/next
@@ -273,7 +273,7 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 	&ret @impl.register(~parser, ~ctx, ~trait, ~owner[], ~item/full, ~item/body, ~item/scope, null, ~number)
 }
 
-; Explicit membership and builtin-derived membership use the same registry.
+; Explicit membership and hook-derived membership use the same registry.
 define internal i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Context ~ctx) {
 	&ref ~module: %Module = ~ctx/module
 	~number: i64 = 0
@@ -288,17 +288,15 @@ define internal i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Context ~ctx) 
 			; Invalid implementations must fail before emission.
 			&try @impl.explicit(~parser, ~ctx, ~item, ~number)
 		}
-		; Only a trait declaring the role can derive membership.
-		&if icmp eq ptr ~item/trait, null { &continue }
-		; An ordinary single-method trait still needs an explicit association.
-		&if !~item/trait[]/destroy { &continue }
-		~fn: ptr(%Function) = ~module/destroyers
-		; Generic destroyers remain available to direct calls without captures.
-		&while icmp ne ptr ~fn, null {
-			; The adapter captures the same layout and bound order as a direct call.
-			&try @impl.register(~parser, ~ctx, ~item/trait[], @type.canonical(~fn[]/signature/args[]/typ), ~fn[]/destroy, zeroinitializer, ~fn[]/signature/generics, ~fn, ~number)
-			~fn = ~fn[]/next_destroy
-		}
+	}
+	; Without a hook bound, direct calls need no adapter or table.
+	&if icmp eq ptr ~module/destroy_trait, null { &ret true }
+	~fn: ptr(%Function) = ~module/destroyers
+	; Only canonical registrations can supply the compiler-owned slot.
+	&while icmp ne ptr ~fn, null {
+		; The adapter captures the same layout and bound order as a direct call.
+		&try @impl.register(~parser, ~ctx, ~module/destroy_trait[], @type.canonical(~fn[]/signature/args[]/typ), ~fn[]/destroy, zeroinitializer, ~fn[]/signature/generics, ~fn, ~number)
+		~fn = ~fn[]/next_destroy
 	}
 	&ret true
 }

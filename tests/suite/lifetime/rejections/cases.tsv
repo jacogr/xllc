@@ -62,9 +62,9 @@ defer-try	run	["{xllc}","check","{dir}/defer-try.xlls","--json"]
 defer-try	exit	1
 defer-try	json	stdout	/diagnostics/0/code	"defer_propagation"
 
-destroy-overlap	run	["{xllc}","check","{dir}/destroy-overlap.xlls","--json"]
-destroy-overlap	exit	1
-destroy-overlap	json	stdout	/diagnostics/0	{"code":"duplicate_implementation","location":{"line":13},"related":{"location":{"line":11}}}
+legacy-trait	run	["{xllc}","check","{dir}/legacy-trait.xlls","--json"]
+legacy-trait	exit	1
+legacy-trait	json	stdout	/diagnostics/0	{"code":"removed_builtin","location":{"range":[165,181]},"help":"register &hook destroy on the function and use T: &hook destroy for generic callers"}
 
 duplicate-destroy	run	["{xllc}","check","{dir}/duplicate-destroy.xlls","--json"]
 duplicate-destroy	exit	1

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **38 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 10 additional operations available in the native compiler.
+XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 9 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -30,7 +30,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. |
-| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. |
+| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits and request `&hook destroy`. |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. |
 | `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. |
 | `&ref` | Both | `&ref T ~x` borrows writable storage in a parameter. `&ref ~x: T = %p` binds a local reference. |
@@ -74,12 +74,9 @@ See [control flow](language.md#structured-control-flow), [fallible and optional 
 
 The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks and explicitly typed, zero-initialized owning locals. Ordinary lexical cleanup can be used independently.
 
-> Native functions use `&hook destroy`. Keep `&builtin destroy` on trait methods during the [generic bound migration](ownership.md#destruction-hooks-and-ms4).
-
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. |
-| `&builtin` | Native | `&builtin destroy` marks the single destroy method of a [trait](language.md#traits-and-constrained-calls) during the generic bound migration. |
+| `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. In a native [generic bound](language.md#traits-and-constrained-calls) it requests evidence for that type. |
 | `&own` | Both | `&own ~r: %Resource = zeroinitializer` registers local cleanup. Native also supports inferred owners, owning parameters and results. |
 | `&take` | Native | `&take %Resource ~r` transfers ownership on success. |
 | `&move` | Native | `&move ~r` transfers a whole owner according to the receiving contract. |

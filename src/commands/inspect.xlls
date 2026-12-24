@@ -158,12 +158,7 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	&if icmp ne i64 ~fn/destroy/end, 0 {
 		; Preserve the marker's own physical source location.
 		&try @inspect.position(~out, ~files, ~fn/destroy, true)
-		; Distinguish the trait bridge from a direct function hook.
-		&if ~fn/method {
-			&try @buffer.append(~out, &s"builtin destroy\0A")
-		} &else {
-			&try @buffer.append(~out, &s"hook destroy\0A")
-		}
+		&try @buffer.append(~out, &s"hook destroy\0A")
 	}
 	; List any type variables before their uses.
 	&try @inspect.generics(~out, ~files, ~fn/signature/generics)
@@ -327,8 +322,12 @@ define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 		}
 		; Include the authored spelling even for unknown or indirect calls.
 		&try icmp eq i32 &(@fmt.write3(~out, &s"call {} {} {}", ~row[]/kind, ~row[]/use, @span.bytes(~files, ~row[]/site))), &Fmt::Ok
-		; Native operands may have no known contract.
-		&if icmp eq i64 ~row[]/candidate, -1 {
+		; Navigate to the request instead of inventing a method declaration.
+		&if icmp ne i64 ~row[]/hook/end, 0 {
+			&try @buffer.append(~out, &s" -> ")
+			&try @inspect.position(~out, ~files, ~row[]/hook, false)
+			&try @buffer.append(~out, &s"&hook destroy\0A")
+		} &elif icmp eq i64 ~row[]/candidate, -1 {
 			; Do not infer a target from the name of an SSA operand.
 			&try @buffer.append(~out, &s" -> unknown\0A")
 		} &else {

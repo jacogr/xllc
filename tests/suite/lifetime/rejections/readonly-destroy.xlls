@@ -1,13 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Destroy = &trait {
-	&builtin destroy
-	void @destroy(&ref Self)
-}
-
 ; A destroy witness still requires writable access to its receiver.
-&generic T: %Destroy
+&generic T: &hook destroy
 define void @test(&const T ~t) {
 	~t.destroy()
 	&ret

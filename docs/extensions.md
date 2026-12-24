@@ -258,7 +258,7 @@ Keep behaviour separate from layout. The current index's borrowed immutable keys
 }
 ```
 
-Require explicit implementation membership for ordinary traits. See the [destruction hook exception](#destruction-hooks). Match missing operations in declaration order by the receiver convention, including `@i64.equal` for the example. No fallback on invalid overrides. Require a single coherent implementation for a canonical type and trait in the compilation. Resolve after collecting interfaces, with both origins on conflicts. Reject missing methods, wrong arity, mismatched source types, return conventions and unsupported ABIs. Start with concrete functions and address-based Self. Allow ordered constraints such as `T: %Clone + %Destroy`. Reject duplicates and ambiguous method selection. Defer inheritance, associated types, blanket implementations, escaping trait objects and overloads.
+Require explicit implementation membership for ordinary traits. [Destruction hooks](#destruction-hooks) use their own compiler-owned contract. Match missing operations in declaration order by the receiver convention, including `@i64.equal` for the example. No fallback on invalid overrides. Require a single coherent implementation for a canonical type and trait in the compilation. Resolve after collecting interfaces, with both origins on conflicts. Reject missing methods, wrong arity, mismatched source types, return conventions and unsupported ABIs. Start with concrete functions and address-based Self. Allow ordered constraints such as `T: %Clone + &hook destroy`. Reject duplicates and ambiguous method selection. Defer inheritance, associated types, blanket implementations, escaping trait objects and overloads.
 
 A constrained `&generic K: %Key, V` receives one pointer to an ordered immutable function table after both layout pairs. `~key.hash()` loads the matching slot and calls it with the key address. A caller with concrete K supplies the selected table. An erased caller forwards its own constraint or diagnoses the missing bound. Never infer constraints by scanning bodies. Generic reserve can omit the bound if it redistributes cached hashes without comparing keys.
 
@@ -266,19 +266,11 @@ Prefer direct calls where the implementation is statically known. For a table sl
 
 ### Destruction hooks
 
-> The native compiler uses `&hook destroy` on functions. The [generic hook plan](hook-bounds.md) describes the replacement for the trait bridge below and the rules for trivial elements.
-
-[Direct registration and receiver calls](language.md#functions-and-direct-calls) are available in the native compiler. The [single-method trait mapping](language.md#traits-and-constrained-calls) is available for concrete and generic implementations.
+The native compiler supports [direct registration and receiver calls](language.md#functions-and-direct-calls) and [generic hook bounds](language.md#traits-and-constrained-calls). The [generic hook plan](hook-bounds.md) describes the follow-up for trivial elements.
 
 Attach a closed compiler role to the callable. Ordinary receiver methods alone never establish membership. The initial role is `destroy`. Validate a void, writable Self reference with no extra source arguments. Reject unknown roles, invalid targets, duplicate registrations and overlapping receiver patterns with both origins where applicable.
 
 ```llvm
-%Destroy = &trait {
-    &builtin destroy
-    void @destroy(&ref Self)
-}
-
-; This function can also stand alone without a trait import.
 &hook destroy
 define internal void @buffer.destroy(&ref %Buffer ~buf) {
     @free(~buf/data)
@@ -286,7 +278,7 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 }
 ```
 
-A direct registration supplies concrete cleanup even without a prelude. If a single-method capability trait declares that role, derive the compatible implementation from the explicit registration. Alternatively use `&impl %Destroy for %Buffer` with convention lookup or an override. Reject registration through both routes. Never derive a whole multi-method trait from one operation. Keep `%Clone`, hashing, allocation and ordering ordinary library contracts.
+A direct registration supplies concrete cleanup without a prelude. Write `&generic T: &hook destroy` to require its table. Only reachable registered functions can provide this evidence. An ordinary `&impl` can still supply methods for a user-defined `%Destroy` trait. It cannot register a destructor.
 
 For later indexing, consider `&hook index` and `&hook index_mut` on ordinary receiver functions returning protected and writable annotated element pointers respectively. Require one operation per role and canonical receiver base with result discoverable from the receiver. Preserve native indexing and explicit `[]`. Evaluate receiver then index once, resume ordinary storage traversal, and leave bounds policy to the library. Defer access selection through nested pointer paths and implicit fallible indexing. Use explicit methods until those roles are introduced.
 
@@ -296,7 +288,7 @@ The native compiler supports [generic implementations](language.md#generic-imple
 
 A method table is an ordered, immutable prefix. Every indirect method receives the implementation pointer itself as the final opaque context after the usual ABI operands. Do not change the ordinary function ABI when adding an implementation. Pass 1 validates adaptation. Pass 2 emits internal tables and adapters only on demand. Reuse an adapter per method and capture layout. Only exact contextual signatures can occupy slots directly. A concrete adapter can ignore context. A generic adapter recovers the target’s hidden layout pairs and behaviour pointers from an unpacked record with the common prefix at offset zero, then calls the shared ordinary function. Preserve status, output, access, calling convention and transfer semantics. No registry or third layout scalar.
 
-For `%Destroy` the method ABI is `void(ptr self, ptr context)`. An implementation for `%OwnedArray(T)` can store that slot followed by size.T, align.T and destroy.T. For `%OwnedArray(%OwnedArray(%Buffer))` the outer destructor receives the inner header layout and the table for an array of buffers. Its adapter recovers the buffer layout and buffer table. No object header grows. Use receiver-inferable generic implementations, reject cycles without structural progress and defer overlapping specialization.
+For `&hook destroy` the method ABI is `void(ptr self, ptr context)`. An implementation for `%OwnedArray(T)` can store that slot followed by size.T, align.T and destroy.T. For `%OwnedArray(%OwnedArray(%Buffer))` the outer destructor receives the inner header layout and the table for an array of buffers. Its adapter recovers the buffer layout and buffer table. No object header grows. Use receiver-inferable generic implementations, reject cycles without structural progress and defer overlapping specialization.
 
 Forward an enclosing variable’s table unchanged. Emit constant tables for fully concrete captures. For runtime-dependent captures initialize a dedicated entry slot once per invocation from incoming hidden arguments. Reuse by trait and canonical type within that lifetime. Contexts are borrowed through calls and cleanup. Never let a local table escape into returned objects, globals, callbacks or surviving heap storage. A caller acquiring a result supplies its own behaviour. Reject losing information required for destruction through erasure.
 

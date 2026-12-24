@@ -62,7 +62,7 @@ define internal !void @retry(i1 %primary, i1 %backup) {
 }
 
 ; A generic consumer receives its own snapshot with the destruction witness.
-&generic T: %Destroy
+&generic T: &hook destroy
 define internal void @generic(&own T ~r) {
 	&defer @record(6)
 	&ret
@@ -116,7 +116,7 @@ define internal !void @mixed(i1 %ready, i1 %ok) {
 }
 
 ; A rigid caller forwards the erased payload through another private snapshot.
-&generic T: %Destroy
+&generic T: &hook destroy
 define internal !void @relay(&take T ~r, i1 %ok) {
 	; A negative edge must leave the caller's bytes and flag untouched.
 	&try %ok
@@ -217,7 +217,7 @@ define internal !void @loop_retry(i1 %accept) {
 }
 
 ; An entry owner must unwind even when the generic relay rejects its peer.
-&generic T: %Destroy
+&generic T: &hook destroy
 define internal !void @bridge(&own T ~a, &take T ~b, i32 %marker, i1 %ok) {
 	@record(%marker)
 	; Only a successful relay consumes the provisional argument.

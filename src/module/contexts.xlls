@@ -64,7 +64,7 @@ define internal i1 @context.shape(&ref %Type.Parser ~parser, &ref %Impl ~impl) {
 
 ; Match by binder position and trait identity, allowing a method to request
 ; a subset of the implementation's bounds in its own declaration order.
-define private i64 @context.index(&ref %Impl ~impl, i64 %ordinal, i64 %trait) {
+define private i64 @context.index(&ref %Impl ~impl, i64 %ordinal, ptr(%Trait) %trait) {
 	~index: i64 = ~impl/tables
 	~i: i64 = 0
 	; Earlier variables contribute their complete bound lists.
@@ -73,7 +73,7 @@ define private i64 @context.index(&ref %Impl ~impl, i64 %ordinal, i64 %trait) {
 		; Identical traits on different variables have independent evidence.
 		&while icmp ne ptr ~bound, null {
 			; Both the binder and the trait must match.
-			&if and i1 &(icmp eq i64 ~i, %ordinal), &(icmp eq i64 ~bound[]/trait, %trait) { &ret ~index }
+			&if and i1 &(icmp eq i64 ~i, %ordinal), &(icmp eq ptr ~bound[]/trait, %trait) { &ret ~index }
 			~index = add i64 ~index, 1
 			~bound = ~bound[]/next
 		}
