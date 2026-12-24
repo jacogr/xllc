@@ -916,8 +916,17 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	&try @emit.prepare(~ctx, ~out)
 	; Establish the ABI before committing any layout, function range or global.
 	&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
-		&try @emit.directive(~ctx, ~out/output, ~ctx/module/layout_site, &"target datalayout = \22", ~ctx/inputs/target/layout)
-		&try @emit.directive(~ctx, ~out/output, ~ctx/module/triple_site, &"target triple = \22", ~ctx/inputs/target/triple)
+		; An intact standalone header already supplies its own target metadata.
+		&if !~ctx/module/preserve_target {
+			; Opaque profiles may relocate an authored layout, never invent one.
+			&if or i1 &(icmp ne i64 ~ctx/inputs/target/layout/len, 0), &(icmp ne i64 ~ctx/module/layout_site/end, 0) {
+				&try @emit.directive(~ctx, ~out/output, ~ctx/module/layout_site, &"target datalayout = \22", ~ctx/inputs/target/layout)
+			}
+		}
+		; A CLI selection can add a missing triple to layout-only input.
+		&if or i1 &(xor i1 ~ctx/module/preserve_target, true), &(icmp eq i64 ~ctx/module/triple_site/end, 0) {
+			&try @emit.directive(~ctx, ~out/output, ~ctx/module/triple_site, &"target triple = \22", ~ctx/inputs/target/triple)
+		}
 	}
 	~part: i64 = 0
 	~i: i64 = 0
