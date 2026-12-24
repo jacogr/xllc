@@ -43,6 +43,8 @@ define private i1 @forward.option(%Str %word) {
 	&try icmp eq i8 %word/data[0], '-'
 	; Output and input selectors also accept values joined directly to the option.
 	&if @forward.matches(%word, &s"-o --output -x --language --config --driver-mode -working-directory -filelist -force_load -dependency-file -serialize-diagnostics --serialize-diagnostics --dependency-file -fmodule-file= -include-pch", true) { &ret false }
+	; Reserve platform and SDK switches in both driver options and comma-separated linker fields.
+	&if @forward.matches(%word, &"-target --target -arch --arch -isysroot --sysroot -syslibroot -platform_version -macos_version_min -macosx_version_min -ios_version_min -iphoneos_version_min -tvos_version_min -watchos_version_min -m32 -m64 -mx32 -m16 -mabi= -maix32 -maix64 -mbig-endian -mlittle-endian -mthumb -marm -mmacos -miphone -mios -mtvos -mappletv -mwatch -mxros -mvisionos -mdriverkit -mmaccatalyst -darwin-target-variant -mtargetos=", true) { &ret false }
 	; Informational actions can exit zero with help or completion text on the staged stdout.
 	&if @forward.matches(%word, &s"-help --help -autocomplete --autocomplete -version --version -print- --print- -dump --dump -ccc- --ccc- -module-file-info --module-file-info", true) { &ret false }
 	; Stop phase changes and stop-before-execution options in either driver.
@@ -81,7 +83,7 @@ define private i1 @forward.linker(%Str %word) {
 			&try @forward.option(%part)
 			; Reject alternate output and input spellings understood only by the linker.
 			&if @forward.matches(%part, &s"-Map --Map -map -T --script --out-implib --dependency-file -dependency_info -object_path_lto -save-temps", true) { &ret false }
-			~value = @forward.matches(%part, &s"-rpath --rpath -rpath-link --rpath-link -R -L -l -z -u -e --entry -framework -weak_framework -syslibroot --dynamic-linker", false)
+			~value = @forward.matches(%part, &s"-rpath --rpath -rpath-link --rpath-link -R -L -l -z -u -e --entry -framework -weak_framework --dynamic-linker", false)
 		}
 		~start = add i64 ~end, 1
 	}
@@ -93,11 +95,11 @@ define internal i1 @forward.allowed(%Str %word, i1 %link) {
 	; Both phases own their input and output selection.
 	&try @forward.option(%word)
 	; Escape hatches can replace the tool action or expand further arguments.
-	&if @forward.matches(%word, &s"-X -cc1 -mllvm -Wp, -Wa, -save-temps --save-temps -emit- --emit- -fsyntax-only -fdriver-only -rewrite- --analyze -analyze -target --target -arch", true) { &ret false }
+	&if @forward.matches(%word, &s"-X -cc1 -mllvm -Wp, -Wa, -save-temps --save-temps -emit- --emit- -fsyntax-only -fdriver-only -rewrite- --analyze -analyze", true) { &ret false }
 	; These flags select a different output kind or create auxiliary files.
 	&if @forward.matches(%word, &s"-O -M -flto -fembed-bitcode -ftime-trace -foptimization-record -fsave-optimization-record -fdiagnostics-serialization-file -fmodule-output -gen-reproducer --precompile -extract-api -fopenmp-targets -fplugin= -fpass-plugin=", true) { &ret false }
 	; A dangling option must never consume the next driver-owned argument.
-	&if @forward.matches(%word, &s"-D -U -I -L -l -B -F -z -u -e -T -isysroot --sysroot -include -imacros -isystem -iframework -framework -weak_framework -resource-dir -stdlib -fuse-ld -Wl", false) { &ret false }
+	&if @forward.matches(%word, &s"-D -U -I -L -l -B -F -z -u -e -T -include -imacros -isystem -iframework -framework -weak_framework -resource-dir -stdlib -fuse-ld -Wl", false) { &ret false }
 	; A comma list has a second level of input and output selection.
 	&if @forward.starts(%word, &s"-Wl,") {
 		; Never silently discard linker controls during compilation.

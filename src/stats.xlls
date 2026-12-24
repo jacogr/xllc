@@ -44,9 +44,6 @@ define internal void @stats.print(&ref %Timing ~timing) {
 	; Only the selected IR reader phase has a timing sample.
 	@stats.phase(&z"check", ~timing/check, %total, ~sum)
 	@stats.phase(&z"compile", ~timing/compile, %total, ~sum)
-	@stats.phase(&z"assemble", ~timing/assemble, %total, ~sum)
-	@stats.phase(&z"optimize", ~timing/optimize, %total, ~sum)
-	@stats.phase(&z"codegen", ~timing/codegen, %total, ~sum)
 	@stats.phase(&z"link", ~timing/link, %total, ~sum)
 	@stats.phase(&z"publish", ~timing/publish, %total, ~sum)
 	@stats.row(&z"unaccounted", &(sub i64 %total, ~sum), %total)

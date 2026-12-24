@@ -11,7 +11,7 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 
 ## Clang IR verification
 
-Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The Python bootstrap and native O0 bitcode builds each use one Clang invocation with LLVM passes disabled. Native check uses the verification mode. Other native outputs still use `llvm-as` before Clang.
+Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The Python bootstrap and native O0 bitcode builds each use one Clang invocation with LLVM passes disabled. Native check uses the verification mode. All [native build outputs](driver.md#output-and-tool-selection) compile directly from expanded IR. Only executables require a second Clang invocation for linking.
 
 For the [Clang migration](clang-plan.md), require upstream Clang 21 or later or a verified Apple build. Apple build `clang-2100.4.1.1` passed on Darwin arm64. Qualify Apple builds by their build identifier independently of upstream major versions. Use the `clang -cc1 version` banner from `-Xclang -v` on the actual IR command. Allow preceding SDK warnings and retain the complete diagnostic stream. Reject an unknown or unsupported identity before publishing output. Do not query a separate version, cache a result or retry with another backend.
 
@@ -591,7 +591,7 @@ If preparation fails, the summary reports the failed stage once and marks affect
 | `tests/native/` | Native compiler programs and probes used by the Python checks |
 | `tests/run/` | Execute bitcode with `lli` and check the expected exit status or output |
 
-Share valid bootstrap programs and execution checks. Test basic driver and assembler failure propagation separately. Do not require Python to validate arbitrary native LLVM mixtures or reject every invalid XLLC input. Stage 2 owns broader compatibility and negative cases. Follow the [comment requirements](architecture.md#code-comments) in the runner and fixtures.
+Share valid bootstrap programs and execution checks. Test driver and frontend failure propagation separately. Do not require Python to validate arbitrary native LLVM mixtures or reject every invalid XLLC input. Stage 2 owns broader compatibility and negative cases. Follow the [comment requirements](architecture.md#code-comments) in the runner and fixtures.
 
 Routine tests cover the contract and observed regressions. Use selected disassembly, optimization and cross-version checks when they address a specific risk. Keep the self-hosting comparison separate. Avoid snapshots of unrelated formatting or incidental temporary names.
 

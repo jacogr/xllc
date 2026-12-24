@@ -39,7 +39,7 @@ Dispatch again on master after an interruption. An already verified revision ret
 
 ## Host requirements
 
-Use [Clang](tooling.md#native-verification) for verification and native O0 bitcode. Other outputs still require matching `llvm-as` and Clang tools. Put the tools on `PATH` or set `LLVM_BIN` to their directory.
+Use [Clang](tooling.md#native-verification) for verification, compilation and linking. Set `CLANG` to one executable, set `LLVM_BIN` to its directory or put `clang` on `PATH`.
 
 - Linux x86-64 and arm64 require glibc. Install the system linker and libc development files for executable builds.
 - macOS on Apple silicon requires an active macOS SDK and linker for executable builds. If needed, run `export SDKROOT="$(xcrun --show-sdk-path)"`.

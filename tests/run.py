@@ -6331,8 +6331,8 @@ def native_driver():
 		verified("--stats", source, "-o", "--stats", "--emit=bc")
 
 		doc = run(source, status=1, CLANG=missing)
-		if (doc["output"] != "answer.v1" or doc["emit"] != "exe" or doc["failed_stage"] != "codegen"
-				or [t["stage"] for t in doc["invocations"]] != ["assemble", "codegen"]
+		if (doc["output"] != "answer.v1" or doc["emit"] != "exe" or doc["failed_stage"] != "compile"
+				or [t["stage"] for t in doc["invocations"]] != ["compile"]
 				or doc["diagnostics"][0]["data"]["executable"] != missing or (base / "answer.v1").exists()):
 			# Default executable planning must stop before linking if Clang cannot run.
 			sys.exit(f"native_driver: wrong default build: {doc}")

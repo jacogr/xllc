@@ -83,7 +83,6 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@buffer.destroy(~ctx/report/plan/clang)
 	; Link paths and depfile descriptors share canonical bytes in the context arena.
 	@string_set.destroy(~ctx/report/plan/files)
-	@buffer.destroy(~ctx/report/executable)
 	@diagnostics.destroy(~ctx/diagnostics)
 	; Drop registration indices before their arena and source keys.
 	@string_set.destroy(~ctx/imports/files/directories)
