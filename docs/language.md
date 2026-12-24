@@ -822,4 +822,4 @@ LLVM validates native operand types, constant requirements, dominance and ABI re
 
 Report the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures.
 
-Python reports the first translation or assembler failure. Native located errors use `file:line:column: error[code]: message` with source context and corrective guidance. See [diagnostics](tooling.md#diagnostics) and [diagnostic codes](tooling.md#diagnostic-codes).
+Python reports the first translation or Clang failure. Native located errors use `file:line:column: error[code]: message` with source context and corrective guidance. See [diagnostics](tooling.md#diagnostics) and [diagnostic codes](tooling.md#diagnostic-codes).

@@ -2493,8 +2493,9 @@ def entries(name):
 
 def check_destinations(output, depfile, paths):
 	"""Protect input snapshots, redirected streams and both sides of dangling aliases."""
-	left, right = entries(output), entries(depfile)
-	for path in (Path(output), Path(depfile)):
+	left = entries(output)
+	right = entries(depfile) if depfile is not None else ()
+	for path in (Path(name) for name in (output, depfile) if name is not None):
 		# A final rename can replace a directory link used by the source tree.
 		if path.is_symlink() and path.is_dir():
 			raise ValueError(f"directory symlink destination: {path}")
@@ -2532,19 +2533,62 @@ def check_destinations(output, depfile, paths):
 						raise ValueError("bitcode and dependency destinations collide")
 
 
-def publish(assembler, source, output, depfile, paths):
-	"""Stage both artifacts beside their destinations and publish bitcode last."""
-	rule = make_rule(output, paths)
+def compile_bitcode(source):
+	"""Compile native IR once and check the frontend identity before exposing its output."""
+	# Clang would silently replace a foreign triple or layout with host defaults.
+	# LLVM accepts NUL as whitespace. Skip comments, quoted names and literal bytes.
+	for token in re.finditer(rb';[^\r\n]*|"[^"]*"|\btarget(?:[\s\x00]|;[^\r\n]*)+(?:triple|datalayout)\b', source):
+		if token[0].startswith(b"target"):
+			# Python has no target selection or layout override.
+			raise ValueError("bootstrap build does not accept authored target directives")
+	clang = os.environ.get("CLANG") or os.path.join(os.environ.get("LLVM_BIN", ""), "clang")
+	result = subprocess.run([clang, "-x", "ir", "-", "-Xclang", "-v", "-O0", "-c", "-emit-llvm",
+		"-Xclang", "-disable-llvm-passes", "-o", "-"], input=source, capture_output=True)
+	# SDK warnings can precede the banner. Apple build numbers are independent of LLVM majors.
+	banners = re.findall(rb"(?m)^clang -cc1 version (.*)$", result.stderr)
+	banner = banners[0] if len(banners) == 1 else b""
+	upstream = re.fullmatch(rb"(\d+)\.\d+\.\d+ based upon LLVM \1\.\d+\.\d+ default target \S+", banner)
+	apple = re.fullmatch(rb"21\.0\.0 \(clang-2100\.4\.1\.1\) default target \S+", banner)
+	if result.returncode:
+		# Keep located parse failures and unlocated verifier diagnostics byte-for-byte.
+		sys.stderr.buffer.write(result.stderr)
+		sys.exit(result.returncode)
+	if not (apple or upstream and int(upstream[1]) >= 21):
+		# Never retry an unsupported tool or trust its partial output.
+		sys.stderr.buffer.write(result.stderr)
+		raise ValueError(f"unsupported or unidentified Clang: {clang} (need upstream 21+ or a verified Apple build)")
+	if not result.stdout.startswith((b"BC\xc0\xde", b"\xde\xc0\x17\x0b")):
+		# Accept raw bitcode and the Darwin wrapper, never an empty success.
+		sys.stderr.buffer.write(result.stderr)
+		raise ValueError(f"invalid bitcode from Clang: {clang}")
+	return result.stdout
+
+
+def publish(source, output, depfile, paths):
+	"""Stage bitcode beside its destination and publish it after any dependency rule."""
+	if output == "-" and depfile is None:
+		# Wait for tool exit and validation before writing even the first byte.
+		sys.stdout.buffer.write(compile_bitcode(source))
+		sys.stdout.buffer.flush()
+		return 0
+	rule = make_rule(output, paths) if depfile is not None else None
 	check_destinations(output, depfile, paths)
 	bitcode = Path(output)
-	deps = Path(depfile)
-	with tempfile.TemporaryDirectory(dir=bitcode.parent.resolve(strict=True), prefix=".xllc-") as primary, \
-			tempfile.TemporaryDirectory(dir=deps.parent.resolve(strict=True), prefix=".xllc-") as auxiliary:
+	with tempfile.TemporaryDirectory(dir=bitcode.parent.resolve(strict=True), prefix=".xllc-") as primary:
 		pending = Path(primary) / "pending.bc"
-		status = subprocess.run([assembler, "-o", pending], input=source).returncode
-		if status:
-			# Tool rejection consumes no public destination.
-			return status
+		pending.write_bytes(compile_bitcode(source))
+		if depfile is None:
+			# Close the complete product before replacing an earlier direct build.
+			pending.replace(bitcode)
+		else:
+			# A failed primary rename must restore the prior rule.
+			publish_pair(pending, bitcode, Path(depfile), rule)
+	return 0
+
+
+def publish_pair(pending, bitcode, deps, rule):
+	"""Commit the dependency rule first and roll it back if bitcode publication fails."""
+	with tempfile.TemporaryDirectory(dir=deps.parent.resolve(strict=True), prefix=".xllc-") as auxiliary:
 		staged = Path(auxiliary) / "pending.d"
 		with staged.open("xb") as stream:
 			# Flush before moving either prior entry.
@@ -2578,11 +2622,10 @@ def publish(assembler, source, output, depfile, paths):
 				# No rule was present before this invocation.
 				deps.unlink(missing_ok=True)
 			raise
-	return 0
 
 
 def main(args):
-	"""Assemble one in-memory module, leaving verification and diagnostics to LLVM."""
+	"""Compile one native module, leaving IR verification and diagnostics to Clang."""
 	usage = "usage: xllc.py build input.xlls [-I PATH]... -o output.bc [--depfile PATH]"
 	depfile = None
 	registrations = []
@@ -2620,20 +2663,11 @@ def main(args):
 		# Reject other interfaces before opening either file.
 		sys.exit(usage)
 
-	assembler = Path(os.environ.get("LLVM_BIN", "")) / "llvm-as"
 	try:
 		# Include-only providers need output protection even without flags or a depfile.
 		paths = {}
 		source = expand(read_module(args[1], paths, registrations=registrations))
-		if depfile is not None:
-			# Only dependency-enabled builds stage a pair of files.
-			return publish(assembler, source, args[3], depfile, paths)
-		if args[3] != "-" and os.path.exists(args[3]):
-			# A hard-linked output can truncate an unused provider just like its actual path.
-			info = os.stat(args[3])
-			if any(os.path.samestat(info, os.stat(path)) for path in paths):
-				raise ValueError(f"protected destination: {args[3]}")
-		return subprocess.run([assembler, "-o", args[3]], input=source).returncode
+		return publish(source, args[3], depfile, paths)
 	except KeyError as error:
 		# A missing field or SSA annotation prevents storage expansion.
 		sys.exit(f"unknown field or annotation: {error}")
@@ -2643,5 +2677,5 @@ def main(args):
 
 
 if __name__ == "__main__":
-	# Expose the assembler status to the calling build system.
+	# Expose the compiler status to the calling build system.
 	sys.exit(main(sys.argv[1:]))

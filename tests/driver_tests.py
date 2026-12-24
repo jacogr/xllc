@@ -251,7 +251,9 @@ def native_target():
 		subprocess.run([sys.executable, bootstrap, "build", root, "-Iapi", "-o", "native.bc"],
 			cwd=work, check=True, timeout=15)
 		ir = subprocess.check_output([llvm / "llvm-dis", work / "native.bc", "-o", "-"], timeout=15)
-		if b"@size64" not in ir or b"@local" not in ir or b"@foreign" in ir or b"target triple" in ir or b"target datalayout" in ir:
+		if (b"@size64" not in ir or b"@local" not in ir or b"@foreign" in ir
+				or b"target triple" not in ir or b"target datalayout" not in ir or b"wasm32" in ir):
+			# Native Clang now supplies both host directives after source selection.
 			sys.exit(f"native_target: bootstrap selected the wrong profile {ir!r}")
 
 		# Reject unsupported routes before discovery, tool execution or publication.

@@ -23,6 +23,7 @@ from discovery_tests import runner_discovery
 from document_tests import runner_documents
 from job_tests import runner_jobs, runner_schedule
 from range_tests import runner_ranges
+from bootstrap_tests import assembly_error, bootstrap_clang
 from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand,
@@ -55,19 +56,6 @@ def plain(job):
 	ops = Operations(job, job.group.case("plain"))
 	program = ops.compile_bc("run/plain.xlls", Path("plain.bc"))
 	ops.execute(program, status=42)
-
-
-def assembly_error():
-	"""Check that the driver forwards a real assembler diagnostic unchanged."""
-	source = build / "invalid.xlls"
-	source.write_bytes(b"invalid IR\n")
-	output = build / "invalid.bc"
-	expected = subprocess.run([llvm / "llvm-as", "-o", output],
-		input=source.read_bytes(), stderr=subprocess.PIPE)
-	actual = subprocess.run([bootstrap, "build", source, "-o", output], stderr=subprocess.PIPE)
-	if not actual.returncode or not expected.stderr or actual.stderr != expected.stderr:
-		# An unrelated driver failure must not count as an assembler rejection.
-		sys.exit(f"assembly_error: expected llvm-as failure, got {actual.returncode}, {actual.stderr!r}")
 
 
 def scanner():
@@ -925,7 +913,7 @@ def literals():
 def sizeof():
 	"""Let LLVM fold both forms of the padded struct stride under explicit layouts."""
 	path = build / "sizeof.xlls"
-	output = build / "sizeof.bc"
+	python = Path(compiler).resolve() == Path(bootstrap).resolve()
 	for bits, stride in ((32, 12), (64, 24)):
 		# Only the pointer size and alignment vary between these two modules.
 		path.write_text(f'target datalayout = "e-p:{bits}:{bits}"\n' + """
@@ -944,8 +932,14 @@ define i64 @named() {
 	ret i64 %size
 }
 """)
-		subprocess.run([compiler, "build", path, "-o", output], check=True)
-		ir = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", output, "-o", "-"])
+		# Fold the authored layout directly. Host compilation would replace it.
+		if python:
+			# The build-only bootstrap exposes raw expansion through its Python API.
+			module = bootstrap_api().expand(path.read_bytes())
+		else:
+			# Keep the selected native translator responsible for every type substitution.
+			module = subprocess.check_output([compiler, "expand", path], timeout=15)
+		ir = subprocess.check_output([llvm / "opt", "-S", "-passes=instcombine", "-o", "-"], input=module)
 		if ir.count(f"ret i64 {stride}\n".encode()) != 2:
 			# Both paths must agree with LLVM's padded allocation size.
 			sys.exit(f"sizeof: expected two {stride}-byte strides for {bits}-bit pointers")
@@ -6179,7 +6173,8 @@ def native_depfile():
 			"""Regenerate both outputs and a distinct JSON report in one invocation."""
 			python_deps = root / "python.d"
 			result = python_build("--depfile", python_deps.name, requested, "-o", output.name)
-			if result.returncode or result.stderr or result.stdout or not output.read_bytes().startswith(b"BC"):
+			if (result.returncode or result.stderr or result.stdout
+					or not output.read_bytes().startswith((b"BC\xc0\xde", b"\xde\xc0\x17\x0b"))):
 				# A native success cannot mask an invalid bootstrap invocation.
 				sys.exit(f"native_depfile: unexpected Python result: {result}")
 			result = run("build", "--depfile", deps.name, requested, "-o", output.name, "--report", report)
@@ -6670,6 +6665,17 @@ def _development(job, *, recovery):
 			name = f"{stem}_{index}"
 		return name
 
+	# Bootstrap-only filters need Clang for bitcode but must never invoke a linker.
+	compile_only = root / "compile only"
+	compile_only.write_text("""#!/bin/sh
+case " $* " in
+	*" -emit-llvm "*) exec "$BOOTSTRAP_CLANG" "$@" ;;
+	*) exit 42 ;;
+esac
+""")
+	compile_only.chmod(0o755)
+	env["BOOTSTRAP_CLANG"] = env.get("CLANG") or str(llvm / "clang")
+
 	def selection():
 		"""Exercise clean selector probes and the nested native Make invocation."""
 		# Listing and misses must work without creating even an empty output tree.
@@ -6688,7 +6694,7 @@ def _development(job, *, recovery):
 		external = root / "external compiler"
 		external.symlink_to(root / "bootstrap/xllc.py")
 		make("test", "TEST=plain", "COMPILER=" + str(external), "MAKE=false")
-		make("test", "TEST=plain", "COMPILER=bootstrap/xllc.py", "CLANG=false", "MAKE=false")
+		make("test", "TEST=plain", "COMPILER=bootstrap/xllc.py", "CLANG=" + str(compile_only), "MAKE=false")
 		if driver.exists():
 			# An explicit bootstrap run must not require a linked compiler.
 			sys.exit("native_development: bootstrap selection built the native driver")
@@ -6717,7 +6723,7 @@ exec make "$@"
 			# Each isolated filter needs only its own assets and no native compiler.
 			path = Path("tests/native") / (group + ".xlls")
 			shutil.copyfile(path, root / path)
-			make("test", "TEST=" + group, "COMPILER=bootstrap/xllc.py", "CLANG=false")
+			make("test", "TEST=" + group, "COMPILER=bootstrap/xllc.py", "CLANG=" + str(compile_only))
 			version_needed = group in ("native_module", "native_resolve")
 			if (driver.exists() or (root / "build/bindings.xlls").exists() or
 					(root / "build/version.txt").exists() != version_needed):
@@ -6831,7 +6837,7 @@ exec make "$@"
 		current = settings.read_text()
 		graph = native_deps.read_bytes()
 		native_deps.write_text("$(error loaded a foreign dependency graph)\n")
-		for field in ("host", "arch", "checkout"):
+		for field in ("host", "arch", "checkout", "bootstrap"):
 			# Poisoned graph contents make accidental inclusion visible even on stale builds.
 			settings.write_text(current.replace(field + "=", field + "=other-", 1))
 			query(1)
@@ -7637,7 +7643,7 @@ def registered():
 		*groups(benchmark_helpers),
 		*groups(plain, shared=True, context=True),
 		*groups(
-			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_bindings,
+			assembly_error, bootstrap_clang, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_bindings,
 			bootstrap_record_order,
 		),
 		bootstrap_fixture("generic"),

@@ -11,7 +11,7 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 
 ## Clang IR verification
 
-Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The current bootstrap and native check still use `llvm-as`.
+Run `make test TEST=clang_ir` to check the selected Clang directly. The test feeds LLVM text on stdin for verification, O0 and O2 bitcode, optimized LLVM text, object code and assembly. It checks valid output, a located syntax error and an unlocated dominance violation. Each command must reject invalid input without emitting bytes. This test runs in the existing Test jobs. The Python bootstrap uses Clang. Native check and native O0 bitcode still use `llvm-as`.
 
 For the [Clang migration](clang-plan.md), require upstream Clang 21 or later or a verified Apple build. Apple build `clang-2100.4.1.1` passed on Darwin arm64. Qualify Apple builds by their build identifier independently of upstream major versions. Use the `clang -cc1 version` banner from `-Xclang -v` on the actual IR command. Allow preceding SDK warnings and retain the complete diagnostic stream. Reject an unknown or unsupported identity before publishing output. Do not query a separate version, cache a result or retry with another backend.
 
@@ -28,7 +28,7 @@ python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc
 
 Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](bootstrap.md#controlled-imports). Both stages reject unregistered keys. Run `make test TEST=bootstrap_bindings` to check registration, conflicts and depfiles without building a native driver.
 
-Expand one root and its included sources into a single module and assemble it with `llvm-as`. Success produces verified bitcode. Return a nonzero status on detected translation, tool or I/O failure and preserve the assembler's error output. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
+The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Use `make test TEST=bootstrap_clang` for tool selection, direct output, stdout and paired publication. Run `make test TEST=assembly_error` for parser and verifier diagnostics. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
 ## Stage 2
 
@@ -349,13 +349,13 @@ Use one Makefile, the Python standard library, a matched LLVM toolchain and a na
 
 One Make recipe owns `build/xllc`. Python emits `build/stage-1/xllc.bc`. Stage 1 emits `build/stage-2/xllc.bc` and the [dependency graph](inputs.md#reports-and-make) `build/xllc.d`. Stage 2 emits `build/xllc.bc`. Clang links each generation before the next runs. Requesting an intermediate directly uses the same recipe, including under parallel Make.
 
-Make tracks active inputs outside `src/` as well as the compiler sources. Unrelated files and inactive platform inputs do not trigger a rebuild. The readable `build/settings` records the host OS and architecture, checkout, root, binding path, LLVM directory, Clang, link flags and resolved tool paths. Run `make clean` after changes invisible to timestamps or tool paths.
+Make tracks active inputs outside `src/` as well as the compiler sources. Unrelated files and inactive platform inputs do not trigger a rebuild. The readable `build/settings` records the host OS and architecture, checkout, root, binding path, LLVM directory, bootstrap producer, Clang, link flags and resolved tool paths. Run `make clean` after changes invisible to timestamps or tool paths.
 
 Make passes `-I "$BINDINGS_DIR"` to Python and both native translations. The default is `vendor/ll-libc/bindings`. To select another tree, run `make build BINDINGS_DIR="vendor/compiler headers"`. Use the same setting with `make test` and `make bench`. Changing the path invalidates the settings record even if all files are older than the compiler. The native depfile tracks directories and candidate files under the selected root.
 
 Only explicit registrations supply headers. Run `make verify` to compare the two native translations without rebuilding.
 
-Python-specific tests, including the generic pilots and raw assembler forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, recovery, graph parity and compiler selection. The recovery test copies the selected tree to a temporary directory with spaces, adds a header unique to the test and runs a clean build and fixpoint. It checks each required provider against the native depfile before exercising removal and recovery. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` or substitute the selected tree.
+Python-specific tests, including the generic pilots and Clang diagnostic forwarding, always use the bootstrap. Native CLI tests use the final `build/xllc`. Run `make test TEST=native_development` to exercise clean builds, recovery, graph parity and compiler selection. The recovery test copies the selected tree to a temporary directory with spaces, adds a header unique to the test and runs a clean build and fixpoint. It checks each required provider against the native depfile before exercising removal and recovery. To verify the compiler source directly after a build, run `build/xllc check src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` or substitute the selected tree.
 
 Run `make -q` to check freshness without writing files. A missing intermediate, graph or settings record, changed settings or stale inputs trigger all three translations and links. Make invalidates settings before rebuilding and replaces the final executable only after linking succeeds. Settings are published last. After a failure, retry with `make`. Use `make verify` for comparison alone, including after a suspected mismatch.
 
