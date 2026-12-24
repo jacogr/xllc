@@ -44,7 +44,7 @@ from runner import Config
 from runner.discovery import legacy
 from runner.schedule import run_selected, workers
 from runner.operations import Operations, binding_args
-from runner.plan import VERSION, groups, plan, prepare, resolve
+from runner.plan import VERSION, bootstrap_fixture, groups, plan, prepare, resolve
 from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint as verify_fixpoint, native_reproduction
 from symbol_tests import native_inspect_symbol
@@ -153,17 +153,6 @@ def scanner_lists():
 	if actual != [assignment, add, b"ret i32 %y"]:
 		# End the final statement at EOF even without a newline.
 		sys.exit(f"scanner_lists: unexpected statements {actual}")
-
-
-def generic():
-	"""Run an explicit two-type call and check the fixed layout ABI."""
-	ir = run_example("generic", 42, builder=bootstrap)
-	if b"define i32 @unused(i64 %xllc.size.Element, i64 %xllc.align.Element)" not in ir:
-		# An unused type variable must still contribute both scalars.
-		sys.exit("generic: missing unused layout pair")
-	if b"ptr %word, i64 %xllc.size.T, i64 %xllc.align.T, i64 %xllc.size.U, i64 %xllc.align.U)" not in ir:
-		# Caller and callee could agree on the same incorrect parameter order.
-		sys.exit("generic: wrong layout order")
 
 
 def generic_allocation():
@@ -5807,7 +5796,7 @@ def native_generic_calls():
 	driver = build / "xllc"
 	output = build / "generic-calls.bc"
 
-	g2 = Path("tests/run/generic.xlls")
+	g2 = Path("tests/fixtures/generic/generic.xlls")
 	bootstrap = runpy.run_path("bootstrap/xllc.py")["expand"](g2.read_bytes())
 	native = subprocess.check_output([driver, "expand", g2], timeout=15)
 	subprocess.run([llvm / "llvm-as", "-o", output], input=native, check=True)
@@ -7719,8 +7708,9 @@ def registered():
 		*groups(plain, shared=True, context=True),
 		*groups(
 			assembly_error, scanner, scanner_lists, managed_types, bootstrap_imports, bootstrap_headers, bootstrap_bindings,
-			bootstrap_record_order, generic
+			bootstrap_record_order,
 		),
+		bootstrap_fixture("generic"),
 		*groups(generic_allocation, shared=True, bindings=True),
 		*groups(generic_aliases, shared=True),
 		*groups(generic_reserve, shared=True, bindings=True),

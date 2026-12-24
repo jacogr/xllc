@@ -37,10 +37,11 @@ The [external bindings plan](extraction.md) records the split. The [libc checks]
 | [T3a](https://github.com/jacogr/xllc/issues/660) | Expose function-only expand `--function` for focused lowering | T0a |
 | [T3b](https://github.com/jacogr/xllc/issues/661) | Expose `output_range` on committed function records in expansion reports | T0a |
 | [T3c](https://github.com/jacogr/xllc/issues/662) | Select emitted functions and sections for literal IR expectations | T1k, T3b |
-| [T3d](https://github.com/jacogr/xllc/issues/663) | Migrate structural IR checks where FileCheck earns its keep | T3c |
+| [T3d](https://github.com/jacogr/xllc/issues/663) | [Retain exact literal counts and Python for structural relationships](https://github.com/jacogr/xllc/issues/663#issuecomment-8023738807) | T3c |
 | [T4a](https://github.com/jacogr/xllc/issues/664) | Separate binding inventory data from independent ABI and tool probes | T1k |
 | [T4b](https://github.com/jacogr/xllc/issues/665) | Consolidate binding smoke fixtures and remove redundant libc tests | T4a |
-| [T5a](https://github.com/jacogr/xllc/issues/666) | Finish the runner split and retire unused legacy paths | T1m, T2b, T3d, T4b |
+| [T5a1](https://github.com/jacogr/xllc/issues/814) | Migrate bootstrap examples and scanner list inputs alongside T2b | T2a, T3c |
+| [T5a](https://github.com/jacogr/xllc/issues/666) | Finish the runner split and retire unused legacy paths | T1m, T2b, T3d, T4b, T5a1 |
 | [T5b](https://github.com/jacogr/xllc/issues/667) | Review test maintenance and publish the contributor workflow | T5a |
 
 **Review points**
@@ -48,7 +49,7 @@ The [external bindings plan](extraction.md) records the split. The [libc checks]
 - After T0b, review the clean build, no-op, query, tool switch, failure and recovery evidence on macOS and Linux before changing reproduction. Accept the cost of rebuilding all generations for a missing intermediate.
 - After T1d, compare three existing group migrations against their old invocations and assertions. Check prerequisite selection from a clean tree and reproduce an intentional failure before adding manifest discovery.
 - After T1k, review a declarative execution, a driver or rejection group and a hybrid validator. Check coverage, single ownership, retained failures, selection and Python maintenance before concurrency or bulk conversions.
-- T1l uses the configured CI Test limits of four workers on Linux and three on Darwin. T1m verifies the rollout and failure artifacts. Review the T3c literal pilot before adopting structural checks. T5b checks the full suite and the contributor experience before closing the track.
+- T1l uses the configured CI Test limits of four workers on Linux and three on Darwin. T1m verifies the rollout and failure artifacts. Review the T5a1 generic pilot before converting further examples. T5b checks the full suite and the contributor experience before closing the track.
 
 T3a and T3b are independent compiler improvements after T0a. Only T3b blocks function-scoped IR matching. T2, T3 runner work and T4 can proceed by subsystem after the T1k review. Keep edits to shared registration and runner interfaces coordinated.
 
@@ -222,5 +223,7 @@ slots	exit	42
 Use raw, non-overlapping literal occurrences in the single expanded module. Select `*`, a uniquely named function or its `/header`, `/allocations`, `/prologue` or `/body` section. Derive boundaries from existing sizes and reject missing, ambiguous or invalid ranges even for negative checks. Sections describe emission and can span basic blocks. Literal counts include comments and strings. Keep true instruction checks separate. Assess external `<case>.check` FileCheck files for SSA captures and order only when justified and available. Bound exact counts and exclude extra matches. No optimized IR policy or new pattern language.
 
 **T4.** Use maintained catalogues and independent ABI evidence. Keep controlled audit-tool cases, representative lowering, access, import and link coverage. Remove mirrored inventories, total-count assertions and redundant libc behaviour tests. Avoid a test per binding.
+
+**T5a1.** Start with the [inventory of 33 run_example calls](https://github.com/jacogr/xllc/issues/666#issuecomment-8025094628). The [generic pilot](tooling.md#bootstrap-examples) checks the repeated Python expansion and runs Python-built bitcode. Preserve each remaining example’s builder, binding registrations, streams, timeouts and selector when migrating in batches. Move scanner list inputs and expected byte slices into fixtures while keeping the direct scanner call independent of any compiler build. Record the remaining procedural checks and their reasons on [T5a](https://github.com/jacogr/xllc/issues/666). T2b owns rejection, inspection and driver migrations.
 
 **T5.** Retire unused readers and central lists after migration. Keep remaining Python beside fixtures or in domain modules according to ownership. Compare total maintained Python, meaningful coverage, subprocess counts, wall time and reproduction quality. Demonstrate a new ordinary case requiring only fixture changes. Publish the contributor workflow and record deferred work.

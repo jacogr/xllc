@@ -1,0 +1,8 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+generic	exit	42
+# Unused type variables still contribute both layout arguments.
+generic	ir-contains	*	"define i32 @unused(i64 %xllc.size.Element, i64 %xllc.align.Element)"
+# Caller and callee could agree on the same incorrect parameter order.
+generic	ir-contains	*	"ptr %word, i64 %xllc.size.T, i64 %xllc.align.T, i64 %xllc.size.U, i64 %xllc.align.U)"

@@ -3,7 +3,6 @@
 
 """Shared runner paths, source builds and checks for compiler reports."""
 
-from importlib.util import module_from_spec, spec_from_file_location
 import os
 from pathlib import Path
 import re
@@ -12,33 +11,12 @@ import subprocess
 import sys
 
 from reproduction import compiler_root
-from runner.operations import binding_args, report, unique
+from runner.operations import binding_args, bootstrap, bootstrap_api, report, stable_expansion, unique
 
 
-# Bootstrap-only syntax and raw assembler forwarding still exercise Stage 1 directly.
-bootstrap = "bootstrap/xllc.py"
 llvm = Path(os.environ.get("LLVM_BIN", ""))
 build = Path("build")
 compiler = os.environ.get("COMPILER", "build/xllc")
-
-
-def bootstrap_api():
-	"""Load an independent translator without runpy changing sys.argv or sys.modules."""
-	spec = spec_from_file_location("fixture_bootstrap", bootstrap)
-	driver = module_from_spec(spec)
-	spec.loader.exec_module(driver)
-	return driver
-
-
-def stable_expansion(name, path):
-	"""Require two identical expansions from the same bootstrap instance."""
-	driver = bootstrap_api()
-	source = driver.read_module(path, registrations=binding_args()[1:])
-	ir = driver.expand(source)
-	if ir != driver.expand(source):
-		# Counters and literal collections must start fresh for each module.
-		sys.exit(f"{name}: unstable generated text")
-	return ir
 
 
 def run_example(name, expected, directory="tests/run", stderr=None, *, builder=compiler):

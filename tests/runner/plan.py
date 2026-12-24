@@ -26,6 +26,7 @@ class Task:
 	program: Optional[int] = None
 	optimizer: Optional[Profile] = None
 	steps: tuple = ()
+	bootstrap: bool = False
 
 
 def tasks(spec, selected):
@@ -35,13 +36,13 @@ def tasks(spec, selected):
 		yield Task("python", ())
 	elif spec.manifest.hybrid:
 		# A validator owns one indivisible job, including all preparation steps.
-		yield Task("hybrid", selected, steps=tuple(_case_tasks(selected)))
+		yield Task("hybrid", selected, steps=tuple(_case_tasks(selected, bool(spec.bootstrap))))
 	else:
 		# Declarative jobs can fail independently without a shared validator.
-		yield from _case_tasks(selected)
+		yield from _case_tasks(selected, bool(spec.bootstrap))
 
 
-def _case_tasks(selected):
+def _case_tasks(selected, bootstrap):
 	"""Use the same preparation rules inside and outside a hybrid group."""
 	units = {}
 	for profile in selected:
@@ -60,7 +61,7 @@ def _case_tasks(selected):
 		if members[0].command == "program":
 			# One requesting member owns the union's optional optimization stage.
 			owner = next((p for p in members if p.optimized is not None), None)
-			yield Task("program", tuple(members), index, owner)
+			yield Task("program", tuple(members), index, owner, bootstrap=bootstrap)
 			index += 1
 		else:
 			# Even repeated driver inputs must run separately.
@@ -86,11 +87,20 @@ class Spec:
 	isolated: bool = False
 	barrier: bool = False
 	bindings: bool = False
+	bootstrap: str = ""
 
 	@property
 	def name(self):
 		"""Use the directory selector for manifests and the Python name otherwise."""
+		if self.bootstrap:
+			# The registration also has a name before its manifest is attached.
+			return self.bootstrap
 		return self.manifest.name if self.manifest else self.check.__name__
+
+
+def bootstrap_fixture(name):
+	"""Reserve a fixture's serial position without requesting the native compiler."""
+	return Spec(None, True, False, (), bootstrap=name)
 
 
 def groups(*checks, native=False, shared=False, assets=(), context=False, parallel=False,
@@ -115,17 +125,31 @@ def plan(config, registered, selection):
 	"""Resolve selected builds without probing or creating any generated inputs."""
 	registered = tuple(registered)
 	try:
-		owned, manifests = discover(config.root / "tests/fixtures", registered)
+		root = config.root / "tests/fixtures"
+		owned, manifests = discover(root, (spec for spec in registered if not spec.bootstrap))
 	except (OSError, ValueError) as exc:
 		# Invalid ownership must fail even when filtering would hide the conflict.
 		sys.exit(f"fixture discovery failed: {exc}")
+	available = {manifest.name: manifest for manifest in manifests}
 	items = []
 	for spec in registered:
+		# A bootstrap fixture is discovered normally but owns its original selector position.
+		if spec.bootstrap:
+			manifest = available.pop(spec.bootstrap, None)
+			if not manifest:
+				# Source-only builds omit the entire fixtures tree.
+				if root.exists():
+					# A duplicate registration consumes the same manifest twice.
+					sys.exit(f"missing or duplicate bootstrap fixture: {spec.bootstrap}")
+				continue
+			members = tuple(f"{manifest.name}/{name}" for name in manifest.members)
+			items.append(replace(spec, manifest=manifest, members=members))
+			continue
 		# Keep discovery order across multiple tables belonging to one Python owner.
 		tables = tuple(owned.get(spec.name, ()))
 		names = tuple(name for table in tables for name in table.selectors)
 		items.append(replace(spec, members=names, legacy=tables))
-	for manifest in manifests:
+	for manifest in available.values():
 		# Directory selectors are relative to the fixture root, independent of Python names.
 		members = tuple(f"{manifest.name}/{name}" for name in manifest.members)
 		items.append(Spec(None, True, False, (NATIVE,), manifest=manifest, members=members, parallel=True))
@@ -169,6 +193,12 @@ def resolve(selected):
 			requested = () if spec.manifest.hybrid else spec.requested
 			try:
 				members = tuple(profiles(spec.manifest, requested))
+				if spec.bootstrap:
+					# Stage 1 exposes module bytes without native function reports.
+					for profile in members:
+						# Reject unsupported requests before preparing any tools.
+						if profile.command != "program" or any(row.scope != "*" for row in profile.ir):
+							raise ValueError(f"{spec.name}/{profile.name}: bootstrap requires a program with module IR")
 			except (OSError, ValueError) as exc:
 				# Reject invalid inputs before any build or job can start.
 				sys.exit(f"invalid fixture: {exc}")
