@@ -14,7 +14,7 @@ from .legacy import Table
 
 @dataclass(frozen=True)
 class Legacy:
-	"""The exact tables consumed by one registered Python check."""
+	"""Tables associated with a registered Python check and its optional rejection fixture."""
 
 	check: Callable
 	tables: tuple
@@ -30,6 +30,13 @@ def legacy(check, *folders, execute=False):
 	return Legacy(check, tuple(tables))
 
 
+def legacy_execution(check, *extra):
+	"""Keep the execution table in Python and transfer the original rejection selectors."""
+	name = check.__name__
+	tables = (f"{name}/rejections/cases.tsv", f"{name.removeprefix('native_')}/execute.tsv")
+	return Legacy(check, tables + tuple(f"{folder}/diagnostics.tsv" for folder in extra))
+
+
 @dataclass(frozen=True)
 class Manifest:
 	"""One fixture directory, its ordered members and optional whole-group validator."""
@@ -39,6 +46,16 @@ class Manifest:
 	members: tuple
 	hybrid: bool
 	rows: tuple
+	parent: str = ""
+
+	def selector(self, member):
+		"""Retain the original member names when only the rejection table moves."""
+		return f"{self.parent or self.name}/{member}"
+
+	@property
+	def selectors(self):
+		"""List public names in table order for ownership checks and filtering."""
+		return tuple(self.selector(member) for member in self.members)
 
 
 def _component(value, source):
@@ -141,9 +158,12 @@ def discover(root, registered):
 			reserve(name)
 			rows = _rows(folder / "cases.tsv")
 			members = _members(folder / "cases.tsv", rows)
-			for member in members:
-				reserve(f"{name}/{member}")
-			manifests.append(Manifest(name, folder, members, hybrid, rows))
+			# A split table runs as a manifest while its sibling keeps execute.tsv.
+			parent = claims.pop(f"{name}/cases.tsv", "")
+			manifest = Manifest(name, folder, members, hybrid, rows, parent)
+			for selector in manifest.selectors:
+				reserve(selector)
+			manifests.append(manifest)
 			continue
 		if hybrid:
 			raise ValueError(f"{folder}: legacy tables already have a Python owner")

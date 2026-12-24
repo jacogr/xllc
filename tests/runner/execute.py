@@ -323,10 +323,10 @@ def summarize(job, spec, outcomes):
 	if not hybrid and (len(spec.profiles) == 1 or len(failures) == 1):
 		# A single failing member replays the stages it alone needs.
 		name = failures[0].name if failures else spec.profiles[0].name
-		job.selector = f"{spec.name}/{name}"
+		job.selector = spec.manifest.selector(name)
 	for result in outcomes:
 		# Preserve successes alongside blocked members when retaining the group.
-		selector = f"{spec.name}/{result.name}"
+		selector = spec.manifest.selector(result.name)
 		job.details.append(f"{result.state} {selector} line {result.line} {result.stage} {result.detail}".rstrip())
 		if result.state == "FAIL" and selector != job.selector:
 			# Multiple failures also get individually copyable focused retries.

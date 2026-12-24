@@ -44,7 +44,7 @@ from runner_support import (
 	project_headers, report, run_example, selected, source_build, unique,
 )
 from runner import Config
-from runner.discovery import legacy
+from runner.discovery import legacy, legacy_execution
 from runner.schedule import run_selected, workers
 from runner.operations import Operations, binding_args
 from runner.plan import VERSION, bootstrap_fixture, groups, plan, prepare, resolve
@@ -5873,8 +5873,6 @@ def native_expand_literals():
 		# Pointer layout is independent of the two invalid by-value layouts.
 		sys.exit(f"native_expand_literals: wrong managed layout diagnostics: {result}")
 
-	check_rejections("native_expand_literals", driver, root)
-
 
 def native_standalone(job):
 	"""Verify the active compiler and each of its sources without sibling entry points."""
@@ -7659,7 +7657,7 @@ def registered():
 			native_expand_sections, native_expand_bindings_lowering, legacy(native_expand_scalar, execute=True),
 			legacy(native_expand_operands, execute=True), native=True, bindings=True
 		),
-		*groups(legacy(native_expand_paths, "expand_paths", "opaque_elements", execute=True), native=True),
+		*groups(legacy_execution(native_expand_paths, "opaque_elements"), native=True),
 		*groups(
 			legacy(native_expand_fields, "expand_fields", "ssa_fields", execute=True), native=True,
 			bindings=True
@@ -7667,7 +7665,7 @@ def registered():
 		*groups(
 			legacy(native_expand_calls, "expand_calls", "borrowing"),
 			legacy(native_expand_conditionals, execute=True), legacy(native_expand_loops, execute=True),
-			legacy(native_expand_literals, execute=True), legacy(native_generic_abi),
+			legacy_execution(native_expand_literals), legacy(native_generic_abi),
 			legacy(native_generic_calls), legacy(native_generic_evidence), native_generic_paths,
 			legacy(native_generic_headers), native=True
 		),
