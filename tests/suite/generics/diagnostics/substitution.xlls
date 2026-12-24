@@ -1,0 +1,21 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T
+declare i32 @deep(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
+	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(T
+	)))))))) )))))))) )))))))) ))))))))
+	)))))))) )))))))) )))))))) ))))))))
+))
+
+; The type substitution depth is independent of expression nesting.
+define i32 @test() {
+	&ret @deep<i8>(null)
+}

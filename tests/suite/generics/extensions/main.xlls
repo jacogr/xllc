@@ -1,0 +1,31 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <probe.h> { @adjust }
+
+; A narrow return must keep its extension off the ret instruction.
+define signext i8 @delta(i8 signext %x) {
+	&ret %x
+}
+
+; Retain the boolean ABI independently of the wider slots.
+define zeroext i1 @enabled(i1 zeroext %x) {
+	&ret %x
+}
+
+; Exercise both high bits across the separately compiled object boundary.
+define i32 @exercise() {
+	%flag = @enabled(true)
+	%step = @delta(-7)
+	%value = @adjust(65535, %step)
+	%wide = zext i16 %value to i32
+	%result = select i1 %flag, i32 %wide, i32 0
+	&ret %result
+}
+
+; A high unsigned result must survive the return trip.
+define i32 @main() {
+	%result = @exercise()
+	%wrong = icmp ne i32 %result, 65528
+	&ret zext i1 %wrong to i32
+}

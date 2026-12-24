@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @plain()
+
+; A fixed signature has no layout operands.
+define i32 @test() {
+	&ret @plain<i8>()
+}

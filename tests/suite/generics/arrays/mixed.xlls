@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A typed aggregate requires a type on every operand.
+define void @mixed() {
+	~a: [2 x i32] = [i32 1, 2]
+	ret void
+}

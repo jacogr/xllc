@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Return an annotated pointer from a single shared implementation.
+&generic T
+define internal ptr(T) @pass(ptr(T) %p) { &ret %p }
+
+; A borrowed element has a pointer expectation at the call boundary.
+&generic Element
+define internal ptr(Element) @view(&ref Element ~data) { &ret &addr(~data) }
+
+; Discarded calls must still update their arguments exactly once.
+&generic Unused
+define internal void @increment(&ref i32 ~counter) {
+	~counter = add i32 ~counter, 1
+	&ret
+}
+
+; Make the order of two nested arguments observable.
+&generic Spare
+define internal i32 @take(&ref i32 ~counter) {
+	%old = ~counter
+	~counter = add i32 %old, 1
+	&ret %old
+}
+
+; Combine the captured arguments without evaluating either expression again.
+&generic T, U
+define internal i32 @combine(i32 %a, i32 %b, ptr(T) %slot, ptr(U) %extra) {
+	%tens = mul i32 %a, 10
+	&ret add i32 %tens, %b
+}
+
+; Use direct calls in statements, typed bindings, nested operands and a return.
+define i32 @main() {
+	~n: i32 = 2
+	@increment<{ i8, <2 x i32> }>(&addr(~n))
+	%p = @pass<i32>(&addr(~n))
+	%a = %p[]
+	%slot = @view<i32>(@pass<i32>(%p))
+	%first = add i32 %a, &(@take<i8>(%slot))
+	~result: i32 = @combine<i32, ptr(i8),>(
+		@take<i16>(%p), @take<i32>(%slot), %p, null,)
+	%v = sub i32 ~result, %first
+	&ret add i32 %v, 3
+}

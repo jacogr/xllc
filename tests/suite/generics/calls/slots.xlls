@@ -1,0 +1,78 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; An alias must retain the layout ordinal of its actual argument.
+&generic U
+%Identity = &alias U
+
+; The fixed initializer advances once on each visit to the declaration.
+define internal i32 @tick(&ref i32 ~counter) {
+	~counter = add i32 ~counter, 1
+	&ret ~counter
+}
+
+; Borrow the address directly and check that each nonempty slot is writable.
+&generic T
+define internal i1 @probe(&ref T ~slot, ptr(T) %expected) {
+	%address = &addr(~slot)
+	; Passing an address must not introduce another copy.
+	&try icmp eq ptr %address, %expected
+	%mask = sub i64 &alignof(T), 1
+	%bits = ptrtoint ptr %address to i64
+	; Even an empty object must satisfy the supplied alignment.
+	&try icmp eq i64 &(and i64 %bits, %mask), 0
+	; Stay within the payload when testing the last byte.
+	&if icmp ne i64 &sizeof(T), 0 {
+		%offset = sub i64 &sizeof(T), 1
+		%last = getelementptr i8, ptr %address, i64 %offset
+		store i8 42, ptr %last
+		%byte = load i8, ptr %last
+		&ret icmp eq i8 %byte, 42
+	}
+	&ret true
+}
+
+; Use a nonleading layout pair and mix entry storage with a parameter copy.
+&generic Spare, T
+define internal i1 @slots(i32 ~counter) {
+entry:
+	~first: %Identity(T)
+	%a = &addr(~first)
+	; The outer slot is live throughout the loop.
+	&try @probe(&addr(~first), %a)
+	~previous: ptr(T) = null
+	~i: i32 = 0
+	; Each declaration owns one address across all three iterations.
+	&while icmp ult i32 ~i, 3 {
+		~local: T
+		~visit: i32 = @tick(&addr(~counter))
+		~i = add i32 ~i, 1
+		; Both the initializer call and its store must remain inside the loop.
+		&try icmp eq i32 ~visit, ~i
+		%b = &addr(~local)
+		; Distinct live declarations must never share storage.
+		&try icmp ne ptr %a, %b
+		; Start comparing only after the first visit publishes the address.
+		&if icmp ne ptr ~previous, null {
+			; A per-iteration alloca would change the address.
+			&try icmp eq ptr ~previous, %b
+		}
+		~previous = %b
+		; Check the typed address and its original layout after forwarding.
+		&try @probe(&addr(~local), %b)
+	}
+	&ret icmp eq i32 ~counter, 3
+}
+
+; Check concrete, zero-size and explicitly over-aligned runtime layouts.
+define i32 @main() {
+	; A concrete call derives the pair from LLVM's target layout.
+	&if !@slots<i8, i32>(0) { &ret 1 }
+	; A zero-stride type still needs distinct addresses.
+	&if !@slots<i8, [0 x i8]>(0) { &ret 2 }
+	; The native ABI lets us request alignment beyond the natural stack boundary.
+	&if !call i1 @slots(i32 0, i64 1, i64 1, i64 64, i64 64) { &ret 3 }
+	; Maximum padding must leave space even with no payload.
+	&if !call i1 @slots(i32 0, i64 1, i64 1, i64 0, i64 64) { &ret 4 }
+	&ret 0
+}

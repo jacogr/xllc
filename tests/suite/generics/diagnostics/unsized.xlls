@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T, U
+declare i32 @query(ptr(T))
+
+; Even an unused binder needs a concrete layout.
+define i32 @test(ptr(i16) %p) {
+	&ret @query<i16, void>(%p)
+}
