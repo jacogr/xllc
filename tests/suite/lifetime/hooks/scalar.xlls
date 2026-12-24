@@ -4,7 +4,7 @@
 &generic T: &hook destroy
 declare void @consume(&ref T)
 
-; An unnamed scalar cannot receive a destruction hook.
+; An unused scalar bound still receives a null table.
 define void @test(&ref i32 ~value) {
 	@consume(&addr(~value))
 	&ret

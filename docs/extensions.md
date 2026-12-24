@@ -266,7 +266,7 @@ Prefer direct calls where the implementation is statically known. For a table sl
 
 ### Destruction hooks
 
-The native compiler supports [direct registration and receiver calls](language.md#functions-and-direct-calls) and [generic hook bounds](language.md#traits-and-constrained-calls). The [generic hook plan](hook-bounds.md) describes the follow-up for trivial elements.
+The native compiler supports [direct registration and receiver calls](language.md#functions-and-direct-calls) and [generic hook bounds](language.md#traits-and-constrained-calls). The [generic hook plan](hook-bounds.md) describes the table protocol for trivial elements.
 
 Attach a closed compiler role to the callable. Ordinary receiver methods alone never establish membership. The initial role is `destroy`. Validate a void, writable Self reference with no extra source arguments. Reject unknown roles, invalid targets, duplicate registrations and overlapping receiver patterns with both origins where applicable.
 

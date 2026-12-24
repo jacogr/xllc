@@ -300,6 +300,8 @@ define private i1 @call.guard_destroy(&ref %FunctionEmitter ~work, %Str %table, 
 ; Emit the callee and its retained ABI spellings only after all children finish.
 define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	&ref ~signature: %Signature = @call.signature(~call)
+	; Argument validation and all receiver effects precede this omission.
+	&if icmp ne ptr ~call/trivial_destroy, null { &ret true }
 	%name = ~call/name
 	%site = ~call/site
 	%use = ~call/use
@@ -863,7 +865,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		~head = ~call/receiver/operation
 		~selected = ~call/selected
 		; Direct hooks supply their physical name, including quoted names.
-		&if icmp eq ptr ~call/dispatch, null {
+		&if icmp ne ptr ~call/fn, null {
 			; Other receiver calls already carry their selected declaration.
 			&if icmp ne i64 ~call/fn[]/destroy/end, 0 {
 				~selected = &addr(~work/inputs/module[]/data[~call/fn[]/decl])
@@ -913,7 +915,8 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 			~decl = ~work/inputs/module[]/data[%contract]/name_span
 			~candidate_id = ~work/inputs/module[]/data[%contract]/candidate
 		}
-	} &elif icmp eq ptr ~call/callback, null {
+	} &elif icmp ne ptr ~call/fn, null {
+		; Only a physical callable supplies a declaration candidate.
 		~origin: ptr(%Decl) = ~selected
 		; Preserve direct name restrictions and the caller's declaration IDs.
 		&if icmp eq ptr ~origin, null {
@@ -1005,8 +1008,8 @@ define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 ; Reject an explicit second destruction of a still tracked object.
 define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark) {
 	&ref ~signature: %Signature = @call.signature(~call)
-	; A dynamic signature has no statically registered destruction role.
-	&if icmp ne ptr ~call/callback, null { &ret true }
+	; Neither a callback nor a trivial value selects a registered destructor.
+	&if or i1 &(icmp ne ptr ~call/callback, null), &(icmp ne ptr ~call/trivial_destroy, null) { &ret true }
 	; Only a single writable borrow can match a destructor signature.
 	&if icmp ne i64 ~signature/count, 1 { &ret true }
 	~owner: ptr(%Owner) = @owner.find(~work, ~work/replacements/data[%mark]/value)

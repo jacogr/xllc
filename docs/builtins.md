@@ -76,7 +76,7 @@ The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports concrete destru
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. In a native [generic bound](language.md#traits-and-constrained-calls) it requests evidence for that type. |
+| `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. In a native [generic bound](language.md#traits-and-constrained-calls) it requests evidence for that type. Scalars and pointer values supply [trivial evidence](hook-bounds.md#which-elements-need-work). |
 | `&own` | Both | `&own ~r: %Resource = zeroinitializer` registers local cleanup. Native also supports inferred owners, owning parameters and results. |
 | `&take` | Native | `&take %Resource ~r` transfers ownership on success. |
 | `&move` | Native | `&move ~r` transfers a whole owner according to the receiving contract. |
