@@ -28,6 +28,7 @@ from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand,
 )
+from checks.bootstrap_rejections import bootstrap_rejections
 from checks.cli import native_cli, usage_vectors
 from checks.generic_locals import generic_locals
 from checks.modules import (
@@ -393,7 +394,8 @@ def generic_aliases():
 	"""Check transparent signatures, native SSA names and definition cycles."""
 	ir = run_example("generic_aliases", 42)
 	check_aliases(ir)
-	alias_errors()
+	# Resolve invalid definitions even when no body uses them.
+	bootstrap_rejections("generic_aliases")
 
 
 def check_aliases(ir):
@@ -404,27 +406,6 @@ def check_aliases(ir):
 	if b"%Nodes = add i32 %Word, 1" not in ir or b"ret i32 %Nodes" not in ir:
 		# A matching alias spelling in a native instruction still names a value.
 		sys.exit("generic_aliases: rewrote native SSA names")
-
-
-def alias_errors():
-	"""Check that the bootstrap rejects unused invalid definitions."""
-	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
-	for source, reason in (
-		(b"%A = &alias ptr(%A)", "alias cycle"),
-		(b"%A = &alias %B\n%B = &alias %A", "alias cycle"),
-		(b"&generic T\n%A = &alias ptr(%A(T))", "alias cycle"),
-		(b"&generic T\n%A = &alias ptr(T)\n%B = &alias %A", "missing type arguments"),
-	):
-		# Resolve every template, including those with no use in a body.
-		try:
-			expand(source)
-		except ValueError as error:
-			# Check the definition error before any assembler invocation.
-			if reason in str(error):
-				# This case reached the intended diagnostic.
-				continue
-			raise
-		sys.exit(f"generic_aliases: accepted {source!r}")
 
 
 def generic_reserve():
