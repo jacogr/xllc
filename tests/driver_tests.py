@@ -21,13 +21,18 @@ def clang_args():
 	return [os.environ.get("CLANG") or str(llvm / "clang")]
 
 
+def invalid_dominance():
+	"""Return parseable IR rejected only by the verifier."""
+	# The branch to join can bypass the only definition of %v.
+	return (b"define i32 @f(i1 %c) {\nentry:\n br i1 %c, label %left, label %join\n"
+		b"left:\n %v = add i32 40, 2\n br label %join\njoin:\n ret i32 %v\n}\n")
+
+
 def clang_ir():
-	"""Check the real Clang IR reader before migrating check and bitcode publication."""
+	"""Check the real Clang IR reader across verification and every product kind."""
 	valid = b"define i32 @main() { ret i32 42 }\n"
 	syntax = b"define i32 @main() { ret i32 }\n"
-	# The branch to join can bypass the only definition of %v.
-	dominance = (b"define i32 @f(i1 %c) {\nentry:\n br i1 %c, label %left, label %join\n"
-		b"left:\n %v = add i32 40, 2\n br label %join\njoin:\n ret i32 %v\n}\n")
+	dominance = invalid_dominance()
 	# Darwin wraps the bitcode header. Other hosts emit the raw signature.
 	bitcode = (b"BC\xc0\xde", b"\xde\xc0\x17\x0b")
 	o0 = ("-O0", "-c", "-emit-llvm", "-Xclang", "-disable-llvm-passes")
@@ -117,28 +122,26 @@ define i32 @main() {
 			return build_report(report, result, status)
 
 		direct = emit("-O0", "--emit=bc")
-		# Other output formats still use an independent assembly stage until K5.
-		verified = subprocess.check_output([llvm / "llvm-as", "-o", "-"], input=raw)
 		if [i["stage"] for i in direct["invocations"]] != ["compile"]:
 			# O0 bitcode must compile from IR without an assembler handoff.
 			sys.exit(f"native_optimized: indirect O0: {direct}")
 		for suffix in ("ll", "bc"):
 			# Reassemble text and disassemble binary to verify both output formats.
 			for level in ("O0", "O1", "O2", "O3", "Os", "Oz"):
-				# Direct bitcode was already tested with a missing host tool.
+				# Direct bitcode uses the fixed bootstrap flags covered by native_machine_report.
 				if suffix == "bc" and level == "O0":
-					# Only Clang-backed paths should have host layout.
+					# Avoid repeating the direct compilation above.
 					continue
 				output = base / ("out." + suffix)
 				doc = emit("-" + level, "-o", output)
-				first, second = doc["invocations"]
+				tool, = doc["invocations"]
 				mode = "-S" if suffix == "ll" else "-c"
-				argv = [str(clang), "-x", "ir", "-" + level, "-emit-llvm", mode, "-o", "-", "-"]
+				argv = [str(clang), "-x", "ir", "-", "-Xclang", "-v", "-" + level, mode, "-emit-llvm", "-o", "-"]
 				if sdk:
 					# Respect the Darwin SDK as one argument.
 					argv.extend(["-isysroot", sdk])
-				if (first["stage"] != "assemble" or second["stage"] != "optimize" or second["argv"] != argv
-						or second["exit_code"] or second["stdin"] != "assembled_bitcode"
+				if (tool["stage"] != "compile" or tool["argv"] != argv
+						or tool["exit_code"] or tool["stdin"] != "expanded_ir"
 						or doc["optimization"] != level or doc["emit"] != suffix or list(base.glob(".xllc-*"))):
 					# The final destination must never reach the host tool.
 					sys.exit(f"native_optimized: wrong stages: {doc}")
@@ -158,10 +161,10 @@ define i32 @main() {
 
 		doc = emit("--save-temps", "--emit=ll", "-o", "custom.bc", tool="")
 		paths = {k: base / v for k, v in doc["artifacts"].items()}
-		if (paths["expanded"].read_bytes() != raw or paths["assembled"].read_bytes() != verified
-				or paths["optimized"] != base / "custom.bc" or b"target triple" not in paths["optimized"].read_bytes()
+		if (paths["expanded"].read_bytes() != raw or "assembled" in paths
+				or paths["ir"] != base / "custom.bc" or b"target triple" not in paths["ir"].read_bytes()
 				or set(p.name for p in (base / doc["workspace"]).iterdir()) != {
-					"expanded.ll", "assembled.bc", "build.json", "assemble.stderr", "optimize.stderr"}):
+					"expanded.ll", "build.json", "compile.stderr"}):
 			# Publication consumes only the final artifact even with a misleading suffix.
 			sys.exit(f"native_optimized: wrong intermediates: {doc}")
 
@@ -170,39 +173,56 @@ define i32 @main() {
 		deps.write_bytes(b"deps")
 		args = ["-O2", "-o", output, "--depfile", deps]
 		fake = base / "fake clang"
+		identity = "clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test"
 		for script, code in ((None, "clang_launch_failed"), ("kill -TERM $$", "clang_signaled"),
-				("exit 0", "empty_clang_output"), ("printf partial; echo rejected >&2; exit 7", "clang_failed")):
+				("exit 0", "unsupported_clang"), (f"echo '{identity}' >&2", "empty_clang_output"),
+				(f"echo '{identity}' >&2; printf partial; echo rejected >&2; exit 7", "clang_failed")):
 			# Start with a missing executable, then exercise actual process failures.
 			if script:
 				# Consume the input before simulating an unsuccessful producer.
 				write_tool(fake, "#!/bin/sh\ncat >/dev/null\n" + script + "\n", mode=0o700)
 			doc = emit(*args, "--save-temps", tool=str(fake), status=1)
 			paths = {k: base / v for k, v in doc["artifacts"].items()}
-			if (doc["failed_stage"] != "optimize" or doc["diagnostics"][0]["code"] != code
-					or [i["stage"] for i in doc["invocations"]] != ["assemble", "optimize"]
+			if (doc["failed_stage"] != "compile" or doc["diagnostics"][0]["code"] != code
+					or [i["stage"] for i in doc["invocations"]] != ["compile"]
 					or output.read_bytes() != b"original" or deps.read_bytes() != b"deps"
-					or paths["assembled"].read_bytes() != verified or paths["optimized"].name != "optimized.bc.partial"):
+					or "assembled" in paths or paths["bitcode"].name != "compiled.bc.partial"):
 				# Never publish failed tool output or its dependency rule.
 				sys.exit(f"native_optimized: wrong failure state: {doc}")
-			retained = base / doc["invocations"][1]["stderr"]
-			if (retained != base / doc["workspace"] / "optimize.stderr"
-					or retained.read_bytes() != (b"rejected\n" if code == "clang_failed" else b"")):
+			retained = base / doc["invocations"][0]["stderr"]
+			expected = {"empty_clang_output": identity.encode() + b"\n", "clang_failed": (identity + "\nrejected\n").encode()}
+			if (retained != base / doc["workspace"] / "compile.stderr"
+					or retained.read_bytes() != expected.get(code, b"")):
 				# Empty captures still have a path. Launch metadata stays outside the stream.
 				sys.exit(f"native_optimized: unexpected stderr bytes: {doc}")
 			if code == "clang_failed":
 				# Keep both partial bytes and the original tool message.
-				if (paths["optimized"].read_bytes() != b"partial" or doc["invocations"][1]["exit_code"] != 7
+				if (paths["bitcode"].read_bytes() != b"partial" or doc["invocations"][0]["exit_code"] != 7
 						or "rejected" not in doc["diagnostics"][0]["message"]):
 					# An ordinary rejection has an exit status, distinct from a signal.
 					sys.exit(f"native_optimized: lost rejection: {doc}")
 		before = set(base.glob(".xllc-*"))
 		emit(*args, tool=str(fake), status=1)
-		src.write_text("invalid IR\n")
-		doc = emit(*args, tool=missing, status=1)
-		if (doc["failed_stage"] != "assemble" or len(doc["invocations"]) != 1
-				or set(base.glob(".xllc-*")) != before or output.read_bytes() != b"original" or deps.read_bytes() != b"deps"):
-			# Failed assembly skips Clang and ordinary failures clean all private files.
-			sys.exit(f"native_optimized: wrong short circuit or cleanup: {doc}")
+		for source, located in ((b"; line one\ninvalid IR\n", True), (invalid_dominance(), False)):
+			# Native compile modes share the parser and verifier before linking or publication.
+			src.write_bytes(source)
+			for kind in ("bc", "ll", "asm", "obj", "exe"):
+				doc = emit(*args, "--emit=" + kind, status=1)
+				tool, = doc["invocations"]
+				error, = doc["diagnostics"]
+				if (doc["failed_stage"] != "compile" or tool["stage"] != "compile" or not tool["exit_code"]
+						or error["code"] != "llvm_rejected_ir" or set(base.glob(".xllc-*")) != before
+						or output.read_bytes() != b"original" or deps.read_bytes() != b"deps"):
+					# A rejected executable must never reach the linker.
+					sys.exit(f"native_optimized: failed {kind} compilation: {doc}")
+				if located:
+					# Translate the first real error after any SDK warnings and the verbose banner.
+					site = error["location"]
+					if (site["path"], site["line"], site["column"]) != (str(src), 2, 1):
+						sys.exit(f"native_optimized: lost {kind} parser location: {error}")
+				elif "location" in error or "does not dominate" not in error["message"]:
+					# An instruction dump does not provide a source location.
+					sys.exit(f"native_optimized: misplaced {kind} verifier error: {error}")
 
 
 def native_target():
@@ -404,8 +424,6 @@ define i32 @main() {
 }
 """)
 		raw = subprocess.check_output([driver, "expand", src])
-		verified = base / "verified.bc"
-		subprocess.run([llvm / "llvm-as", "-o", verified], input=raw, check=True)
 		report = base / "report.json"
 		deps = base / "layout.d"
 		fake = base / "partial clang"
@@ -418,14 +436,13 @@ define i32 @main() {
 				cwd=base, env={**os.environ, "CLANG": tool}, capture_output=True, timeout=20)
 			doc = build_report(report, result, status)
 			times = doc["stats"]["timing_ns"]
-			first, second = doc["invocations"]
-			if (first["stage"] != "assemble" or first["exit_code"]
-					or second["stage"] != "codegen" or second["stdin"] != "assembled_bitcode"
-					or times["codegen"] != second["duration_ns"] or b"  codegen:" not in result.stderr
-					or "optimize" in times or "link" in times or ("publish" in times) != (status == 0)):
+			tool, = doc["invocations"]
+			if (tool["stage"] != "compile" or tool["stdin"] != "expanded_ir"
+					or times["compile"] != tool["duration_ns"] or b"  compile:" not in result.stderr
+					or {"assemble", "optimize", "codegen"} & times.keys() or "link" in times or ("publish" in times) != (status == 0)):
 				# Optimization belongs to the single compilation and linking is external.
 				sys.exit(f"native_codegen: wrong timing or stages: {doc}")
-			return doc, second
+			return doc, tool
 
 		for kind, suffix, key, mode in (("asm", "s", "assembly", "-S"), ("obj", "o", "object", "-c")):
 			# Default names exercise explicit output selection at O0.
@@ -434,19 +451,19 @@ define i32 @main() {
 			doc, tool = generate("--emit=" + kind)
 			if (base / doc["output"] != target or not target.stat().st_size or "-O0" not in tool["argv"]
 					or set(base.glob(".xllc-*")) != existing):
-				# Unsaved builds remove the verified intermediate before publication.
+				# Unsaved builds remove private files before publication.
 				sys.exit(f"native_codegen: default output: {doc}")
 			if kind == "asm" and b"padded_size" not in target.read_bytes():
 				# Establish that the helper really was emitted without optimization.
 				sys.exit("native_codegen: missing unoptimized helper")
 			doc, tool = generate("-O2", "-o", target, "--save-temps")
 			paths = {k: base / v for k, v in doc["artifacts"].items()}
-			if (doc["emit"] != kind or tool["argv"][:8] != [clang[0], "-x", "ir", "-O2", mode, "-o", "-", "-"]
+			if (doc["emit"] != kind or tool["argv"][:10] != [clang[0], "-x", "ir", "-", "-Xclang", "-v", "-O2", mode, "-o", "-"]
 					or tool["stdout"] != "staged_" + key or tool["exit_code"] or paths[key] != target
-					or paths["expanded"].read_bytes() != raw or paths["assembled"].read_bytes() != verified.read_bytes()
+					or paths["expanded"].read_bytes() != raw or "assembled" in paths
 					or set(p.name for p in (base / doc["workspace"]).iterdir()) != {
-						"expanded.ll", "assembled.bc", "build.json", "assemble.stderr", "codegen.stderr"}):
-				# Codegen retains verified inputs and publishes only the host artifact.
+						"expanded.ll", "build.json", "compile.stderr"}):
+				# Compilation retains the expanded input and publishes only the host artifact.
 				sys.exit(f"native_codegen: wrong codegen route: {doc}")
 			if kind == "asm" and b"padded_size" in target.read_bytes():
 				# The internal constant helper should be folded away at O2.
@@ -466,9 +483,9 @@ define i32 @main() {
 				sys.exit(f"native_codegen: unsafe launch failure: {doc}")
 			doc, tool = generate("-Oz", "-o", target, "--save-temps", tool=str(fake), status=1)
 			paths = {k: base / v for k, v in doc["artifacts"].items()}
-			if (doc["failed_stage"] != "codegen" or doc["diagnostics"][0]["data"]["stage"] != "codegen"
+			if (doc["failed_stage"] != "compile" or doc["diagnostics"][0]["data"]["stage"] != "compile"
 					or tool["exit_code"] != 9 or paths[key].name != "compiled." + suffix + ".partial"
-					or paths[key].read_bytes() != b"partial" or paths["assembled"].read_bytes() != verified.read_bytes()
+					or paths[key].read_bytes() != b"partial" or "assembled" in paths
 					or target.read_bytes() != original or deps.read_bytes() != b"old dependency"):
 				# Retention must expose the failed producer's bytes without publishing them.
 				sys.exit(f"native_codegen: unsafe partial output: {doc}")
@@ -482,6 +499,9 @@ def native_link():
 	if sys.platform == "darwin":
 		# Use the same host SDK as Make even when SDKROOT was not exported.
 		env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
+	else:
+		# Darwin configuration must not enter either Linux command.
+		env["SDKROOT"] = "/missing host SDK"
 	with tempfile.TemporaryDirectory(dir=build, prefix="link ") as folder:
 		base = Path(folder).resolve()
 		lib = base / "library dir"
@@ -524,13 +544,22 @@ define i32 @main() {
 			"""Check actual argv and disjoint timing for one complete tool pipeline."""
 			tools = doc["invocations"]
 			times = doc["stats"]["timing_ns"]
-			if ([t["stage"] for t in tools] != ["assemble", "codegen", "link"] or "optimize" in times
+			if ([t["stage"] for t in tools] != ["compile", "link"] or {"assemble", "optimize", "codegen"} & times.keys()
 					or any(times[t["stage"]] != t["duration_ns"] for t in tools)
-					or tools[1]["stdout"] != "staged_object" or "-c" not in tools[1]["argv"]
-					or any(a in tools[1]["argv"] for a in ordered)):
+					or tools[0]["stdout"] != "staged_object" or "-c" not in tools[0]["argv"]
+					or any(a in tools[0]["argv"] for a in ordered)):
 				# User libraries must never reach code generation.
 				sys.exit(f"native_link: wrong process boundaries: {doc}")
-			return tools[2]
+			# Both vectors must agree on native platform policy even with repeated link inputs.
+			sdk = ["-isysroot", env["SDKROOT"]] if sys.platform == "darwin" else []
+			link_sdk = [*sdk, "--sysroot=" + sdk[1]] if sdk else []
+			compile_args, link_args = (item["argv"] for item in tools)
+			if (compile_args[compile_args.index("-o") + 2:] != sdk
+					or link_args[link_args.index("-o") + 2:] != link_sdk
+					or any(arg.startswith("--target=") for arg in compile_args + link_args)):
+				# Implicit native leaves target and deployment version selection to Clang.
+				sys.exit(f"native_link: incorrect SDK or target arguments: {tools}")
+			return tools[1]
 
 		doc = run(*options[:2], src, "-O2", *options[2:], "--save-temps", "--depfile", deps)
 		tool = linked(doc)
@@ -541,11 +570,18 @@ define i32 @main() {
 				or base / argv[1] != paths["object"] or argv[2:2 + len(ordered)] != ordered
 				or argv[2 + len(ordered)] != "-o" or base / argv[3 + len(ordered)] != workspace / "linked.partial"
 				or paths["executable"] != target or not os.access(target, os.X_OK)
-				or set(workspace.iterdir()) != {workspace / n for n in ("expanded.ll", "assembled.bc", "compiled.o",
-					"build.json", "assemble.stderr", "codegen.stderr", "link.stderr")}
+				or set(workspace.iterdir()) != {workspace / n for n in ("expanded.ll", "compiled.o",
+					"build.json", "compile.stderr", "link.stderr")}
 				or subprocess.run([target], timeout=10).returncode != 42):
 			# Publication consumes only the linked artifact and keeps its executable mode.
 			sys.exit(f"native_link: wrong saved pipeline: {doc}")
+		# Replay exactly the recorded command from the retained expansion, without an assembler.
+		compile_step = doc["invocations"][0]
+		replay = subprocess.run(compile_step["argv"], cwd=compile_step["cwd"], env=env,
+			input=paths["expanded"].read_bytes(), capture_output=True, timeout=30)
+		if replay.returncode or replay.stdout != paths["object"].read_bytes():
+			# The report must describe the real object passed to the linker.
+			sys.exit(f"native_link: object replay failed: {replay.stderr!r}")
 		rule = deps.read_text().splitlines()[0]
 		if ([Path(item["path"]) for item in doc["inputs"]] != [src]
 				or doc["link_inputs"] != [str(alias.resolve()), str(base / "middle.a")]
@@ -650,7 +686,8 @@ if "-DFAIL_COMPILE" in sys.argv or "-Lfail link" in sys.argv:
 	sys.exit(8)
 os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 """, mode=0o700)
-		env = dict(os.environ, CLANG=str(wrapper), REAL_CLANG=clang, TRACE=str(trace))
+		# Leave the tool directory without an assembler so any extra handoff fails.
+		env = dict(os.environ, LLVM_BIN=str(base), CLANG=str(wrapper), REAL_CLANG=clang, TRACE=str(trace))
 		if sys.platform == "darwin":
 			# The real driver still resolves the host startup files.
 			env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
@@ -676,7 +713,7 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 			seen = [json.loads(line) for line in trace.read_bytes().splitlines()]
 			if ([json.loads(line) for line in lines[:len(tools)]] != [
 					{"stage": t["stage"], "argv": t["argv"]} for t in tools]
-					or seen != [t["argv"] for t in tools if t["stage"] != "assemble"] or (not status and len(lines) != len(tools))):
+					or seen != [t["argv"] for t in tools] or (not status and len(lines) != len(tools))):
 				# A quoted value must round-trip with the same spelling and argv position.
 				sys.exit(f"native_forward: argv mismatch: {seen!r} {tools!r} {lines!r}")
 			return tools
@@ -687,24 +724,24 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 		link_args = ["-Lfirst dir", helper.name, "-Lsecond dir", rpath, "-Lfirst dir"]
 		tools = invoke(compile_args[0], "--link-arg=" + link_args[0], "--link-input", helper.name, src, *compile_args[1:],
 			"-Lsecond dir", "--link-arg=" + rpath, "--link-arg=" + link_args[0], "-o", out)
-		if ([t["stage"] for t in tools] != ["assemble", "codegen", "link"] or tools[1]["argv"][-len(flags):] != flags
-				or tools[2]["argv"][2:2 + len(link_args)] != link_args or any(a in tools[2]["argv"] for a in flags)
-				or any(a in tools[1]["argv"] for a in link_args) or (base / "injected").exists()
+		if ([t["stage"] for t in tools] != ["compile", "link"] or tools[0]["argv"][-len(flags):] != flags
+				or tools[1]["argv"][2:2 + len(link_args)] != link_args or any(a in tools[1]["argv"] for a in flags)
+				or any(a in tools[0]["argv"] for a in link_args) or (base / "injected").exists()
 				or subprocess.run([out], timeout=10).returncode != 42):
 			# Interleaved options preserve phase-local order and never invoke a shell.
 			sys.exit(f"native_forward: incorrect routing: {tools}")
-		for suffix in ("ll", "bc"):
-			# Both LLVM emission routes support compilation arguments.
+		for suffix in ("ll", "bc", "s", "o"):
+			# Every standalone backend product must use a single recorded compilation.
 			tools = invoke(src, "-O2", "-o", "optimized." + suffix, *compile_args)
-			if len(tools) != 2 or tools[1]["stage"] != "optimize" or tools[1]["argv"][-len(flags):] != flags:
+			if len(tools) != 1 or tools[0]["stage"] != "compile" or tools[0]["argv"][-len(flags):] != flags:
 				# No link stage belongs to LLVM emission.
-				sys.exit(f"native_forward: wrong LLVM arguments: {tools}")
+				sys.exit(f"native_forward: wrong compilation arguments: {tools}")
 		direct = invoke(src, "-o", "direct.bc")
 		if len(direct) != 1 or direct[0]["stage"] != "compile":
 			# Direct bitcode needs exactly one Clang invocation.
 			sys.exit(f"native_forward: indirect O0: {direct}")
 		original = out.read_bytes()
-		for value, phase in (("--clang-arg=-DFAIL_COMPILE", "codegen"), ("--link-arg=-Lfail link", "link")):
+		for value, phase in (("--clang-arg=-DFAIL_COMPILE", "compile"), ("--link-arg=-Lfail link", "link")):
 			# The final invocation is precisely the one which failed.
 			tools = invoke(src, value, "-o", out, status=1)
 			if (tools[-1]["stage"] != phase or tools[-1]["exit_code"] != 8 or out.read_bytes() != original
@@ -714,7 +751,10 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 		for prefix in ("--clang-arg=", "--link-arg="):
 			# Reject both joined and separate driver-owned forms before any filesystem changes.
 			for value in ("", "-", "--", "extra.o", "@opts", "-o", "-oescape", "--output=escape", "-c", "-S", "-E",
-					"--target=wasm32-unknown-unknown", "-target", "-arch",
+					"--target=wasm32-unknown-unknown", "-target", "-arch", "-m32", "-m64", "-mabi=ilp32",
+					"-EB", "-EL", "-mbig-endian", "-mlittle-endian", "-Wl,-EB", "-Wl,-EL",
+					"-isysroot/sdk", "--sysroot=/sdk", "-mmacosx-version-min=13", "-mtargetos=macos14",
+					"-Wl,-syslibroot,/sdk", "-Wl,--sysroot=/sdk", "-Wl,-macos_version_min,13",
 					"-x", "-xc", "-emit-llvm", "-O3", "-fsyntax-only", "-save-temps", "-Xclang", "-Xlinker",
 					"-Wl,-o,escape", "-Wl,--output=escape", "-Wl,@opts", "-Wl,extra.o", "-Wl,-shared"):
 				# Neither phase may redirect output, change the product or add untracked inputs.
@@ -729,7 +769,7 @@ os.execvp(os.environ["REAL_CLANG"], [os.environ["REAL_CLANG"], *sys.argv[1:]])
 		plain = subprocess.run([driver, "build", src, "--verbose", "-o", "plain.o"], cwd=base,
 			env=env, capture_output=True, timeout=20)
 		if (plain.returncode or plain.stdout
-				or [json.loads(line)["stage"] for line in plain.stderr.splitlines()] != ["assemble", "codegen"]):
+				or [json.loads(line)["stage"] for line in plain.stderr.splitlines()] != ["compile"]):
 			# Rendering is independent of reports and timing.
 			sys.exit(f"native_forward: no standalone verbose output: {plain}")
 		with src.open("rb") as stream:
@@ -761,34 +801,21 @@ def native_saved_reports():
 	"""Verify a single report snapshot and exact raw streams throughout the saved pipeline."""
 	driver = (build / "xllc").resolve()
 	clang = shutil.which(clang_args()[0])
-	assembler = shutil.which(str(llvm / "llvm-as"))
 	with tempfile.TemporaryDirectory(dir=build, prefix="saved reports ") as folder:
 		base = Path(folder).resolve()
 		src = base / "main.xlls"
 		src.write_bytes(b"define i32 @main() { ret i32 42 }\n")
 		env = dict(os.environ, LLVM_BIN=str(base), CLANG=str(base / "host clang"),
-			REAL_AS=assembler, REAL_CLANG=clang)
+			REAL_CLANG=clang)
 		if sys.platform == "darwin":
 			# The real host link still requires the installed SDK.
 			env["SDKROOT"] = env.get("SDKROOT") or subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
-		wrapper = base / "llvm-as"
+		wrapper = base / "host clang"
 		write_tool(wrapper, r"""#!/usr/bin/env python3
 import os, subprocess, sys
 from pathlib import Path
-# Both wrappers emit a distinct raw marker even when their real tool is silent.
-if Path(sys.argv[0]).name == "llvm-as":
-	stage = "assemble"
-elif "-disable-llvm-passes" in sys.argv:
-	# The wrapper normalizes the banner while preserving actual compiler output.
-	stage = "compile"
-elif "-emit-llvm" in sys.argv:
-	# LLVM outputs share the optimize process.
-	stage = "optimize"
-elif "-x" in sys.argv:
-	# The compilation consumes stdin while linking uses named files.
-	stage = "codegen"
-else:
-	stage = "link"
+# One IR compilation, followed by a named-file link only for executables.
+stage = "compile" if "-x" in sys.argv else "link"
 os.write(2, stage.encode() + b"\x00\xff\r\n" + b"x" * 9000)
 if stage == "compile":
 	# Include a known identity after arbitrary diagnostic bytes.
@@ -804,11 +831,10 @@ if stage == os.environ.get("FAIL_AT"):
 	else:
 		os.write(1, b"partial")
 	sys.exit(9)
-tool = os.environ["REAL_AS" if stage == "assemble" else "REAL_CLANG"]
+tool = os.environ["REAL_CLANG"]
 # Suppress platform-specific driver warnings so the expected bytes are exact.
 sys.exit(subprocess.run([tool, *sys.argv[1:]], stderr=subprocess.DEVNULL).returncode)
 """, mode=0o700)
-		(base / "host clang").symlink_to(wrapper)
 
 		def run(label, suffix, *extra, status=0, **config):
 			"""Use separate output directories and relative paths to expose ambiguous report bases."""
@@ -870,14 +896,14 @@ sys.exit(subprocess.run([tool, *sys.argv[1:]], stderr=subprocess.DEVNULL).return
 
 		doc, stderr, target, space = run("automatic", "")
 		if (not doc["success"] or not doc["functions"] or not doc["sources_complete"] or b"xllc stats:" in stderr
-				or [t["stage"] for t in doc["invocations"]] != ["assemble", "codegen", "link"]
+				or [t["stage"] for t in doc["invocations"]] != ["compile", "link"]
 				or subprocess.run([target], timeout=10).returncode != 42):
 			# Saving alone must enable full statistics without human output or a duplicate sidecar.
 			sys.exit(f"native_saved_reports: incomplete automatic report: {doc}")
-		for stage, suffix, key in (("compile", ".bc", "bitcode"), ("assemble", ".ll", "assembled"), ("optimize", ".ll", "optimized"),
-				("codegen", ".o", "object"), ("link", "", "executable")):
+		for stage, suffix, key in (("compile", ".bc", "bitcode"), ("compile", ".ll", "ir"),
+				("compile", ".o", "object"), ("compile", ".s", "assembly"), ("link", "", "executable")):
 			# Every attempted phase must retain raw stderr even on rejection.
-			doc, _, _, space = run(stage, suffix, "--report", "reports/result.json", status=1, FAIL_AT=stage)
+			doc, _, _, space = run(stage + suffix, suffix, "--report", "reports/result.json", status=1, FAIL_AT=stage)
 			partial = space.parent.parent / doc["artifacts"][key]
 			if (doc["success"] or doc["failed_stage"] != stage or doc["invocations"][-1]["exit_code"] != 9
 					or partial.suffix != ".partial" or partial.read_bytes() != b"partial"
@@ -957,11 +983,11 @@ exit 1
 """, mode=0o755)
 		reject(b"llvm_rejected_ir", b"staged then failed", CLANG="", LLVM_BIN=str(root), OUTDIR=str(outputs), FINAL=str(output))
 		# A successful wrapper cannot publish an empty or malformed product.
-		for payload in ("", "partial"):
+		for payload, code in (("", b"empty_clang_output"), ("partial", b"invalid_bitcode")):
 			write_tool(tool, "#!/bin/sh\ncat >/dev/null\n"
 				"echo 'clang -cc1 version 21.1.8 based upon LLVM 21.1.8 default target test' >&2\n"
 				f"printf '{payload}'\n", mode=0o755)
-			reject(b"invalid_bitcode", CLANG=str(tool))
+			reject(code, CLANG=str(tool))
 		# A directory containing the old artifact cannot be replaced by a file.
 		reject(b"output_publish_failed", target=outputs)
 

@@ -5,21 +5,21 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native build driver, reports and performance
 
-These are staged extensions to the [command contract](tooling.md). V4 delivers verified bitcode independently of D and P. S uses external Clang until the native executable path is available. Python retains one build command with optional [depfile output](inputs.md#reports-and-make).
+The native [command contract](tooling.md) covers verification, compilation and linking. Python retains one build command with optional [depfile output](inputs.md#reports-and-make).
 
-See the [Clang migration plan](clang-plan.md) for the proposed replacement of the assembler stage and the independent Wasm and general target work.
+See the [Clang migration plan](clang-plan.md) for the direct compilation contract and the independent Wasm and general target work.
 
 ## Verification
 
-The shared compiler root selects the [host implementation](architecture.md#v1-host-selection). Reuse module preparation and mapped expansion. Use the synchronous V1 wrapper for both native check and build. Check runs Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -Xclang -emit-llvm-only -o -`. O0 bitcode uses the same invocation without the final `-Xclang -emit-llvm-only` pair. Other builds still assemble through llvm-as. Preserve all stderr until translation and optional retention. Parse only recognized location prefixes and severity. Translate through the final output mapping, retain the original LLVM message and mark unmapped generated locations explicitly. Keep unlocated verifier text whole without inventing a source position. Distinguish launch and system failures, signals and ordinary rejected IR. Keep stable symbolic codes and structured facts. Recognize tool line and byte column positions, checking range before searching the output map. Test line boundaries, tabs, UTF-8, CRLF, EOF and generated instructions. Include attempted executable and configuration in tool failures. A successful check is silent. JSON uses the same diagnostic data and exit status. Publish verified bitcode only after complete tool success and successful stream finalization.
+The shared compiler root selects the [host implementation](architecture.md#v1-host-selection). Reuse module preparation and mapped expansion. Use the synchronous V1 wrapper for both native check and build. Check runs Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -Xclang -emit-llvm-only -o -`. O0 bitcode uses the same invocation without the final `-Xclang -emit-llvm-only` pair. Other builds use the selected optimization level and product with the same IR reader. Preserve all stderr until translation and optional retention. Parse only recognized location prefixes and severity. Translate through the final output mapping, retain the original LLVM message and mark unmapped generated locations explicitly. Keep unlocated verifier text whole without inventing a source position. Distinguish launch and system failures, signals and ordinary rejected IR. Keep stable symbolic codes and structured facts. Recognize tool line and byte column positions, checking range before searching the output map. Test line boundaries, tabs, UTF-8, CRLF, EOF and generated instructions. Include attempted executable and configuration in tool failures. Parser and verifier rejections use `llvm_rejected_ir` or `llvm_generated_ir`. Backend and linker failures record the failing stage and selected executable. A successful check is silent. JSON uses the same diagnostic data and exit status. Publish verified bitcode only after complete tool success and successful stream finalization.
 
 ## Output and tool selection
 
-The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. All five formats support all six optimization levels. The default executable build runs the assembler, Clang code generation and a separate Clang link.
+The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. All five formats support all six optimization levels. The default executable build compiles one object and links it in a second Clang invocation.
 
 Use `--emit=KIND` or `--emit KIND` once. Build options may appear before or after the single source argument. A filename such as `src/answer.v1.xlls` gives `answer.v1.bc` in the working directory with `--emit=bc`, or `answer.v1` with no options. A leading dot alone does not introduce an extension. An explicit format preserves an explicit output name verbatim.
 
-For plans requiring Clang, a nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. On Darwin, set `SDKROOT="$(xcrun --show-sdk-path)"` if Clang needs an explicit SDK. Backend compilation uses `-isysroot` and linking uses both `-isysroot` and `--sysroot=` to match Make. The driver defers checking executable availability until the stage can run.
+A nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. On Darwin, set `SDKROOT="$(xcrun --show-sdk-path)"` if Clang needs an explicit SDK. Backend compilation uses `-isysroot` and linking uses both `-isysroot` and `--sysroot=` to match Make. Check and native O0 bitcode retain fixed frontend flags. Linux ignores `SDKROOT`. An explicit target argument replaces native SDK arguments. The Wasm CLI remains limited to inspection and expansion.
 
 ```sh
 xllc build main.xlls -o main.bc
@@ -34,13 +34,13 @@ An explicit `--emit` wins. Otherwise infer from the destination. With no destina
 
 | Emit | Suffix | Compilation |
 |---|---|---|
-| bc | .bc | Compile O0 directly from expanded IR with LLVM passes disabled. Other levels use llvm-as then Clang with -emit-llvm -c |
+| bc | .bc | Clang -c -emit-llvm with LLVM passes disabled at O0 |
 | ll | .ll | Clang -emit-llvm -S for verified, optionally optimized IR |
 | asm | .s | Clang -S |
 | obj | .o | Clang -c |
 | exe | none | Generate an object then invoke Clang separately to link |
 
-For host assembly, relocatable objects, textual LLVM and optimized bitcode the [Clang stage](../src/commands/clang.xlls) reads verified bitcode from stdin using `-x ir`. Clang sets the host triple and data layout before optimization. It writes to a staged descriptor with `-o -`. For example, on a host with eight-byte alignment for `i64`, `-O2` folds the size of `{ i8, i64 }` to 16. Raw `expand` preserves the symbolic size expression.
+For host assembly, relocatable objects, textual LLVM and optimized bitcode the [Clang stage](../src/commands/clang.xlls) reads expanded LLVM text from stdin using `-x ir -`. Clang sets the host triple and data layout before optimization. It writes to a staged descriptor with `-o -`. For example, on a host with eight-byte alignment for `i64`, `-O2` folds the size of `{ i8, i64 }` to 16. Raw `expand` preserves the symbolic size expression.
 
 For host formats, a single Clang invocation handles optimization and code generation. Use `--emit=asm` to inspect assembly or `--emit=obj` to produce a relocatable object. Link externally with the host toolchain and its usual SDK and library flags.
 
@@ -51,7 +51,7 @@ clang main.o -o main
 ./main
 ```
 
-Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Use a named .bc input or explicitly select IR for temporary names. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer cross-compilation, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
+Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer cross-compilation, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
 
 The [link stage](../src/commands/link.xlls) passes the generated object first, then each `--link-input PATH`, `-Lpath` and `-lname` in command-line order, including repetitions. Use joined library names and search directories. Quote paths containing spaces. Prefix a filename starting with `-` or `@` with `./` so it cannot be interpreted as a driver option or response file. Relative paths resolve in the command working directory. Link arguments require executable output.
 
@@ -75,7 +75,7 @@ xllc build main.xlls '--link-arg=-Wl,-rpath,/opt/example libs' -Llib -lhelpers -
 
 Compilation options follow the driver options in occurrence order. Link options keep their position relative to `--link-input`, `-L` and `-l` after the generated object. The fixed bootstrap invocation for `-O0` bitcode rejects `--clang-arg`. An object build rejects `--link-arg`.
 
-Use trusted toolchain configuration. The [option checks](../src/commands/forward.xlls) reserve the input files, output path, optimization level and phase for xllc. Positional files, response files, help and completion actions such as `--help-hidden` and `--autocomplete=`, options such as `-o`, `-x` and `-c`, indirect switches such as `-Xclang`, and linker output overrides such as `-Wl,-o,other` are usage errors. Supply objects with `--link-input`. These checks do not sandbox Clang or its linker.
+Use trusted toolchain configuration. The [option checks](../src/commands/forward.xlls) reserve the input files, output path, optimization level, phase, target, deployment version and SDK for xllc. These restrictions also apply to linker options inside `-Wl,` lists. Positional files, response files, help and completion actions such as `--help-hidden` and `--autocomplete=`, options such as `-o`, `-x` and `-c`, indirect switches such as `-Xclang`, and linker output overrides such as `-Wl,-o,other` are usage errors. Supply objects with `--link-input`. These checks do not sandbox Clang or its linker.
 
 Add `--verbose` once to a build. Immediately before each tool launch the driver writes one JSON object with `stage` and `argv` to stderr. For example, a direct bitcode build using PATH prints a single line.
 
@@ -91,11 +91,11 @@ The same JSON escaping preserves argument boundaries in command reports. Diagnos
 xllc build main.xlls -o main.bc --save-temps --report result.json
 ```
 
-Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. For O0 bitcode, Clang writes to `compiled.bc.partial`. The driver checks for a raw bitcode or Darwin wrapper header, synchronizes and closes the file, then promotes it to `compiled.bc`. For other outputs, the assembler writes to `assembled.bc.partial`. Successful verification, synchronization and close promote it to `assembled.bc`. The subsequent backend invocation leaves that module intact and writes `optimized.bc.partial`, `optimized.ll.partial`, `compiled.s.partial` or `compiled.o.partial`. The driver removes the partial suffix after successful emission, synchronization and close. An executable build keeps `compiled.o` and links to `linked.partial`. The driver reopens the linker result, checks for a nonempty executable, synchronizes it and promotes it to `linked`. Publication moves only the final artifact to the destination, preserving the linker’s permissions. A failed rename leaves the completed artifact in the saved workspace.
+Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. Clang writes directly to the selected `compiled.*.partial` file. The driver requires a supported frontend identity, successful exit and nonempty output. It checks the raw LLVM or Darwin wrapper header for bitcode. Synchronization and close must succeed before the driver removes the partial suffix. An executable build keeps `compiled.o` and links to `linked.partial`. The driver reopens the linker result, checks for a nonempty executable, synchronizes it and promotes it to `linked`. Publication moves only the final artifact to the destination, preserving the linker’s permissions. A failed rename leaves the completed artifact in the saved workspace.
 
 Every retained workspace includes `build.json` with the full version 2 command report, including statistics and the function records available after expansion. A source load failure can leave just this report, with an empty artifact map and no invocations. There is no separate `stats.json`. Add `--stats` to print the human summary too.
 
-The absolute `artifact_base` is the command working directory. Resolve relative values in `workspace`, `artifacts` and each invocation's `stderr` against this base, even when the report lives elsewhere. `artifacts.expanded`, `artifacts.bitcode`, `artifacts.assembled`, `artifacts.optimized`, `artifacts.assembly`, `artifacts.object` and `artifacts.executable` identify files actually created. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no executable entry.
+The absolute `artifact_base` is the command working directory. Resolve relative values in `workspace`, `artifacts` and each invocation's `stderr` against this base, even when the report lives elsewhere. `artifacts.expanded`, `artifacts.bitcode`, `artifacts.ir`, `artifacts.assembly`, `artifacts.object` and `artifacts.executable` identify files actually created. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no executable entry.
 
 Each attempted stage saves its captured stderr bytes before releasing the process buffer. Even an empty capture produces a zero-length file. A launch failure records its operation and errno separately. The raw file contains no driver diagnostics or verbose records. Failure to save a requested stream stops the build before publication and preserves the earlier output and dependency rule. The report retains the actual tool status and uses `captured` when no stream file could be saved.
 
@@ -104,10 +104,11 @@ Without retention, the driver moves the completed artifact to an exclusive sibli
 | Resource | Rule |
 |---|---|
 | expanded.ll | Exact complete expansion |
-| compiled.bc, assembled.bc | Direct O0 bitcode or the assembler intermediate for other outputs |
-| optimized.bc, optimized.ll, compiled.s, compiled.o, linked | Only when produced by the selected pipeline |
-| compile.stderr, assemble.stderr, optimize.stderr, codegen.stderr, link.stderr | Raw captured tool bytes including failures. Keep launch metadata separate |
+| compiled.bc, compiled.ll, compiled.s, compiled.o, linked | Only when produced by the selected pipeline |
+| compile.stderr, link.stderr | Raw captured tool bytes including failures. Keep launch metadata separate |
 | build.json | Complete [report](#reporting) including statistics and retained paths |
+
+To replay a compilation, run the recorded `compile` argument vector from its `cwd` with the same environment. Feed `artifacts.expanded` to stdin and capture stdout in a fresh file. For an executable, compare the result with `artifacts.object`. A separate link replay needs the original libraries and a fresh output path in place of the recorded `-o` destination.
 
 Keep the directory private. Arguments, source paths and raw tool output may contain sensitive information.
 
@@ -129,11 +130,12 @@ An illustrative failed report, abbreviated to show the envelope, follows.
   "failed_stage": "link",
   "artifact_base": "/work",
   "workspace": ".xllc-a8F2kL",
-  "artifacts": {"object": ".xllc-a8F2kL/compiled.o"},
+  "artifacts": {"expanded": ".xllc-a8F2kL/expanded.ll", "object": ".xllc-a8F2kL/compiled.o"},
   "invocations": [
+    {"stage":"compile","cwd":"/work","argv":["clang","-x","ir","-","-Xclang","-v","-O2","-c","-o","-"],"stdin":"expanded_ir","stdout":"staged_object","exit_code":0,"duration_ns":61000,"stderr":".xllc-a8F2kL/compile.stderr"},
     {"stage":"link","cwd":"/work","argv":["clang",".xllc-a8F2kL/compiled.o","-o",".xllc-a8F2kL/linked.partial"],"exit_code":1,"duration_ns":9000,"stderr":".xllc-a8F2kL/link.stderr"}
   ],
-  "stats": {"timing_ns":{"link":9000,"total":174000}}
+  "stats": {"timing_ns":{"compile":61000,"link":9000,"total":174000}}
 }
 ```
 
@@ -158,7 +160,7 @@ The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr
 - `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Both `--report` and `--save-temps` enable payload fingerprints and individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.
 - The additive version 2 field `output_range` is a zero-based, half-open byte pair `[start, end)` in expanded LLVM IR, including `expanded.ll` from a saved build. Its length is `header + allocations + prologue + body`. Ranges are ordered and disjoint. They exclude deferred globals, prototypes and discarded definitions. The existing `location.range` still selects the authored name. Older reports can omit `output_range`.
-- `invocations` is empty until a tool is attempted. Verification records one `check` stage with `expanded_ir` on stdin and stdout redirected to `/dev/null`. O0 bitcode records one `compile` stage from `expanded_ir` to `staged_bitcode`. On other builds the `assemble` stage precedes any `optimize` or `codegen` attempt. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. The assembler reads `expanded_ir` and writes `staged_bitcode`. Subsequent Clang compilation reads `assembled_bitcode` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. The `stderr` field contains the retained stream path when available and `captured` otherwise.
+- `invocations` is empty until a tool is attempted. Verification records one `check` stage with `expanded_ir` on stdin and stdout redirected to `/dev/null`. Build records one `compile` stage, followed by `link` only for an executable with a completed object. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. Clang compilation reads `expanded_ir` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. The `stderr` field contains the retained stream path when available and `captured` otherwise.
 
 ## Native phase timing
 
@@ -174,10 +176,7 @@ The summary follows ordinary diagnostics. Each measured phase shows nanoseconds,
 | `inspect` | Render the text or JSON inventory |
 | `expand` | Emit the mapped module |
 | `check` | Verify expanded IR with Clang, including launch, wait and stderr capture |
-| `compile` | Compile expanded IR directly to unoptimized bitcode with Clang |
-| `assemble` | Run the llvm-as process, including launch, wait and stderr capture |
-| `optimize` | Run Clang to emit LLVM text or optimized bitcode, including launch, wait and stderr capture |
-| `codegen` | Run Clang to generate host assembly or a relocatable object, including optimization, launch, wait and stderr capture |
+| `compile` | Compile expanded IR with Clang, including optimization, emission, launch, wait and stderr capture |
 | `link` | Run the Clang link driver on the generated object and ordered inputs, including launch, wait and stderr capture |
 | `publish` | Write expanded text or commit the completed build artifact and optional depfile |
 
@@ -199,8 +198,8 @@ Use one optional invocation report with aggregate statistics and ordered invocat
 - Walk arena block chains on request. Report block count, used (including headers and padding), reserved, slack and largest block. Keep permanent usage separate from peak function arena and scratch capacity, sampling before destruction even on failure. This does not measure process RSS.
 - At successful function commit snapshot header, allocation, prologue, body and literal bytes, temporary and label deltas and largest function. Include per-function structural records with names and locations in JSON. Human output is aggregate. Record final output length, capacity and source map entries before destroying the emitter. Never add literals twice.
 - Add feature counters with their implementations, including substitutions, inference, allocations, copy avoidance, slots requested and reused, cleanup and adapters. Avoid per-function clocks.
-- Use host `@system.monotonic_ns` with the host monotonic clock. Accumulate i64 nanoseconds before propagating errors. Track load, collect, resolve, expand, inspection rendering, check, compile, assemble, optimize, codegen, link, publish and command total before reporting. Distinguish skipped stages from measured zero. Time external calls around the process wrapper including launch, wait and capture. Attribute combined optimization and code generation once to codegen. Report a combined clang phase for genuinely combined invocations. Derive stage totals from the same durations. Format human units and percentages with an unaccounted remainder.
+- Use host `@system.monotonic_ns` with the host monotonic clock. Accumulate i64 nanoseconds before propagating errors. Track load, collect, resolve, expand, inspection rendering, check, compile, link, publish and command total before reporting. Distinguish skipped stages from measured zero. Time external calls around the process wrapper including launch, wait and capture. Attribute combined optimization and code generation once to codegen. Report a combined clang phase for genuinely combined invocations. Derive stage totals from the same durations. Format human units and percentages with an unaccounted remainder.
 
-Use [`make bench`](bench.md) for the pre-adoption baseline and subsequent comparisons. Use a small harness, repeated runs and medians on the same host, root, inputs, settings and tools. Measure inspect, expand, check and build, including external Python, assembler, Clang and linking steps as observable. Record peak RSS externally, IR, bitcode and executable sizes, fixed and dynamic allocas, copies, loads and stores. Compare raw and optimized results with timings in build/. No fixed CI speed gate.
+Use [`make bench`](bench.md) for the pre-adoption baseline and subsequent comparisons. Use a small harness, repeated runs and medians on the same host, root, inputs, settings and tools. Measure inspect, expand, check and build, including external Python, Clang and linking steps as observable. Record peak RSS externally, IR, bitcode and executable sizes, fixed and dynamic allocas, copies, loads and stores. Compare raw and optimized results with timings in build/. No fixed CI speed gate.
 
 For each optimization compare clean before/after builds and measure their shipping compilers on one common workload. Verify each revision's own fixpoint separately. Use isolated fixtures when live sources lack the relevant operation. Prefer P1 after R3, P2 after R4 and P3 after R5. Repeat measurements when adoption exercises the optimization. No adoption or language feature depends on a speedup.

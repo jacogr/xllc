@@ -21,11 +21,11 @@ The [CI workflow](../.github/workflows/ci.yml) uses these toolchains on master. 
 
 The macOS arm64 Test job and the additional Linux x86-64 Test job with LLVM 23 are paused during the [scheduler review](https://github.com/jacogr/xllc/issues/770).
 
-This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. The Python bootstrap and [native verification](tooling.md#native-verification) require [Clang 21+ or a verified Apple build](tooling.md#clang-ir-verification). Native O0 bitcode uses the same Clang frontend. Other native build formats still require `llvm-as`. Clang also handles host code generation, optimization and linking. To use a packaged executable, see [native archives](distribution.md).
+This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. The Python bootstrap and [native verification](tooling.md#native-verification) require [Clang 21+ or a verified Apple build](tooling.md#clang-ir-verification). All native builds use Clang directly. Executables add a separate link invocation. To use a packaged executable, see [native archives](distribution.md).
 
 ## Build the compiler
 
-Use `git clone --recurse-submodules https://github.com/jacogr/xllc.git` and `cd xllc`. In an existing checkout, run `git submodule update --init --recursive` or supply a [separate catalogue](tooling.md#source-bootstrap). You need Git, GNU Make, Python 3 and a matching pair of `llvm-as` and `clang`.
+Use `git clone --recurse-submodules https://github.com/jacogr/xllc.git` and `cd xllc`. In an existing checkout, run `git submodule update --init --recursive` or supply a [separate catalogue](tooling.md#source-bootstrap). You need Git, GNU Make, Python 3 and a supported Clang. Use matching LLVM tools for the test suite.
 
 Choose the setup for your host. Keep the same shell open for the rest of the guide.
 
@@ -45,7 +45,6 @@ export SDKROOT="$(xcrun --show-sdk-path)"
 Check both tools, then build. To use an external catalogue, export its absolute path as `BINDINGS_DIR` before running these commands. The [Python bootstrap](bootstrap.md) gets you started without a previous copy of xllc.
 
 ```sh
-"$LLVM_BIN/llvm-as" --version
 "$LLVM_BIN/clang" --version
 export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/vendor/ll-libc/bindings}"
 make build

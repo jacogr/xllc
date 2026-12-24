@@ -140,18 +140,27 @@ define internal i1 @asdiag.supported(&ref %Str ~text) {
 }
 
 ; Ignore banners and warnings, but never borrow a later location from a verifier dump.
-define private i1 @asdiag.first(%Str ~text, %Str %tool, &ref i64 ~line, &ref i64 ~column) {
+define private i1 @asdiag.first(%Str ~text, %Str %tool, i1 %acceptVerifier, &ref i64 ~line, &ref i64 ~column) {
 	; Keep parsing anchored to the beginning of a physical line.
 	&while icmp ne i64 ~text/len, 0 {
 		%row = @asdiag.line(~text)
 		; The original message remains intact even when its location is translated.
 		&if @asdiag.position(%row, %tool, ~line, ~column) { &ret true }
 		~pos: i64 = 0
-		; Verifier errors have no source coordinates.
+		; Classification accepts verifier diagnostics without manufacturing a location.
+		&if @asdiag.take(%row, ~pos, &"error: invalid LLVM IR input") { &ret %acceptVerifier }
+		; Other unlocated errors can originate in the backend.
 		&if @asdiag.take(%row, ~pos, &"error:") { &ret false }
 		&if @asdiag.take(%row, ~pos, &"fatal error:") { &ret false }
 	}
 	&ret false
+}
+
+; Distinguish an IR rejection from a target or code generation failure.
+define internal i1 @asdiag.ir_error(%Str %text, %Str %tool) {
+	~line: i64
+	~column: i64
+	&ret @asdiag.first(%text, %tool, true, ~line, ~column)
 }
 
 ; Bound columns to one physical line. LF is its final byte and EOF has no run.
@@ -183,7 +192,7 @@ define private void @asdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir,
 	~line: i64
 	~column: i64
 	; Never guess a source position from a verifier's instruction dump.
-	&if !@asdiag.first(%diagnostics, %tool, ~line, ~column) { &ret }
+	&if !@asdiag.first(%diagnostics, %tool, false, ~line, ~column) { &ret }
 	@diagnostic.integer(~item, &s"ir_line", ~line)
 	@diagnostic.integer(~item, &s"ir_column", ~column)
 	~index: %Source = zeroinitializer

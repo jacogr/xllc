@@ -308,14 +308,8 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @machine.duration(~out, &s"expand", ~time/expand)
 	; Record only an attempted verification.
 	&try @machine.duration(~out, &"check", ~time/check)
-	; Direct bitcode records only the Clang invocation.
+	; All output formats share the same IR compilation timer.
 	&try @machine.duration(~out, &"compile", ~time/compile)
-	; Omit skipped assemble timing while retaining measured zero.
-	&try @machine.duration(~out, &s"assemble", ~time/assemble)
-	; Direct bitcode builds never sample optimization.
-	&try @machine.duration(~out, &s"optimize", ~time/optimize)
-	; Host assembly and objects share a single code generation phase.
-	&try @machine.duration(~out, &s"codegen", ~time/codegen)
 	; Only executable builds attempt a separate link.
 	&try @machine.duration(~out, &s"link", ~time/link)
 	; Omit skipped publish timing while retaining measured zero.
@@ -417,13 +411,8 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		&try @json.field.object(~out, &s"artifacts")
 		; Failed writes retain their explicit partial suffix.
 		&if icmp ne ptr ~space/expanded/owned, null {
-			; The saved expansion is independent of assembler input redirection.
+			; The saved expansion is independent of Clang input redirection.
 			&try @json.field.string(~out, &s"expanded", @machine.string(~space/expanded/owned))
-		}
-		; Assembly stays private when Clang consumes it.
-		&if icmp ne ptr ~space/assembled/owned, null {
-			; The retained name distinguishes complete and partial assembly.
-			&try @json.field.string(~out, &s"assembled", @machine.string(~space/assembled/owned))
 		}
 		; A failed compilation or rename keeps its private path.
 		&if icmp ne ptr ~space/compiled/owned, null {
@@ -469,38 +458,18 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	}
 	; No attempted process is represented by an empty array.
 	&try @json.field.array(~out, &s"invocations")
-	; Only the actual process boundary records an invocation.
-	&if icmp eq i64 ~run/assemble/count, 0 {
-		; A failed stream setup has no invocation to serialize.
-		&if icmp ne i64 ~run/compile/count, 0 {
-			%directCwd = @realpath(&z".", null)
-			~duration: %Duration = ~ctx/timing/compile
-			; Verification discards output and has a separate duration.
-			&if @str.equal(~run/compile/stage, &"check") { ~duration = ~ctx/timing/check }
-			%recordedTool = @machine.tool(~out, ~run/compile, ~duration, %directCwd)
-			@free(%directCwd)
-			&try %recordedTool
-		}
-	} &else {
-		; Other outputs still consume an assembled intermediate.
+	; A failed preparation never crossed the process boundary.
+	&if icmp ne i64 ~run/compile/count, 0 {
 		%cwd = @realpath(&z".", null)
-		~ok: i1 = @machine.tool(~out, ~run/assemble, ~ctx/timing/assemble, %cwd)
-		; An assembler rejection precludes a second invocation.
-		&if and i1 ~ok, &(icmp ne i64 ~run/compile/count, 0) {
-			; Use the same sample as the selected compilation stage.
-			&if @str.equal(~run/compile/stage, &s"codegen") {
-				~ok = @machine.tool(~out, ~run/compile, ~ctx/timing/codegen, %cwd)
-			} &else {
-				; LLVM emission has its own phase even for unoptimized text.
-				~ok = @machine.tool(~out, ~run/compile, ~ctx/timing/optimize, %cwd)
-			}
-		}
-		; Emit the linker only when it was actually attempted.
+		~duration: %Duration = ~ctx/timing/compile
+		; Verification discards output and has a separate duration.
+		&if @str.equal(~run/compile/stage, &"check") { ~duration = ~ctx/timing/check }
+		~ok: i1 = @machine.tool(~out, ~run/compile, ~duration, %cwd)
+		; Only a completed object can lead to a separate link attempt.
 		&if and i1 ~ok, &(icmp ne i64 ~run/link/count, 0) {
 			~ok = @machine.tool(~out, ~run/link, ~ctx/timing/link, %cwd)
 		}
 		@free(%cwd)
-		; Release the directory even if JSON construction failed.
 		&try ~ok
 	}
 	; End ordered tool metadata before command totals.

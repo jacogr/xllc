@@ -5,7 +5,6 @@
 &import <errno.h> { &ENOENT }
 &import <stdio.h> { @fopen, @fclose, @fileno, &SEEK_END }
 &import <stdlib.h> { @free, @realpath }
-&import <string.h> { @memcpy }
 &import <unistd.h> { @close, @fsync, @readlink, @lseek, @access, &X_OK }
 
 ; Add one canonical input and retain any symlink spelling required by Make.
@@ -58,25 +57,11 @@ define internal i1 @link.inputs(&ref %Context ~ctx) {
 	&ret true
 }
 
-; Join an argument prefix and terminated value in storage that survives reporting.
-define private ptr @link.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
-	~len: i64
-	; Reserve the final sentinel as well as both byte ranges.
-	&if !@array.add(%prefix/len, &(add i64 %value/len, 1), ~len) { &ret null }
-	~arg: ptr(i8) = @arena.alloc(~ctx/arena, ~len, 1)
-	; A partial argument is never safe to pass to exec.
-	&if icmp eq ptr ~arg, null { &ret null }
-	@memcpy(~arg, %prefix/data, %prefix/len)
-	@memcpy(&addr(~arg[%prefix/len]), %value/data, %value/len)
-	~arg[&(sub i64 ~len, 1)] = 0
-	&ret ~arg
-}
-
 ; A generated relative path must remain a filename even under a special directory name.
 define private ptr @link.path(&ref %Context ~ctx, ptr(i8) %path) {
 	; Prefix option-like names and response file markers before handing them to Clang.
 	&if icmp ne i64 &(@str.find_byte(&s"-@", %path[0])), -1 {
-		&ret @link.join(~ctx, &s"./", @machine.string(%path))
+		&ret @clang.join(~ctx, &s"./", @machine.string(%path))
 	}
 	&ret %path
 }
@@ -108,19 +93,14 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 	; The linker receives only the private partial path.
 	&try icmp ne ptr ~tool/argv[~n], null
 	~n = add i64 ~n, 1
-	; Match Make on Darwin, including Clang versions needing both SDK options.
-	&if icmp ne i64 ~plan/sdk/len, 0 {
-		~tool/argv[~n] = &z"-isysroot"
-		~n = add i64 ~n, 1
-		~tool/argv[~n] = ~plan/sdk/data
-		~n = add i64 ~n, 1
-		~tool/argv[~n] = @link.join(~ctx, &s"--sysroot=", ~plan/sdk)
-		; Keep the joined SDK option as one argument even with spaces.
-		&try icmp ne ptr ~tool/argv[~n], null
-		~n = add i64 ~n, 1
-	}
-	~tool/argv[~n] = null
+	; Append the same selected target as compilation after all path arguments.
 	~tool/count = ~n
+	&if !@clang.platform(~ctx, ~tool, true) {
+		; An incomplete vector must never appear as an attempted link.
+		~tool/count = 0
+		&ret false
+	}
+	~tool/argv[~tool/count] = null
 	~tool/stage = &s"link"
 	~tool/input = &s"/dev/null"
 	~tool/output = &s"/dev/null"

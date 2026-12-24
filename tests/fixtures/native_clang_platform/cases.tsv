@@ -1,0 +1,7 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check both platform argument vectors without launching a foreign backend.
+native_clang_platform	bindings
+native_clang_platform	exit	0
+native_clang_platform	stderr	""

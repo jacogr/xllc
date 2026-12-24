@@ -86,20 +86,9 @@ define private ptr @workspace.store(&ref %Context ~ctx, %Str %leaf, %Str %bytes)
 define internal i1 @workspace.stderr(&ref %Context ~ctx, &ref %Invocation ~tool, %Str %bytes) {
 	; Ordinary commands keep their anonymous capture streams.
 	&if !~ctx/report/workspace/save { &ret true }
-	~leaf: %Str = &s"/assemble.stderr"
-	; Use fixed internal names independent of argv and the destination basename.
-	&if @str.equal(~tool/stage, &"compile") {
-		~leaf = &"/compile.stderr"
-	} &elif @str.equal(~tool/stage, &s"optimize") {
-		; Optimized output still uses the separate backend stage.
-		~leaf = &s"/optimize.stderr"
-	} &elif @str.equal(~tool/stage, &s"codegen") {
-		; Object and assembly emission share the code generation phase.
-		~leaf = &s"/codegen.stderr"
-	} &elif @str.equal(~tool/stage, &s"link") {
-		; The separate link driver owns a separate capture.
-		~leaf = &s"/link.stderr"
-	}
+	~leaf: %Str = &"/compile.stderr"
+	; Only the separate link invocation has a second diagnostic stream.
+	&if @str.equal(~tool/stage, &"link") { ~leaf = &"/link.stderr" }
 	~tool/stderrPath = @workspace.store(~ctx, ~leaf, %bytes)
 	; A requested stream must be durable before committing the stage output.
 	&if icmp eq ptr ~tool/stderrPath, null {
@@ -168,7 +157,7 @@ define internal i1 @workspace.promote(&ref %Context ~ctx, &ref %Artifact ~file) 
 	&ret true
 }
 
-; Save the exact completed expansion without changing the assembler's stdin.
+; Save the exact completed expansion without changing Clang input.
 define internal i1 @workspace.expansion(&ref %Context ~ctx, %Str %ir) {
 	&ref ~file: %Artifact = ~ctx/report/workspace/expanded
 	%fd = @workspace.open(~ctx, ~file, &s"/expanded.ll.partial", &s"/expanded.ll")
@@ -212,7 +201,6 @@ define internal i1 @workspace.finish(&ref %Context ~ctx) {
 	&if ~space/save { &ret true }
 	%linked = @workspace.remove(~space/linked)
 	%compiled = @workspace.remove(~space/compiled)
-	%assembled = @workspace.remove(~space/assembled)
 	%expanded = @workspace.remove(~space/expanded)
 	%removed = icmp eq i32 &(@rmdir(~space/directory/data)), 0
 	; A failed cleanup must expose the workspace without recursive deletion.
@@ -222,7 +210,7 @@ define internal i1 @workspace.finish(&ref %Context ~ctx) {
 	}
 	~space/created = false
 	; Report unlink errors even when the directory became empty independently.
-	&if xor i1 &(and i1 &(and i1 %linked, %compiled), &(and i1 %assembled, %expanded)), true {
+	&if xor i1 &(and i1 &(and i1 %linked, %compiled), %expanded), true {
 		&ret @stage.error(~ctx/diagnostics, &s"output_cleanup_failed", &s"cannot remove staged artifact", &s"check the destination directory")
 	}
 	&ret true
