@@ -1,0 +1,16 @@
+{
+	"empty-filter": ["invalid &defer filter"],
+	"unknown-filter": ["invalid &defer filter"],
+	"conditional": ["conditional &defer requires"],
+	"missing-call": ["expected a direct or receiver call"],
+	"block": ["expected a direct or receiver call"],
+	"nested-try": ["unexpected &try"],
+	"fallible": ["unhandled fallible call"],
+	"later-storage": ["unknown storage"],
+	"raw-return": ["pending &defer"],
+	"resume": ["pending &defer"],
+	"branch": ["pending &defer"],
+	"label": ["pending &defer"],
+	"invoke": ["pending &defer"],
+	"prior-branch": ["native branch"]
+}

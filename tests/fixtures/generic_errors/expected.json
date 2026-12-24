@@ -1,0 +1,6 @@
+{
+	"duplicate": ["duplicate generic variable"],
+	"incomplete": ["type argument count"],
+	"missing": ["missing layout"],
+	"surplus": ["type argument count"]
+}
