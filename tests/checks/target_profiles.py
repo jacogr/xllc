@@ -113,6 +113,27 @@ def native_target_header(job):
 		if ir != source or doc["target"]["triple"] != selected:
 			sys.exit(f"native_target_header: changed header {ir!r} or selection {doc['target']}")
 
+	# LLVM decodes hex escapes before target comparison. Emission keeps the spelling.
+	escaped = triple.replace(b"wasm32", br"wasm\33\32")
+	escaped_layout = layout.replace(b"e-m:", br"\65\2Dm\3a")
+	header = escaped + b"\n" + escaped_layout + b"\n"
+	main.write_bytes(header)
+	for options in ((), (flag,)):
+		# CLI agreement and raw passthrough must use the same effective profile.
+		ir, doc = run("expand", *options)
+		if ir != header or doc["target"]["triple"] != wasm:
+			sys.exit(f"native_target_header: escaped target changed {ir!r} {doc['target']}")
+	run("check", compile_ir=True)
+	main.write_bytes(escaped + b'\n&cfg(arch="wasm32") { @x = global i32 1 }\n&include "leaf.ll"\n')
+	leaf.write_bytes(escaped_layout)
+	ir = run("expand")[0]
+	if not ir.startswith(escaped_layout + b"\n" + escaped + b"\n") or b"@x = global i32 1" not in ir:
+		sys.exit(f"native_target_header: escaped composition lost bytes or guard {ir!r}")
+	main.write_bytes(b'&include "leaf.ll"\n')
+	leaf.write_bytes(header)
+	if not run("expand", flag)[0].startswith(escaped_layout + b"\n" + escaped + b"\n"):
+		sys.exit("native_target_header: escaped dependency changed")
+
 	# Source selection must govern both the binding body and the include closure.
 	api = work / "api"
 	api.write_bytes(b'&binding web <demo>\n&cfg(os="unknown") { declare i32 @foreign() }\n')

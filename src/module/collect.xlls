@@ -572,18 +572,19 @@ define private i1 @collect.target_value(&ref %Context ~ctx, %Span %site, %Span %
 	&if icmp ne i64 ~first/end, 0 {
 		&ret @resolve.conflict(~ctx/diagnostics, %site, ~first, &"duplicate_target_directive", &"duplicate LLVM target directive", &"keep at most one triple and one datalayout")
 	}
-	%value = @header.value(~ctx, %literal)
+	~value: %Str
+	&try @header.value(~ctx, %literal, ~value)
 	&ref ~target: %TargetProfile = ~ctx/inputs/target
 	; Late and included triples can agree with selection but cannot establish it.
 	&if %triple {
 		~candidate: %TargetProfile
 		~name: %Buffer = zeroinitializer
 		&defer @buffer.destroy(~name)
-		&try @profile.resolve(~candidate, %value, ~name)
+		&try @profile.resolve(~candidate, ~value, ~name)
 		&if !@str.equal(~candidate/triple, ~target/triple) { &ret @header.mismatch(~ctx, %literal) }
 	} &elif icmp ne i64 ~target/layout/len, 0 {
 		; Opaque profiles can retain a layout only on noncompiling routes.
-		&if !@str.equal(%value, ~target/layout) { &ret @header.mismatch(~ctx, %literal) }
+		&if !@str.equal(~value, ~target/layout) { &ret @header.mismatch(~ctx, %literal) }
 	}
 	~first = %site
 	; Keep native layout-only text and any unrelocated standalone bytes intact.

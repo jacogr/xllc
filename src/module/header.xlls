@@ -5,6 +5,7 @@
 &include "../source/profile.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "lexical.xlls"
 
 ; Start a fresh operand at each step so newlines and comments are trivia.
 define private i1 @header.next(&ref %Scanner ~scan, &ref %Token ~token) {
@@ -78,10 +79,23 @@ define private i1 @header.scan(&ref %Context ~ctx, i32 %file, &ref %Span ~triple
 	&ret true
 }
 
-; Borrow the original spelling without the surrounding LLVM quotes.
-define internal %Str @header.value(&ref %Context ~ctx, %Span %literal) {
+; Compare LLVM string values while retaining the original spans for emission.
+define internal i1 @header.value(&ref %Context ~ctx, %Span %literal, &ref %Str ~value) {
 	%quoted = @span.bytes(~ctx/sources, %literal)
-	&ret @str.slice(%quoted, 1, &(sub i64 %quoted/len, 1))
+	%raw = @str.slice(%quoted, 1, &(sub i64 %quoted/len, 1))
+	~value = %raw
+	; Ordinary values can borrow the immutable source through reporting.
+	&if icmp eq i64 &(@str.find_byte(%raw, '\5C')), -1 { &ret true }
+	~value/data = @arena.alloc(~ctx/arena, %raw/len, 1)
+	&try icmp ne ptr ~value/data, null
+	~value/len = 0
+	~pos: i64 = 0
+	; Like quoted names, LLVM strings preserve unrecognized backslashes.
+	&while icmp ult i64 ~pos, %raw/len {
+		&try @lexical.name_byte(%raw, ~pos, ~value/data[~value/len])
+		~value/len = add i64 ~value/len, 1
+	}
+	&ret true
 }
 
 ; Keep the authored literal as the primary diagnostic, including its quotes.
@@ -102,7 +116,9 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 		~candidate: %TargetProfile
 		~name: %Buffer = zeroinitializer
 		&defer @buffer.destroy(~name)
-		&try @profile.resolve(~candidate, @header.value(~ctx, ~triple), ~name)
+		~spelling: %Str
+		&try @header.value(~ctx, ~triple, ~spelling)
+		&try @profile.resolve(~candidate, ~spelling, ~name)
 		; The CLI has priority and requires normalized agreement.
 		&if icmp ne i64 ~target/triple/len, 0 {
 			; Point to the root value that disagrees with the option.
@@ -115,8 +131,10 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 	}
 	; Compare the final layout exactly when the selected ABI is known.
 	&if and i1 &(icmp ne i64 ~layout/end, 0), &(icmp ne i64 ~target/layout/len, 0) {
+		~authored: %Str
+		&try @header.value(~ctx, ~layout, ~authored)
 		; Do not let the backend silently override a different layout.
-		&if !@str.equal(~target/layout, @header.value(~ctx, ~layout)) { &ret @header.mismatch(~ctx, ~layout) }
+		&if !@str.equal(~target/layout, ~authored) { &ret @header.mismatch(~ctx, ~layout) }
 	}
 	; Only Wasm has an explicit compilation route until general target forwarding.
 	&if and i1 ~ctx/compiling, &(icmp ne i64 ~triple/end, 0) {
