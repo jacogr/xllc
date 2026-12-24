@@ -445,6 +445,21 @@ def native_check(job):
 			reject(header.encode(), b"xllc: error[llvm_rejected_ir]")
 		# An instruction dump cannot relocate an earlier verifier error.
 		reject(b"error: invalid LLVM IR input: verifier\n<stdin>:1:1: error: later", b"xllc: error[llvm_rejected_ir]")
+		# LLVM 21/22 reset the column after bare CR. LLVM 23 points at the CR itself.
+		global_ir = b"@abc = global i32 1"
+		source.write_bytes(global_ir + b"\rinvalid\n")
+		columns = (1, len(global_ir) + 1)
+		unlocated = b"xllc: error[llvm_generated_ir]"
+		for column in columns:
+			# Exercise both reports on every host without attributing either to the global.
+			reject(f"<stdin>:1:{column}: error: invalid".encode(), unlocated)
+		error = check(1, unlocated)
+		data = error["data"]
+		column = data["ir_column"]
+		if ("location" in error or data["origin"] != "synthetic" or data["ir_line"] != 1 or
+				column not in columns or f"<stdin>:1:{column}: error:" not in error["message"]):
+			# Preserve the actual frontend coordinate even when its source is ambiguous.
+			sys.exit(f"native_check: wrong bare CR origin: {error}")
 		source.write_bytes(b'@text = global ptr &z"hello"\n')
 		reject(b"<stdin>:2:1: error: separator", b"xllc: error[llvm_generated_ir]")
 		tool.write_text("#!/bin/sh\nprintf partial >&2\nkill -TERM $$\n")
@@ -469,10 +484,6 @@ def native_check(job):
 			if Path(guard["TRACE"]).exists():
 				# Both routes must fail during expansion.
 				sys.exit(f"native_check: tool launched for {directive!r}")
-		# LLVM reports column one twice on a bare-CR line. Never blame the global.
-		source.write_bytes(b"@abc = global i32 1\rinvalid\n")
-		# Clang prints only the prefix before CR in the excerpt.
-		check(1, b"xllc: error[llvm_generated_ir]", b"<stdin>:1:1: error:")
 		# An ordinary CRLF still gives the next line its own exact source position.
 		source.write_bytes(b"@abc = global i32 1\r\ninvalid\r\n")
 		check(1, b"main.xlls:2:1: error[llvm_rejected_ir]", b"invalid")
