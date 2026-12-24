@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import sys
 
-from reproduction import compiler_root
+from runner.reproduction import compiler_root, fingerprint
 from runner.operations import Operations, binding_args, bootstrap, bootstrap_api, report, stable_expansion, unique
 
 
@@ -89,15 +89,6 @@ def selected(data, item, key="range"):
 		# Python slicing alone would silently clamp out-of-bounds endpoints.
 		sys.exit(f"bad {key}: {item}")
 	return data[start:end].decode()
-
-
-def fingerprint(data):
-	"""Compute FNV-1a over the original binary contents, including zero bytes."""
-	value = 14695981039346656037
-	for byte in data:
-		# Wrap at the same width as the native unsigned multiply.
-		value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
-	return f"{value:016x}"
 
 
 def development_paths(config):
