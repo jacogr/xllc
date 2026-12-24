@@ -69,6 +69,12 @@ The [Python bootstrap](https://github.com/jacogr/xllc/issues/109) emits ordinary
 
 Compare observable call order and argument values for Python-built and native-built fixtures. Exercise normal, early and failed exits and repeated iterations. Verify clean reproduction as well, since matching A and B output alone cannot prove that cleanup ran inside A. Keep essential I/O, process handling and state restoration explicit during the pilot.
 
+## MS4a planned local cleanup
+
+For the [single-owner pilot](ownership.md#destruction-hooks-and-ms4), collect concrete `&hook destroy` signatures by resolved receiver type. Reject duplicate or missing registrations. Lower only an explicitly typed local such as `&own ~buf: %Buffer = zeroinitializer`. Initialize the ordinary slot first. Then register its destructor exactly as for `&defer @buffer.destroy(~buf)`, capturing that slot alongside surrounding ordinary defers. A return before the declaration owes no cleanup.
+
+Reuse lexical marks, reverse order, saved results and existing structured exits. With no supported operation that can deactivate the owner, Python needs no activation bit or move analysis. Reject unsupported ownership forms. Keep generic hooks, owning parameters and results, inferred owners and transfers outside this subset.
+
 ## Conditional cleanup
 
 The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and concrete `!R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection or `&fail` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` return always selects success.

@@ -537,6 +537,8 @@ In direct and typed indirect calls, reference parameters borrow matching storage
 
 In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit builtin registration. Native calls and dotted SSA operands retain their LLVM meaning.
 
+> The [destruction hook migration](ownership.md#destruction-hooks-and-ms4) plans to replace direct `&builtin destroy` with `&hook destroy`. The current syntax is shown below.
+
 The native compiler accepts `&builtin destroy` immediately before a function declaration or definition. An optional `&generic` line can go on either side of the marker. Use an ordinary `void` function with one writable `&ref` parameter of a named object type. Each generic parameter must occur in the canonical receiver type. For example, a library can register an operation without a trait import.
 
 ```llvm

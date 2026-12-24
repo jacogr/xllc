@@ -74,6 +74,8 @@ See [control flow](language.md#structured-control-flow), [fallible and optional 
 
 These six native operations belong to the [ownership validation effort](native-plan.md#ownership-validation). Ordinary lexical cleanup can be used independently.
 
+> The [destruction hook migration](ownership.md#destruction-hooks-and-ms4) plans to replace direct `&builtin destroy` with `&hook destroy`. The current syntax is shown below.
+
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&builtin` | Native | `&builtin destroy` registers the destruction role on a callable or trait method. |
