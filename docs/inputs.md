@@ -128,7 +128,7 @@ define %Str @schema.source() {
 }
 ```
 
-Use a slice by default for embedded files and with s. Use a zero-terminated pointer with z. Inline `&"..."` still defaults to a pointer. Write `&z"..."` for pointer consumers, including named constants. Keep b reserved and qualified names unchanged. No .z or .len selectors. Include embedded zeroes in the logical length. Append one backing zero even for empty assets, with termination guaranteed to consumers only for z and ordinary pointer literals. Keep named slice types contextual.
+Inline `&"..."` and embedded `&embed "file"` bytes default to slices. The optional `s` prefix preserves that representation. Write `&z"..."` or `&embed z"file"` for pointer consumers, including named constants. Keep b reserved and qualified names unchanged. No .z or .len selectors. Include embedded zeroes in the logical length. Append one backing zero even for empty assets, with termination guaranteed to consumers only for `z`. Keep named slice types contextual.
 
 Native `&const` accepts a single inline byte string or literal embed request. Forward references use the same qualified symbol table as scalar constants and enum members. The [collector](../src/module/collect.xlls) retains the authored right-hand side for inspection. Its arena-backed descriptor holds a borrowed snapshot or decoded inline bytes, the original range, representation and input ID (−1 for inline bytes). A byte constant cannot supply an integer array extent directly.
 

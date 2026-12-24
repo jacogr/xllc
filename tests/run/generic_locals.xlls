@@ -148,13 +148,17 @@ define i32 @main() {
 	~flag = true
 	~byte = '*'
 	~text = &"x"
+	~terminated = &z"x"
 	~slice = &s"ok"
 	; Verify the scalar and string defaults on actual loads.
 	&if !~flag { &ret 11 }
 	; An inferred character uses one byte.
 	&if icmp ne i8 ~byte, 42 { &ret 12 }
 	; The zero-terminated literal supplies a typed byte pointer.
-	&if icmp ne i8 ~text[], 'x' { &ret 13 }
+	&if icmp ne i8 ~terminated[], 'x' { &ret 13 }
+	%count = extractvalue { ptr, i64 } ~text, 1
+	; The unprefixed operand infers the same record as explicit s.
+	&if icmp ne i64 %count, 1 { &ret 15 }
 	%len = extractvalue { ptr, i64 } ~slice, 1
 	; A slice defaults to an anonymous aggregate.
 	&if icmp ne i64 %len, 2 { &ret 14 }

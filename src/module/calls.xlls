@@ -70,7 +70,8 @@ define private i1 @call.mismatch(&ref %FunctionEmitter ~work, %Span %site, %Span
 		; Show the element annotation for a known pointer.
 		&try @call.describe(~work, ~actual/type[])
 	}
-	&ret @call.error(~work, %site, %decl, %code, @buffer.view(~work/scratch), %help)
+	%hint = @value.hint(~work, %site, ~expected, ~actual/type, %help)
+	&ret @call.error(~work, %site, %decl, %code, @buffer.view(~work/scratch), %hint)
 }
 
 ; Report the two counts before emitting any argument prerequisites.

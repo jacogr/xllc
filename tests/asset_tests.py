@@ -52,6 +52,72 @@ def check_embedded_program(root, inputs):
 		deps.unlink()
 
 
+def check_byte_defaults(base, driver):
+	"""Check managed byte arguments in both translators and query their layouts natively."""
+	root = base / "bytes.xlls"
+	asset = base / "input.bin"
+	template = br'''%Bytes = &struct { data: ptr(i8), len: i64 }
+@raw = constant [2 x i8] c"&\22"
+; Check the logical length, any embedded zero and the backing terminator.
+define i1 @slice(%Bytes %bytes, i64 %count) {
+	; A slice counts authored zeroes but excludes the extra terminator.
+	&if icmp ne i64 %bytes/len, %count { &ret false }
+	; Even an empty literal has a readable backing zero.
+	&if icmp ne i8 %bytes/data[%count], 0 { &ret false }
+	; Nonempty inputs include an authored zero between two other bytes.
+	&if icmp ne i64 %count, 0 { &ret icmp eq i8 %bytes/data[1], 0 }
+	&ret true
+}
+; Only z passes a pointer directly.
+define i1 @pointer(ptr(i8) %data, i64 %count) {
+	&ret icmp eq i8 %data[%count], 0
+}
+; Compare inline and file representations in the same managed calls.
+define i32 @main() {
+'''
+	for data, payload in ((b"", b""), (b"A\0B", br"A\00B")):
+		# Rebuild the same module against both snapshots, including the empty file.
+		asset.write_bytes(data)
+		body = bytearray(template)
+		queries = bytearray()
+		for prefix in (b"", b"s", b"z"):
+			# Only the explicit pointer spelling uses the scalar ABI.
+			name, shape = (b"pointer", b"ptr") if prefix == b"z" else (b"slice", b"%Bytes")
+			for operand in (b'&' + prefix + b'"' + payload + b'"', b'&embed ' + prefix + b'"input.bin"'):
+				# Keep native-only layout and length queries outside the shared program.
+				body.extend(b' ; Check the managed argument.\n &if !@%s(%s, %d) { &ret 1 }\n' % (name, operand, len(data)))
+				queries.extend(b' ; Count the payload alone.\n &if icmp ne i64 &len(%s), %d { &ret 2 }\n' % (operand, len(data)))
+				queries.extend(b' ; Compare the ABI size.\n &if icmp ne i64 &sizeof(%s), &sizeof(%s) { &ret 3 }\n' % (operand, shape))
+		end = b' &ret 42\n}\n'
+		root.write_bytes(body + end)
+		check_embedded_program(root, [root, asset])
+		root.write_bytes(body + queries + end)
+		output = base / "queries.bc"
+		subprocess.run([build / "xllc", "build", root, "-o", output], check=True, timeout=15)
+		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
+			# Layout and payload length are independent of one another.
+			sys.exit("bootstrap_embed: byte query mismatch")
+	for statement, code in ((b'@take(&"x")', "argument"), (b'~p: ptr(i8) = &s"x"', "storage"),
+			(b'@take(ptr(i8) &"x")', "storage"), (b'&ret &embed "input.bin"', "return")):
+		# Require migration help without losing the native mismatch category.
+		root.write_bytes(b'declare void @take(ptr(i8))\ndefine ptr(i8) @f() {\n ' + statement + b'\n}\n')
+		result = subprocess.run([build / "xllc", "check", root, "--json"], capture_output=True, timeout=15)
+		error = json.loads(result.stdout)["diagnostics"][0]
+		if result.returncode != 1 or error["code"] != code + "_type_mismatch" or '&z"' not in error["help"]:
+			# A destination cannot silently coerce a slice into a pointer.
+			sys.exit(f"bootstrap_embed: missing pointer advice: {error}")
+		try:
+			driver["expand"](driver["read_module"](root))
+		except ValueError as exc:
+			# Require the bootstrap to diagnose the same representation conflict.
+			if '&z"' not in str(exc):
+				# Preserve unrelated failures for investigation.
+				raise
+		else:
+			# LLVM assembly must not be needed to reject a managed mismatch.
+			sys.exit(f"bootstrap_embed: bootstrap accepted {statement!r}")
+
+
 def bootstrap_embed():
 	"""Assemble nested slice constants and compare both stages' dependency records."""
 	fixtures = Path("tests/fixtures/bootstrap/embed")
@@ -66,10 +132,11 @@ def bootstrap_embed():
 		binary.write_bytes(b'\x00\xff"\\')
 		empty.write_bytes(b"")
 		check_embedded_program(root, [root, data, binary, empty])
-		# Terminated embeds must stay pointers when the inline default changes.
+		check_byte_defaults(base, driver)
+		# Terminated embeds must stay pointers regardless of the inline default.
 		module = driver["read_module"](root)
 		if b'ptr &z"' not in module:
-			# Checking IR alone cannot distinguish the two pointer spellings yet.
+			# Catch an incorrect substitution before assembling the aggregate.
 			sys.exit("bootstrap_embed: missing explicit pointer prefix")
 		ir = driver["expand"](module)
 		if b"call %Span (i8) @empty" not in ir or b'; &embed "missing" and &typeof(%Missing)' not in ir:
@@ -444,7 +511,7 @@ def native_named_bytes():
 		definitions = br'''&const File.Data = &embed  "data"
 &const File.Alias = &embed s"./data"
 &const File.Z = &embed z"data"
-&const Inline = &s"I\00\22\\\FF"
+&const Inline = &"I\00\22\\\FF"
 &const Pointer = &z"plain"
 &const Empty = &z""
 &const Unused = &embed "unused"
@@ -464,6 +531,8 @@ def native_named_bytes():
 define ptr @address() { &ret &File.Z }
 ; The slice is supplied in the named return type context.
 define %Bytes @bytes() { ret %Bytes &File.Alias }
+; A named record supplies the parameter context for a byte constant.
+define i64 @count(%Bytes %bytes) { &ret %bytes/len }
 ; Reuse a named inline literal in a separate worker.
 define %Bytes @text() { &ret &Inline }
 ; Every symbolic use above precedes the nested include.
@@ -484,6 +553,10 @@ define i32 @main() {
 	&if icmp ne ptr %b/data, ~named/data { &ret 3 }
 	; The internal zero counts toward the logical length.
 	&if icmp ne i64 ~named/len, 3 { &ret 4 }
+	; The unprefixed inline constant also works as a managed argument.
+	%n = @count(&Inline)
+	; The managed call observes the same length as the global.
+	&if icmp ne i64 %n, 5 { &ret 7 }
 	; A named inline constant owns one backing across workers.
 	&if icmp ne ptr %i/data, %j/data { &ret 5 }
 	; Escaped quote, backslash and high byte each count once.

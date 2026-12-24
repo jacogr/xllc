@@ -99,7 +99,7 @@ Python remains build-only and needs no catalogue implementation. The compiler bu
 
 ## Y17–Y23
 
-[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 through Y21 have landed. The remaining migrations describe upcoming changes. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
+[Migration tracker](https://github.com/jacogr/xllc/issues/697). Y17 through Y22 have landed. Y23 covers the final audit. Use the [language reference](language.md) for the forms accepted by the current compiler. Update that reference and the built-in index as each step lands.
 
 ### Declarations and operands
 
@@ -155,7 +155,7 @@ This retires both the type-first preference and the old `&typeof(%Name)` escape.
 
 ### Byte literals and files
 
-The table shows the Y22 target. At Y21 the bare inline form still produces a terminated pointer.
+Since Y22 both translators use the same defaults for inline and file bytes.
 
 | Representation | Inline | File |
 |---|---|---|
@@ -163,9 +163,9 @@ The table shows the Y22 target. At Y21 the bare inline form still produces a ter
 | Explicit slice | `&s"hello"` | `&embed s"file"` |
 | Terminated pointer | `&z"hello"` | `&embed z"file"` |
 
-Only the bare inline form changes meaning. Slice lengths count decoded or embedded bytes, including authored zeroes and excluding the extra backing terminator. Keep the existing contextual slice representation. A pointer destination never changes the default. Write `@strlen(&z"hello")` for a pointer, including in generated examples and smoke tests.
+Only the bare inline form changed meaning. Slice lengths count decoded or embedded bytes, including authored zeroes and excluding the extra backing terminator. Keep the existing contextual slice representation. A pointer destination never changes the default. Write `@strlen(&z"hello")` for a pointer, including in generated examples and smoke tests.
 
-Migrate pointer uses while the old default is still active. At `cdf4d7b` a token scan found 90 bare inline literals in compiler sources and 61 in checked-in `.xlls` tests. These counts exclude generated inputs such as the installed consumer in `tools/verify_package.py`. Classify remaining sites by intent before switching the default. Preserve comments, quoted LLVM text and deliberately invalid fixtures.
+When migrating older code, check pointer parameters, format strings, global initializers and generated source. Add `z` at the byte source, including the right-hand side of a named constant. Leave ordinary LLVM strings and existing slice prefixes intact.
 
 #### Y21 pointer audit
 
@@ -173,7 +173,7 @@ At `2b52aba` the bootstrap token scanner found 90 bare inline literals in `src/`
 
 | Remaining bare source | Intent at Y21 | Action at Y22 |
 |---|---|---|
-| `tests/run/generic_locals.xlls`, inferred `~text` | Tests the current pointer default by dereferencing the byte | Test inferred slice length and data instead |
+| `tests/run/generic_locals.xlls`, inferred `~text` | Tested the old pointer default by dereferencing the byte | Check the inferred slice length and dereference an explicit pointer |
 | `tests/fixtures/expand/cases.xlls` and `tests/fixtures/expand_literals/cases.xlls` | Invalid hex and short escapes | Keep the escape diagnostics |
 | `tests/asset_tests.py`, `native_byte_lengths` | Count two decoded bytes through `&len` without creating a backing global | Keep the representation-independent count |
 | `tests/run.py`, `native_diagnostic` | Two UTF-8 input samples and their expected excerpts pin byte offsets | Preserve the bytes |

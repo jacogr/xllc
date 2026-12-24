@@ -469,14 +469,13 @@ Native callers must supply a nonzero power-of-two alignment. The [padded size](e
 |---|---|
 | `'A'`, `'\0A'` | Untyped decimal byte constants `65`, `10` |
 | `&z"hello"` | Pointer to a private, zero-terminated byte constant |
-| `&"hello"` | Current inline default, also a terminated pointer until [Y22](syntax.md#byte-literals-and-files) |
-| `&s"hello"` | Aggregate value `{ ptr @.xllc.str.0, i64 5 }` with the enclosing LLVM type supplied by context |
+| `&"hello"`, `&s"hello"` | Slice value `{ ptr @.xllc.str.0, i64 5 }` with the enclosing LLVM type supplied by context |
 
-Use the explicit `z` prefix for pointer arguments, format strings and pointer initializers. For example, `@strlen(&z"hello")` receives a pointer to six bytes including the trailing zero.
+Both compilers use the same [byte forms](syntax.md#byte-literals-and-files) for inline and embedded data. A bare inline literal now produces a slice even in a pointer context. When migrating pointer arguments, format strings and pointer initializers, add the explicit `z` prefix. For example, `@strlen(&z"hello")` receives a pointer to six bytes including the trailing zero.
 
 Decode bytes using [LLVM string escapes](https://llvm.org/docs/LangRef.html#string-constants). Two hex digits after a backslash denote one byte. `\\` denotes a backslash. Use `\22` for a double quote and `\27` for an apostrophe in a character literal. A character must decode to exactly one byte. Extended literals are single-line. Count encoded bytes, preserving embedded zeroes.
 
-Emit backing storage such as `@.xllc.str.0 = private unnamed_addr constant [6 x i8] c"hello\00"`. Append one trailing zero even for empty strings and slices. The slice count excludes only that added byte. `&s"a\00b"` has length three and four backing bytes. Do not rely on literal pointer identity. Other slices need not be terminated. No built-in named string type, interning requirement or implicit string runtime. Reserve `&b` for later.
+Emit backing storage such as `@.xllc.str.0 = private unnamed_addr constant [6 x i8] c"hello\00"`. Append one trailing zero even for empty strings and slices. The slice count excludes only that added byte. `&"a\00b"` has length three and four backing bytes. Do not rely on literal pointer identity. Other slices need not be terminated. No built-in named string type, interning requirement or implicit string runtime. Reserve `&b` for later.
 
 At module scope allow constant literal and size substitutions in ordinary LLVM global initializers, for example `@message = private constant %Str &s"hello"`. No `~` globals, dynamic initializers or shorthand global declarations.
 

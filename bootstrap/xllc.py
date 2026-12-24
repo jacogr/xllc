@@ -742,7 +742,7 @@ def constants(text, literals, types, layouts=None):
 			count = str(len(data) + 1).encode()
 			literals.append(value + b" = private unnamed_addr constant [" + count
 				+ b' x i8] c"' + raw + b'\\00"\n')
-			if token.startswith(b"&s"):
+			if not token.startswith(b"&z"):
 				# Only the appended terminator is excluded from the length.
 				value = b"{ ptr " + value + b", i64 " + str(len(data)).encode() + b" }"
 		else:
@@ -1114,10 +1114,10 @@ class Function:
 		if text.startswith(b"'"):
 			# A character defaults to a single byte outside a typed context.
 			return self.types.get(b"i8")
-		if text.startswith((b'&"', b'&z"')):
+		if text.startswith(b'&z"'):
 			# The trailing zero belongs to the byte backing storage.
 			return self.types.get(b"ptr(i8)")
-		if text.startswith(b'&s"'):
+		if text.startswith((b'&"', b'&s"')):
 			# Named string records still require an explicit annotation.
 			return self.types.get(b"{ ptr(i8), i64 }")
 		return None
@@ -1376,6 +1376,11 @@ class Function:
 	def materialize(self, text, dest=None, expected=None, *, returning=False):
 		"""Emit one value before its consumer, using a requested SSA name for snapshots."""
 		typed = self.pointer_operand(text)
+		# Check explicit interpretations and contextual pointers before erasure.
+		target, source = typed or (expected, text)
+		if target and target.kind == "pointer" and source.startswith((b'&"', b'&s"')):
+			# Embedded slices also reach this path after file substitution.
+			raise ValueError('byte slice cannot supply a pointer, use &z"..." or &embed z"..."')
 		if typed:
 			# Apply the annotation only to the materialized pointer value.
 			info, operand = typed

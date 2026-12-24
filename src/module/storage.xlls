@@ -11,6 +11,7 @@
 &include "bindings.xlls"
 &include "edits.xlls"
 &include "emitter.xlls"
+&include "literals.xlls"
 &include "parameters.xlls"
 &include "section.xlls"
 &include "type.xlls"
@@ -46,6 +47,27 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 	&ret @move.use(~work, ~owner, %site)
 }
 
+; Suggest a representation change only for byte literals in pointer contexts.
+define internal %Str @value.hint(&ref %FunctionEmitter ~work, %Span %site, &ref %Type ~expected, ptr(%Type) %actual, %Str %fallback) {
+	; Untyped values and non-pointer contexts keep their ordinary diagnostic.
+	&if icmp eq ptr %actual, null { &ret %fallback }
+	; A slice retains its structural shape when a pointer cannot adopt it.
+	&if icmp ne i32 %actual[]/kind, &Type::Aggregate { &ret %fallback }
+	; A record mismatch cannot be fixed by requesting a terminated pointer.
+	&if !&(or i1 &(icmp eq i32 ~expected/kind, &Type::Pointer), &(@type.native_pointer(~expected))) { &ret %fallback }
+	%word = @span.bytes(~work/inputs/sources[], %site)
+	; Limit the migration hint to literal expressions and named byte constants.
+	&if icmp ult i64 %word/len, 2 { &ret %fallback }
+	; Other aggregate values retain their own conversion advice.
+	&if icmp ne i8 %word/data[0], '&' { &ret %fallback }
+	; An instruction or query with a closing parenthesis is not a byte source.
+	&if icmp ne i8 %word/data[&(sub i64 %word/len, 1)], '"' {
+		; Only a symbolic byte constant can supply the same aggregate directly.
+		&if !@literal.reference(@str.slice(%word, 1, %word/len)) { &ret %fallback }
+	}
+	&ret &s"use &z\22...\22 or &embed z\22...\22 at the byte source for a terminated pointer"
+}
+
 ; Reject known mismatches without inferring the result type of a raw opcode.
 define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, ptr(%Type) %actual) {
 	; Without an expected type the operand keeps its actual annotation.
@@ -54,7 +76,8 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 	&if icmp eq ptr %actual, null { &ret true }
 	; Compare source types before erasing nested pointer annotations.
 	&if @type.compatible(%expected, %actual) { &ret true }
-	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"storage_type_mismatch", &s"value does not match the destination type", &s"use a compatible value or an explicit LLVM conversion")
+	%help = @value.hint(~work, %site, %expected[], %actual, &s"use a compatible value or an explicit LLVM conversion")
+	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"storage_type_mismatch", &s"value does not match the destination type", %help)
 }
 
 ; Taking an address adds one pointer layer to the selected object.
