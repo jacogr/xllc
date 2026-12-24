@@ -10,6 +10,8 @@ from threading import Barrier, Event, current_thread, main_thread
 from unittest import TestCase
 
 from runner import Config
+from runner.ir import Literal, scopes
+from runner.process import Failure
 from runner.operations import Operations, binding_args
 from runner.plan import groups, plan, resolve
 from runner.schedule import run_selected, workers
@@ -54,8 +56,11 @@ def runner_jobs(job):
 			# Compare timed units with actual commands, including failures but no blocked modes.
 			commands = stages(work)
 			check.assertEqual(sum(line.startswith("Test timing ") for line in lines), 1)
-			for kind, expected in (("prepare", commands.count("expand")),
-					("case", sum(commands.count(stage) for stage in ("execute", "inspect", "check")))):
+			# Literal assertions consume one in-memory case unit per checked member.
+			cases = sum(commands.count(stage) for stage in ("execute", "inspect", "check"))
+			cases += sum(bool(p.ir) for p in spec.profiles)
+			cases -= sum(line.startswith("BLOCKED ") and " ir programs/" in line for line in message.splitlines())
+			for kind, expected in (("prepare", commands.count("expand")), ("case", cases)):
 				# Shared setup must never be charged again for each dependent execution.
 				counts = [int(line.split()[1]) for line in lines if line.startswith(f"  {kind}  ")]
 				check.assertEqual(counts, [expected] if expected else [])
@@ -86,6 +91,7 @@ def runner_jobs(job):
 		check.assertTrue((work / path).exists(), path)
 	check.assertFalse((work / "cases/last/run").exists())
 	check.assertFalse((work / "programs/1/optimized.bc").exists())
+	check.assertNotIn(" --report ", (work / "commands.txt").read_text())
 	check.assertEqual(stages(run(selected("sample/first"))), ["expand", "assemble", "execute"])
 	check.assertEqual(stages(run(selected("sample/check"))), ["check"])
 
@@ -102,14 +108,33 @@ def runner_jobs(job):
 	check.assertEqual(stages(work).count("execute"), 5)
 	check.assertTrue((work / "programs/0/optimized.bc").is_file())
 
+	# IR-only and dual-mode cases share a single expansion, report and assembly.
+	_check_ir(check)
+	table.write_text('only\tir-absent\t@main/allocations\t"alloca"\n'
+		'both\texit\t42\nboth\texit-o2\t42\nboth\tir-count\t@main\t1\t"ret i32 42"\n'
+		'both\tir-contains\t@main/header\t"define"\nonly\tir-contains\t*\t[64,109,97,105,110]\n')
+	work = run(selected())
+	check.assertEqual([stage for stage in stages(work) if not stage.endswith("-layout")],
+		["expand", "assemble", "optimize", "execute", "execute"])
+	check.assertEqual((work / "commands.txt").read_text().count(" --report "), 1)
+	check.assertEqual(stages(run(selected("sample/only"))), ["expand", "assemble"])
+	table.write_text(table.read_text() + 'only\tir-absent\t@missing/body\t"x"\n')
+	work = run(selected(), fails=True)
+	message = (work / "failure.txt").read_text()
+	check.assertIn("cases.tsv:7 @missing/body: missing IR scope", message)
+	check.assertIn("PASS sample/both line 2 run-o2", message)
+	check.assertEqual(stages(work).count("expand"), 1)
+
 	# A broken input blocks its own modes once and leaves the other source usable.
 	main.write_text("define void @broken { ret void }\n")
 	table.write_text("first\texit\t42\nboth\texit\t42\nboth\texit-o2\t42\n"
-		"other\tsource\tother.xlls\nother\texit\t42\n")
+		'other\tsource\tother.xlls\nother\texit\t42\nboth\tir-absent\t*\t"x"\n')
 	work = run(selected(), fails=True)
 	message = (work / "failure.txt").read_text()
 	check.assertEqual(message.count("FAIL "), 1)
-	check.assertEqual(message.count("BLOCKED "), 3)
+	check.assertEqual(message.count("BLOCKED "), 4)
+	check.assertIn("BLOCKED sample/both line 2 ir", message)
+	check.assertIn("TEST=sample/both", message)
 	check.assertIn("PASS sample/other", message)
 	check.assertEqual(stages(work), ["expand", "expand", "assemble", "execute"])
 	check.assertTrue((work / "programs/0/command-1/input-0-main.xlls").is_file())
@@ -232,6 +257,36 @@ def runner_jobs(job):
 	table.write_text("broken\tsource\tother.xlls\nbroken\texit\t1\n")
 	work = run(selected(), fails=True)
 	check.assertNotIn("cross-case mismatch", (work / "failure.txt").read_text())
+
+
+def _check_ir(check):
+	"""Use independent byte boundaries, including empty and ambiguous sections."""
+	ir = b';aaaahhaappbb!!'
+	row = dict(name='@"a/b"', output_range=[5, 13], header=2, allocations=2, prologue=2, body=2)
+
+	def index(*rows):
+		"""Construct reports without relying on the compiler to emit malformed ranges."""
+		return scopes(ir, dict(version=2, command="expand", success=True, diagnostics=[], functions=list(rows),
+			stats={"expansion": {"output": len(ir), "functions": len(rows)}}))
+
+	spans = index(row)
+	Literal(1, "*", b"aa", 3).verify(ir, spans)
+	for section, needle in (("header", b"hh"), ("allocations", b"aa"), ("prologue", b"pp"), ("body", b"bb")):
+		# Matches crossing an emission boundary cannot satisfy a section assertion.
+		Literal(2, row["name"] + "/" + section, needle, 1).verify(ir, spans)
+		Literal(3, row["name"] + "/" + section, b"ap", 0).verify(ir, spans)
+	with check.assertRaisesRegex(Failure, "expected 2 .*got 1"):
+		Literal(4, row["name"], b"aa", 2).verify(ir, spans)
+	for change in (dict(body=True), dict(body=-1, header=5), dict(header=1),
+			dict(output_range=[8, 16]), dict(output_range=[5, 5]), dict(output_range=[True, 9])):
+		# Invalid ranges fail even when the caller only checks absence.
+		with check.assertRaises(Failure):
+			index(dict(row, **change))
+	with check.assertRaises(Failure):
+		index(row, row)
+	duplicate = index(row, dict(row, output_range=[13, 15], allocations=0, prologue=0, body=0))
+	with check.assertRaisesRegex(Failure, "ambiguous"):
+		Literal(5, row["name"] + "/body", b"x", 0).verify(ir, duplicate)
 
 
 def _overlap(config):
