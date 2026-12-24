@@ -109,9 +109,21 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 	%source = icmp eq i32 &(@strcmp(%last, &z"--source")), 0
 	%count = sub i32 %argc, &(zext i1 &(or i1 %json, %source) to i32)
 	~key: %Str = zeroinitializer
-	; A single remaining argument selects a header.
-	&if icmp eq i32 %count, 4 { ~key = @machine.string(%argv[3]) }
 	~invalid: i1 = ~ctx/report/enabled
+	~literal: i1 = false
+	; An attached key survives global option processing as one argument.
+	&if icmp eq i32 %count, 4 {
+		~key = @machine.string(%argv[3])
+		; Compare only a complete prefix, including the separator.
+		&if icmp uge i64 ~key/len, 6 {
+			~literal = @str.equal(@str.slice(~key, 0, 6), &s"--key=")
+			; An explicit selector requires a nonempty key.
+			&if ~literal {
+				~key = @str.slice(~key, 6, ~key/len)
+				&if icmp eq i64 ~key/len, 0 { ~invalid = true }
+			}
+		}
+	}
 	; A source request requires a key and raw output excludes JSON.
 	&if or i1 &(icmp ugt i32 %count, 4), &(and i1 %source, &(icmp ne i32 %count, 4)) { ~invalid = true }
 	; A registered web key can look like an option, so validate its spelling after discovery.
@@ -121,8 +133,8 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 			@report.output(~ctx, %json, false, true)
 			&ret &Status.Failure
 		}
-		; Preserve usage errors for extra switches and lookup errors for C header names.
-		&if icmp uge i64 ~key/len, 2 {
+		; Only positional keys can be mistaken for unrecognized switches.
+		&if and i1 &(xor i1 ~literal, true), &(icmp uge i64 ~key/len, 2) {
 			%suffix = @str.slice(~key, &(sub i64 ~key/len, 2), ~key/len)
 			; Only option-shaped keys without the C suffix require disambiguation.
 			&if and i1 &(@str.equal(@str.slice(~key, 0, 2), &s"--")), &(xor i1 &(@str.equal(%suffix, &s".h")), true) {
@@ -133,7 +145,7 @@ define internal i32 @inspect.bindings(&ref %Context ~ctx, i32 %argc, ptr(ptr) %a
 	~status: i32 = &Status.Failure
 	; Source-only flags and extra positional arguments have no meaning here.
 	&if ~invalid {
-		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [HEADER] [-I PATH] [--stats] [--json | --source]")
+		~status = @cli.usage(~ctx, &s"unexpected_arguments", &s"expected inspect --bindings [KEY | --key=KEY] [-I PATH] [--stats] [--json | --source]")
 	} &else {
 		~out: %Json = zeroinitializer
 		&defer @json.destroy(~out)

@@ -37,8 +37,8 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
 | `xllc expand input.xlls --function @name` | Lower one definition to stdout or `-o FILE` |
-| `xllc inspect --bindings [HEADER] [-I PATH] [--stats] [--json]` | List registered keys, paths, ecosystems and marker ranges without loading a module |
-| `xllc inspect --bindings HEADER [-I PATH] [--stats] --source` | Write the exact selected header bytes to stdout |
+| `xllc inspect --bindings [KEY \| --key=KEY] [-I PATH] [--stats] [--json]` | List registered keys, paths, ecosystems and marker ranges without loading a module |
+| `xllc inspect --bindings (KEY \| --key=KEY) [-I PATH] [--stats] --source` | Write the exact selected header bytes to stdout |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
@@ -365,6 +365,8 @@ build/xllc inspect --bindings stdio.h -I "${BINDINGS_DIR:-vendor/ll-libc/binding
 ```
 
 With no registrations the command prints zero text bytes or `{"success":true,"diagnostics":[],"bindings":[]}`. Repeat `-I` for files or directories. Results are ordered by key in byte order. Filtering by one registered key keeps the same format. Distinct files claiming one key fail before output. With the [web interface example](bindings.md#logical-binding-keys), run `build/xllc inspect --bindings web/dom -I interface.xlls --json` and expect ecosystem `web`.
+
+Use `--key=KEY` to select a literal name that looks like an option. For a file named `api` declaring `&binding web <--stats>`, run `build/xllc inspect --bindings -I api --key=--stats --json` for one row or replace `--json` with `--source` for the exact bytes. A separate `--stats` still writes counters to stderr. Supply one nonempty key, either positionally or with `--key=`.
 
 Each JSON row has `key`, `origin` (canonical path), `ecosystem` and `range` (half-open marker byte offsets). Text uses five tab-separated columns in that order, with separate start and end offsets. Readers of older listings should drop the provider heading and the fields `provider`, `bytes`, `registration` and `shadows_base`.
 
