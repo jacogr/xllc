@@ -31,7 +31,7 @@ The [previous suite](https://github.com/jacogr/xllc/tree/a37130283a5be13e72a49fd
 
 - Replaced internal bootstrap function calls and source templates with complete files passed to the public commands. Selected diagnostics pin source byte ranges directly. The old exhaustive spelling, renderer, repeated generation and stress matrices are not all represented.
 - The [clean archive rehearsal](tooling.md#external-binding-rehearsal) checks missing headers, a changed external catalogue, rebuilding, Make freshness and bitcode identity. It does not cover every previous timestamp, tool replacement, interrupted build, symlink or FIFO fault.
-- [Release verification](distribution.md) exercises the installed package separately. The former mocked nightly publication, rollback and retention checks and the benchmark accounting unit checks have no equivalent in this suite.
+- [Release verification](distribution.md) exercises the installed package separately. [Nightly snapshots](../tests/suite/nightly/) cover publication, recovery and retention decisions. Actual upload rollback and benchmark accounting remain outside the suite.
 - The Wasm cases exercise compilation and a failed link plan. A successful Wasm link needs the [external tools](tooling.md#explicit-targets). The trait context case uses separately compiled modules with the interpreter. Dynamic loading remains outside that case.
 - The [libc repository](https://github.com/jacogr/xllc-bindings-libc) owns catalogue completeness. Compiler cases check registration, activation and representative ABI contracts.
 
@@ -88,4 +88,10 @@ The remaining 84 cases cover ownership and traits (25), inspection and expansion
 
 On Darwin arm64 with LLVM 22.1.8 and three workers, all 921 cases passed locally in 33.14 s and in the clean external bindings rehearsal in 35.10 s, excluding builds. Both bitcode comparisons passed. [All nine master jobs passed](https://github.com/jacogr/xllc/actions/runs/51652203550), including Darwin arm64, Linux arm64 and Linux x86_64 with the default LLVM and LLVM 23.
 
-The current guide selectors resolve. Historical pilot reports retain their original commands. The coverage boundaries above still apply. Keep release recovery in the [nightly track](https://github.com/jacogr/xllc/issues/909) and exercise external toolchains and build faults separately where their prerequisites can be controlled.
+The current guide selectors resolve. Historical pilot reports retain their original commands. Exercise external toolchains and build faults separately where their prerequisites can be controlled.
+
+### Nightly recovery after T6h
+
+`make test TEST=nightly` runs the production policy against static inventories. The [publication sequence](../tests/suite/nightly/workflow/cases.tsv) follows one request from missing CI through public verification, promotion, pointer repair and a verified retry without artifacts. The [maintenance sequence](../tests/suite/nightly/maintenance/cases.tsv) checks interrupted replacement, restored bytes, private pointer state and cleanup after public readback. Separate cases cover the 14-build retention boundary, ancestry, changed digests and incomplete native results. These cases are separate from the historical T6h count.
+
+[Read-only previews](nightly-recovery.md#standalone-maintenance) check observed tags, the pointer and ancestry. The suite does not dispatch workflows, poll live CI, mutate releases or exercise rollback against GitHub. Verify the matrix, readback and retention on the next ordinary scheduled run.

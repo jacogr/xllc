@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      maintenance_only:
+        description: Repair selection and retire eligible releases without publishing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,19 +21,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  maintain:
+    if: github.repository == 'jacogr/xllc' && github.ref == 'refs/heads/master' && inputs.maintenance_only
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Maintain verified nightlies only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/nightly.py maintain --repo "$GITHUB_REPOSITORY"
+
   publish:
-    if: github.repository == 'jacogr/xllc' && github.ref == 'refs/heads/master'
+    if: github.repository == 'jacogr/xllc' && github.ref == 'refs/heads/master' && !inputs.maintenance_only
     runs-on: ubuntu-26.04
     permissions:
       contents: write
       actions: read
     outputs:
       revision: ${{ steps.snapshot.outputs.revision }}
+      ci_run: ${{ steps.stage.outputs.ci_run }}
+      release_id: ${{ steps.stage.outputs.release_id }}
       digests: ${{ steps.stage.outputs.digests }}
     steps:
       - uses: actions/checkout@v6.1.0
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
       - id: snapshot
         name: Pin this master push for the full nightly
@@ -46,6 +70,10 @@ jobs:
   verify:
     needs: publish
     if: needs.publish.outputs.digests != ''
+    outputs:
+      linux-x86_64: ${{ steps.consumer.outputs.linux-x86_64 }}
+      linux-arm64: ${{ steps.consumer.outputs.linux-arm64 }}
+      darwin-arm64: ${{ steps.consumer.outputs.darwin-arm64 }}
     strategy:
       fail-fast: false
       matrix:
@@ -69,28 +97,36 @@ jobs:
         if: matrix.platform == 'darwin-arm64'
         run: brew install llvm@22
       - name: Check anonymous downloads and run the relocated consumer
+        id: consumer
         env:
           LLVM_BIN: ${{ matrix.llvm_bin }}
+          CI_RUN: ${{ needs.publish.outputs.ci_run }}
+          RELEASE_ID: ${{ needs.publish.outputs.release_id }}
           DIGESTS: ${{ needs.publish.outputs.digests }}
           PLATFORM: ${{ matrix.platform }}
         run: |
           sh tools/build-info.sh
           python3 tools/nightly.py download "$PLATFORM"
-          python3 tools/verify_package.py "$GITHUB_SHA" --platform "$PLATFORM" --downloaded
 
   finalize:
     needs: [publish, verify]
+    if: needs.publish.result == 'success' && needs.verify.result == 'success'
     runs-on: ubuntu-26.04
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v6.1.0
         with:
           ref: ${{ needs.publish.outputs.revision }}
+          fetch-depth: 0
           persist-credentials: false
       - run: sh tools/build-info.sh
       - name: Mark only the checked assets as verified
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ needs.publish.outputs.ci_run }}
+          RELEASE_ID: ${{ needs.publish.outputs.release_id }}
+          NATIVE_RESULTS: ${{ toJSON(needs.verify.outputs) }}
           DIGESTS: ${{ needs.publish.outputs.digests }}
         run: python3 tools/nightly.py finalize

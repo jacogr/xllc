@@ -31,13 +31,15 @@ On Linux use `sha256sum -c "$archive.sha256"` if `shasum` is unavailable. For ro
 
 ### Publication and recovery
 
-[Nightly](https://github.com/jacogr/xllc/actions/workflows/nightly.yml) runs daily at 03:17 UTC and supports **Run workflow** on `master`. The first job pins the triggering master commit and passes that exact revision to each native runner and finalization. Later merges have no effect on the selection. For a new publication, wait up to 30 minutes for the matching master push CI run and reuse its three tested packages. Missing artifacts or failed CI block publication. A draft holds all six files until their digests match CI. A **Pending native checks** prerelease allows anonymous downloads on each host. Each runner compares the public files with CI and runs the installed compiler check.
+[Nightly](https://github.com/jacogr/xllc/actions/workflows/nightly.yml) runs daily at 03:17 UTC and supports **Run workflow** on `master`. Leave `maintenance_only` unchecked to publish. The first job pins the triggering master commit and passes that exact revision to each native runner and finalization. Later merges have no effect on the selection. The workflow first repairs any stale pointer to the newest verified release by Git ancestry. It skips a superseded request and rejects a divergent one.
+
+For a new publication, the workflow waits up to 30 minutes for the matching master push CI run and reuses its three tested packages. Missing artifacts or failed CI block publication. A draft holds all six files until their digests match CI. A **Pending native checks** prerelease allows anonymous downloads on each host. Each runner compares the public files with CI and runs the installed compiler check.
 
 After all three checks pass, the workflow confirms the pinned checkout, the tag and all six digests, promotes the title to **Nightly <version>** and updates the pointer. The pointer replacement can briefly interrupt downloads, so retry reads. Only after reading back the new version does cleanup retire superseded pending candidates and old verified releases with their tags. It keeps the pointer target and the 13 most recently published predecessors. Stable releases and unrelated tags are untouched.
 
 Dispatch again on master after an interruption. An already verified revision retries pointer maintenance and cleanup without CI artifacts. A private draft can resume uploads. A pending public set must match the original CI bytes. Retrying a snapshot older than the already published version skips publication. If the selected CI artifacts expired, rerun the complete master CI run before dispatching. Investigate any public asset mismatch before publishing a corrected revision.
 
-See the [nightly recovery plan](nightly-recovery.md) for proposed offline planning and standalone maintenance.
+To repair selection or finish cleanup alone, check `maintenance_only` on **Run workflow**. This uses the same serialized lane and skips publication and the native matrix. Preview the decision with `python3 tools/nightly.py maintain --dry-run --repo jacogr/xllc`. See [nightly recovery](nightly-recovery.md) for offline planning and interrupted uploads.
 
 ## Host requirements
 
