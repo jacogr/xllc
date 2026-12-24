@@ -17,7 +17,7 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 | Check or build bitcode, LLVM text, assembly or an object | [Supported Clang](#clang-ir-verification) with the required target support. Check and each build use one IR invocation. |
 | Build a native executable | Clang compiles an object and runs a separate link. Provide the host linker and development files or SDK. |
 | Bootstrap from a checkout | Git with the pinned submodule, GNU Make, Python 3 and the native executable toolchain. See [source archives](#source-bootstrap) for offline inputs. |
-| Run the full test suite | Add matching `lli` for execution, `opt` for verification and optimization, `llvm-dis` for bitcode inspection and `llvm-ar` for archive fixtures. |
+| Run the full test suite | Add matching `lli` for execution, `opt` for verification and optimization, `llvm-dis` for bitcode inspection and `llvm-ar` for archive fixtures. The target checks exercise AArch64, x86-64 and WebAssembly. Darwin checks also use `xcrun` and `otool`. |
 | Run `make bench` | Add `lli` for the prerequisite [fixpoint checks](#native-fixpoint). |
 
 Set `CLANG` to a single executable or use `LLVM_BIN` to select a directory containing `clang` and any developer tools. Unset both to use `PATH`. The compiler takes `CLANG` first. The suite also uses `LLVM_BIN` or `PATH` for its independent tools. See the [migration measurements](bench.md#clang-migration) for command counts and costs.
@@ -497,13 +497,13 @@ On pull requests and master pushes, the Linux x86-64 `CI / Build / Verify` job r
 
 Master pushes start Verify, Release and Test independently. Each `CI / Build / Release / <platform>` job runs `make package STATS=1 FINAL_FLAGS=-O3` on Linux x86-64, Linux arm64 or Darwin arm64. Only the final executable gets the extra flags. Changing `FINAL_FLAGS` invalidates the build settings. Each job runs the [relocated consumer](distribution.md#verify-a-master-build) in archive and downloaded modes before uploading its package. Package verification waits only for the release matrix.
 
-During the [scheduler review](https://github.com/jacogr/xllc/issues/770), Test runs the full compiler suite with a separate binding directory in separate Linux x86-64 and Linux arm64 checkouts. The native Ubuntu 26.04 jobs use the preinstalled LLVM 21. Darwin arm64 Release and nightly verification install Homebrew `llvm@22` for Clang. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only `Build / Verify`.
+The Linux x86-64, Linux arm64 and Darwin arm64 Test jobs each run the full compiler suite with a separate binding directory in an independent checkout. The native Ubuntu 26.04 jobs use the preinstalled LLVM 21. Darwin arm64 Test, Release and nightly verification install Homebrew `llvm@22`. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only `Build / Verify`.
 
-The temporarily paused master-only Linux x86-64 Test job installs LLVM 23 from the [versioned LLVM repository](https://apt.llvm.org/) and runs `make test` without publishing another package. At activation the [latest stable release](https://github.com/llvm/llvm-project/releases/tag/llvmorg-23.1.8) is LLVM 23. The [Ubuntu 26.04 default](https://github.com/actions/runner-images/blob/main/images/ubuntu/toolsets/toolset-2604.json) already covers LLVM 21, two majors back. Recheck both versions when updating this coverage.
+The additional master-only Linux x86-64 Test job installs LLVM 23 from the [versioned LLVM repository](https://apt.llvm.org/) and runs `make test` without publishing another package. The [Ubuntu 26.04 default](https://github.com/actions/runner-images/blob/main/images/ubuntu/toolsets/toolset-2604.json) already covers LLVM 21, two majors back. Recheck both versions when updating this coverage.
 
 ### Failed CI tests
 
-Linux jobs use `make test JOBS=4`. When restored, Darwin uses `make test JOBS=3`. If that step fails with retained groups, download `test-failures-<platform>` from the workflow run within three days. The separate LLVM 23 job uses `test-failures-linux-x86_64-llvm23`. These names stay outside the package verifier's `xllc-*` selection.
+Linux jobs use `make test JOBS=4`. Darwin uses `make test JOBS=3`. If that step fails with retained groups, download `test-failures-<platform>` from the workflow run within three days. The separate LLVM 23 job uses `test-failures-linux-x86_64-llvm23`. These names stay outside the package verifier's `xllc-*` selection.
 
 Unzip the artifact and inspect `tar -tf test-failures.tar`. Extract into an empty directory to preserve the failed groups under `build/tests/<run>/<group>/`. Start with `failure.txt` for the failing stage and a fresh Make replay. See [preparation and replay](#preparation-and-replay) for command records and raw streams. The [archive helper](../tools/test-failures.sh) keeps links and file modes intact and excludes successful groups. A failure before the runner retains a group leaves only the job log.
 
