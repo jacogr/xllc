@@ -2581,8 +2581,8 @@ def native_inspect_refs():
 			sys.exit(f"native_inspect_refs: wrong native roles {actual}")
 
 		for fixture, target, spelling, count in (
-			("native/generic_calls", "@pass", b"@pass", 2),
-			("native/generic_calls", "@increment", b"@increment", 1),
+			("fixtures/native_generic_calls/arguments/nested", "@pass", b"@pass", 2),
+			("fixtures/native_generic_calls/arguments/nested", "@increment", b"@increment", 1),
 			("run/generic_receivers", "@data.cell.stride", b"stride", 2),
 		):
 			# Exercise nested type groups and receiver dispatch with explicit arguments.
