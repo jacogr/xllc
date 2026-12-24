@@ -7,10 +7,10 @@
 &include "workspace.xlls"
 &include "link.xlls"
 &import <errno.h> { &ENOENT }
-&import <stdio.h> { @fopen, @fclose, @fileno, @rename }
+&import <stdio.h> { @fopen, @fclose, @fileno, @rename, &SEEK_SET }
 &import <stdlib.h> { @free, @realpath, @mkstemp }
 &import <string.h> { @strlen }
-&import <unistd.h> { @close, @unlink }
+&import <unistd.h> { @close, @unlink, @lseek, @read }
 
 ; Keep verification independent of publication. The caller owns the output descriptor.
 define internal i1 @verify.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
@@ -108,17 +108,17 @@ define private i1 @clang.ir_run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, 
 	&ret %ok
 }
 
-; Verification uses the IR reader without optimization, code generation or serialization.
-define private i1 @check.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
+; Check and O0 bitcode share the same IR reader, identity check and diagnostic mapping.
+define private i1 @clang.unoptimized(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, i1 %check) {
 	&ref ~plan: %BuildPlan = ~ctx/report/plan
 	; Select the executable only after successful module expansion.
 	&if !@clang.select(~plan) {
 		&ret @stage.error(~ctx/diagnostics, &"tool_arguments_failed", &"cannot select Clang", &"check available memory")
 	}
 	&ref ~tool: %Invocation = ~ctx/report/compile
-	~tool/stage = &"check"
+	~tool/stage = &"compile"
 	~tool/input = &"expanded_ir"
-	~tool/output = &"/dev/null"
+	~tool/output = &"staged_bitcode"
 	~tool/argv = &addr(~tool/local[0])
 	@clang.arg(~tool, ~plan/clang/data)
 	@clang.arg(~tool, &z"-x")
@@ -131,12 +131,32 @@ define private i1 @check.run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd) {
 	@clang.arg(~tool, &z"-emit-llvm")
 	@clang.arg(~tool, &z"-Xclang")
 	@clang.arg(~tool, &z"-disable-llvm-passes")
-	@clang.arg(~tool, &z"-Xclang")
-	@clang.arg(~tool, &z"-emit-llvm-only")
+	; Verification alone suppresses serialization.
+	&if %check {
+		~tool/stage = &"check"
+		~tool/output = &"/dev/null"
+		@clang.arg(~tool, &z"-Xclang")
+		@clang.arg(~tool, &z"-emit-llvm-only")
+	}
 	@clang.arg(~tool, &z"-o")
 	@clang.arg(~tool, &z"-")
 	~tool/argv[~tool/count] = null
-	&ret @clang.ir_run(~ctx, ~ir, %fd, ~tool, ~ctx/timing/check)
+	; Keep the actual process time separate from publication.
+	&if %check { &ret @clang.ir_run(~ctx, ~ir, %fd, ~tool, ~ctx/timing/check) }
+	&try @clang.ir_run(~ctx, ~ir, %fd, ~tool, ~ctx/timing/compile)
+	; Accept raw LLVM bitcode and the Darwin wrapper on a successful exit.
+	~magic: [4 x i8] = zeroinitializer
+	&if icmp eq i64 &(@lseek(%fd, 0, &SEEK_SET)), 0 {
+		; A short or missing header cannot be published.
+		&if icmp eq i64 &(@read(%fd, &addr(~magic[0]), 4)), 4 {
+			~header: %Str = zeroinitializer
+			~header/data = &addr(~magic[0])
+			~header/len = 4
+			; Check the magic without assuming a host byte order.
+			&if or i1 &(@str.equal(~header, &"BC\C0\DE")), &(@str.equal(~header, &"\DE\C0\17\0B")) { &ret true }
+		}
+	}
+	&ret @stage.error(~ctx/diagnostics, &"invalid_bitcode", &"Clang produced invalid bitcode", &"check the selected Clang executable")
 }
 
 ; Discard any unexpected tool stdout without creating a named artifact.
@@ -148,7 +168,7 @@ define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
 	&if icmp eq ptr %stream, null {
 		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
 	}
-	%ok = @check.run(~ctx, ~ir, @fileno(%stream))
+	%ok = @clang.unoptimized(~ctx, ~ir, @fileno(%stream), true)
 	; Always close the owned stream while retaining any earlier failure.
 	&if icmp ne i32 &(@fclose(%stream)), 0 {
 		; Only a successful tool outcome can be superseded by cleanup.
@@ -255,30 +275,38 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 	~ctx/report/stage = &s"publish"
 	; Retain the completed expansion even when the requested output is unsafe.
 	&if ~space/save {
-		; The anonymous assembler stream remains independent of this snapshot.
+		; The anonymous IR stream remains independent of this snapshot.
 		&try @workspace.expansion(~ctx, @buffer.view(~ir/bytes))
 	}
-	; Reject input collisions before staging the assembler result.
+	; Reject input collisions before staging the compiler result.
 	&try @build.destination(~ctx, %path)
 	; Ordinary builds allocate only when ready to launch a tool.
 	&try @workspace.create(~ctx)
-	%fd = @workspace.open(~ctx, ~space/assembled, &s"/assembled.bc.partial", &s"/assembled.bc")
-	; A failed open must not launch a tool or acquire a close obligation.
-	&try icmp sge i32 %fd, 0
-	%verified = @verify.run(~ctx, ~ir, %fd)
-	; A failed assembler leaves its partial file without starting Clang.
-	&if %verified { ~ctx/report/stage = &s"publish" }
-	; Close even failed output before deciding whether Clang can run.
-	&try @workspace.seal(~ctx, ~space/assembled, %fd, %verified)
-	~final: ptr(%Artifact) = &addr(~space/assembled)
-	%bitcode = @str.equal(~ctx/report/plan/emit, &s"bc")
-	; Only unoptimized bitcode bypasses the host driver entirely.
-	%direct = and i1 %bitcode, &(@str.equal(~ctx/report/plan/optimization, &s"O0"))
-	; All other formats need a target-aware compilation.
-	&if xor i1 %direct, true {
+	~final: ptr(%Artifact) = &addr(~space/compiled)
+	%bitcode = @str.equal(~ctx/report/plan/emit, &"bc")
+	; The two native generations serialize expanded IR in one frontend invocation.
+	&if and i1 %bitcode, &(@str.equal(~ctx/report/plan/optimization, &"O0")) {
+		~space/product = &"bitcode"
+		%output = @workspace.open(~ctx, ~space/compiled, &"/compiled.bc.partial", &"/compiled.bc")
+		; A failed open leaves no descriptor to close.
+		&try icmp sge i32 %output, 0
+		~ctx/report/stage = &"compile"
+		%compiled = @clang.unoptimized(~ctx, ~ir, %output, false)
+		; Always close the descriptor. Only complete bitcode can be promoted.
+		&if %compiled { ~ctx/report/stage = &"publish" }
+		&try @workspace.seal(~ctx, ~space/compiled, %output, %compiled)
+	} &else {
+		; Other outputs still consume the verified assembler intermediate.
+		%fd = @workspace.open(~ctx, ~space/assembled, &s"/assembled.bc.partial", &s"/assembled.bc")
+		; A failed open must not launch a tool or acquire a close obligation.
+		&try icmp sge i32 %fd, 0
+		%verified = @verify.run(~ctx, ~ir, %fd)
+		; A failed assembler leaves its partial file without starting Clang.
+		&if %verified { ~ctx/report/stage = &s"publish" }
+		; Close even failed output before deciding whether Clang can run.
+		&try @workspace.seal(~ctx, ~space/assembled, %fd, %verified)
 		; No publication is permitted until the second artifact has closed.
 		&try @clang.compile(~ctx)
-		~final = &addr(~space/compiled)
 		; Executables retain the compiled object for a separate Clang invocation.
 		&if @str.equal(~ctx/report/plan/emit, &s"exe") {
 			; Never commit an incomplete or non-executable link result.
@@ -299,7 +327,7 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 define internal i1 @verify.module(&ref %Context ~ctx, ptr(i8) %path) {
 	~out: %ModuleEmitter = zeroinitializer
 	~ok: i1 = @stage.module(~ctx, ~out)
-	; Never present partial expansion to the assembler.
+	; Never present partial expansion to a tool.
 	&if ~ok {
 		; Only check omits a destination.
 		&if icmp eq ptr %path, null {
