@@ -1,0 +1,140 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Append one decimal digit to the observable evaluation order.
+define internal void @record(&ref i32 ~trace, i32 %digit) {
+	~trace = &(add i32 &(mul i32 ~trace, 10), %digit)
+	&ret
+}
+
+; Deliver a private erased result before a later call mutates its source.
+&generic T
+define internal !T @early(T ~value, &ref i32 ~trace) {
+	@record(&addr(~trace), 1)
+	&ret ~value
+}
+
+; Commit effects before deciding whether later arguments may execute.
+&generic T
+define internal !i32 @change(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
+	@record(&addr(~trace), 2)
+	~source = ~replacement
+	; Failure suppresses the rest of the argument list without rolling back effects.
+	&try %ok
+	&ret 5
+}
+
+; Mark an ordinary sibling that must be skipped on failure.
+define internal i32 @late(&ref i32 ~trace) {
+	@record(&addr(~trace), 3)
+	&ret 6
+}
+
+; Check the earlier operands before publishing the surviving first snapshot.
+&generic T
+define internal !T @pick(T ~first, i32 %middle, i32 %last, &ref i32 ~trace) {
+	@record(&addr(~trace), 4)
+	; The nested status must never replace the success payload.
+	&try icmp eq i32 %middle, 5
+	; The last sibling executes after the middle call's success.
+	&try icmp eq i32 %last, 6
+	&ret ~first
+}
+
+; Generic discovery must preserve the marked child's source identity.
+&generic T
+define internal !T @run(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
+	&ret &try @pick(
+		&try @early(~source, &addr(~trace)),
+		&try @change(&addr(~source), &addr(~replacement), &addr(~trace), %ok),
+		@late(&addr(~trace)),
+		&addr(~trace))
+}
+
+; A nested failure must never become the enclosing guard or local failure arm.
+define internal !i32 @number(i1 %ok) {
+	; Propagate the caller's choice without writing a failed output.
+	&try %ok
+	&ret 21
+}
+
+; Preserve the operand through multiple layers of inferred calls.
+&generic T
+define internal !T @identity(T ~value) {
+	&ret ~value
+}
+
+; Only the enclosing statement consumes the status of this void call.
+define internal !void @check(i32 %value) {
+	; Verify the argument was read from its output slot.
+	&try icmp eq i32 %value, 21
+	&ret
+}
+
+; A raw native call receives both staged operands in their original positions.
+define internal i32 @sum(i32 %left, i32 %right) {
+	%result = add i32 %left, %right
+	ret i32 %result
+}
+
+; Preserve a pending native replacement across a second branch-producing operand.
+define internal !i32 @nested(i1 %ok) {
+	; The child returns a value even though the outer guard discards its result.
+	&try @check(&try @number(true))
+	; Local handling belongs only to identity. Failure of number escapes this function.
+	&if %n = @identity(&try @identity(&try @number(%ok))) {
+		%value = call i32 @sum(&operand(&try @identity(%n)), i32 &(&try @number(true)))
+		&ret %value
+	} &else {
+		; Supplying a success here makes a misdirected failure observable.
+		&ret 1
+	}
+}
+
+; Observe status, publication and effects through the physical ABI.
+define i32 @main() {
+	%source = alloca i32
+	%other = alloca i32
+	%trace = alloca i32
+	%out = alloca i32
+	store i32 42, ptr %source
+	store i32 99, ptr %other
+	store i32 0, ptr %trace
+	store i32 7, ptr %out
+	%failure = call i1 @run(ptr %out, ptr %source, ptr %other, ptr %trace, i1 false, i64 4, i64 4)
+	%prefix = load i32, ptr %trace
+	%short = icmp eq i32 %prefix, 12
+	%changed = load i32, ptr %source
+	%effect = icmp eq i32 %changed, 99
+	%kept = load i32, ptr %out
+	%untouched = icmp eq i32 %kept, 7
+	%negative = xor i1 %failure, true
+	%effects = and i1 %short, %effect
+	%failed = and i1 %negative, %untouched
+	%valid = and i1 %effects, %failed
+	; The failed child must skip both the later sibling and the parent.
+	br i1 %valid, label %success, label %bad
+success:
+	store i32 42, ptr %source
+	store i32 0, ptr %trace
+	%ok = call i1 @run(ptr %out, ptr %source, ptr %other, ptr %trace, i1 true, i64 4, i64 4)
+	%full = load i32, ptr %trace
+	%ordered = icmp eq i32 %full, 1234
+	%old = load i32, ptr %out
+	%snapshot = icmp eq i32 %old, 42
+	%once = and i1 %ok, %ordered
+	%complete = and i1 %once, %snapshot
+	; A late load of the first argument would instead return 99.
+	br i1 %complete, label %local, label %bad
+local:
+	%escaped = call i1 @nested(ptr %out, i1 false)
+	; A nested failure propagates past the outer call's explicit else.
+	br i1 %escaped, label %bad, label %native
+native:
+	%ready = call i1 @nested(ptr %out, i1 true)
+	%total = load i32, ptr %out
+	%result = select i1 %ready, i32 %total, i32 1
+	ret i32 %result
+bad:
+	ret i32 1
+}

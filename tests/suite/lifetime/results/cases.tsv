@@ -1,0 +1,32 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Raw LLVM callers check the status bit and untouched failure destinations.
+producers	run	["{xllc}","build","{dir}/result_producers.xlls","-o","program.bc"]
+producers	run	["{lli}","program.bc"]
+producers	exit	42
+
+bindings	run	["{xllc}","build","{dir}/result_bindings.xlls","-o","program.bc"]
+bindings	run	["{lli}","program.bc"]
+bindings	exit	42
+
+propagation	run	["{xllc}","build","{dir}/result_propagation.xlls","-o","program.bc"]
+propagation	run	["{lli}","program.bc"]
+propagation	exit	42
+
+# Side effects expose duplicated evaluation or execution past a failed argument.
+nested-try	run	["{xllc}","build","{dir}/nested_propagation.xlls","-o","program.bc"]
+nested-try	run	["{lli}","program.bc"]
+nested-try	exit	42
+nested-try	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
+nested-try	run	["{lli}","optimized.bc"]
+nested-try	exit	42
+
+loop-try	run	["{xllc}","build","{dir}/try.xlls","-o","program.bc"]
+loop-try	run	["{lli}","program.bc"]
+loop-try	exit	42
+
+# Shared failure edges may execute only the defers active on that path.
+shared-failure	run	["{xllc}","build","{dir}/shared_failure.xlls","-o","program.bc"]
+shared-failure	run	["{lli}","program.bc"]
+shared-failure	exit	42

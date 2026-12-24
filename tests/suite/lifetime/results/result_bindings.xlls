@@ -1,0 +1,124 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cursor = &struct { calls: i32 }
+
+; Return two values, then report absence. Count the absent attempt too.
+define internal ?i32 @cursor.next(&ref %Cursor ~cursor) {
+	%n = ~cursor/calls
+	~cursor/calls = &(add i32 %n, 1)
+	; The first value exercises continue before the accumulation step.
+	&if icmp eq i32 %n, 0 { &ret 1 }
+	; The next visit supplies the only accumulated value.
+	&if icmp eq i32 %n, 1 { &ret 40 }
+	&none
+}
+
+; A present false is a payload, never absence.
+define internal ?i1 @flag(i1 %present) {
+	; The false edge must not create a binding.
+	&if !%present { &none }
+	&ret false
+}
+
+; Keep generic payloads in addressable storage across the success edge.
+&generic T
+define internal ?T @get(&const T ~source, i1 %present) {
+	; Absent values have no bytes to copy.
+	&if !%present { &none }
+	&ret ~source
+}
+
+; A fresh mutable binding is a private copy and dies before the sibling arm.
+&generic T
+define internal T @choose(&const T ~first, &const T ~second) {
+	; Skip the first arm, then reuse the lexical name for the second producer.
+	&if ~item = @get(&addr(~first), false) {
+		&ret ~item
+	} &elif ~item = @get(&addr(~second), true) {
+		; Writing the bound copy must leave both borrowed objects intact.
+		~item = ~first
+		&ret ~item
+	}
+	&ret ~second
+}
+
+@valid = private constant [3 x i8] c"ab\00"
+@invalid = private constant [3 x i8] c"a!\00"
+
+; Scan one byte from a terminated input. Zero denotes a successful EOF token.
+define internal !i8 @scan(ptr(i8) %input, &ref i64 ~pos) {
+	%byte = %input[~pos]
+	~pos = &(add i64 ~pos, 1)
+	; An exclamation mark represents malformed input, never EOF.
+	&if icmp eq i8 %byte, 33 { &fail }
+	&ret %byte
+}
+
+; Count valid bytes, returning a distinct error for malformed input.
+define internal i32 @count(ptr(i8) %input) {
+	~pos: i64 = 0
+	; Every continue must run the scanner again.
+	&while true {
+		; Only successful scans can expose the token or terminate normally.
+		&if %token = @scan(%input, &addr(~pos)) {
+			; The successful zero token ends this input.
+			&if icmp eq i8 %token, 0 { &break }
+			&continue
+		} &else {
+			; Failure after a valid prefix cannot look like a short input.
+			&ret -1
+		}
+	}
+	%n = trunc i64 ~pos to i32
+	&ret &(sub i32 %n, 1)
+}
+
+; A fallible void branches without inventing a payload.
+define internal !void @check(i1 %ok) {
+	; Preserve ordinary guard propagation inside the producer.
+	&try %ok
+	&ret
+}
+
+; Exercise success-only scope, iterator retries and explicit failure handling.
+define i32 @main() {
+	~cursor: %Cursor = zeroinitializer
+	~sum: i32 = 0
+	; The successful value must be loaded afresh on each iteration.
+	&while %value = ~cursor.next() {
+		; Skip the first item without treating it as exhaustion.
+		&if icmp eq i32 %value, 1 { &continue }
+		~sum = &(add i32 ~sum, %value)
+	}
+	; Two successes and one absence require exactly three calls.
+	&if icmp ne i32 ~cursor/calls, 3 { &ret 1 }
+	; The second arm must still see presence even though the payload is false.
+	&if ~bit = @flag(false) {
+		&ret 2
+	} &elif ~bit = @flag(true) {
+		; A false value is distinguishable from the physical status.
+		&if ~bit { &ret 3 }
+	} &else {
+		; Neither missing the second result nor swallowing absence is correct.
+		&ret 4
+	}
+	~bit: i1 = true
+	; Reuse a mutable name after both successful scopes have ended.
+	&if @check(~bit) {
+		~other: i32 = 9
+		%chosen = @choose(&addr(~sum), &addr(~other))
+		; An erased binding must not alias the original borrowed source.
+		&if icmp ne i32 ~other, 9 { &ret 5 }
+		; The emitted generic return must copy the updated storage.
+		&if icmp ne i32 %chosen, 40 { &ret 6 }
+	} &else {
+		; The guard should succeed on this path.
+		&ret 7
+	}
+	%bad = @count(@invalid)
+	; An invalid byte after one good byte must be reported as a failure.
+	&if icmp ne i32 %bad, -1 { &ret 8 }
+	%good = @count(@valid)
+	&ret &(add i32 ~sum, %good)
+}

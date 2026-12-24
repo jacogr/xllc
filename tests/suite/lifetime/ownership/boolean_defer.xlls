@@ -1,0 +1,107 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owner_library.xlls"
+
+; Distinguish an operation call from the cleanup following it.
+define internal i1 @operation(i32 %digit, i1 %result) {
+	@record(%digit)
+	&ret %result
+}
+
+; Reject before calling the outer operation or branch on its single result.
+define internal i1 @dynamic(i1 %ready, i1 %result) {
+	&defer @record(1)
+	&defer(success) @record(2)
+	&own ~resource: %Resource = zeroinitializer
+	~resource/digit = 3
+	&defer(failure) @record(4)
+	&ret @operation(&try @digit(%ready), %result)
+}
+
+; Mutate the return source so an accidental second read would invert the result.
+define internal void @flip(&ref i1 ~flag) {
+	~flag = xor i1 ~flag, true
+	&ret
+}
+
+; Cleanup must observe the old flag to select an action and then change it.
+define internal i1 @snapshot(&ref i1 ~flag) {
+	&defer(success) @record(1)
+	&defer(failure) @record(2)
+	&defer @flip(&addr(~flag))
+	&ret ~flag
+}
+
+; The negated guard rejects before either explicit literal return.
+define internal i1 @literal(i1 %stop, i1 %ok) {
+	&defer(success) @record(6)
+	&defer(failure) @record(7)
+	; Rejection is a failure even though the guard is negated.
+	&try !%stop
+	; A known true operand selects one direct cleanup sequence.
+	&if %ok { &ret true }
+	&ret false
+}
+
+; Both guards share one failure block after the inner scope has closed.
+define internal i1 @shared(i1 %a, i1 %b) {
+	; Fallthrough consumes both registrations before the first guard.
+	&if %a {
+		&defer(success) @record(8)
+		&defer(failure) @record(9)
+	}
+	; Both cleanup-free failures should target the same return.
+	&try %a
+	; A later rejection cannot replay the arm.
+	&try %b
+	&ret %a
+}
+
+; An ordinary defer alone never requires a boolean split.
+define internal i1 @ordinary(i1 %result) {
+	&defer @record(9)
+	&ret %result
+}
+
+; Each result and digit sequence identifies a distinct exit path.
+define i32 @main() {
+	; Successful nested evaluation calls the operation exactly once.
+	&if !@dynamic(true, true) { &ret 1 }
+	; The owner runs before the selected success action.
+	&if !@expect(5321) { &ret 2 }
+	; A false operation result selects failure after the call.
+	&if @dynamic(true, false) { &ret 3 }
+	; The same owner now follows the failure action.
+	&if !@expect(5431) { &ret 4 }
+	; A rejected argument must bypass the operation completely.
+	&if @dynamic(false, true) { &ret 5 }
+	; No operation digit appears before the failed unwind.
+	&if !@expect(431) { &ret 6 }
+	~flag: i1 = true
+	; Return the original true value and leave the caller with false.
+	&if !@snapshot(&addr(~flag)) { &ret 7 }
+	; Confirm the mutation before making a second call.
+	&if ~flag { &ret 8 }
+	; The second snapshot must return the old false value.
+	&if @snapshot(&addr(~flag)) { &ret 9 }
+	; Both outcomes run the common mutation.
+	&if !~flag { &ret 10 }
+	; The mutations must never affect the selected actions.
+	&if !@expect(12) { &ret 11 }
+	; Exercise the direct true return.
+	&if !@literal(false, true) { &ret 12 }
+	; Exercise the direct false return.
+	&if @literal(false, false) { &ret 13 }
+	; The negated guard rejects before reaching a literal.
+	&if @literal(true, true) { &ret 14 }
+	; Only one action runs per return.
+	&if !@expect(677) { &ret 15 }
+	; The arm completes before the second guard fails.
+	&if @shared(true, false) { &ret 16 }
+	; Ordinary cleanup preserves the direct boolean result.
+	&if @ordinary(false) { &ret 17 }
+	; Only the completed arm and ordinary defer contribute here.
+	&if !@expect(89) { &ret 18 }
+	&ret 42
+}

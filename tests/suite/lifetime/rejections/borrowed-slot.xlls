@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+
+; Borrowing the pointer slot cannot turn its referent into unmanaged storage.
+define void @test(&ref %R ~ref) {
+	~a = &addr(~ref)
+	&ref ~b = &addr(~a)
+	~x = &extract ~b[]
+	&ret
+}

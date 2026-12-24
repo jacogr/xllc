@@ -1,0 +1,144 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owner_library.xlls"
+
+; Explicit adoption does not confer ownership on ordinary values of the same type.
+define internal i32 @local() {
+	~ordinary: %Resource = zeroinitializer
+	~ordinary/digit = 9
+	&defer @record(1)
+	&own ~first: %Alias = zeroinitializer
+	~first/digit = 2
+	&defer @record(3)
+	&own ~box: %Box(i32) = zeroinitializer
+	~second = @create(5)
+	; The return read precedes destruction, which clears the field.
+	&ret ~second/digit
+}
+
+; Failed initialization leaves earlier obligations intact.
+define internal !void @sequence(i1 %ok, i1 %finish) {
+	~first: %Resource = @create(1)
+	&defer @record(2)
+	~later = &try @acquire(%ok, 3)
+	&defer @record(4)
+	; An early failure after acquisition runs both destructors.
+	&try %finish
+	&ret
+}
+
+; A local failure arm must not see the successful owner's registration.
+define internal void @branch(i1 %ok) {
+	&defer @record(1)
+	; Both sibling exits run the outer defer.
+	&if ~r = @acquire(%ok, 2) {
+		&defer @record(3)
+		&ret
+	} &else {
+		; Failure skips both successful registrations.
+		@record(4)
+	}
+	&ret
+}
+
+; Exercise ordinary iteration end, continue, break and exhaustion.
+define internal void @loop(i32 %limit, i1 %stop) {
+	~i: i32 = 0
+	&defer @record(9)
+	; Register only on the present edge of the iterator.
+	&while ~item = @next(&addr(~i), %limit) {
+		&defer @record(7)
+		; The second iteration leaves through the nearest loop header.
+		&if icmp eq i32 ~item/digit, 2 { &continue }
+		; Break skips further acquisitions but still drops this payload.
+		&if and i1 %stop, &(icmp eq i32 ~item/digit, 3) { &break }
+		@record(8)
+	}
+	&ret
+}
+
+; A rigid owner must call the incoming destroy slot, retaining its context.
+&generic T: %Destroy
+define internal void @generic(T ~object) {
+	&own ~item = ~object
+	&ret
+}
+
+; Failed nested preparation skips the outer acquisition and keeps the first owner.
+define internal !void @prepare(i1 %ok) {
+	~first = @create(1)
+	~second = &try @acquire(true, &try @digit(%ok))
+	&ret
+}
+
+; Adopt an untracked result only inside a successful conditional.
+define internal void @adopt(i1 %present) {
+	; A skipped body never acquires the optional payload.
+	&if &own ~r = @plain(%present) {
+		&defer @record(7)
+	}
+	&ret
+}
+
+; Keep native status observation independent of lexical lowering.
+define internal i1 @statuses() {
+	%failed = call i1 @sequence(i1 false, i1 true)
+	%first = call i1 @expect(i32 21)
+	%early = call i1 @sequence(i1 true, i1 false)
+	%second = call i1 @expect(i32 4321)
+	%success = call i1 @sequence(i1 true, i1 true)
+	%third = call i1 @expect(i32 4321)
+	%bad = or i1 %failed, %early
+	%negative = xor i1 %bad, true
+	%status = and i1 %negative, %success
+	%pair = and i1 %first, %second
+	%order = and i1 %pair, %third
+	%sequence_ok = and i1 %status, %order
+	%before = call i1 @prepare(i1 false)
+	%unchanged = call i1 @expect(i32 1)
+	%after = call i1 @prepare(i1 true)
+	%complete = call i1 @expect(i32 51)
+	%reject = xor i1 %before, true
+	%accept = and i1 %reject, %after
+	%both = and i1 %unchanged, %complete
+	%prepared = and i1 %accept, %both
+	%result = and i1 %sequence_ok, %prepared
+	ret i1 %result
+}
+
+; A distinct exit code identifies each failing acquisition or cleanup path.
+define i32 @main() {
+	%value = @local()
+	; The result survives the destructor's mutation.
+	&if icmp ne i32 %value, 5 { &ret 1 }
+	; Mixed registrations follow a single reverse order.
+	&if !@expect(54321) { &ret 2 }
+	; Check propagation before and after registration.
+	&if !@statuses() { &ret 3 }
+	@branch(false)
+	; Only the explicit failure action and outer cleanup execute.
+	&if !@expect(41) { &ret 4 }
+	@branch(true)
+	; The acquired object lies between both ordinary defers.
+	&if !@expect(321) { &ret 5 }
+	@loop(0, false)
+	; No object exists on initial exhaustion.
+	&if !@expect(9) { &ret 6 }
+	@loop(2, false)
+	; A continue followed by exhaustion must not repeat cleanup.
+	&if !@expect(871729) { &ret 7 }
+	@loop(4, true)
+	; The break exits after destroying the third object.
+	&if !@expect(87172739) { &ret 8 }
+	~seed: %Resource = zeroinitializer
+	~seed/digit = 6
+	@generic(~seed)
+	; Only the explicitly adopted generic copy is destroyed.
+	&if !@expect(6) { &ret 9 }
+	@adopt(false)
+	@adopt(true)
+	; Only the second condition acquires its untracked payload.
+	&if !@expect(76) { &ret 10 }
+	&ret 42
+}

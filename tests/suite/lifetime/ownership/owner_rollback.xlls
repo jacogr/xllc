@@ -1,0 +1,210 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owned_array.xlls"
+&include "owned_clone.xlls"
+
+; Expected block releases for each acquired prefix, earliest event first.
+; Row growth retires 1, 4 and 6. Outer growth retires 3 only on success.
+@orders = internal constant [8 x i64] [i64 0, i64 1, i64 12, i64 123, i64 1423, i64 14523, i64 146523, i64 1467523]
+
+; Decode from the end so an omitted release cannot shift the next phase.
+define internal i1 @block_order(i64 %start, i64 %base, i64 %count, i64 %order) {
+	~digits: i64 = %order
+	~left: i64 = %count
+	; Compare each release with its generation in this tree.
+	&while icmp ne i64 ~left, 0 {
+		~left = sub i64 ~left, 1
+		%id = add i64 %base, &(urem i64 ~digits, 10)
+		; Retiring an old block at the wrong growth boundary is observable.
+		&try @ledger.event(@blocks, &(add i64 %start, ~left), %id)
+		~digits = udiv i64 ~digits, 10
+	}
+	&ret icmp eq i64 ~digits, 0
+}
+
+; Pending elements die before earlier elements, including across rows.
+define internal i1 @reverse_ids(i64 %start, i64 %base, i64 %count) {
+	~i: i64 = 0
+	; Check exact acquisitions independently of equal source and clone digits.
+	&while icmp ult i64 ~i, %count {
+		%id = add i64 %base, &(sub i64 %count, ~i)
+		; Compare each event at its absolute position in the trial.
+		&try @ledger.event(@owners, &(add i64 %start, ~i), %id)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Verify source block generations and pointers before following each descriptor.
+define internal i1 @original(&const %Matrix ~source, ptr(%Ledger) %book) {
+	; The last allocation was the grown outer block.
+	&try icmp eq i64 ~source/block, 8
+	; A replacement block must not masquerade as the original.
+	&try icmp eq ptr ~source/data, %book[]/address[8]
+	~row: i64 = 0
+	~id: i32 = 1
+	; The first outer allocation separates the first and second rows.
+	&while icmp ult i64 ~row, 3 {
+		%first = icmp eq i64 ~row, 0
+		%block = select i1 %first, i64 2, i64 &(add i64 3, &(mul i64 ~row, 2))
+		; Row growth must have retained the same final generation.
+		&try icmp eq i64 ~source/data[~row]/block, %block
+		; Source storage cannot be exchanged with a clone.
+		&try icmp eq ptr ~source/data[~row]/data, %book[]/address[%block]
+		~column: i64 = 0
+		; Every original slot still holds its own acquisition.
+		&while icmp ult i64 ~column, 3 {
+			; The digit alone would also match an independent clone.
+			&try icmp eq i32 ~source/data[~row]/data[~column]/id, ~id
+			~id = add i32 ~id, 1
+			~column = add i64 ~column, 1
+		}
+		~row = add i64 ~row, 1
+	}
+	&ret @intact(&addr(~source))
+}
+
+; Require the original nine owners and its four blocks after a clone scope.
+define internal i1 @survivors(&const %Matrix ~source, i64 %values, i64 %storage) {
+	; IDs 1 through 9 are still live.
+	&try @ledger.check(@owners, &(add i64 %values, 9), 1022, %values)
+	; Only blocks 2, 5, 7 and 8 remain.
+	&try @ledger.check(@blocks, &(add i64 %storage, 8), 420, &(add i64 %storage, 4))
+	&ret @original(&addr(~source), @blocks)
+}
+
+; Poison the caller's result descriptor to detect publication even on false.
+define internal i1 @unpublished(&const %Matrix ~source) {
+	~out: %Matrix = zeroinitializer
+	~out/data = ~source/data
+	~out/len = -1
+	~out/cap = -2
+	~out/block = -3
+	%ok = call i1 @clone_matrix(ptr &addr(~out), ptr &addr(~source), i32 0, i64 -1)
+	; No caller owner may be established.
+	&try xor i1 %ok, true
+	; Check the whole descriptor, including a partial or empty write.
+	&try icmp eq ptr ~out/data, ~source/data
+	; Length must remain poisoned.
+	&try icmp eq i64 ~out/len, -1
+	; Capacity must remain poisoned.
+	&try icmp eq i64 ~out/cap, -2
+	&ret icmp eq i64 ~out/block, -3
+}
+
+; Reset one attempt while preserving coverage across independent trials.
+define internal void @arm(ptr(%Fault) %point, i64 %target) {
+	%point[]/target = %target
+	%point[]/attempts = 0
+	%point[]/fired = false
+	&ret
+}
+
+; Each trial builds a fresh source, optionally rolls back, then clones successfully.
+define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i64 %p) {
+	; Build the same initial tree with both injection points disabled.
+	~source = &try @make_matrix()
+	; Source growth does not destroy any elements.
+	&try @survivors(&addr(~source), 0, 0)
+	; The four replaced blocks precede any clone activity.
+	&try @block_order(0, 0, 4, 1463)
+	~values: i64 = 0
+	~storage: i64 = 0
+	; A zero pair is the successful measurement run.
+	&if or i1 &(icmp ne i64 %a, 0), &(icmp ne i64 %p, 0) {
+		@arm(%alloc, %a)
+		@arm(%produce, %p)
+		; Require failure without a result.
+		&try @unpublished(&addr(~source))
+		; Only the selected allocator may reject.
+		&try icmp eq i1 %alloc[]/fired, &(icmp ne i64 %a, 0)
+		; Only the selected producer may reject.
+		&try icmp eq i1 %produce[]/fired, &(icmp ne i64 %p, 0)
+		~values = %produce[]/attempts
+		~storage = %alloc[]/attempts
+		; The failed allocator issued no block.
+		&if %alloc[]/fired {
+			; The rejected allocation must end this attempt.
+			&try icmp eq i64 ~storage, %a
+			~storage = sub i64 ~storage, 1
+		} &else {
+			; The rejected producer still acquired its pending resource.
+			&try icmp eq i64 ~values, %p
+		}
+		; Bound the independent order oracle before indexing.
+		&try icmp ult i64 ~storage, 8
+		%orders: ptr(i64) = getelementptr [8 x i64], ptr @orders, i64 0, i64 0
+		; Unwind pending and committed elements exactly once.
+		&try @reverse_ids(0, 9, ~values)
+		; Growth and rollback together retire all clone blocks.
+		&try @block_order(4, 8, ~storage, %orders[~storage])
+		; No other owners or backing blocks survived.
+		&try @survivors(&addr(~source), ~values, ~storage)
+		store i32 0, ptr @trace
+	}
+	@arm(%alloc, 0)
+	@arm(%produce, 0)
+	; Mutate and tear down an independent clone of the same source.
+	&try @independent(&addr(~source))
+	; Every successful attempt must traverse the full fixture.
+	&try icmp eq i64 %alloc[]/attempts, 8
+	; Every slot must receive a fresh owner.
+	&try icmp eq i64 %produce[]/attempts, 9
+	; The retry follows any rolled back generations.
+	&try @reverse_ids(~values, &(add i64 ~values, 9), 9)
+	; The retry retires four growth blocks and four final blocks.
+	&try @block_order(&(add i64 ~storage, 4), &(add i64 ~storage, 8), 8, 14637528)
+	; Successful destruction also leaves the original intact.
+	&try @survivors(&addr(~source), &(add i64 ~values, 9), &(add i64 ~storage, 8))
+	; Check mutation isolation and the physical allocation count.
+	&try @source_only(&addr(~source), 987654329)
+	&ret
+}
+
+; Inspect both ledgers after the source has left scope.
+define internal i1 @run_trial(i64 %a, i64 %p, ptr(%Ledger) %resources, ptr(%Ledger) %memory) {
+	@ledger.start(%resources)
+	@ledger.start(%memory)
+	%ok = call i1 @trial(ptr @allocation_fault, ptr @producer_fault, i64 %a, i64 %p)
+	; Earlier checks fixed the exact issued counts before final destruction.
+	&try %ok
+	; No outstanding logical resources remain.
+	&try @ledger.check(%resources, %resources[]/issued, 0, %resources[]/issued)
+	; No outstanding storage remains.
+	&try @ledger.check(%memory, %memory[]/issued, 0, %memory[]/issued)
+	; Reverse source cleanup closes the event stream.
+	&try @reverse_ids(&(sub i64 %resources[]/count, 9), 0, 9)
+	; The outer block is the last one released.
+	&try @block_order(&(sub i64 %memory[]/count, 4), 0, 4, 7528)
+	&ret @balanced(987654321)
+}
+
+; Freeze both successful-path counts before attempting any failure.
+define internal i1 @sweep(ptr(%Fault) %alloc, ptr(%Fault) %produce) {
+	%alloc[] = zeroinitializer
+	%produce[] = zeroinitializer
+	; Measure a complete clone independently of source construction.
+	&try @run_trial(0, 0, @owners, @blocks)
+	~allocations_seen: i64 = %alloc[]/attempts
+	~producers_seen: i64 = %produce[]/attempts
+	~i: i64 = 1
+	; Fail each backing allocation on its own.
+	&while icmp ule i64 ~i, ~allocations_seen {
+		; All producers remain enabled.
+		&try @run_trial(~i, 0, @owners, @blocks)
+		~i = add i64 ~i, 1
+	}
+	; All measured allocator ordinals fired, and no producer did.
+	&try icmp eq i64 %alloc[]/covered, &(sub i64 &(shl i64 1, ~allocations_seen), 1)
+	; Reject a sweep accidentally routed to the other injector.
+	&try icmp eq i64 %produce[]/covered, 0
+	~i = 1
+	; Fail each producer after acquisition on its own.
+	&while icmp ule i64 ~i, ~producers_seen {
+		; All allocations remain enabled.
+		&try @run_trial(0, ~i, @owners, @blocks)
+		~i = add i64 ~i, 1
+	}
+	&ret icmp eq i64 %produce[]/covered, &(sub i64 &(shl i64 1, ~producers_seen), 1)
+}

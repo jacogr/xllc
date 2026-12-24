@@ -1,0 +1,343 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owner_library.xlls"
+
+; Entry transfers are unconditional even on immediate rejection.
+define internal !void @consume(&own %Resource ~r, i32 %value, i1 %ok) {
+	@record(%value)
+	; The callee destroys on both exits.
+	&try %ok
+	&ret
+}
+
+; The caller should only destroy a source when preparation failed before entry.
+define internal !void @prepare(i1 %ready, i1 %ok) {
+	~a = @create(1)
+	&defer @record(2)
+	; The second argument may fail after staging the first.
+	&try @consume(&move ~a, &try @digit(%ready), %ok)
+	&ret
+}
+
+; A previously produced temporary needs cleanup on an argument failure.
+define internal !void @fresh(i1 %ready) {
+	&defer @record(3)
+	; Only a successful second argument can enter the consumer.
+	&try @consume(@create(4), &try @digit(%ready), true)
+	&ret
+}
+
+; Both provisional resources are inspected before either is committed.
+define internal !void @pair(&take %Resource ~first, &take %Resource ~second, i1 %ok) {
+	@record(~first/digit)
+	; Failure leaves both caller registrations active.
+	&try %ok
+	~a = &move ~first
+	~b = &move ~second
+	&ret
+}
+
+; Forward the provisional group without taking it on rejection.
+define internal !void @forward(&take %Resource ~a, &take %Resource ~b, i1 %ok) {
+	; The forwarder must reject the entire group on failure.
+	&try @pair(&move ~a, &move ~b, %ok)
+	&ret
+}
+
+; The first rejection permits exactly one retry with the same resources.
+define internal !void @retry(i1 %primary, i1 %backup) {
+	~a = @create(1)
+	~b = @create(2)
+	&defer @record(3)
+	; The success edge is terminal and cannot poison the retry.
+	&if @forward(&move ~a, &move ~b, %primary) {
+		&ret
+	} &else {
+		@record(4)
+		; The final rejection leaves both owners here for cleanup.
+		&try @pair(&move ~a, &move ~b, %backup)
+	}
+	&ret
+}
+
+; A generic consumer receives its own snapshot with the destruction witness.
+&generic T: %Destroy
+define internal void @generic(&own T ~r) {
+	&defer @record(6)
+	&ret
+}
+
+; A successful payload can itself carry the accepted resource.
+define internal &own !%Resource @returning(&take %Resource ~r, i1 %ok) {
+	; Reject before publishing the resource.
+	&try %ok
+	&ret &move ~r
+}
+
+; A local failure handler can consume the retained source in a different call.
+define internal void @receive(i1 %ok) {
+	~a = @create(7)
+	; Exactly one edge passes the resource to the generic function.
+	&if ~b = @returning(&move ~a, %ok) {
+		@record(8)
+		@generic(&move ~b)
+	} &else {
+		@record(9)
+		@generic(&move ~a)
+	}
+	&ret
+}
+
+; A receiver combines an entry transfer with a success-only transfer.
+%Queue = &struct { calls: i32 }
+
+; Count actual invocations separately from preparation attempts.
+define internal !void @queue.push(&ref %Queue ~q, &own %Resource ~a, &take %Resource ~b, i32 %value, i1 %ok) {
+	~q/calls = add i32 ~q/calls, 1
+	@record(%value)
+	; Reject the second resource while retaining the first.
+	&if !%ok { &fail }
+	~accepted = &move ~b
+	&ret
+}
+
+; An argument failure must preserve every reservation until caller cleanup.
+define internal !void @mixed(i1 %ready, i1 %ok) {
+	~q: %Queue = zeroinitializer
+	~a = @create(1)
+	~b = @create(2)
+	&defer @record(3)
+	&defer @record(~q/calls)
+	&defer @record(9)
+	; Record entry independently of which side destroys each argument.
+	&try ~q.push(&move ~a, &move ~b, &try @digit(%ready), %ok)
+	&ret
+}
+
+; A rigid caller forwards the erased payload through another private snapshot.
+&generic T: %Destroy
+define internal !void @relay(&take T ~r, i1 %ok) {
+	; A negative edge must leave the caller's bytes and flag untouched.
+	&try %ok
+	@generic(&move ~r)
+	&ret
+}
+
+; Exercise payload propagation without a local condition binding.
+define internal !void @propagate(i1 %ok) {
+	~a = @create(4)
+	&defer @record(3)
+	~b = &try @returning(&move ~a, %ok)
+	; Only a successful result is forwarded.
+	&try @relay(&move ~b, true)
+	&ret
+}
+
+; Read the independent argument before destroying its private copy.
+define internal i32 @eat(&own %Resource ~r) {
+	&ret ~r/digit
+}
+
+; A second destination evaluation would append an extra digit.
+define internal i32 @index() {
+	@record(6)
+	&ret 0
+}
+
+; The destination borrow ends at the store and does not block unrelated moves.
+define internal void @assignment() {
+	~a = @create(1)
+	~slots: [2 x i32] = zeroinitializer
+	~slots[@index()] = @eat(@create(5))
+	~a/digit = @eat(@create(8))
+	~b = &move ~a
+	&defer @record(7)
+	&ret
+}
+
+; A later independent outcome selects defers after the transfer paths rejoin.
+define internal !void @joined(i1 %accept, i1 %later) {
+	~a = @create(1)
+	&defer(success) @record(3)
+	~b = @create(2)
+	&defer(failure) @record(4)
+	&defer @record(5)
+	; The accepting consumer destroys both before the branch marker.
+	&if @forward(&move ~a, &move ~b, %accept) {
+		@record(6)
+	} &else {
+		; Both caller registrations survive until the later exit.
+		@record(7)
+	}
+	; Both guards must reflect the transfer, independently of this outcome.
+	&try %later
+	&ret
+}
+
+; Match the observed outcome, exact generations and interleaved digit trace.
+define internal i1 @pair_trace(i1 %actual, i1 %expected, i64 %first, i32 %trace) {
+	; The branch that accepted the resources need not determine the final status.
+	&try icmp eq i1 %actual, %expected
+	; No other acquisition or outstanding obligation can hide in the trace.
+	&try @ledger.check(@owners, 2, 0, 2)
+	; A partial transfer can reverse the usual release order.
+	&try @ledger.event(@owners, 0, %first)
+	; The other generation must follow exactly once.
+	&try @ledger.event(@owners, 1, &(sub i64 3, %first))
+	&ret @expect(%trace)
+}
+
+; Execute a single cell of the transfer and later-outcome matrix.
+define internal i1 @joined_case(i1 %accept, i1 %later, i32 %trace) {
+	@ledger.start(@owners)
+	%ok = call i1 @joined(i1 %accept, i1 %later)
+	&ret @pair_trace(%ok, %later, 2, %trace)
+}
+
+; Retry the very same pair over a loop backedge after an initial rejection.
+define internal !void @loop_retry(i1 %accept) {
+	~a = @create(1)
+	~b = @create(2)
+	&defer @record(3)
+	~second: i1 = false
+	; Only a rejection can reach the next iteration.
+	&while true {
+		; Success consumes both and leaves the loop immediately.
+		&if @forward(&move ~a, &move ~b, &(and i1 ~second, %accept)) {
+			&ret
+		} &else {
+			; A second rejection leaves both registrations active on failure.
+			&if ~second { &fail }
+			~second = true
+			@record(4)
+		}
+	}
+	&fail
+}
+
+; An entry owner must unwind even when the generic relay rejects its peer.
+&generic T: %Destroy
+define internal !void @bridge(&own T ~a, &take T ~b, i32 %marker, i1 %ok) {
+	@record(%marker)
+	; Only a successful relay consumes the provisional argument.
+	&try @relay(&move ~b, %ok)
+	&ret
+}
+
+; Fail either before generic entry or during the nested provisional transfer.
+define internal !void @mixed_relay(i1 %ready, i1 %ok) {
+	~a = @create(1)
+	~b = @create(2)
+	&defer @record(3)
+	; A failing last argument leaves both staged owners in the caller.
+	&try @bridge(&move ~a, &move ~b, &try @digit(%ready), %ok)
+	&ret
+}
+
+; Each digit trace distinguishes caller cleanup from callee cleanup.
+define i32 @main() {
+	%early = call i1 @prepare(i1 false, i1 true)
+	; Preparation failure skips entry.
+	&if %early { &ret 1 }
+	; The caller destroys after its newer defer.
+	&if !@expect(21) { &ret 2 }
+	%reject = call i1 @prepare(i1 true, i1 false)
+	; A negative callee status still consumes the argument.
+	&if %reject { &ret 3 }
+	; The callee destroys before the caller defer.
+	&if !@expect(512) { &ret 4 }
+	%ok = call i1 @prepare(i1 true, i1 true)
+	; Success has the same ownership boundary.
+	&if !%ok { &ret 5 }
+	; No caller duplicate follows the defer.
+	&if !@expect(512) { &ret 6 }
+	%failed = call i1 @fresh(i1 false)
+	; A fresh temporary survives only through preparation.
+	&if %failed { &ret 7 }
+	; Pending temporary cleanup precedes the older defer.
+	&if !@expect(43) { &ret 8 }
+	%entered = call i1 @fresh(i1 true)
+	; Successful preparation passes the temporary onward.
+	&if !%entered { &ret 9 }
+	; Only the callee releases the temporary.
+	&if !@expect(543) { &ret 10 }
+	%first = call i1 @retry(i1 true, i1 false)
+	; First success skips the retry.
+	&if !%first { &ret 11 }
+	; Both resources are released in the first consumer.
+	&if !@expect(1213) { &ret 12 }
+	%second = call i1 @retry(i1 false, i1 true)
+	; The second consumer can accept the same pair.
+	&if !%second { &ret 13 }
+	; Neither rejection nor forwarding duplicates a release.
+	&if !@expect(141213) { &ret 14 }
+	%neither = call i1 @retry(i1 false, i1 false)
+	; Both attempts rejected.
+	&if %neither { &ret 15 }
+	; Only the caller releases, after its defer.
+	&if !@expect(141321) { &ret 16 }
+	@receive(true)
+	; The returned payload entered the generic consumer.
+	&if !@expect(867) { &ret 17 }
+	@receive(false)
+	; The original source entered the fallback.
+	&if !@expect(967) { &ret 18 }
+	%skipped = call i1 @mixed(i1 false, i1 true)
+	; Failed preparation prevents entry and preserves both owners.
+	&if %skipped { &ret 19 }
+	; The zero entry count precedes reverse caller cleanup.
+	&if !@expect(90321) { &ret 20 }
+	%partial = call i1 @mixed(i1 true, i1 false)
+	; Rejection consumes just the unconditional argument.
+	&if %partial { &ret 21 }
+	; The first resource dies before the caller records the entry.
+	&if !@expect(519132) { &ret 22 }
+	%complete = call i1 @mixed(i1 true, i1 true)
+	; Both arguments are consumed on success.
+	&if !%complete { &ret 23 }
+	; The accepted local precedes the older entry parameter in cleanup.
+	&if !@expect(521913) { &ret 24 }
+	%negative = call i1 @propagate(i1 false)
+	; A rejected nested call never enters the relay.
+	&if %negative { &ret 25 }
+	; Only the caller releases the original.
+	&if !@expect(34) { &ret 26 }
+	%positive = call i1 @propagate(i1 true)
+	; The relay commits after its guard.
+	&if !%positive { &ret 27 }
+	; The generic consumer destroys before returning to the caller.
+	&if !@expect(643) { &ret 28 }
+	@assignment()
+	; The index runs once before either temporary and the destination dies last.
+	&if !@expect(65878) { &ret 29 }
+	; Accepted owners die before the success defer.
+	&if !@joined_case(true, true, 121653) { &ret 30 }
+	; A later failure cannot reactivate accepted owners.
+	&if !@joined_case(true, false, 121654) { &ret 31 }
+	; On success the selected defer runs between retained owners.
+	&if !@joined_case(false, true, 175231) { &ret 32 }
+	; On failure both retained owners follow the failure defer.
+	&if !@joined_case(false, false, 175421) { &ret 33 }
+	@ledger.start(@owners)
+	%retry_ok = call i1 @loop_retry(i1 true)
+	; Only the second iteration consumes the group.
+	&if !@pair_trace(%retry_ok, true, 2, 141213) { &ret 34 }
+	@ledger.start(@owners)
+	%retry_bad = call i1 @loop_retry(i1 false)
+	; Both rejections preserve the caller releases after the defer.
+	&if !@pair_trace(%retry_bad, false, 2, 141321) { &ret 35 }
+	@ledger.start(@owners)
+	%before = call i1 @mixed_relay(i1 false, i1 true)
+	; No entry marker and no transfers on argument failure.
+	&if !@pair_trace(%before, false, 2, 321) { &ret 36 }
+	@ledger.start(@owners)
+	%during = call i1 @mixed_relay(i1 true, i1 false)
+	; The entry owner dies before the defer, the provisional owner after.
+	&if !@pair_trace(%during, false, 1, 5132) { &ret 37 }
+	@ledger.start(@owners)
+	%after = call i1 @mixed_relay(i1 true, i1 true)
+	; The inner generic consumer releases first on acceptance.
+	&if !@pair_trace(%after, true, 2, 56213) { &ret 38 }
+	&ret 42
+}

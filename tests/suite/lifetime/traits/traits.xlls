@@ -1,0 +1,59 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "trait_library.xlls"
+
+; A subset of the caller's constraints still uses the original table.
+&generic U: %Key
+define internal i64 @hash(&const U ~key) {
+	&ret ~key.hash()
+}
+
+; The unused second variable forces all pairs to precede either pointer.
+&generic T: %Destroy + %Key, V
+define internal !i64 @probe(&ref T ~a, &const T ~b, &const V ~other, i1 %ready) {
+	; A mismatch exits before the fallible read.
+	&try ~a.equal(&addr(~b))
+	%v: i64 = &try ~a.read(%ready)
+	%h = @hash(&addr(~a))
+	; The explicit override returns the original field.
+	&try icmp eq i64 %v, %h
+	~a.destroy()
+	&ret %v
+}
+
+; Expose the success bit to the raw driver while preserving failed output.
+define internal !void @run(&ref %Box ~a, &const %Alias ~b, &ref i64 ~out, i1 %ready) {
+	~n: i32 = 0
+	~out = &try @probe(&addr(~a), &addr(~b), &addr(~n), %ready)
+	&ret
+}
+
+; Check direct and indirect paths on independent values.
+define i32 @main() {
+	~a: %Box = zeroinitializer
+	~b: %Alias = zeroinitializer
+	~out: i64 = 99
+	~a/n = 42
+	; A direct physical call stays literal even with an override.
+	&if icmp ne i64 &(@box.hash(&addr(~a))), 5 { &ret 1 }
+	%bad = call i1 @run(ptr &addr(~a), ptr &addr(~b), ptr &addr(~out), i1 true)
+	; Mixed address and value operands must compare the original fields.
+	&if %bad { &ret 2 }
+	; An early failure must leave the receiver untouched.
+	&if icmp ne i64 ~a/n, 42 { &ret 3 }
+	~b/n = 42
+	%failed = call i1 @run(ptr &addr(~a), ptr &addr(~b), ptr &addr(~out), i1 false)
+	; A failing slot must propagate its status without destruction.
+	&if %failed { &ret 4 }
+	; Neither failure may publish a value.
+	&if icmp ne i64 ~out, 99 { &ret 5 }
+	%success = call i1 @run(ptr &addr(~a), ptr &addr(~b), ptr &addr(~out), i1 true)
+	; A success publishes the pre-destruction payload exactly once.
+	&if !%success { &ret 6 }
+	; The payload must survive the subsequent mutation.
+	&if icmp ne i64 ~out, 42 { &ret 7 }
+	; The derived slot must write back through the original address.
+	&if icmp ne i64 ~a/n, 43 { &ret 8 }
+	&ret 0
+}

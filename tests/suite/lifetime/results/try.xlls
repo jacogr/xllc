@@ -1,0 +1,48 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Count every attempt, including the first one beyond the limit.
+define i1 @advance(&ref i32 ~calls, i32 %limit) {
+	~calls = add i32 ~calls, 1
+	&ret icmp ule i32 ~calls, %limit
+}
+
+; Publish the result only after two successful attempts.
+define i1 @run(i1 ~blocked, i32 %limit, &ref i32 ~calls, &ref i32 ~out) {
+	; A blocked run must return before making any calls.
+	&try !~blocked
+	~total: i32 = 0
+	; Success must preserve both the current scope and the loop targets.
+	&while true {
+		; Failure exits the function before the next addition or publication.
+		&try @advance(&addr(~calls), %limit)
+		~total = add i32 ~total, 21
+		; Retry once after the first successful call.
+		&if icmp eq i32 ~calls, 1 { &continue }
+		&break
+	}
+	; A direct instruction can guard the final write.
+	&try icmp eq i32 ~calls, 2
+	~out = ~total
+	&ret true
+}
+
+; Distinguish an early refusal, a failed second attempt and a complete run.
+define i32 @main() {
+	~calls: i32 = 0
+	~out: i32 = -1
+	; Negation must reject a true mutable flag.
+	&if @run(true, 2, &addr(~calls), &addr(~out)) { &ret 1 }
+	; The blocked run must not call the side-effecting helper.
+	&if icmp ne i32 ~calls, 0 { &ret 2 }
+	; The second attempt fails and must propagate past the loop.
+	&if @run(false, 1, &addr(~calls), &addr(~out)) { &ret 3 }
+	; Each visited condition must have been evaluated exactly once.
+	&if icmp ne i32 ~calls, 2 { &ret 4 }
+	; Neither failure may have published a partial result.
+	&if icmp ne i32 ~out, -1 { &ret 5 }
+	~calls = 0
+	; With both attempts allowed, publish the total and return true.
+	&if !@run(false, 2, &addr(~calls), &addr(~out)) { &ret 6 }
+	&ret ~out
+}

@@ -1,0 +1,124 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+
+; One observable digit per effect exposes skipped or repeated calls.
+define internal void @mark(i32 %digit) {
+	%byte = add i32 %digit, 48
+	%ignored = call i32 @putchar(i32 %byte)
+	ret void
+}
+
+; Emit an extra digit only when the selected deferred argument is evaluated.
+define internal i32 @late(i32 %digit) {
+	@mark(8)
+	&ret %digit
+}
+
+; The return operand must survive this mutation.
+define internal void @flip(&ref i1 ~flag) {
+	~flag = xor i1 ~flag, true
+	&ret
+}
+
+; Interleave ordinary and selected cleanup while preserving the original bit.
+define internal i1 @snapshot(&ref i1 ~flag) {
+	~digit: i32 = 0
+	&defer @mark(1)
+	&defer(success) @mark(@late(~digit))
+	&defer @mark(3)
+	&defer(failure) @mark(@late(4))
+	&defer @flip(&addr(~flag))
+	~digit = 2
+	&ret ~flag
+}
+
+; A negated guard can reject before the next argument and outer operation.
+define internal !i32 @read(i1 %reject) {
+	&defer(failure) @mark(5)
+	&defer(success) @mark(6)
+	; Reject the requested call without publishing its payload.
+	&try !%reject
+	&ret 7
+}
+
+; Record the operation only when the preceding read succeeded.
+define internal i1 @operation(i32 %digit, i1 %result) {
+	@mark(%digit)
+	&ret %result
+}
+
+; Propagation and the final dynamic branch have separate failure edges.
+define internal i1 @nested(i1 %reject, i1 %result) {
+	&defer(success) @mark(1)
+	&defer(failure) @mark(2)
+	&ret @operation(&try @read(%reject), %result)
+}
+
+; Leave each loop suffix before selecting the function's final status.
+define internal !i1 @payload(i1 %ok) {
+	&defer(success) @mark(6)
+	&defer(failure) @mark(7)
+	~i: i32 = 0
+	; The three iterations leave by fallthrough, continue and break.
+	&while icmp ult i32 ~i, 3 {
+		&defer(success) @mark(~i)
+		&defer(failure) @mark(9)
+		~i = add i32 ~i, 1
+		; Unwind the inner arm before continuing.
+		&if icmp eq i32 ~i, 2 {
+			&defer(success) @mark(4)
+			&continue
+		}
+		; Leave both scopes without consuming the outer registrations.
+		&if icmp eq i32 ~i, 3 {
+			&defer(success) @mark(5)
+			&break
+		}
+	}
+	; Explicit failure cannot replay the completed loop.
+	&if !%ok { &fail }
+	&ret @operation(&try @read(false), false)
+}
+
+; A known successful result skips the only pending action.
+define internal i1 @literal(i1 %yes) {
+	&defer(failure) @mark(0)
+	; The success path has an empty replay sequence.
+	&if %yes { &ret true }
+	&ret false
+}
+
+; Check saved values in addition to the complete stdout trace.
+define i32 @main() {
+	~flag: i1 = true
+	; The first cleanup changes true to false.
+	&if !@snapshot(&addr(~flag)) { &ret 1 }
+	; The second cleanup restores true after capturing false.
+	&if @snapshot(&addr(~flag)) { &ret 2 }
+	; Observe the final mutation independently of the returned bit.
+	&if !~flag { &ret 3 }
+	; Rejection skips the outer operation.
+	&if @nested(true, true) { &ret 4 }
+	; Success reaches the outer call exactly once.
+	&if !@nested(false, true) { &ret 5 }
+	; A false result still executes the operation.
+	&if @nested(false, false) { &ret 6 }
+	~out: i1 = true
+	%failed = call i1 @payload(ptr &addr(~out), i1 false)
+	; Rejection keeps the old output intact.
+	&if %failed { &ret 7 }
+	; The first status cannot publish a false payload.
+	&if !~out { &ret 8 }
+	%passed = call i1 @payload(ptr &addr(~out), i1 true)
+	; A false payload is still successful.
+	&if !%passed { &ret 9 }
+	; Confirm the successful payload was published.
+	&if ~out { &ret 10 }
+	; A skipped registration cannot evaluate a call on success.
+	&if !@literal(true) { &ret 11 }
+	; The same registration runs on the direct false return.
+	&if @literal(false) { &ret 12 }
+	&ret 0
+}

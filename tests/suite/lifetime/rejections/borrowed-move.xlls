@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare !i32 @grab(&take %R)
+
+; A successful take would invalidate the pending assignment destination.
+define !void @test() {
+	~a = @make()
+	~a/n = &try @grab(&move ~a)
+	&ret
+}

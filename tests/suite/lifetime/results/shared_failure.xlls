@@ -1,0 +1,57 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Count evaluation of the inner argument even when its caller never runs.
+define internal !i32 @read(&ref i32 ~calls, i32 %value) {
+	~calls = add i32 ~calls, 1
+	&try icmp ne i32 %value, 0
+	&ret %value
+}
+
+; Each reached action must execute once on both normal and failing exits.
+define internal void @count(&ref i32 ~calls) {
+	~calls = add i32 ~calls, 1
+	&ret
+}
+
+; The outer guard reserves its target before the first nested propagation.
+define internal !i32 @run(&ref i32 ~calls, i32 %inner, i1 %first, i1 %second, i1 %stop) {
+	&try icmp eq i32 &(&try @read(&addr(~calls), %inner)), 42
+	; Two exits with a pending cleanup must remain distinct.
+	&if true {
+		&defer @count(&addr(~calls))
+		&try %first
+		&try %second
+	}
+	; This negated test can reuse the original target after leaving the arm.
+	&try !%stop
+	&ret 42
+}
+
+; A different function needs its own failure block and private result slot.
+define internal i1 @check(i32 %inner, i1 %first, i1 %second, i1 %stop, i1 %expected, i32 %count) {
+	~calls: i32 = 0
+	~out: i32 = 17
+	%status = call i1 @run(ptr &addr(~out), ptr &addr(~calls), i32 %inner, i1 %first, i1 %second, i1 %stop)
+	&try icmp eq i1 %status, %expected
+	&try icmp eq i32 ~calls, %count
+	%want = select i1 %expected, i32 42, i32 17
+	&ret icmp eq i32 ~out, %want
+}
+
+; A rejected call preserves the sentinel even after a successful nested read.
+define i32 @main() {
+	; Nested failure skips the arm entirely.
+	&if !@check(0, true, true, false, false, 1) { &ret 1 }
+	; A successful nested read can still fail its enclosing comparison.
+	&if !@check(1, true, true, false, false, 1) { &ret 6 }
+	; Each cleanup-bearing exit must run the registration.
+	&if !@check(42, false, true, false, false, 2) { &ret 2 }
+	; Passing the first guard keeps the registration live.
+	&if !@check(42, true, false, false, false, 2) { &ret 3 }
+	; The negated failure must not replay the arm's cleanup.
+	&if !@check(42, true, true, true, false, 2) { &ret 4 }
+	; Success publishes the result after exactly one cleanup.
+	&if !@check(42, true, true, false, true, 2) { &ret 5 }
+	&ret 42
+}

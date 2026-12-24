@@ -1,0 +1,122 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "owned_clone_library.xlls"
+
+; Build three rows of three distinct owners so both levels must grow.
+define internal &own !%Matrix @make_matrix() {
+	&own ~matrix: %Matrix = zeroinitializer
+	~digit: i32 = 1
+	; Assign consecutive digits to rows in acquisition order.
+	&while icmp ult i64 ~matrix/len, 3 {
+		&own ~row: %Row = zeroinitializer
+		; Fill each independent backing block before transferring it.
+		&while icmp ult i64 ~row/len, 3 {
+			~value = @create(~digit)
+			; Transfer exactly one new resource.
+			&try ~row.append(&move ~value)
+			~digit = add i32 ~digit, 1
+		}
+		; The outer prefix owns each completed row.
+		&try ~matrix.append(&move ~row)
+	}
+	&ret &move ~matrix
+}
+
+; Read every live slot after rollback or successful duplication.
+define internal i1 @intact(&const %Matrix ~matrix) {
+	; The outer prefix still contains all rows.
+	&try icmp eq i64 ~matrix/len, 3
+	; The outer descriptor retains its grown capacity.
+	&try icmp eq i64 ~matrix/cap, 4
+	~i: i64 = 0
+	~expected: i32 = 1
+	; Validate row metadata before following its element pointer.
+	&while icmp ult i64 ~i, 3 {
+		; No row has lost any resources.
+		&try icmp eq i64 ~matrix/data[~i]/len, 3
+		; Each row retains its independent grown block.
+		&try icmp eq i64 ~matrix/data[~i]/cap, 4
+		~j: i64 = 0
+		; Compare the full ordered sequence, including untouched suffixes.
+		&while icmp ult i64 ~j, 3 {
+			; A moved or prematurely destroyed resource would lose its digit.
+			&try icmp eq i32 ~matrix/data[~i]/data[~j]/digit, ~expected
+			~expected = add i32 ~expected, 1
+			~j = add i64 ~j, 1
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Require the original four blocks and exact cleanup order after each attempt.
+define internal i1 @source_only(&const %Matrix ~source, i32 %trace) {
+	%n = load i32, ptr @allocations
+	; Only the source descriptor array and its three rows may survive.
+	&try icmp eq i32 %n, 4
+	; Reverse order distinguishes pending values and both completed prefixes.
+	&try @expect(%trace)
+	&ret @intact(&addr(~source))
+}
+
+; Inspect the source only after the failing call has unwound both levels.
+define internal i1 @rollback(&const %Matrix ~source, i32 %digit, i64 %row, i32 %trace) {
+	; Unexpected success must still destroy the returned owner.
+	&if ~copy = @clone_matrix(&addr(~source), %digit, %row) {
+		&ret false
+	} &else {
+		; No result owner exists on this arm.
+		&ret @source_only(&addr(~source), %trace)
+	}
+}
+
+; Successful clones must be independently mutable and safe to destroy first.
+define internal !void @independent(&const %Matrix ~source) {
+	; Disable both failure points to acquire a complete second tree.
+	~copy = &try @clone_matrix(&addr(~source), 0, -1)
+	%n = load i32, ptr @allocations
+	; Both complete trees must be live before the first mutation.
+	&try icmp eq i32 %n, 8
+	; Require every cloned value before mutation.
+	&try @intact(&addr(~copy))
+	; The outer descriptors cannot share a block.
+	&try icmp ne ptr ~copy/data, ~source/data
+	~i: i64 = 0
+	; A shallow row copy would leave the corresponding data pointers equal.
+	&while icmp ult i64 ~i, 3 {
+		; Check each row independently before writing through a clone.
+		&try icmp ne ptr ~copy/data[~i]/data, ~source/data[~i]/data
+		~i = add i64 ~i, 1
+	}
+	~copy/data[0]/data[0]/digit = 9
+	; Only the cloned first digit should change.
+	&try @intact(&addr(~source))
+	&ret
+}
+
+; Reuse one source through every failed attempt and a final successful retry.
+define internal !void @nested_clones() {
+	; The source owner outlives all clone scopes.
+	~source = &try @make_matrix()
+	; Source growth relocates owners without destroying them.
+	&try @source_only(&addr(~source), 0)
+	store i1 true, ptr @reject_growth
+	; Refuse the first inner allocation after acquiring its pending resource.
+	&try @rollback(&addr(~source), 0, -1, 1)
+	; An immediate failure drops only the partially acquired resource.
+	&try @rollback(&addr(~source), 1, -1, 1)
+	; A middle failure unwinds the current row before the preceding row.
+	&try @rollback(&addr(~source), 5, -1, 54321)
+	; The final producer drops before two inner and two outer predecessors.
+	&try @rollback(&addr(~source), 9, -1, 987654321)
+	; Reject the first completed row before acquiring outer storage.
+	&try @rollback(&addr(~source), 0, 0, 321)
+	; Reject outer growth with two previously committed rows.
+	&try @rollback(&addr(~source), 0, 2, 987654321)
+	; Successful cloning must still work after repeated rollback.
+	&try @independent(&addr(~source))
+	; The changed first digit is destroyed last and the original remains readable.
+	&try @source_only(&addr(~source), 987654329)
+	&ret
+}
