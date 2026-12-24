@@ -45,7 +45,7 @@ If the pointer is missing, recover from the verified inventory. If B is still pe
 ## Actions and evidence
 
 - `select` repairs missing or stale pointer bytes before considering another publication or retiring any release. Save the previous version before replacement. Attempt restoration if the upload fails, report failure and stop. Read back the exact new version before cleanup.
-- `skip` ends a superseded request. A divergent request requires an explicit decision.
+- `skip` ends a superseded request. A divergent request fails with a diagnostic and cannot produce `skip` or `publish`.
 - `publish` creates a candidate or resumes a private pending draft. Follow the exact master push CI run for the requested SHA. Keep waiting, retries and deadlines in the executor. Validate all six assets against CI before making a draft public.
 - `verify` hands the immutable pending assets to the three existing native jobs. Reject a changed public asset set. A pending title alone never permits promotion.
 - `promote` requires successful native checks bound to this SHA and digest set. Recheck the public tag and assets in finalization, promote the title and refresh the inventory.
