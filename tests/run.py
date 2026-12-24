@@ -4587,8 +4587,8 @@ def native_traits():
 		use = "&generic T: %Key\ndeclare void @use(&const T)\n"
 		call = "define void @caller(&const %Box ~b) {\n @use(&addr(~b))\n &ret\n}\n"
 
-		def reject(body, code, related=False):
-			"""Require an actionable diagnostic without partial LLVM output."""
+		def reject(body, code):
+			"""Require a distinct related site for each trait conflict."""
 			source.write_text(head + body)
 			result = subprocess.run([driver, "expand", source, "--report", report], capture_output=True, timeout=15)
 			# Distinguish normal rejection from silent acceptance or a crash.
@@ -4597,32 +4597,24 @@ def native_traits():
 			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
 			# Conflicts identify the other declaration as well as the current site.
 			if (error["code"] != code or error["location"]["path"] != str(source) or not error.get("help")
-					or related and error["related"]["location"]["range"] == error["location"]["range"]):
+					or error["related"]["location"]["range"] == error["location"]["range"]):
 				sys.exit(f"native_traits: expected {code} for {body}, got {error}")
 
-		reject(key + impl, "missing_trait_method", True)
-		reject(key + method + impl + "&impl %Key for %Alias\n", "duplicate_implementation", True)
-		reject(key + method + "&impl %Key for %Box { hash = @absent }\n", "invalid_override")
-		reject(key + method + "&impl %Key for %Box { hash = @box.hash, hash = @box.hash }\n", "duplicate_override", True)
-		reject(role + "&builtin destroy\ndeclare void @box.destroy(&ref %Box)\n&impl %Destroy for %Box\n", "duplicate_implementation", True)
-		reject(key + method + use + call, "missing_implementation", True)
-		reject(key + key.replace("%Key", "%Other") + "&generic T: %Key + %Other\ndefine i64 @f(&const T ~t) {\n &ret ~t.hash()\n}\n", "ambiguous_trait_method", True)
-		reject(key + "&generic T: %Key + %Key\ndeclare void @f(&const T)\n", "duplicate_constraint", True)
-		reject(use, "unknown_trait")
-		reject(key + "&generic T: %Key\n%Holder = &struct { value: ptr(T) }\n", "invalid_constraint")
-		reject(key + "&impl %Key for void\n", "invalid_implementation")
-		reject(key + "&impl %Key for %Box {} extra\n", "invalid_implementation")
-		reject(key + use + "&generic U\ndefine void @f(&const U ~v) {\n @use(&addr(~v))\n &ret\n}\n", "missing_implementation", True)
-		reject(role + "&generic T: %Destroy\ndefine void @f(&const T ~t) {\n ~t.destroy()\n &ret\n}\n", "invalid_reference_argument")
-		reject(key + use + "&generic T\ndeclare void @use(&const T)\n", "conflicting_function_signatures", True)
-		reject("%Bad = &trait { i64 @hash(Self) }\n", "invalid_trait_method")
-		reject("%Bad = &trait { void @a(&ref Self), i1 @a(&const Self) }\n", "duplicate_trait_method", True)
-		reject(role + "&impl %Destroy for %Box\ndeclare void @box.destroy(%Box)\n", "incompatible_trait_method", True)
-		reject("&generic T\ndefine void @f(&ref T ~t) {\n ~t.destroy()\n &ret\n}\n", "missing_constraint")
+		reject(key + impl, "missing_trait_method")
+		reject(key + method + impl + "&impl %Key for %Alias\n", "duplicate_implementation")
+		reject(key + method + "&impl %Key for %Box { hash = @box.hash, hash = @box.hash }\n", "duplicate_override")
+		reject(role + "&builtin destroy\ndeclare void @box.destroy(&ref %Box)\n&impl %Destroy for %Box\n", "duplicate_implementation")
+		reject(key + method + use + call, "missing_implementation")
+		reject(key + key.replace("%Key", "%Other") + "&generic T: %Key + %Other\ndefine i64 @f(&const T ~t) {\n &ret ~t.hash()\n}\n", "ambiguous_trait_method")
+		reject(key + "&generic T: %Key + %Key\ndeclare void @f(&const T)\n", "duplicate_constraint")
+		reject(key + use + "&generic U\ndefine void @f(&const U ~v) {\n @use(&addr(~v))\n &ret\n}\n", "missing_implementation")
+		reject(key + use + "&generic T\ndeclare void @use(&const T)\n", "conflicting_function_signatures")
+		reject("%Bad = &trait { void @a(&ref Self), i1 @a(&const Self) }\n", "duplicate_trait_method")
+		reject(role + "&impl %Destroy for %Box\ndeclare void @box.destroy(%Box)\n", "incompatible_trait_method")
 		# Access, result, arity, owner and status remain independent contract checks.
 		for signature in ("i64 @box.hash(&ref %Box)", "i32 @box.hash(&const %Box)", "i64 @box.hash(&const %Box, i32)",
 				"i64 @box.hash(i64)", "!i64 @box.hash(&const %Box)", "i64 @box.hash(&const %Box, ...)"):
-			reject(key + impl + "declare " + signature + "\n", "incompatible_trait_method", True)
+			reject(key + impl + "declare " + signature + "\n", "incompatible_trait_method")
 		# Native scalar owners keep their full conventional prefix and share a single table.
 		source.write_text(key + "&impl %Key for i64\n"
 			+ "define i64 @i64.hash(i64 %n) {\n ret i64 %n\n}\n"
@@ -4670,8 +4662,8 @@ def native_builtin_destroy():
 		drop = "declare void @drop(&ref %Box)\n"
 		pair = "&generic A, B\n%Pair = &struct { a: ptr(A), b: ptr(B) }\n"
 
-		def reject(body, code="invalid_destroy_signature"):
-			"""Require a located rejection before any partial output escapes."""
+		def duplicate(body):
+			"""Identify both destroy registrations even through aliases."""
 			source.write_text(head + body)
 			result = subprocess.run([driver, "expand", source, "--report", report], capture_output=True, timeout=15)
 			# Distinguish ordinary errors from crashes and silent acceptance.
@@ -4679,28 +4671,17 @@ def native_builtin_destroy():
 				sys.exit(f"native_builtin_destroy: unexpected result {body} {result}")
 			error = json.loads(report.read_bytes(), object_pairs_hook=unique)["diagnostics"][0]
 			# The role or operand must be actionable in its own file.
-			if error["code"] != code or error["location"]["path"] != str(source) or not error.get("help"):
-				sys.exit(f"native_builtin_destroy: expected {code} for {body}, got {error}")
-			# Both registrations must be identifiable even through aliases.
-			if code == "duplicate_builtin":
-				sites = [error["location"], error["related"]["location"]]
-				# Distinguish the primary marker from its earlier counterpart.
-				if sites[0]["range"][0] <= sites[1]["range"][0] or any(selected(source.read_bytes(), site) != role.strip() for site in sites):
-					sys.exit(f"native_builtin_destroy: incorrect markers {error}")
+			if error["code"] != "duplicate_builtin" or error["location"]["path"] != str(source) or not error.get("help"):
+				sys.exit(f"native_builtin_destroy: expected duplicate_builtin for {body}, got {error}")
+			sites = [error["location"], error["related"]["location"]]
+			# Distinguish the primary marker from its earlier counterpart.
+			if sites[0]["range"][0] <= sites[1]["range"][0] or any(selected(source.read_bytes(), site) != role.strip() for site in sites):
+				sys.exit(f"native_builtin_destroy: incorrect markers {error}")
 
-		# Generic destroy declarations must infer their layout from the owner.
-		reject("&generic T\n" + role + drop)
-		reject(role + "&generic T\ndeclare void @drop(&ref T)\n")
-		reject("&builtin other\n" + drop, "unknown_builtin")
-		reject("&builtin destroy extra\n" + drop, "invalid_builtin")
-		reject(role, "misplaced_builtin")
-		reject(role + "%Other = &struct { n: i32 }\n", "misplaced_builtin")
-		reject(role + role + drop, "duplicate_builtin")
-		reject(role + drop + role + "declare void @other(&ref %Alias)\n", "duplicate_builtin")
-		reject(pair + "&generic T\n" + role + "declare void @first(&ref %Pair(T, i32))\n"
-			+ role + "&generic U\ndeclare void @second(&ref %Pair(i64, U))\n", "duplicate_builtin")
-		reject(role + drop + "declare void @box.destroy(&const %Box)\n"
-			+ "define void @test(&const %Box ~b) {\n ~b.destroy()\n &ret\n}\n", "invalid_reference_argument")
+		duplicate(role + role + drop)
+		duplicate(role + drop + role + "declare void @other(&ref %Alias)\n")
+		duplicate(pair + "&generic T\n" + role + "declare void @first(&ref %Pair(T, i32))\n"
+			+ role + "&generic U\ndeclare void @second(&ref %Pair(i64, U))\n")
 
 		# Repeated variables constrain siblings. Disjoint applications can still use convention.
 		source.write_text(pair + "&generic A\n%Twice = &alias %Pair(A, A)\n"

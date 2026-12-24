@@ -1,0 +1,52 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module unknown-override
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+%Key = &trait { i64 @hash(&const Self) }
+declare i64 @box.hash(&const %Box)
+&impl %Key for %Box { hash = @absent }
+; case module unknown-trait
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+&generic T: %Key
+declare void @use(&const T)
+; case module type-constraint
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+%Key = &trait { i64 @hash(&const Self) }
+&generic T: %Key
+%Holder = &struct { value: ptr(T) }
+; case module void-owner
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for void
+; case module trailing-token
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+%Key = &trait { i64 @hash(&const Self) }
+&impl %Key for %Box {} extra
+; case module readonly-destroy
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+%Destroy = &trait { &builtin destroy
+ void @destroy(&ref Self) }
+&generic T: %Destroy
+define void @f(&const T ~t) {
+ ~t.destroy()
+ &ret
+}
+; case module value-self
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+%Bad = &trait { i64 @hash(Self) }
+; case module missing-constraint
+%Box = &struct { n: i64 }
+%Alias = &alias %Box
+&generic T
+define void @f(&ref T ~t) {
+ ~t.destroy()
+ &ret
+}
