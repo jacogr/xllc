@@ -4722,7 +4722,7 @@ def native_builtin_destroy():
 			sys.exit(f"native_builtin_destroy: wrong receiver selection {ir!r}")
 
 
-def native_input_access():
+def native_input_access_lowering():
 	"""Check shallow input aliases, exact source permissions and opaque LLVM lowering."""
 	driver = build / "xllc"
 	path = Path("tests/native/input_access.xlls")
@@ -4730,7 +4730,7 @@ def native_input_access():
 	if (b"define internal i32 @both(ptr %p)" not in ir or b"%byte = load i8, ptr %p" not in ir
 			or b"&const" in ir or b"readonly" in ir or b"noalias" in ir):
 		# Access qualifiers are source checks and cannot promise LLVM aliasing properties.
-		sys.exit(f"native_input_access: incorrect lowering {ir!r}")
+		sys.exit(f"native_input_access_lowering: incorrect lowering {ir!r}")
 	text = subprocess.check_output([driver, "inspect", path], timeout=15)
 	raw = subprocess.check_output([driver, "inspect", path, "--json"], timeout=15)
 	rows = {row["name"]: row for row in json.loads(raw, object_pairs_hook=unique)["declarations"]}
@@ -4741,27 +4741,18 @@ def native_input_access():
 			or not outer["readonly"] or not outer["element"]["readonly"] or not opaque["readonly"]
 			or "element" in opaque or selected(path.read_bytes(), outer["element"]) != "ptr(&const i32)"):
 		# Inspection must retain each qualifier and the original inner type span.
-		sys.exit(f"native_input_access: wrong inspection {arg} {outer} {opaque}")
+		sys.exit(f"native_input_access_lowering: wrong inspection {arg} {outer} {opaque}")
 	with tempfile.TemporaryDirectory(dir=build, prefix="input access ") as folder:
 		work = Path(folder).resolve()
 		output = work / "app.bc"
 		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 		bad = work / "bad.xlls"
-		report = work / "report.json"
-		(work / "data").write_bytes(b"abc")
 		raw = b'; &const ~n = &in\n@text = constant [10 x i8] c"&in &const"\n'
 		bad.write_bytes(raw)
 		if subprocess.check_output([driver, "expand", bad], timeout=15) != raw:
 			# Comments and native strings retain both spellings as data.
-			sys.exit("native_input_access: rewrote qualifier lookalikes")
-		for name, context, _, error in rejections("native_input_access", driver, bad, report):
-			if error["code"] == "removed_input" and "&const" not in error["help"]:
-				# Every removed spelling must suggest the new qualifier.
-				sys.exit(f"{context}, missing migration hint: {error}")
-			if name == "nested-conversion" and "ptr(ptr(&const i32))" not in error["message"]:
-				# Opaque LLVM pointers obscure the nested source type.
-				sys.exit(f"{context}, ambiguous mismatch: {error}")
+			sys.exit("native_input_access_lowering: rewrote qualifier lookalikes")
 
 
 def native_receivers():
@@ -7818,7 +7809,7 @@ def registered():
 		*groups(legacy(native_indirect), native=True, context=True),
 		*groups(legacy(native_receivers), native=True, bindings=True),
 		*groups(
-			legacy(native_input_access), native_builtin_destroy, native_traits, native_witness_access,
+			native_input_access_lowering, native_builtin_destroy, native_traits, native_witness_access,
 			native_contexts, legacy(native_typed_operands, "typed_operands", "pointer_operands"),
 			native=True
 		),

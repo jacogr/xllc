@@ -1,0 +1,53 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+removed-param	error	removed_input	&in
+removed-param	json	/diagnostics/0/help	"use &const for read-only access"
+removed-opaque	error	removed_input	&in
+removed-opaque	json	/diagnostics/0/help	"use &const for read-only access"
+removed-nested	error	removed_input	&in
+removed-nested	json	/diagnostics/0/help	"use &const for read-only access"
+removed-local	error	removed_input	&in
+removed-local	json	/diagnostics/0/help	"use &const for read-only access"
+constant-address	error	invalid_reference_address	42
+field-store	error	readonly_store	~b/n
+alias-store	error	readonly_store	~alias[]
+pointer-field-store	error	readonly_store	~b/p
+field-index-store	error	readonly_store	~b/cells[1]
+array-store	error	readonly_store	~a[0]
+outer-store	error	readonly_store	%pi[]
+inner-store	error	readonly_store	%ip[][]
+array-address	error	invalid_reference_argument	&addr(~a)
+receiver	error	invalid_reference_argument	~b
+nested-conversion	error	argument_type_mismatch	%pp
+nested-conversion	json	/diagnostics/0/message	"expected ptr(ptr(&const i32)), got ptr(ptr(i32))"
+generic-conversion	error	argument_type_mismatch	~plain
+erase-value	error	argument_type_mismatch	~items
+erase-reference	error	invalid_reference_argument	&addr(~items)
+generic-store	error	readonly_store	~items/data[][]
+erase-inner	error	argument_type_mismatch	%ip
+erase-pointer	error	argument_type_mismatch	%p
+bind-inner	error	storage_type_mismatch	%ip
+bind-opaque	error	readonly_reference	%opaque
+inferred-const	error	readonly_store	~alias
+field-address	error	invalid_reference_argument	%q
+typeof-address	error	readonly_store	~q[]
+generic-result	error	readonly_store	~q[]
+literal-store	error	readonly_store	~q[]
+embed-escape	initial	data	"abc"
+embed-escape	error	argument_type_mismatch	~q
+text-mutable	error	storage_type_mismatch	&addr(~s)
+text-const	error	storage_type_mismatch	&addr(~s)
+text-escape	error	argument_type_mismatch	&addr(~s)
+recursive-escape	error	argument_type_mismatch	&addr(~w)
+recursive-mutable	error	storage_type_mismatch	&addr(~w)
+recursive-const	error	storage_type_mismatch	&addr(~w)
+erase-record	error	argument_type_mismatch	~xs
+text-store	error	readonly_store	~s/data[]
+literal-argument	error	invalid_reference_argument	&z"x"
+literal-reference	error	readonly_reference	&z"x"
+literal-generic	error	argument_type_mismatch	&z"x"
+conflict-mode	error	conflicting_function_signatures
+conflict-pointer	error	conflicting_function_signatures
+double-const	error	invalid_input_type	&const
+generic-param	error	readonly_store	~a
