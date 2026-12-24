@@ -7,7 +7,7 @@
 %Alias = &alias %Cell
 
 ; Use the inferred layout so the caller can observe its element width.
-&builtin destroy
+&hook destroy
 ; Preserve comments between the two prefixes.
 &generic T
 define internal void @release(&ref %Box(T) ~box) {
@@ -22,7 +22,7 @@ define internal void @box.destroy(&ref %Box(i32) ~box) {
 }
 
 ; Alias resolution must retain the exact quoted physical symbol.
-&builtin destroy
+&hook destroy
 define internal void @"finish cell"(&ref %Alias ~cell) {
 	~cell/n = add i32 ~cell/n, 1
 	&ret

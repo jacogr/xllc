@@ -9,5 +9,5 @@ declare &own %Box(%Box(V)) @make()
 
 ; A concrete registration satisfies the same obligation.
 declare &own %Box(%Box(%Buffer)) @create()
-&builtin destroy
+&hook destroy
 declare void @leaf(&ref %Buffer)

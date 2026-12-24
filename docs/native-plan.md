@@ -73,7 +73,7 @@ Keep the existing Make entry points and test harness. Check the intended target 
 
 | Issue | Needs | Scope and acceptance |
 |---|---|---|
-| [O2a](https://github.com/jacogr/xllc/issues/166) | [L11](https://github.com/jacogr/xllc/issues/163), [L8](https://github.com/jacogr/xllc/issues/150) | Callable `&builtin destroy` and direct generic receiver resolution. Check duplicate roles, invalid signatures and operation without a trait import. |
+| [O2a](https://github.com/jacogr/xllc/issues/166) | [L11](https://github.com/jacogr/xllc/issues/163), [L8](https://github.com/jacogr/xllc/issues/150) | Callable `&hook destroy` and direct generic receiver resolution. Check duplicate roles, invalid signatures and operation without a trait import. |
 | [O2b](https://github.com/jacogr/xllc/issues/168) | [O2a](https://github.com/jacogr/xllc/issues/166), [L7c](https://github.com/jacogr/xllc/issues/149) | Trait signatures, explicit implementations, derived single-method membership, ordered constraints and contextual method ABI. Check direct calls and mixed address/value adapters. |
 | [O3](https://github.com/jacogr/xllc/issues/170) | [L12](https://github.com/jacogr/xllc/issues/164), [O2b](https://github.com/jacogr/xllc/issues/168), [L10c](https://github.com/jacogr/xllc/issues/161) | Owned bindings and synthetic cleanup. Activate only after success, including per-iteration acquisition. |
 | [O4](https://github.com/jacogr/xllc/issues/172) | [O3](https://github.com/jacogr/xllc/issues/170) | Whole-binding moves, reinitialization and reachable branch joins. Check moves conflicting with deferred uses. |

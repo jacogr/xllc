@@ -45,7 +45,7 @@ define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches,
 	; A matching registration is selected before any spelling lookup.
 	&if icmp ne i64 ~fn/destroy/end, 0 {
 		~row/eligible = true
-		~row/reason = &s"builtin"
+		~row/reason = &s"hook"
 		ret void
 	}
 	~id: i64 = -1
@@ -172,7 +172,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 		&if icmp eq ptr ~target/function, null { &continue }
 		~suffix: %Str = &s"destroy"
 		~receiver: i1 = icmp eq ptr ~target/function, ~destroy
-		; A bare generic header has no single application for builtin lookup.
+		; A bare generic header has no single application for hook lookup.
 		&if and i1 &(icmp eq ptr ~destroy, null), &(icmp ne i64 ~target/function[]/destroy/end, 0) {
 			; Include registrations for matching specializations of an open owner.
 			&try @operations.match(~target/function[], ~owner[], ~item/type_def[]/generics, ~receiver)

@@ -11,7 +11,7 @@ The [delivery plan](native-plan.md) tracks adoption across the [two compiler pas
 
 | Responsibility | Boundary |
 |---|---|
-| Pass 1 | Collect declarations, modifiers, parameter modes, alias targets, constraints and spans. Resolve interfaces, builtin roles, implementation membership and adapter plans. A balanced body summary suffices. |
+| Pass 1 | Collect declarations, modifiers, parameter modes, alias targets, constraints and spans. Resolve interfaces, destruction hooks, implementation membership and adapter plans. A balanced body summary suffices. |
 | Pass 2 | Resolve uses, infer and substitute types, select receivers and implementations, emit calls, storage, structured exits and generated support on demand. |
 | Library | Choose representation, allocation policy, checked growth, initialized ranges, indexing behaviour, hashing, equality, duplication and resource release. |
 | LLVM | Apply target layout, validate native instructions and optimize. No mandatory XLLC startup, heap or runtime registry. Library choices and target lowering may require external symbols. |

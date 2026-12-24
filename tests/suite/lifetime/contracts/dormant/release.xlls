@@ -4,5 +4,5 @@
 &import "../../traits/contracts.xlls" { %Buffer }
 
 ; Supply destruction without exposing any callable name to the client.
-&builtin destroy
+&hook destroy
 declare void @release(&ref %Buffer)

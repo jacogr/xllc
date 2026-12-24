@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 26 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 11 additional operations available in the native compiler.
+XLLC has **38 named operations**. The first column lists each spelling once. **Both** marks the 26 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 12 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -72,13 +72,14 @@ See [control flow](language.md#structured-control-flow), [fallible and optional 
 
 ## Experimental ownership
 
-These six native operations belong to the [ownership validation effort](native-plan.md#ownership-validation). Ordinary lexical cleanup can be used independently.
+These seven native operations belong to the [ownership validation effort](native-plan.md#ownership-validation). Ordinary lexical cleanup can be used independently.
 
-> The [destruction hook migration](ownership.md#destruction-hooks-and-ms4) plans to replace direct `&builtin destroy` with `&hook destroy`. The current syntax is shown below.
+> Native functions use `&hook destroy`. Keep `&builtin destroy` on trait methods during the [generic bound migration](ownership.md#destruction-hooks-and-ms4).
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&builtin` | Native | `&builtin destroy` registers the destruction role on a callable or trait method. |
+| `&hook` | Native | `&hook destroy` registers a function declaration or definition for a named receiver type. |
+| `&builtin` | Native | `&builtin destroy` marks the single destroy method of a [trait](language.md#traits-and-constrained-calls) during the generic bound migration. |
 | `&own` | Native | `&own %Resource ~r` transfers ownership at function entry. Also marks owning locals and results. |
 | `&take` | Native | `&take %Resource ~r` transfers ownership on success. |
 | `&move` | Native | `&move ~r` transfers a whole owner according to the receiving contract. |

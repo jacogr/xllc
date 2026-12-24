@@ -37,7 +37,7 @@ define internal !i64 @box.read(&const %Box ~box, i1 %ready) {
 }
 
 ; Derive only the single-method role from this unconventional spelling.
-&builtin destroy
+&hook destroy
 define internal void @release(&ref %Box ~box) {
 	~box/n = add i64 ~box/n, 1
 	&ret

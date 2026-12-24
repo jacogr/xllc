@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %R = &struct { n: i32 }
-&builtin destroy
+&hook destroy
 declare void @drop(&ref %R)
 
 ; A definition must bind its incoming owner for cleanup.

@@ -540,8 +540,8 @@ define private i1 @collect.misplaced(&ref %Context ~ctx, &ref %Generics ~scope) 
 }
 
 ; A role and its callable must belong to the same uninterrupted fragment.
-define private i1 @collect.missing_builtin(&ref %Context ~ctx, %Span %site) {
-	&ret @diagnostics.error(~ctx/diagnostics, %site, &s"misplaced_builtin", &s"builtin requires a function", &s"put &builtin destroy immediately before a declaration or definition")
+define private i1 @collect.missing_hook(&ref %Context ~ctx, %Span %site) {
+	&ret @diagnostics.error(~ctx/diagnostics, %site, &s"misplaced_hook", &s"hook requires a function", &s"put &hook destroy immediately before a declaration or definition")
 }
 
 ; Give both former link directives the same migration path in every source.
@@ -774,7 +774,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		; An empty item marks the end of this original source fragment.
 		&if icmp eq i64 ~head/count, 0 {
 			; Neither EOF nor an include can complete a pending role.
-			&if icmp ne i64 ~destroy/end, 0 { &ret @collect.missing_builtin(~ctx, ~destroy) }
+			&if icmp ne i64 ~destroy/end, 0 { &ret @collect.missing_hook(~ctx, ~destroy) }
 			; Never transfer a pending directive to another source fragment.
 			&if icmp ne ptr ~pending, null { &ret @collect.misplaced(~ctx, ~pending[]) }
 			&ret true
@@ -782,15 +782,19 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		; Reject obsolete declarations before consuming pending binders.
 		&try @collect.visibility(~ctx, ~head)
 		%first = @span.bytes(~ctx/sources, ~head/first[0])
-		; A builtin can precede or follow the optional generic binder list.
+		; Trait methods are parsed separately and still use the generic bridge.
 		&if @str.equal(%first, &s"&builtin") {
+			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_builtin", &s"&builtin cannot decorate a function", &s"use &hook destroy before the function declaration or definition")
+		}
+		; A hook can precede or follow the optional generic binder list.
+		&if @str.equal(%first, &s"&hook") {
 			; Preserve the full directive when its arity is invalid.
 			&if icmp ne i64 ~head/count, 2 {
-				&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_builtin", &s"expected one builtin role", &s"write &builtin destroy")
+				&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_hook", &s"expected one hook name", &s"write &hook destroy")
 			}
 			; No other callable roles are defined yet.
 			&if !@str.equal(@span.bytes(~ctx/sources, ~head/first[1]), &s"destroy") {
-				&ret @diagnostics.error(~ctx/diagnostics, ~head/first[1], &s"unknown_builtin", &s"unknown builtin role", &s"use destroy or remove the directive")
+				&ret @diagnostics.error(~ctx/diagnostics, ~head/first[1], &s"unknown_hook", &s"unknown hook", &s"use destroy or remove the directive")
 			}
 			; Stacked registrations must point to both occurrences.
 			&if icmp ne i64 ~destroy/end, 0 {
@@ -804,7 +808,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			; Reject globals, types and unrelated directives at the role itself.
 			&if !@str.equal(%first, &s"declare") {
 				; Definitions also supply a callable signature.
-				&if !@str.equal(%first, &s"define") { &ret @collect.missing_builtin(~ctx, ~destroy) }
+				&if !@str.equal(%first, &s"define") { &ret @collect.missing_hook(~ctx, ~destroy) }
 			}
 			~head/destroy = ~destroy
 			~destroy = zeroinitializer

@@ -16,16 +16,16 @@ mapped-leaf	run	["{xllc}","inspect","{dir}/mapped-leaf.xlls","--json"]
 mapped-leaf	exit	1
 mapped-leaf	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":7,"column":9,"range":[160,184]},"related":{"location":{"line":7,"column":13,"range":[209,217]}}}]
 
-builtin-ok	run	["{xllc}","inspect","{dir}/builtin-ok.xlls","--json"]
-builtin-ok	json	stdout	/success	true
-builtin-ok	run	["{xllc}","expand","{dir}/builtin-ok.xlls"]
-builtin-ok	absent	stdout	"@.xllc.table."
-builtin-ok	absent	stdout	"@.xllc.adapter."
+hook-ok	run	["{xllc}","inspect","{dir}/hook-ok.xlls","--json"]
+hook-ok	json	stdout	/success	true
+hook-ok	run	["{xllc}","expand","{dir}/hook-ok.xlls"]
+hook-ok	absent	stdout	"@.xllc.table."
+hook-ok	absent	stdout	"@.xllc.adapter."
 
-builtin-bound	run	["{xllc}","inspect","{dir}/builtin-bound.xlls","--json"]
-builtin-bound	exit	1
-builtin-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":8,"column":9,"range":[176,194]},"related":{"location":{"line":7,"column":13,"range":[188,196]}}}]
+hook-bound	run	["{xllc}","inspect","{dir}/hook-bound.xlls","--json"]
+hook-bound	exit	1
+hook-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":8,"column":9,"range":[173,191]},"related":{"location":{"line":7,"column":13,"range":[185,193]}}}]
 
-builtin-leaf	run	["{xllc}","inspect","{dir}/builtin-leaf.xlls","--json"]
-builtin-leaf	exit	1
-builtin-leaf	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":7,"column":9,"range":[161,185]},"related":{"location":{"line":7,"column":13,"range":[188,196]}}}]
+hook-leaf	run	["{xllc}","inspect","{dir}/hook-leaf.xlls","--json"]
+hook-leaf	exit	1
+hook-leaf	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":7,"column":9,"range":[158,182]},"related":{"location":{"line":7,"column":13,"range":[185,193]}}}]

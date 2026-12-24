@@ -258,15 +258,15 @@ Keep behaviour separate from layout. The current index's borrowed immutable keys
 }
 ```
 
-Require explicit implementation membership for ordinary traits. See the [builtin exception](#builtin-callables). Match missing operations in declaration order by the receiver convention, including `@i64.equal` for the example. No fallback on invalid overrides. Require a single coherent implementation for a canonical type and trait in the compilation. Resolve after collecting interfaces, with both origins on conflicts. Reject missing methods, wrong arity, mismatched source types, return conventions and unsupported ABIs. Start with concrete functions and address-based Self. Allow ordered constraints such as `T: %Clone + %Destroy`. Reject duplicates and ambiguous method selection. Defer inheritance, associated types, blanket implementations, escaping trait objects and overloads.
+Require explicit implementation membership for ordinary traits. See the [destruction hook exception](#destruction-hooks). Match missing operations in declaration order by the receiver convention, including `@i64.equal` for the example. No fallback on invalid overrides. Require a single coherent implementation for a canonical type and trait in the compilation. Resolve after collecting interfaces, with both origins on conflicts. Reject missing methods, wrong arity, mismatched source types, return conventions and unsupported ABIs. Start with concrete functions and address-based Self. Allow ordered constraints such as `T: %Clone + %Destroy`. Reject duplicates and ambiguous method selection. Defer inheritance, associated types, blanket implementations, escaping trait objects and overloads.
 
 A constrained `&generic K: %Key, V` receives one pointer to an ordered immutable function table after both layout pairs. `~key.hash()` loads the matching slot and calls it with the key address. A caller with concrete K supplies the selected table. An erased caller forwards its own constraint or diagnoses the missing bound. Never infer constraints by scanning bodies. Generic reserve can omit the bound if it redistributes cached hashes without comparing keys.
 
 Prefer direct calls where the implementation is statically known. For a table slot use the contextual ABI below. Load each value argument once and pass it to the ordinary function. Mutable copies and SSA parameters have the ordinary value ABI. The callee handles its prologue. A mixed signature may pass an exact input address directly and load the other argument. Never discard writes by adapting a writable reference to a copy, or grant mutable access to a read-only input. Reuse each generated adapter per implementation slot. No implicit casts or fallibility changes.
 
-### Builtin callables
+### Destruction hooks
 
-> The [destruction hook migration](ownership.md#destruction-hooks-and-ms4) plans to replace direct `&builtin destroy` with `&hook destroy`. The current syntax is shown below.
+> The native compiler uses `&hook destroy` on functions. The [proposed generic hook bound](ownership.md#destruction-hooks-and-ms4) remains under review.
 
 [Direct registration and receiver calls](language.md#functions-and-direct-calls) are available in the native compiler. The [single-method trait mapping](language.md#traits-and-constrained-calls) is available for concrete and generic implementations.
 
@@ -279,7 +279,7 @@ Attach a closed compiler role to the callable. Ordinary receiver methods alone n
 }
 
 ; This function can also stand alone without a trait import.
-&builtin destroy
+&hook destroy
 define internal void @buffer.destroy(&ref %Buffer ~buf) {
     @free(~buf/data)
     &ret
@@ -288,7 +288,7 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 
 A direct registration supplies concrete cleanup even without a prelude. If a single-method capability trait declares that role, derive the compatible implementation from the explicit registration. Alternatively use `&impl %Destroy for %Buffer` with convention lookup or an override. Reject registration through both routes. Never derive a whole multi-method trait from one operation. Keep `%Clone`, hashing, allocation and ordering ordinary library contracts.
 
-For later indexing, consider `&builtin index` and `&builtin index_mut` on ordinary receiver functions returning protected and writable annotated element pointers respectively. Require one operation per role and canonical receiver base with result discoverable from the receiver. Preserve native indexing and explicit `[]`. Evaluate receiver then index once, resume ordinary storage traversal, and leave bounds policy to the library. Defer access selection through nested pointer paths and implicit fallible indexing. Use explicit methods until those roles are introduced.
+For later indexing, consider `&hook index` and `&hook index_mut` on ordinary receiver functions returning protected and writable annotated element pointers respectively. Require one operation per role and canonical receiver base with result discoverable from the receiver. Preserve native indexing and explicit `[]`. Evaluate receiver then index once, resume ordinary storage traversal, and leave bounds policy to the library. Defer access selection through nested pointer paths and implicit fallible indexing. Use explicit methods until those roles are introduced.
 
 ### Contextual implementation tables
 

@@ -31,7 +31,7 @@ define internal i1 @expect(i32 %expected) {
 }
 
 ; The physical role can have a quoted name unrelated to the type.
-&builtin destroy
+&hook destroy
 define internal void @"release resource"(&ref %Alias ~object) {
 	%released = @ledger.release(@owners, &(zext i32 ~object/id to i64), null)
 	@record(~object/digit)
@@ -41,7 +41,7 @@ define internal void @"release resource"(&ref %Alias ~object) {
 
 ; A concrete application requires its inferred layout at destruction time.
 &generic T
-&builtin destroy
+&hook destroy
 define internal void @release_box(&ref %Box(T) ~box) {
 	@record(&(trunc i64 &sizeof(T) to i32))
 	&ret

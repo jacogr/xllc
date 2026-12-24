@@ -1,0 +1,85 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# A library-free alias hook uses the ordinary pointer ABI. Only one local is owned.
+direct	run	["{xllc}","expand","{dir}/direct.xlls"]
+direct	contains	stdout	"define internal void @finish(ptr "
+direct	count	stdout	2	"call void @finish(ptr "
+direct	absent	stdout	"@.xllc.table."
+direct	run	["{xllc}","build","{dir}/direct.xlls","-o","program.bc"]
+direct	run	["{lli}","program.bc"]
+direct	exit	42
+
+definition	run	["{xllc}","inspect","{dir}/direct.xlls","--symbol","@finish","--json"]
+definition	json	stdout	/symbol	{"definition":true,"hook":"destroy","hook_range":[231,244],"parameters":[{"mode":"&ref","abi":"ptr","type":{"name":"%Alias","llvm":"%Cell"}}]}
+definition	absent	stdout	"\"builtin\""
+definition	run	["{xllc}","inspect","{dir}/direct.xlls","--symbol","@finish"]
+definition	contains	stdout	"direct.xlls:9:1  hook destroy"
+
+# Keep the registration site distinct from the callable and the receiver.
+usage	run	["{xllc}","inspect","{dir}/consumer.xlls","--usage","--json"]
+usage	json	stdout	/behavior	[{"kind":"hook_receiver","name":"@finish","site_source":0,"range":[236,243],"provider_source":1,"provider_range":[231,244]}]
+
+# Trait methods and direct hooks coexist during the generic bound migration.
+bridge	run	["{xllc}","inspect","{dir}/../traits/traits.xlls","--json"]
+bridge	json	stdout	/declarations/1	{"name":"%Destroy","methods":[{"builtin":"destroy","builtin_range":[216,232]}]}
+bridge	json	stdout	/declarations/8	{"name":"@release","hook":"destroy","hook_range":[1079,1092]}
+
+legacy	run	["{xllc}","expand","{dir}/legacy.xlls","--report","result.json"]
+legacy	exit	1
+legacy	eq	stdout	""
+legacy	json	result.json	/diagnostics	[{"code":"removed_builtin","location":{"range":[112,128]},"help":"use &hook destroy before the function declaration or definition"}]
+
+# A name alone cannot satisfy an ownership obligation.
+convention	run	["{xllc}","check","{dir}/convention.xlls","--json"]
+convention	exit	1
+convention	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[257,262]}}]
+convention	contains	stdout	"register &hook destroy"
+
+# Reject both repeated directives and overlapping canonical receiver patterns.
+stacked	run	["{xllc}","inspect","{dir}/stacked.xlls","--json"]
+stacked	exit	1
+stacked	json	stdout	/diagnostics	[{"code":"duplicate_hook","location":{"range":[126,139]},"related":{"location":{"range":[112,125]}}}]
+
+alias-conflict	run	["{xllc}","inspect","{dir}/alias-conflict.xlls","--json"]
+alias-conflict	exit	1
+alias-conflict	json	stdout	/diagnostics	[{"code":"duplicate_hook","location":{"range":[180,193]},"related":{"location":{"range":[134,147]}}}]
+
+overlap	run	["{xllc}","inspect","{dir}/overlap.xlls","--json"]
+overlap	exit	1
+overlap	json	stdout	/diagnostics	[{"code":"duplicate_hook","location":{"range":[191,204]},"related":{"location":{"range":[140,153]}}}]
+
+# A directive must name one supported hook and attach to a callable.
+extra	run	["{xllc}","inspect","{dir}/extra.xlls","--json"]
+extra	exit	1
+extra	json	stdout	/diagnostics	[{"code":"invalid_hook","location":{"range":[85,104]},"help":"write &hook destroy"}]
+
+unknown	run	["{xllc}","inspect","{dir}/unknown.xlls","--json"]
+unknown	exit	1
+unknown	json	stdout	/diagnostics	[{"code":"unknown_hook","location":{"range":[91,96]}}]
+
+misplaced	run	["{xllc}","inspect","{dir}/misplaced.xlls","--json"]
+misplaced	exit	1
+misplaced	json	stdout	/diagnostics	[{"code":"misplaced_hook","location":{"range":[85,98]}}]
+
+unfinished	run	["{xllc}","inspect","{dir}/unfinished.xlls","--json"]
+unfinished	exit	1
+unfinished	json	stdout	/diagnostics	[{"code":"misplaced_hook","location":{"range":[85,98]}}]
+
+# Validate signatures before any owner or explicit receiver call needs them.
+readonly	run	["{xllc}","inspect","{dir}/readonly.xlls","--json"]
+readonly	exit	1
+readonly	json	stdout	/diagnostics	[{"code":"invalid_destroy_signature","location":{"range":[112,125]}}]
+
+fallible	run	["{xllc}","inspect","{dir}/fallible.xlls","--json"]
+fallible	exit	1
+fallible	json	stdout	/diagnostics	[{"code":"invalid_destroy_signature","location":{"range":[112,125]}}]
+
+uninferred	run	["{xllc}","inspect","{dir}/uninferred.xlls","--json"]
+uninferred	exit	1
+uninferred	json	stdout	/diagnostics	[{"code":"invalid_destroy_signature","location":{"range":[112,125]}}]
+
+# A user-defined trait named Destroy remains an ordinary contract.
+ordinary-trait	run	["{xllc}","check","{dir}/ordinary-trait.xlls","--json"]
+ordinary-trait	exit	1
+ordinary-trait	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[322,327]}}]
