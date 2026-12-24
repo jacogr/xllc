@@ -194,6 +194,10 @@ define internal i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~resu
 	; Link errors commonly identify a missing library or unresolved symbol.
 	&if @str.equal(~ctx/report/stage, &s"link") {
 		~item/help = &s"check Clang, SDKROOT and the ordered link inputs"
+		; Clang discovers wasm-ld separately from its compiler backend.
+		&if @str.equal(~plan/emit, &"wasm") {
+			~item/help = &"check wasm-ld on PATH, explicit imports, required exports and Wasm link inputs"
+		}
 	}
 	@diagnostic.string(~item, &s"executable", @buffer.view(~plan/clang))
 	@diagnostic.string(~item, &s"selection", ~plan/selection)

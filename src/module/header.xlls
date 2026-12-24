@@ -149,6 +149,13 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 	&if and i1 &(icmp ne i64 ~layout/end, 0), &(icmp eq i64 ~target/layout/len, 0) {
 		&ret @header.unverified(~ctx, ~layout)
 	}
+	; A module suffix cannot silently turn implicit native code into Wasm.
+	&if @str.equal(~ctx/report/plan/emit, &"wasm") {
+		&if !@profile.wasm_link(~target) {
+			~triple/file = %file
+			&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_command", &"Wasm output requires wasm32-unknown-unknown", &"select --target=wasm32-unknown-unknown or supply a matching root triple")
+		}
+	}
 	; Explicit CLI requests have already passed executable planning.
 	&if icmp eq i64 ~triple/end, 0 { &ret true }
 	; Prevent empty strings, embedded zeros or punctuation from changing the argument.
@@ -162,6 +169,10 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 	; A source-selected target becomes known only after loading the root.
 	&if @str.equal(~ctx/report/plan/emit, &"exe") {
 		&if !@profile.native_link(~target) {
+			; Give the same format guidance as explicit CLI selection.
+			&if @profile.wasm_link(~target) {
+				&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_command", &"cannot link wasm32 as a native executable", &"use --emit=wasm or a non-linking output such as --emit=obj")
+			}
 			&ret @diagnostics.error(~ctx/diagnostics, ~triple, &"unsupported_target_command", &"target cannot use the native linker", &"use --emit=obj or select a registered host-compatible target")
 		}
 	}

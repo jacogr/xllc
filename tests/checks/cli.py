@@ -38,7 +38,8 @@ def native_cli():
 		sys.exit(f"native_cli: malformed version: {version!r}")
 	help_parts = (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]",
 		b"build input.xlls -o output.bc", b"no default headers", b"--help", b"--version",
-		b"--target=TRIPLE", b"Linking requires a host-compatible profile.",
+		b"--target=TRIPLE", b"--emit=wasm with wasm32-unknown-unknown", b"exe with a compatible host",
+		b"--link-arg=-Wl,--export=NAME", b"--export-if-defined=NAME",
 		b"Verify LLVM IR through Clang", b"CLANG, then LLVM_BIN/clang, then clang on PATH")
 	for option in ("--help", "--version"):
 		# Each standalone option must produce its own response on stdout alone.

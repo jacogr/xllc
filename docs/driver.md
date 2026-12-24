@@ -15,13 +15,13 @@ The shared compiler root selects the [host implementation](architecture.md#v1-ho
 
 ## Output and tool selection
 
-The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. All five formats support all six optimization levels. The default executable build compiles one object and links it in a second Clang invocation.
+The [native build planner](../src/commands/driver.xlls) selects the output kind, optimization level and host driver. All six formats support all six optimization levels. The default executable build compiles one object and links it in a second Clang invocation.
 
 Use `--emit=KIND` or `--emit KIND` once. Build options may appear before or after the single source argument. A filename such as `src/answer.v1.xlls` gives `answer.v1.bc` in the working directory with `--emit=bc`, or `answer.v1` with no options. A leading dot alone does not introduce an extension. An explicit format preserves an explicit output name verbatim.
 
 A nonempty `CLANG` supplies one executable name without shell processing. Otherwise a nonempty `LLVM_BIN` supplies the directory, falling back to `clang` on `PATH`. On Darwin, set `SDKROOT="$(xcrun --show-sdk-path)"` if Clang needs an explicit SDK. Backend compilation uses `-isysroot` and linking uses both `-isysroot` and `--sysroot=` to match Make. Check and native O0 bitcode retain fixed frontend flags. Linux ignores `SDKROOT`. An explicit `--target=TRIPLE` or initial root triple selects the same [target profile](inputs.md#host-guards). Compilation and linking each receive one normalized triple. Explicit compilation also uses that spelling in the IR. An unexpected Clang override produces `target_mismatch`. The usual implicit host selection can still fill in a missing triple.
 
-Only implicit native and registered host-compatible profiles may link. The current native registry covers Linux GNU on x86_64 and aarch64 and versioned macOS on Apple silicon. The OS and architecture must both match. Musl, unspecified Linux environments and freestanding Wasm require non-linking output. An incompatible CLI request fails during planning. A source-selected target gets the same check during root loading.
+Only implicit native and registered host-compatible profiles may link native executables. The current native registry covers Linux GNU on x86_64 and aarch64 and versioned macOS on Apple silicon. The OS and architecture must both match. Musl and unspecified Linux environments require non-linking output. Freestanding Wasm uses its own module format. An incompatible CLI request fails during planning. A source-selected target gets the same check during root loading.
 
 On Darwin, the single-shot compiler clears Apple deployment settings before selecting Clang for an explicit target. Only compatible Darwin builds retain the host SDK. ARM64 compilation requires macOS 11 or later because Clang silently raises earlier deployments to 11. Inspect and expand still accept older versions. The same explicit deployment version reaches both the object and executable through the target argument. Without a target, Clang keeps its usual deployment defaults.
 
@@ -42,6 +42,7 @@ An explicit `--emit` wins. Otherwise infer from the destination. With no destina
 | ll | .ll | Clang -emit-llvm -S for verified, optionally optimized IR |
 | asm | .s | Clang -S |
 | obj | .o | Clang -c |
+| wasm | .wasm | Generate an object then invoke Clang to link a freestanding module |
 | exe | none | Generate an object then invoke Clang separately to link |
 
 For host assembly, relocatable objects, textual LLVM and optimized bitcode the [Clang stage](../src/commands/clang.xlls) reads expanded LLVM text from stdin using `-x ir -`. Clang sets the host triple and data layout before optimization. It writes to a staged descriptor with `-o -`. For example, on a host with eight-byte alignment for `i64`, `-O2` folds the size of `{ i8, i64 }` to 16. Raw `expand` preserves the symbolic size expression.
@@ -55,9 +56,9 @@ clang main.o -o main
 ./main
 ```
 
-Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer cross-linking, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
+Default to `-O0`. Accept -O1, -O2, -O3, -Os and -Oz. Forward to the target-aware Clang compilation step. Check host layout before layout-dependent optimization, particularly on padded records. No separate opt or llc dependency. Keep host selection consistent with Make, respect a CLANG override, then LLVM_BIN and PATH and the configured SDK. Leave startup objects, system libraries and linker selection to Clang. Defer other cross-linking, shared and static library outputs, LTO, sanitizers, debug generation, profiles, custom passes and object caching.
 
-The [link stage](../src/commands/link.xlls) passes the generated object first, then each `--link-input PATH`, `-Lpath` and `-lname` in command-line order, including repetitions. Use joined library names and search directories. Quote paths containing spaces. Prefix a filename starting with `-` or `@` with `./` so it cannot be interpreted as a driver option or response file. Relative paths resolve in the command working directory. Link arguments require executable output.
+The native [link stage](../src/commands/link.xlls) passes the generated object first, then each `--link-input PATH`, `-Lpath` and `-lname` in command-line order, including repetitions. Use joined library names and search directories. Quote paths containing spaces. Prefix a filename starting with `-` or `@` with `./` so it cannot be interpreted as a driver option or response file. Relative paths resolve in the command working directory. Library search flags require native executable output.
 
 Remove `&link "foo"` and `&link file "libfoo.a"` from source files and [catalogues](bindings.md#linking-and-provenance). The `retired_link` diagnostic points to the directive. Pass `-Llib -lfoo` for library search or `--link-input lib/libfoo.a` for a specific archive. Resolve the archive path from the build working directory. Imports and callbacks add no link arguments.
 
@@ -67,6 +68,16 @@ Reports list distinct canonical object and archive paths in `link_inputs` in fir
 xllc build main.xlls --link-input support.o -Llib -lhelpers -o main
 xllc build main.xlls --link-input support.o --link-input lib/libhelpers.a -o main
 ```
+
+## Freestanding Wasm modules
+
+Select `wasm32-unknown-unknown` with `--target` or the initial root triple. Use an output ending in `.wasm` or pass `--emit=wasm`. The latter defaults to the source basename with a `.wasm` suffix. The default executable mode remains native. Use `--emit=obj` to stop before linking.
+
+Install a matching `wasm-ld` on Clang's search path. The second Clang invocation uses the same triple with `-nostdlib -Wl,--no-entry -Wl,--export-memory`. It exports linear memory without startup files, libc or a required `main`.
+
+- Use [LLVM Wasm attributes](tooling.md) for individual host imports and named function exports. A misspelled unresolved call fails the link. Ordinary XLLC `&export` changes the public source name only.
+- Pass `--link-arg=-Wl,--export=start` for a required physical symbol or `--link-arg=-Wl,--export-if-defined=web_complete` to retain an optional definition. Repeat the entire option per export. Additional comma fields, blanket imports and other linker flags are rejected.
+- Pass `--link-input PATH` for Wasm `.o` files and `.a` archives. The driver preserves their order alongside export flags and tracks explicit paths in the report and Make rule.
 
 ## Forwarding arguments and inspecting invocations
 
@@ -95,11 +106,11 @@ The same JSON escaping preserves argument boundaries in command reports. Diagnos
 xllc build main.xlls -o main.bc --save-temps --report result.json
 ```
 
-Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. Clang writes directly to the selected `compiled.*.partial` file. The driver requires a supported frontend identity, successful exit and nonempty output. It checks the raw LLVM or Darwin wrapper header for bitcode. Synchronization and close must succeed before the driver removes the partial suffix. An executable build keeps `compiled.o` and links to `linked.partial`. The driver reopens the linker result, checks for a nonempty executable, synchronizes it and promotes it to `linked`. Publication moves only the final artifact to the destination, preserving the linker’s permissions. A failed rename leaves the completed artifact in the saved workspace.
+Native builds stage in a [private workspace](../src/commands/workspace.xlls) named `.xllc-XXXXXX` beside the destination. With `--save-temps`, stderr identifies the directory as soon as it is created. If the notice fails, the driver stops before starting a tool or replacing either public file. Private staging uses same-directory hard links to claim unoccupied names without overwriting unexpected files. A complete expansion is saved as `expanded.ll`. Clang writes directly to the selected `compiled.*.partial` file. The driver requires a supported frontend identity, successful exit and nonempty output. It checks the raw LLVM or Darwin wrapper header for bitcode. Synchronization and close must succeed before the driver removes the partial suffix. A linked build keeps `compiled.o` and links to `linked.partial`. The driver reopens the linker result, checks for a nonempty native executable or a version 1 Wasm header, synchronizes it and promotes it to `linked`. Publication moves only the final artifact to the destination, preserving the linker’s permissions. A failed rename leaves the completed artifact in the saved workspace.
 
 Every retained workspace includes `build.json` with the full version 2 command report, including statistics and the function records available after expansion. A source load failure can leave just this report, with an empty artifact map and no invocations. There is no separate `stats.json`. Add `--stats` to print the human summary too.
 
-The absolute `artifact_base` is the command working directory. Resolve relative values in `workspace`, `artifacts` and each invocation's `stderr` against this base, even when the report lives elsewhere. `artifacts.expanded`, `artifacts.bitcode`, `artifacts.ir`, `artifacts.assembly`, `artifacts.object` and `artifacts.executable` identify files actually created. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no executable entry.
+The absolute `artifact_base` is the command working directory. Resolve relative values in `workspace`, `artifacts` and each invocation's `stderr` against this base, even when the report lives elsewhere. `artifacts.expanded`, `artifacts.bitcode`, `artifacts.ir`, `artifacts.assembly`, `artifacts.object`, `artifacts.wasm` and `artifacts.executable` identify files actually created. An incomplete file keeps the `.partial` suffix. A linker that deletes its failed output leaves no linked artifact entry.
 
 Each attempted stage saves its captured stderr bytes before releasing the process buffer. Even an empty capture produces a zero-length file. A launch failure records its operation and errno separately. The raw file contains no driver diagnostics or verbose records. Failure to save a requested stream stops the build before publication and preserves the earlier output and dependency rule. The report retains the actual tool status and uses `captured` when no stream file could be saved.
 
@@ -164,7 +175,7 @@ The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr
 - `stats` contains `sources`, `declarations`, `memory`, the diagnostic count, `timing_ns` and, when available, `expansion`. The command timer stops before serialization. Both `--report` and `--save-temps` enable payload fingerprints and individual function records.
 - When expansion ran, `functions` lists committed definitions in order, even after recovery. Each row has a name, name location, byte counts for header, allocations, prologue, body and deferred literals, and counts of temporaries and labels. Deferred bytes belong to the module literal total.
 - The additive version 2 field `output_range` is a zero-based, half-open byte pair `[start, end)` in expanded LLVM IR, including `expanded.ll` from a saved build. Its length is `header + allocations + prologue + body`. Ranges are ordered and disjoint. They exclude deferred globals, prototypes and discarded definitions. The existing `location.range` still selects the authored name. Older reports can omit `output_range`.
-- `invocations` is empty until a tool is attempted. Verification records one `check` stage with `expanded_ir` on stdin and stdout redirected to `/dev/null`. Build records one `compile` stage, followed by `link` only for an executable with a completed object. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. Clang compilation reads `expanded_ir` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. The `stderr` field contains the retained stream path when available and `captured` otherwise.
+- `invocations` is empty until a tool is attempted. Verification records one `check` stage with `expanded_ir` on stdin and stdout redirected to `/dev/null`. Build records one `compile` stage, followed by `link` only for an executable or Wasm module with a completed object. Each attempt records the working directory when available, argv, stage, duration when measured and exactly one process outcome. An outcome uses `exit_code`, `signal` or the same numeric `operation` and `errno` as the process diagnostics. Clang compilation reads `expanded_ir` and writes `staged_ir`, `staged_bitcode`, `staged_assembly` or `staged_object`. The separate `link` invocation uses named files in argv and redirects stdin and stdout to `/dev/null`. The `stderr` field contains the retained stream path when available and `captured` otherwise.
 
 ## Native phase timing
 

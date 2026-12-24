@@ -46,12 +46,17 @@ define internal i1 @profile.valid(%Str %name) {
 	&ret true
 }
 
+; Freestanding module linking is separate from native executable eligibility.
+define internal i1 @profile.wasm_link(&ref %TargetProfile ~target) {
+	&ret @str.equal(~target/triple, &"wasm32-unknown-unknown")
+}
+
 ; Only registered GNU and macOS profiles can share native startup files.
 define internal i1 @profile.native_link(&ref %TargetProfile ~target) {
 	; Leave implicit host defaults to the driver.
 	&if icmp eq i64 ~target/triple/len, 0 { &ret true }
 	; Freestanding Wasm has no native link route.
-	&if @str.equal(~target/triple, &"wasm32-unknown-unknown") { &ret false }
+	&if @profile.wasm_link(~target) { &ret false }
 	; Opaque profiles have no verified ABI, even with a familiar architecture.
 	&try icmp ne i64 ~target/layout/len, 0
 	~host: %TargetProfile = zeroinitializer
