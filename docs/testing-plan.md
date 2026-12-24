@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 An ordinary compiler test should take one fixture directory to add. Name the defect the test catches, keep the input readable and put the expected behaviour next to it. Keep Python for orchestration, independent evidence and checks that relate several results. Measure the total maintenance cost across the suite.
 
-The [external bindings plan](extraction.md) records the split. The [libc checks](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/tests/libc_tests.py) own catalogue coverage and host ABI assertions. Keep registration and dependency checks in [compiler tests](../tests/binding_tests.py) and the independent callback probe in [callback tests](../tests/callback_tests.py).
+The [external bindings plan](extraction.md) records the split. The [libc checks](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/tests/libc_tests.py) own catalogue coverage and host ABI assertions. Keep registration and dependency checks in [compiler tests](../tests/binding_tests.py) and the independent callback probe in [callback tests](../tests/checks/callbacks.py).
 
 ## Delivery order
 
