@@ -29,6 +29,7 @@ from driver_tests import (
 	native_saved_reports, native_target, native_target_expand,
 )
 from checks.cli import native_cli
+from checks.generic_locals import generic_locals
 from checks.modules import (
 	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
 )
@@ -323,51 +324,6 @@ def native_append_parity():
 		if expected != append_shape(baseline["native"], name, native=True):
 			# Only equivalent false returns can differ between these implementations.
 			sys.exit(f"native_append_parity: bootstrap/native mismatch in {name!r}")
-
-
-def generic_locals():
-	"""Check bounded result completion and require evidence at the declaration."""
-	ir = run_example("generic_locals", 42, builder=bootstrap)
-	for call in (b"call %Pair @pair(", b"call i64 @width("):
-		# Both nested and enclosing calls must agree on both layouts for each sibling case.
-		lines = [line for line in ir.splitlines() if call in line]
-		if len(lines) != 2 or not all(re.search(rb"getelementptr \(i32,.*getelementptr \(i16,", line) for line in lines):
-			# Checking only the returned first stride could miss a wrong second binding.
-			sys.exit(f"generic_locals: inconsistent pair layouts for {call!r}")
-	expand = runpy.run_path("bootstrap/xllc.py")["expand"]
-	header = b"""
-&generic T
-declare ptr(T) @make()
-&generic T
-declare ptr(T) @identity(ptr(T))
-
-; Native arithmetic supplies no annotation for subsequent inference.
-define void @probe(ptr %opaque) {
-	%raw = add i32 1, 2
-"""
-	for statement, reason in (
-		(b"~x = @make()\n~y: ptr(i32) = ~x", "missing layout"),
-		(b"~x = @identity(@make())", "missing layout"),
-		(b"~x = 42", "missing initializer type"),
-		(b"~x = null", "missing initializer type"),
-		(b"~x = zeroinitializer", "missing initializer type"),
-		(b"~x = add i32 1, 2", "missing initializer type"),
-		(b"~x = %raw", "missing initializer type"),
-		(b"&ref ~x = %opaque", "missing reference type"),
-		(b"~x = ~x", "unknown storage"),
-		(b"~x/field = true", "unknown storage"),
-		(b"~x[0] = true", "unknown storage"),
-	):
-		# Later statements, raw operations and unknown path roots give no type.
-		try:
-			expand(header + statement + b"\nret void\n}")
-		except ValueError as error:
-			# Check the failure at discovery without relying on the assembler.
-			if reason in str(error):
-				# This case reached the expected guard.
-				continue
-			raise
-		sys.exit(f"generic_locals: accepted {statement!r}")
 
 
 def generic_receivers():

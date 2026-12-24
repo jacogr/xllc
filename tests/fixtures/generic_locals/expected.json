@@ -1,0 +1,13 @@
+{
+	"later-annotation": "missing layout",
+	"nested-call": "missing layout",
+	"integer": "missing initializer type",
+	"null": "missing initializer type",
+	"zero": "missing initializer type",
+	"instruction": "missing initializer type",
+	"raw-result": "missing initializer type",
+	"opaque-reference": "missing reference type",
+	"self-reference": "unknown storage",
+	"unknown-field": "unknown storage",
+	"unknown-index": "unknown storage"
+}
