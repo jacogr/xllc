@@ -1,0 +1,62 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+generic-type	run	["{xllc}","expand","{dir}/generic-type.xlls","--report","result.json"]
+generic-type	exit	1
+generic-type	eq	stdout	""
+generic-type	json	result.json	/diagnostics/0	{"code": "invalid_native_type", "location": {"line": 7, "column": 16, "range": [163, 173]}}
+
+local-alias	run	["{xllc}","expand","{dir}/local-alias.xlls","--report","result.json"]
+local-alias	exit	1
+local-alias	eq	stdout	""
+local-alias	json	result.json	/diagnostics/0	{"code": "invalid_native_type", "location": {"line": 7, "column": 16, "range": [163, 177]}}
+
+parameter-typeof	run	["{xllc}","expand","{dir}/parameter-typeof.xlls","--report","result.json"]
+parameter-typeof	exit	1
+parameter-typeof	eq	stdout	""
+parameter-typeof	json	result.json	/diagnostics/0	{"code": "invalid_native_type", "location": {"line": 7, "column": 16, "range": [163, 177]}}
+
+dynamic-array	run	["{xllc}","expand","{dir}/dynamic-array.xlls","--report","result.json"]
+dynamic-array	exit	1
+dynamic-array	eq	stdout	""
+dynamic-array	json	result.json	/diagnostics/0	{"code": "dynamic_member"}
+
+unbounded-array	run	["{xllc}","expand","{dir}/unbounded-array.xlls","--report","result.json"]
+unbounded-array	exit	1
+unbounded-array	eq	stdout	""
+unbounded-array	json	result.json	/diagnostics/0	{"code": "unbounded_array", "location": {"line": 7, "column": 24, "range": [171, 176]}}
+
+missing-template	run	["{xllc}","expand","{dir}/missing-template.xlls","--report","result.json"]
+missing-template	exit	1
+missing-template	eq	stdout	""
+missing-template	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 7, "column": 28, "range": [175, 183]}}
+
+unknown-value	run	["{xllc}","expand","{dir}/unknown-value.xlls","--report","result.json"]
+unknown-value	exit	1
+unknown-value	eq	stdout	""
+unknown-value	json	result.json	/diagnostics/0	{"code": "unknown_query_value", "location": {"line": 7, "column": 24, "range": [171, 179]}}
+
+call-query	run	["{xllc}","expand","{dir}/call-query.xlls","--report","result.json"]
+call-query	exit	1
+call-query	eq	stdout	""
+call-query	json	result.json	/diagnostics/0	{"code": "invalid_query_operand", "location": {"line": 7, "column": 24, "range": [171, 178]}}
+
+extra-operand	run	["{xllc}","expand","{dir}/extra-operand.xlls","--report","result.json"]
+extra-operand	exit	1
+extra-operand	eq	stdout	""
+extra-operand	json	result.json	/diagnostics/0	{"code": "invalid_native_type", "location": {"line": 7, "column": 24, "range": [171, 179]}}
+
+bare-marker	run	["{xllc}","expand","{dir}/bare-marker.xlls","--report","result.json"]
+bare-marker	exit	1
+bare-marker	eq	stdout	""
+bare-marker	json	result.json	/diagnostics/0	{"code": "invalid_type_marker", "location": {"line": 7, "column": 16, "range": [163, 170]}}
+
+retired	run	["{xllc}","expand","{dir}/retired.xlls","--report","result.json"]
+retired	exit	1
+retired	eq	stdout	""
+retired	json	result.json	/diagnostics/0	{"code": "removed_type_marker", "location": {"line": 7, "column": 16, "range": [163, 168]}}
+
+retired-header	run	["{xllc}","expand","{dir}/retired-header.xlls","--report","result.json"]
+retired-header	exit	1
+retired-header	eq	stdout	""
+retired-header	json	result.json	/diagnostics/0	{"code": "removed_type_marker", "location": {"line": 4, "column": 9, "range": [93, 98]}}

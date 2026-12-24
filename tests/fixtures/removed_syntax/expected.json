@@ -1,9 +1,0 @@
-{
-	"unpack-parameter": ["removed_unpack", "%name/field", "removed &unpack parameter"],
-	"unpack-statement": ["removed_unpack", "%name/field", "removed &unpack statement"],
-	"dotted-read": ["invalid_field_name", "use /", "use /"],
-	"dotted-write": ["invalid_field_name", "use /", "use /"],
-	"dotted-load": ["invalid_field_name", "use /", "use /"],
-	"enum-value": ["invalid_enum_reference", "&Owner::Member", "&E::X"],
-	"enum-length": ["invalid_enum_reference", "&Owner::Member", "&E::X"]
-}

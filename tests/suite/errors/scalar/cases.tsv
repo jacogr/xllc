@@ -1,0 +1,118 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+self-init	run	["{xllc}","expand","{dir}/self-init.xlls","--report","result.json"]
+self-init	exit	1
+self-init	eq	stdout	""
+self-init	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+
+self-add	run	["{xllc}","expand","{dir}/self-add.xlls","--report","result.json"]
+self-add	exit	1
+self-add	eq	stdout	""
+self-add	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+
+self-address	run	["{xllc}","expand","{dir}/self-address.xlls","--report","result.json"]
+self-address	exit	1
+self-address	eq	stdout	""
+self-address	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+
+missing-target	run	["{xllc}","expand","{dir}/missing-target.xlls","--report","result.json"]
+missing-target	exit	1
+missing-target	eq	stdout	""
+missing-target	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+missing-target	contains	stderr	":5:1: error["
+
+redeclare-before-rhs	run	["{xllc}","expand","{dir}/redeclare-before-rhs.xlls","--report","result.json"]
+redeclare-before-rhs	exit	1
+redeclare-before-rhs	eq	stdout	""
+redeclare-before-rhs	json	result.json	/diagnostics/0	{"code": "duplicate_binding"}
+
+shadow-param	run	["{xllc}","expand","{dir}/shadow-param.xlls","--report","result.json"]
+shadow-param	exit	1
+shadow-param	eq	stdout	""
+shadow-param	json	result.json	/diagnostics/0	{"code": "duplicate_binding"}
+
+null-init	run	["{xllc}","expand","{dir}/null-init.xlls","--report","result.json"]
+null-init	exit	1
+null-init	eq	stdout	""
+null-init	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+null-store	run	["{xllc}","expand","{dir}/null-store.xlls","--report","result.json"]
+null-store	exit	1
+null-store	eq	stdout	""
+null-store	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+null-param	run	["{xllc}","expand","{dir}/null-param.xlls","--report","result.json"]
+null-param	exit	1
+null-param	eq	stdout	""
+null-param	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+null-array	run	["{xllc}","expand","{dir}/null-array.xlls","--report","result.json"]
+null-array	exit	1
+null-array	eq	stdout	""
+null-array	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+mixed-store	run	["{xllc}","expand","{dir}/mixed-store.xlls","--report","result.json"]
+mixed-store	exit	1
+mixed-store	eq	stdout	""
+mixed-store	json	result.json	/diagnostics/0	{"code": "mixed_storage_instructions"}
+
+scalar-width	run	["{xllc}","expand","{dir}/scalar-width.xlls","--report","result.json"]
+scalar-width	exit	1
+scalar-width	eq	stdout	""
+scalar-width	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+pointer-type	run	["{xllc}","expand","{dir}/pointer-type.xlls","--report","result.json"]
+pointer-type	exit	1
+pointer-type	eq	stdout	""
+pointer-type	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+saved-width	run	["{xllc}","expand","{dir}/saved-width.xlls","--report","result.json"]
+saved-width	exit	1
+saved-width	eq	stdout	""
+saved-width	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+saved-address	run	["{xllc}","expand","{dir}/saved-address.xlls","--report","result.json"]
+saved-address	exit	1
+saved-address	eq	stdout	""
+saved-address	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+typed-result	run	["{xllc}","expand","{dir}/typed-result.xlls","--report","result.json"]
+typed-result	exit	1
+typed-result	eq	stdout	""
+typed-result	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+missing-value	run	["{xllc}","expand","{dir}/missing-value.xlls","--report","result.json"]
+missing-value	exit	1
+missing-value	eq	stdout	""
+missing-value	json	result.json	/diagnostics/0	{"code": "missing_assignment_value"}
+
+branch-end	run	["{xllc}","expand","{dir}/branch-end.xlls","--report","result.json"]
+branch-end	exit	1
+branch-end	eq	stdout	""
+branch-end	json	result.json	/diagnostics/0	{"code": "missing_terminator"}
+
+after-branch	run	["{xllc}","expand","{dir}/after-branch.xlls","--report","result.json"]
+after-branch	exit	1
+after-branch	eq	stdout	""
+after-branch	json	result.json	/diagnostics/0	{"code": "native_region_mismatch"}
+
+switch-end	run	["{xllc}","expand","{dir}/switch-end.xlls","--report","result.json"]
+switch-end	exit	1
+switch-end	eq	stdout	""
+switch-end	json	result.json	/diagnostics/0	{"code": "missing_terminator"}
+
+scalar-field	run	["{xllc}","expand","{dir}/scalar-field.xlls","--report","result.json"]
+scalar-field	exit	1
+scalar-field	eq	stdout	""
+scalar-field	json	result.json	/diagnostics/0	{"code": "invalid_field_base"}
+
+scalar-index	run	["{xllc}","expand","{dir}/scalar-index.xlls","--report","result.json"]
+scalar-index	exit	1
+scalar-index	eq	stdout	""
+scalar-index	json	result.json	/diagnostics/0	{"code": "invalid_index_base"}
+
+phi-load	run	["{xllc}","expand","{dir}/phi-load.xlls","--report","result.json"]
+phi-load	exit	1
+phi-load	eq	stdout	""
+phi-load	json	result.json	/diagnostics/0	{"code": "direct_operand_required"}

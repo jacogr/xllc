@@ -1,0 +1,117 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+self-read	run	["{xllc}","expand","{dir}/self-read.xlls","--report","result.json"]
+self-read	exit	1
+self-read	eq	stdout	""
+self-read	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+
+self-address	run	["{xllc}","expand","{dir}/self-address.xlls","--report","result.json"]
+self-address	exit	1
+self-address	eq	stdout	""
+self-address	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+
+missing-field-root	run	["{xllc}","expand","{dir}/missing-field-root.xlls","--report","result.json"]
+missing-field-root	exit	1
+missing-field-root	eq	stdout	""
+missing-field-root	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 21, "column": 1, "range": [508, 510]}}
+
+missing-index-root	run	["{xllc}","expand","{dir}/missing-index-root.xlls","--report","result.json"]
+missing-index-root	exit	1
+missing-index-root	eq	stdout	""
+missing-index-root	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 21, "column": 1, "range": [508, 510]}}
+
+unknown-symbol	run	["{xllc}","expand","{dir}/unknown-symbol.xlls","--report","result.json"]
+unknown-symbol	exit	1
+unknown-symbol	eq	stdout	""
+unknown-symbol	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 21, "column": 10, "range": [517, 531]}}
+
+typed-unknown	run	["{xllc}","expand","{dir}/typed-unknown.xlls","--report","result.json"]
+typed-unknown	exit	1
+typed-unknown	eq	stdout	""
+typed-unknown	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 21, "column": 15, "range": [522, 536]}}
+
+null	run	["{xllc}","expand","{dir}/null.xlls","--report","result.json"]
+null	exit	1
+null	eq	stdout	""
+null	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 517]}}
+
+undef	run	["{xllc}","expand","{dir}/undef.xlls","--report","result.json"]
+undef	exit	1
+undef	eq	stdout	""
+undef	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 518]}}
+
+poison	run	["{xllc}","expand","{dir}/poison.xlls","--report","result.json"]
+poison	exit	1
+poison	eq	stdout	""
+poison	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 519]}}
+
+zero	run	["{xllc}","expand","{dir}/zero.xlls","--report","result.json"]
+zero	exit	1
+zero	eq	stdout	""
+zero	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 528]}}
+
+aggregate	run	["{xllc}","expand","{dir}/aggregate.xlls","--report","result.json"]
+aggregate	exit	1
+aggregate	eq	stdout	""
+aggregate	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 522]}}
+
+instruction	run	["{xllc}","expand","{dir}/instruction.xlls","--report","result.json"]
+instruction	exit	1
+instruction	eq	stdout	""
+instruction	json	result.json	/diagnostics/0	{"code": "missing_initializer_type"}
+
+raw-result	run	["{xllc}","expand","{dir}/raw-result.xlls","--report","result.json"]
+raw-result	exit	1
+raw-result	eq	stdout	""
+raw-result	json	result.json	/diagnostics/0	{"code": "missing_initializer_type"}
+
+late-type	run	["{xllc}","expand","{dir}/late-type.xlls","--report","result.json"]
+late-type	exit	1
+late-type	eq	stdout	""
+late-type	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+
+opaque-result	run	["{xllc}","expand","{dir}/opaque-result.xlls","--report","result.json"]
+opaque-result	exit	1
+opaque-result	eq	stdout	""
+opaque-result	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+
+opaque-reference	run	["{xllc}","expand","{dir}/opaque-reference.xlls","--report","result.json"]
+opaque-reference	exit	1
+opaque-reference	eq	stdout	""
+opaque-reference	json	result.json	/diagnostics/0	{"code": "missing_reference_type"}
+
+reassignment	run	["{xllc}","expand","{dir}/reassignment.xlls","--report","result.json"]
+reassignment	exit	1
+reassignment	eq	stdout	""
+reassignment	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 22, "column": 6, "range": [523, 529]}}
+
+duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls","--report","result.json"]
+duplicate	exit	1
+duplicate	eq	stdout	""
+duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_binding"}
+
+pair-storage	run	["{xllc}","expand","{dir}/pair-storage.xlls","--report","result.json"]
+pair-storage	exit	1
+pair-storage	eq	stdout	""
+pair-storage	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 21, "column": 23, "range": [530, 543]}}
+
+repeated-binder	run	["{xllc}","expand","{dir}/repeated-binder.xlls","--report","result.json"]
+repeated-binder	exit	1
+repeated-binder	eq	stdout	""
+repeated-binder	json	result.json	/diagnostics/0	{"code": "incompatible_result_type"}
+
+pointer-result	run	["{xllc}","expand","{dir}/pointer-result.xlls","--report","result.json"]
+pointer-result	exit	1
+pointer-result	eq	stdout	""
+pointer-result	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 21, "column": 16, "range": [523, 534]}}
+
+conflicting-arguments	run	["{xllc}","expand","{dir}/conflicting-arguments.xlls","--report","result.json"]
+conflicting-arguments	exit	1
+conflicting-arguments	eq	stdout	""
+conflicting-arguments	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+
+explicit-result	run	["{xllc}","expand","{dir}/explicit-result.xlls","--report","result.json"]
+explicit-result	exit	1
+explicit-result	eq	stdout	""
+explicit-result	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 21, "column": 11, "range": [518, 534]}}

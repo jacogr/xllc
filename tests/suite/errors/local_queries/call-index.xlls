@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+
+%Name = &struct { rows: [2 x [4 x i16]] }
+declare i32 @effect()
+&generic T
+define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, ptr(i8) ~view, &ref T ~item, &ref %Name ~n) {
+ %raw = add i32 1, 2
+ ~slice = &s"abc"
+~x: &typeof(~n/rows[@effect()])
+ret void
+}

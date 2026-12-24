@@ -1,5 +1,0 @@
-{
-	"parameters": ["%a", "%b"],
-	"opaque": ["%slot", "%typed"],
-	"raw": ["%a", "%b"]
-}

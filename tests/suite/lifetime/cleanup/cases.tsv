@@ -16,3 +16,7 @@ outcome-trace	eq	stdout	"3821843152671672142537142536760"
 outcome-trace	run	["{xllc}","build","{dir}/conditional_defer.xlls","-o","native.bc"]
 outcome-trace	run	["{lli}","native.bc"]
 outcome-trace	eq	stdout	"3821843152671672142537142536760"
+
+tails	run	["{xllc}","build","{dir}/cleanup_tails.xlls","-o","tails.bc"]
+tails	run	["{lli}","tails.bc"]
+tails	exit	42

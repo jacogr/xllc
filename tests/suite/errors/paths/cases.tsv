@@ -1,0 +1,62 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+opaque-index	run	["{xllc}","expand","{dir}/opaque-index.xlls","--report","result.json"]
+opaque-index	exit	1
+opaque-index	eq	stdout	""
+opaque-index	json	result.json	/diagnostics/0	{"code": "missing_element_annotation"}
+
+unknown-pointer	run	["{xllc}","expand","{dir}/unknown-pointer.xlls","--report","result.json"]
+unknown-pointer	exit	1
+unknown-pointer	eq	stdout	""
+unknown-pointer	json	result.json	/diagnostics/0	{"code": "unknown_pointer_type"}
+
+ssa-address	run	["{xllc}","expand","{dir}/ssa-address.xlls","--report","result.json"]
+ssa-address	exit	1
+ssa-address	eq	stdout	""
+ssa-address	json	result.json	/diagnostics/0	{"code": "invalid_ssa_address"}
+
+empty-address	run	["{xllc}","expand","{dir}/empty-address.xlls","--report","result.json"]
+empty-address	exit	1
+empty-address	eq	stdout	""
+empty-address	json	result.json	/diagnostics/0	{"code": "invalid_address"}
+
+phi-index	run	["{xllc}","expand","{dir}/phi-index.xlls","--report","result.json"]
+phi-index	exit	1
+phi-index	eq	stdout	""
+phi-index	json	result.json	/diagnostics/0	{"code": "direct_operand_required"}
+
+deref-view	run	["{xllc}","expand","{dir}/deref-view.xlls","--report","result.json"]
+deref-view	exit	1
+deref-view	eq	stdout	""
+deref-view	json	result.json	/diagnostics/0	{"code": "invalid_dereference"}
+
+nested-index	run	["{xllc}","expand","{dir}/nested-index.xlls","--report","result.json"]
+nested-index	exit	1
+nested-index	eq	stdout	""
+nested-index	json	result.json	/diagnostics/0	{"code": "invalid_index_base"}
+
+typed-index	run	["{xllc}","expand","{dir}/typed-index.xlls","--report","result.json"]
+typed-index	exit	1
+typed-index	eq	stdout	""
+typed-index	json	result.json	/diagnostics/0	{"code": "invalid_index_type"}
+
+pointer-index	run	["{xllc}","expand","{dir}/pointer-index.xlls","--report","result.json"]
+pointer-index	exit	1
+pointer-index	eq	stdout	""
+pointer-index	json	result.json	/diagnostics/0	{"code": "invalid_index_type"}
+
+missing-index	run	["{xllc}","expand","{dir}/missing-index.xlls","--report","result.json"]
+missing-index	exit	1
+missing-index	eq	stdout	""
+missing-index	json	result.json	/diagnostics/0	{"code": "missing_index"}
+
+wrong-store	run	["{xllc}","expand","{dir}/wrong-store.xlls","--report","result.json"]
+wrong-store	exit	1
+wrong-store	eq	stdout	""
+wrong-store	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+phi-view	run	["{xllc}","expand","{dir}/phi-view.xlls","--report","result.json"]
+phi-view	exit	1
+phi-view	eq	stdout	""
+phi-view	json	result.json	/diagnostics/0	{"code": "direct_operand_required"}

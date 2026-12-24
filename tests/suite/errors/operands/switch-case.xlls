@@ -1,0 +1,6 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @bad(i32 ~x) {
+ switch i32 1, label %no [ i32 ~x, label %yes ]
+}

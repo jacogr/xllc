@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+
+%Bad = &struct { data: ptr, len: i32 }
+%Other = &alias %Bad
+&const Byte = '*'
+&const Huge = 256
+&generic T
+declare i64 @width(T)
+&generic T
+declare i64 @pair(T, T)
+
+; The raw instruction has no registered source type.
+define i32 @probe(i16 %fixed) {
+ %raw = add i32 1, 2
+@width(zeroinitializer)
+&ret 0
+}

@@ -110,10 +110,8 @@ jobs:
           "$LLVM_BIN/clang" --version
       - name: Run make test JOBS=${{ matrix.workers }} with external bindings
         id: tests
-        env:
-          XLLC_TEST_TIMING: '1'
         run: sh tools/rehearse-bindings.sh build/rehearsal ${{ matrix.workers }}
-      - name: Archive failed test groups
+      - name: Archive failed cases
         if: failure() && steps.tests.outcome == 'failure'
         working-directory: build/rehearsal/source
         run: sh tools/test-failures.sh
@@ -151,10 +149,8 @@ jobs:
         run: |
           "$LLVM_BIN/clang" --version
       - id: tests
-        env:
-          XLLC_TEST_TIMING: '1'
         run: make test JOBS=4
-      - name: Archive failed test groups
+      - name: Archive failed cases
         if: failure() && steps.tests.outcome == 'failure'
         run: sh tools/test-failures.sh
       - name: Upload failed test groups

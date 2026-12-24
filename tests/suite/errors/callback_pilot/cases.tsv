@@ -1,0 +1,32 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+sort-width	run	["{xllc}","expand","{dir}/sort-width.xlls","--report","result.json"]
+sort-width	exit	1
+sort-width	eq	stdout	""
+sort-width	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+
+find-width	run	["{xllc}","expand","{dir}/find-width.xlls","--report","result.json"]
+find-width	exit	1
+find-width	eq	stdout	""
+find-width	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+
+mutable-comparator	run	["{xllc}","expand","{dir}/mutable-comparator.xlls","--report","result.json"]
+mutable-comparator	exit	1
+mutable-comparator	eq	stdout	""
+mutable-comparator	json	result.json	/diagnostics/0	{"code": "incompatible_callback"}
+
+protected-result	run	["{xllc}","expand","{dir}/protected-result.xlls","--report","result.json"]
+protected-result	exit	1
+protected-result	eq	stdout	""
+protected-result	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 10, "column": 3, "range": [395, 404]}}
+
+protected-base	run	["{xllc}","expand","{dir}/protected-base.xlls","--report","result.json"]
+protected-base	exit	1
+protected-base	eq	stdout	""
+protected-base	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}
+
+key-width	run	["{xllc}","expand","{dir}/key-width.xlls","--report","result.json"]
+key-width	exit	1
+key-width	eq	stdout	""
+key-width	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}

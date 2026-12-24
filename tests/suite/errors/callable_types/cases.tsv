@@ -1,0 +1,42 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+stored	run	["{xllc}","expand","{dir}/stored.xlls","--report","result.json"]
+stored	exit	1
+stored	eq	stdout	""
+stored	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+parameter	run	["{xllc}","expand","{dir}/parameter.xlls","--report","result.json"]
+parameter	exit	1
+parameter	eq	stdout	""
+parameter	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+nested-parameter	run	["{xllc}","expand","{dir}/nested-parameter.xlls","--report","result.json"]
+nested-parameter	exit	1
+nested-parameter	eq	stdout	""
+nested-parameter	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 6, "column": 29, "range": [182, 191]}}
+
+pointer-result	run	["{xllc}","expand","{dir}/pointer-result.xlls","--report","result.json"]
+pointer-result	exit	1
+pointer-result	eq	stdout	""
+pointer-result	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 6, "column": 19, "range": [172, 185]}}
+
+nested-pointer-result	run	["{xllc}","expand","{dir}/nested-pointer-result.xlls","--report","result.json"]
+nested-pointer-result	exit	1
+nested-pointer-result	eq	stdout	""
+nested-pointer-result	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 6, "column": 29, "range": [182, 195]}}
+
+return	run	["{xllc}","expand","{dir}/return.xlls","--report","result.json"]
+return	exit	1
+return	eq	stdout	""
+return	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 6, "column": 9, "range": [162, 175]}}
+
+sizeof	run	["{xllc}","expand","{dir}/sizeof.xlls","--report","result.json"]
+sizeof	exit	1
+sizeof	eq	stdout	""
+sizeof	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 6, "column": 26, "range": [179, 191]}}
+
+dereference	run	["{xllc}","expand","{dir}/dereference.xlls","--report","result.json"]
+dereference	exit	1
+dereference	eq	stdout	""
+dereference	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 6, "column": 39, "range": [192, 194]}}

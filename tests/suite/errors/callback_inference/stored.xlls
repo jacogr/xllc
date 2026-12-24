@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T
+%Compare = &alias ptr(i32 (&const T, &const T))
+&generic T
+declare void @apply(ptr(T), %Compare(T))
+&generic T
+declare void @reverse(%Compare(T), ptr(T))
+&generic U
+declare i32 @generic(&const U, &const U)
+declare i32 @wide(&const i64, &const i64)
+declare i32 @write(&ref i32, &ref i32)
+define void @bad(ptr(i32) %base, %Compare(i64) %stored) {
+  @apply(%base, %stored)
+  &ret
+}

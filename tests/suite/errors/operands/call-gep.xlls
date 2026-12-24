@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @bad(i32 ~x) {
+ call void @use(ptr getelementptr
+ (i32, ptr @a, i32 ~x))
+}

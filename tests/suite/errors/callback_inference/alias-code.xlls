@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T
+%Read = &alias ptr(i32 (&const T))
+%Code = &alias i32 (i32)
+define i32 @test(%Read(%Code) %cb, ptr(%Code) %v) {
+  &ret %cb(%v)
+}

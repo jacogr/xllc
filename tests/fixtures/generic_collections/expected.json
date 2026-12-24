@@ -1,7 +1,0 @@
-{
-	"erased-index": ["missing element annotation"],
-	"inline": ["variable-size inline"],
-	"array": ["variable-size inline"],
-	"undeclared": ["undeclared field variable"],
-	"arity": ["type argument count"]
-}

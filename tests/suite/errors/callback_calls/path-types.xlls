@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define void @bad(ptr(ptr(void ())) %items) {
+  %items[0]<i32>()
+  &ret
+}

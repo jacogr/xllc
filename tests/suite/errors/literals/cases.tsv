@@ -1,0 +1,67 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+empty-character	run	["{xllc}","expand","{dir}/empty-character.xlls","--report","result.json"]
+empty-character	exit	1
+empty-character	eq	stdout	""
+empty-character	json	result.json	/diagnostics/0	{"code": "invalid_character"}
+
+two-characters	run	["{xllc}","expand","{dir}/two-characters.xlls","--report","result.json"]
+two-characters	exit	1
+two-characters	eq	stdout	""
+two-characters	json	result.json	/diagnostics/0	{"code": "invalid_character"}
+
+character-escape	run	["{xllc}","expand","{dir}/character-escape.xlls","--report","result.json"]
+character-escape	exit	1
+character-escape	eq	stdout	""
+character-escape	json	result.json	/diagnostics/0	{"code": "invalid_character"}
+
+slice-escape	run	["{xllc}","expand","{dir}/slice-escape.xlls","--report","result.json"]
+slice-escape	exit	1
+slice-escape	eq	stdout	""
+slice-escape	json	result.json	/diagnostics/0	{"code": "invalid_string_escape"}
+
+short-escape	run	["{xllc}","expand","{dir}/short-escape.xlls","--report","result.json"]
+short-escape	exit	1
+short-escape	eq	stdout	""
+short-escape	json	result.json	/diagnostics/0	{"code": "invalid_string_escape"}
+
+missing-type	run	["{xllc}","expand","{dir}/missing-type.xlls","--report","result.json"]
+missing-type	exit	1
+missing-type	eq	stdout	""
+missing-type	json	result.json	/diagnostics/0	{"code": "invalid_sizeof"}
+
+unbounded-array	run	["{xllc}","expand","{dir}/unbounded-array.xlls","--report","result.json"]
+unbounded-array	exit	1
+unbounded-array	eq	stdout	""
+unbounded-array	json	result.json	/diagnostics/0	{"code": "unbounded_array"}
+
+void-type	run	["{xllc}","expand","{dir}/void-type.xlls","--report","result.json"]
+void-type	exit	1
+void-type	eq	stdout	""
+void-type	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+variable-space	run	["{xllc}","expand","{dir}/variable-space.xlls","--report","result.json"]
+variable-space	exit	1
+variable-space	eq	stdout	""
+variable-space	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+pointer-value	run	["{xllc}","expand","{dir}/pointer-value.xlls","--report","result.json"]
+pointer-value	exit	1
+pointer-value	eq	stdout	""
+pointer-value	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+numeric-type	run	["{xllc}","expand","{dir}/numeric-type.xlls","--report","result.json"]
+numeric-type	exit	1
+numeric-type	eq	stdout	""
+numeric-type	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+binding-type	run	["{xllc}","expand","{dir}/binding-type.xlls","--report","result.json"]
+binding-type	exit	1
+binding-type	eq	stdout	""
+binding-type	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+
+scalable-record	run	["{xllc}","expand","{dir}/scalable-record.xlls","--report","result.json"]
+scalable-record	exit	1
+scalable-record	eq	stdout	""
+scalable-record	json	result.json	/diagnostics/0	{"code": "unsized_type"}

@@ -1,9 +1,0 @@
-{
-	"unknown": ["unknown_symbolic_literal", "&Unknown"],
-	"escape": ["invalid_string_escape", "&s\"\\q\""],
-	"scalar": ["invalid_constant_length", "&len(&Size)"],
-	"recursive": ["invalid_constant_length", "&len(&Bad)"],
-	"array": ["invalid_constant_length", "&len([3 x i8])"],
-	"extra-argument": ["invalid_constant_length", "&len(&Inline, &File.Data)"],
-	"trailing-token": ["invalid_constant_length", "&len(&Inline) extra"]
-}

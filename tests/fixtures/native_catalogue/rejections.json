@@ -1,7 +1,0 @@
-[
-  ["&export @missing as @local", "unknown_export", "1:9", null],
-  ["&export @x as @bad.name", "invalid_export", "1:1", null],
-  ["declare void @x()\n&export @x as @y\n&export @x as @z", "conflicting_export", "3:15", "2:15"],
-  ["declare void @x()\n&export @x as @shared\n&include \"../shared.ll\"", "duplicate_export", null, "2:15"],
-  ["declare void @\"\\73imple\"()\ndeclare void @x()\n&export @x as @simple", "duplicate_export", "3:15", "1:14"]
-]

@@ -1,7 +1,0 @@
-; Copyright (c) 2026 xllc contributors
-; SPDX-License-Identifier: MIT OR Apache-2.0
-
-; Return the argument count so losing an empty argument changes the exit status.
-define i32 @main(i32 %argc, ptr %argv) {
-  ret i32 %argc
-}

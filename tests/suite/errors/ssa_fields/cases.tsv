@@ -1,0 +1,72 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+assign-field	run	["{xllc}","expand","{dir}/assign-field.xlls","--report","result.json"]
+assign-field	exit	1
+assign-field	eq	stdout	""
+assign-field	json	result.json	/diagnostics/0	{"code": "invalid_ssa_address"}
+
+field-address	run	["{xllc}","expand","{dir}/field-address.xlls","--report","result.json"]
+field-address	exit	1
+field-address	eq	stdout	""
+field-address	json	result.json	/diagnostics/0	{"code": "invalid_ssa_address"}
+
+address-size	run	["{xllc}","expand","{dir}/address-size.xlls","--report","result.json"]
+address-size	exit	1
+address-size	eq	stdout	""
+address-size	json	result.json	/diagnostics/0	{"code": "invalid_ssa_address"}
+
+missing-field	run	["{xllc}","expand","{dir}/missing-field.xlls","--report","result.json"]
+missing-field	exit	1
+missing-field	eq	stdout	""
+missing-field	json	result.json	/diagnostics/0	{"code": "unknown_field"}
+
+dotted-field	run	["{xllc}","expand","{dir}/dotted-field.xlls","--report","result.json"]
+dotted-field	exit	1
+dotted-field	eq	stdout	""
+dotted-field	json	result.json	/diagnostics/0	{"code": "invalid_field_name"}
+
+spaced-dot	run	["{xllc}","expand","{dir}/spaced-dot.xlls","--report","result.json"]
+spaced-dot	exit	1
+spaced-dot	eq	stdout	""
+spaced-dot	json	result.json	/diagnostics/0	{"code": "invalid_field_name"}
+
+native-dot	run	["{xllc}","expand","{dir}/native-dot.xlls","--report","result.json"]
+native-dot	exit	1
+native-dot	eq	stdout	""
+native-dot	json	result.json	/diagnostics/0	{"code": "invalid_field_name"}
+
+size-dot	run	["{xllc}","expand","{dir}/size-dot.xlls","--report","result.json"]
+size-dot	exit	1
+size-dot	eq	stdout	""
+size-dot	json	result.json	/diagnostics/0	{"code": "invalid_field_name"}
+
+untyped-ssa	run	["{xllc}","expand","{dir}/untyped-ssa.xlls","--report","result.json"]
+untyped-ssa	exit	1
+untyped-ssa	eq	stdout	""
+untyped-ssa	json	result.json	/diagnostics/0	{"code": "unknown_ssa_type"}
+
+phi-operand	run	["{xllc}","expand","{dir}/phi-operand.xlls","--report","result.json"]
+phi-operand	exit	1
+phi-operand	eq	stdout	""
+phi-operand	json	result.json	/diagnostics/0	{"code": "direct_operand_required"}
+
+readonly-pointer	run	["{xllc}","expand","{dir}/readonly-pointer.xlls","--report","result.json"]
+readonly-pointer	exit	1
+readonly-pointer	eq	stdout	""
+readonly-pointer	json	result.json	/diagnostics/0	{"code": "readonly_store"}
+
+mutable-receiver	run	["{xllc}","expand","{dir}/mutable-receiver.xlls","--report","result.json"]
+mutable-receiver	exit	1
+mutable-receiver	eq	stdout	""
+mutable-receiver	json	result.json	/diagnostics/0	{"code": "receiver_requires_storage"}
+
+missing-deref	run	["{xllc}","expand","{dir}/missing-deref.xlls","--report","result.json"]
+missing-deref	exit	1
+missing-deref	eq	stdout	""
+missing-deref	json	result.json	/diagnostics/0	{"code": "missing_dereference"}
+
+array-index	run	["{xllc}","expand","{dir}/array-index.xlls","--report","result.json"]
+array-index	exit	1
+array-index	eq	stdout	""
+array-index	json	result.json	/diagnostics/0	{"code": "invalid_index_base"}

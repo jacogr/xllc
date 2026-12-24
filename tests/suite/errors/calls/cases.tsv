@@ -1,0 +1,82 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+missing-arg	run	["{xllc}","expand","{dir}/missing-arg.xlls","--report","result.json"]
+missing-arg	exit	1
+missing-arg	eq	stdout	""
+missing-arg	json	result.json	/diagnostics/0	{"code": "wrong_arity"}
+
+excess-before-lookup	run	["{xllc}","expand","{dir}/excess-before-lookup.xlls","--report","result.json"]
+excess-before-lookup	exit	1
+excess-before-lookup	eq	stdout	""
+excess-before-lookup	json	result.json	/diagnostics/0	{"code": "wrong_arity"}
+
+ref-storage	run	["{xllc}","expand","{dir}/ref-storage.xlls","--report","result.json"]
+ref-storage	exit	1
+ref-storage	eq	stdout	""
+ref-storage	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+
+ref-pointer	run	["{xllc}","expand","{dir}/ref-pointer.xlls","--report","result.json"]
+ref-pointer	exit	1
+ref-pointer	eq	stdout	""
+ref-pointer	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+
+ref-literal	run	["{xllc}","expand","{dir}/ref-literal.xlls","--report","result.json"]
+ref-literal	exit	1
+ref-literal	eq	stdout	""
+ref-literal	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+
+wrong-type	run	["{xllc}","expand","{dir}/wrong-type.xlls","--report","result.json"]
+wrong-type	exit	1
+wrong-type	eq	stdout	""
+wrong-type	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}
+
+variadic	run	["{xllc}","expand","{dir}/variadic.xlls","--report","result.json"]
+variadic	exit	1
+variadic	eq	stdout	""
+variadic	json	result.json	/diagnostics/0	{"code": "ineligible_call"}
+
+convention	run	["{xllc}","expand","{dir}/convention.xlls","--report","result.json"]
+convention	exit	1
+convention	eq	stdout	""
+convention	json	result.json	/diagnostics/0	{"code": "ineligible_call"}
+
+attribute	run	["{xllc}","expand","{dir}/attribute.xlls","--report","result.json"]
+attribute	exit	1
+attribute	eq	stdout	""
+attribute	json	result.json	/diagnostics/0	{"code": "ineligible_call"}
+
+unknown	run	["{xllc}","expand","{dir}/unknown.xlls","--report","result.json"]
+unknown	exit	1
+unknown	eq	stdout	""
+unknown	json	result.json	/diagnostics/0	{"code": "unknown_function"}
+
+void-nested	run	["{xllc}","expand","{dir}/void-nested.xlls","--report","result.json"]
+void-nested	exit	1
+void-nested	eq	stdout	""
+void-nested	json	result.json	/diagnostics/0	{"code": "void_value"}
+
+void-result	run	["{xllc}","expand","{dir}/void-result.xlls","--report","result.json"]
+void-result	exit	1
+void-result	eq	stdout	""
+void-result	json	result.json	/diagnostics/0	{"code": "void_value"}
+
+void-return	run	["{xllc}","expand","{dir}/void-return.xlls","--report","result.json"]
+void-return	exit	1
+void-return	eq	stdout	""
+void-return	json	result.json	/diagnostics/0	{"code": "void_value"}
+
+missing-return	run	["{xllc}","expand","{dir}/missing-return.xlls","--report","result.json"]
+missing-return	exit	1
+missing-return	eq	stdout	""
+missing-return	json	result.json	/diagnostics/0	{"code": "missing_return_value"}
+
+wrong-return	run	["{xllc}","expand","{dir}/wrong-return.xlls","--report","result.json"]
+wrong-return	exit	1
+wrong-return	eq	stdout	""
+wrong-return	json	result.json	/diagnostics/0	{"code": "return_type_mismatch"}
+
+missing-element	run	["{xllc}","expand","{dir}/missing-element.xlls","--report","result.json"]
+missing-element	exit	1
+missing-element	eq	stdout	""
+missing-element	json	result.json	/diagnostics/0	{"code": "missing_list_element"}

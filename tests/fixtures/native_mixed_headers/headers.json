@@ -1,5 +1,0 @@
-[
-  ["@g", "@g = external global [&Count x i8]", "@g = external global [2 x i8]", []],
-  ["@g", "@g = external global [ty::&Len::Two x ty::%T]", "@g = external global [2 x %T]", [["ty::&Len::Two", "Two"], ["ty::%T", "%T"]]],
-  ["@func", "declare void @func(ty::%T)", "declare void @func(%T)", [["ty::%T", "%T"]]]
-]

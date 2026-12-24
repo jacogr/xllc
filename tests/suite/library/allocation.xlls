@@ -1,0 +1,141 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "typed.xlls"
+&include "../../../src/module/functions.xlls"
+&include "../../../src/module/bindings.xlls"
+&import <stdlib.h> { @free }
+
+; Use the production parameter field and initialize the concrete record at its owner.
+define private i1 @pilot.create(&ref %Type.Parser ~parser, &ref %Parameter ~arg) {
+	; Infer the object layout from the address of the typed pointer field.
+	&try @arena.create(~parser/arena[], &addr(~arg/expected))
+	~arg/expected[] = zeroinitializer
+	~arg/expected[]/kind = &Type::Pointer
+	~arg/expected[]/len = 1
+	~arg/expected[]/children = &addr(~arg/typ)
+	&ret true
+}
+
+; Check the original live descriptor and arena cursor after each rejection.
+define private i1 @pilot.unchanged(&ref %Arena ~arena, &ref %Parameter ~arg, ptr(%Type) %old, ptr(%Arena.Block) %head, i64 %used) {
+	; A rejection must leave ownership with the same arena block.
+	&try icmp eq ptr ~arena/head, %head
+	; No bump allocation may escape a rejected request.
+	&try icmp eq i64 ~arena/head[]/used, %used
+	; Check the original pointer before reading its initialized child.
+	&try icmp eq ptr ~arg/expected, %old
+	&ret icmp eq ptr %old[]/children, &addr(~arg/typ)
+}
+
+; Check that unsupported requests never replace a live output or advance the arena.
+define private i1 @pilot.arena(&ref %Arena ~arena) {
+	~parser: %Type.Parser = zeroinitializer
+	~parser/arena = &addr(~arena)
+	~arg: %Parameter = zeroinitializer
+	; The caller can safely initialize the new record only after success.
+	&try @pilot.create(&addr(~parser), &addr(~arg))
+	%old = ~arg/expected
+	; The descriptor and its default fields must survive the following failures.
+	&try icmp eq ptr %old[]/children, &addr(~arg/typ)
+	; A pointer has one child and no counted sequence metadata.
+	&try icmp eq i64 %old[]/len, 1
+	; Zero initialization must clear the optional record pointer.
+	&try icmp eq ptr %old[]/sequence, null
+	%head = ~arena/head
+	%used = ~arena/head[]/used
+	&ref ~empty: ptr([0 x i8]) = ptr(ptr([0 x i8])) &addr(~arg/expected)
+	&ref ~wide: ptr(<4 x i32>) = ptr(ptr(<4 x i32>)) &addr(~arg/expected)
+	; Only reinterpret the slot for rejected requests, never dereference the aliases.
+	&try !@arena.create(&addr(~arena), &addr(~empty))
+	; The empty layout must not publish null over a valid result.
+	&try @pilot.unchanged(&addr(~arena), &addr(~arg), %old, %head, %used)
+	; Ensure the host vector really does exceed the supported alignment.
+	&try icmp ugt i64 &alignof(<4 x i32>), 8
+	; Refuse the over-aligned layout before attempting to allocate.
+	&try !@arena.create(&addr(~arena), &addr(~wide))
+	; Check the over-aligned failure independently of the overflow path.
+	&try @pilot.unchanged(&addr(~arena), &addr(~arg), %old, %head, %used)
+	; Inject the maximum stride through the uniform ABI to overflow arena rounding.
+	&try !call i1 @arena.create(ptr &addr(~arena), ptr &addr(~arg/expected), i64 &Array.Max, i64 1)
+	; The raw null return must not overwrite the old record.
+	&ret @pilot.unchanged(&addr(~arena), &addr(~arg), %old, %head, %used)
+}
+
+; Check pointer and element capacity immediately after each rejected request.
+define private i1 @pilot.same(&ref %Bindings ~bindings, ptr %old, i64 %cap) {
+	; A failed reserve must leave the caller owning the original allocation.
+	&try icmp eq ptr ~bindings/data, %old
+	; Capacity is counted in records even after a byte-count failure.
+	&try icmp eq i64 ~bindings/cap, %cap
+	; No rejected request can publish a longer live prefix.
+	&try icmp eq i64 ~bindings/len, 1
+	&ret @str.equal(~bindings/data[0]/name, &s"first")
+}
+
+; Exercise invalid element shapes both with spare space and when growth is required.
+define private i1 @pilot.reject(&ref %Bindings ~bindings, i64 %extra) {
+	%old = ~bindings/data
+	%cap = ~bindings/cap
+	&ref ~empty: ptr([0 x i8]) = ptr(ptr([0 x i8])) &addr(~bindings/data)
+	&ref ~wide: ptr(<4 x i32>) = ptr(ptr(<4 x i32>)) &addr(~bindings/data)
+	; Zero stride must fail before the raw helper can reuse capacity.
+	&try !@array.reserve_typed(&addr(~empty), &addr(~bindings/cap), ~bindings/len, %extra)
+	; Do not proceed to the next failure with changed metadata.
+	&try @pilot.same(&addr(~bindings), %old, %cap)
+	; Alignment must be checked even if no realloc would be needed.
+	&try !@array.reserve_typed(&addr(~wide), &addr(~bindings/cap), ~bindings/len, %extra)
+	&ret @pilot.same(&addr(~bindings), %old, %cap)
+}
+
+; Grow across the first capacity boundary and reacquire all addresses after reserve.
+define private i1 @pilot.grow(&ref %Bindings ~bindings) {
+	; The production data slot determines the binding stride.
+	&try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, 1)
+	~bindings/data[0] = zeroinitializer
+	~bindings/data[0]/name = &s"first"
+	~bindings/len = 1
+	%initial = ~bindings/cap
+	; Exercise the reuse path and a request that would exceed capacity.
+	&try @pilot.reject(&addr(~bindings), 1)
+	; One live element plus the entire capacity forces growth.
+	&try @pilot.reject(&addr(~bindings), %initial)
+	; A supported layout must grow the same table successfully.
+	&try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, %initial)
+	; Capacity counts complete records.
+	&try icmp ugt i64 ~bindings/cap, %initial
+	~bindings/data[%initial] = zeroinitializer
+	~bindings/data[%initial]/name = &s"last"
+	%old = ~bindings/data
+	%cap = ~bindings/cap
+	; Inject an impossible capacity in bytes despite spare element slots.
+	&try !call i1 @array.reserve_typed(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 1, i64 1, i64 &Array.Max, i64 1)
+	; Rejection must preserve the inputs before the next overflow probe.
+	&try @pilot.same(&addr(~bindings), %old, %cap)
+	; The length plus extra exceeds the signed index range.
+	&try !@array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), 1, &Array.Max)
+	; Check both outputs before trying a representable count with too many bytes.
+	&try @pilot.same(&addr(~bindings), %old, %cap)
+	; The count fits but multiplying it by the binding stride must fail.
+	&try !@array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), 1, &(sub i64 &Array.Max, 1))
+	; Arithmetic failure must preserve the allocation and its live prefix.
+	&try @pilot.same(&addr(~bindings), %old, %cap)
+	; The original and newly written records must be distinct and intact.
+	&try @str.equal(~bindings/data[0]/name, &s"first")
+	&ret @str.equal(~bindings/data[%initial]/name, &s"last")
+}
+
+; Release both owners even when a test returns early.
+define i32 @main() {
+	~arena: %Arena = zeroinitializer
+	~bindings: %Bindings = zeroinitializer
+	%created = @pilot.arena(&addr(~arena))
+	%grown = @pilot.grow(&addr(~bindings))
+	@arena.destroy(&addr(~arena))
+	@free(~bindings/data)
+	; Each nonzero exit identifies the failed owner.
+	&if !%created { &ret 1 }
+	; Distinguish array failure from arena failure.
+	&if !%grown { &ret 2 }
+	&ret 0
+}

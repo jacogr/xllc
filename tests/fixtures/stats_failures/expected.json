@@ -1,6 +1,0 @@
-{
-	"duplicate-field": ["collect"],
-	"unknown-type": ["resolve"],
-	"missing-binding": ["expand"],
-	"invalid-ir": ["compile"]
-}

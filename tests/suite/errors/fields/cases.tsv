@@ -1,0 +1,52 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+missing-deref	run	["{xllc}","expand","{dir}/missing-deref.xlls","--report","result.json"]
+missing-deref	exit	1
+missing-deref	eq	stdout	""
+missing-deref	json	result.json	/diagnostics/0	{"code": "missing_dereference"}
+
+unknown-field	run	["{xllc}","expand","{dir}/unknown-field.xlls","--report","result.json"]
+unknown-field	exit	1
+unknown-field	eq	stdout	""
+unknown-field	json	result.json	/diagnostics/0	{"code": "unknown_field"}
+
+deep-assignment	run	["{xllc}","expand","{dir}/deep-assignment.xlls","--report","result.json"]
+deep-assignment	exit	1
+deep-assignment	eq	stdout	""
+deep-assignment	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+address-type	run	["{xllc}","expand","{dir}/address-type.xlls","--report","result.json"]
+address-type	exit	1
+address-type	eq	stdout	""
+address-type	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+ref-type	run	["{xllc}","expand","{dir}/ref-type.xlls","--report","result.json"]
+ref-type	exit	1
+ref-type	eq	stdout	""
+ref-type	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+ref-literal	run	["{xllc}","expand","{dir}/ref-literal.xlls","--report","result.json"]
+ref-literal	exit	1
+ref-literal	eq	stdout	""
+ref-literal	json	result.json	/diagnostics/0	{"code": "invalid_reference_address"}
+
+ref-missing	run	["{xllc}","expand","{dir}/ref-missing.xlls","--report","result.json"]
+ref-missing	exit	1
+ref-missing	eq	stdout	""
+ref-missing	json	result.json	/diagnostics/0	{"code": "missing_reference_address"}
+
+ref-self	run	["{xllc}","expand","{dir}/ref-self.xlls","--report","result.json"]
+ref-self	exit	1
+ref-self	eq	stdout	""
+ref-self	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+
+ref-duplicate	run	["{xllc}","expand","{dir}/ref-duplicate.xlls","--report","result.json"]
+ref-duplicate	exit	1
+ref-duplicate	eq	stdout	""
+ref-duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_binding"}
+
+branch-target	run	["{xllc}","expand","{dir}/branch-target.xlls","--report","result.json"]
+branch-target	exit	1
+branch-target	eq	stdout	""
+branch-target	json	result.json	/diagnostics/0	{"code": "unknown_branch_target"}

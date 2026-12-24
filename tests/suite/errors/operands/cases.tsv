@@ -1,0 +1,88 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+phi-expression	run	["{xllc}","expand","{dir}/phi-expression.xlls","--report","result.json"]
+phi-expression	exit	1
+phi-expression	eq	stdout	""
+phi-expression	json	result.json	/diagnostics/0	{"code": "direct_operand_required"}
+phi-expression	contains	stderr	"incoming path"
+
+switch-case	run	["{xllc}","expand","{dir}/switch-case.xlls","--report","result.json"]
+switch-case	exit	1
+switch-case	eq	stdout	""
+switch-case	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+store-gep	run	["{xllc}","expand","{dir}/store-gep.xlls","--report","result.json"]
+store-gep	exit	1
+store-gep	eq	stdout	""
+store-gep	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+call-gep	run	["{xllc}","expand","{dir}/call-gep.xlls","--report","result.json"]
+call-gep	exit	1
+call-gep	eq	stdout	""
+call-gep	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+nested-gep	run	["{xllc}","expand","{dir}/nested-gep.xlls","--report","result.json"]
+nested-gep	exit	1
+nested-gep	eq	stdout	""
+nested-gep	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+align	run	["{xllc}","expand","{dir}/align.xlls","--report","result.json"]
+align	exit	1
+align	eq	stdout	""
+align	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+dereferenceable	run	["{xllc}","expand","{dir}/dereferenceable.xlls","--report","result.json"]
+dereferenceable	exit	1
+dereferenceable	eq	stdout	""
+dereferenceable	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+metadata	run	["{xllc}","expand","{dir}/metadata.xlls","--report","result.json"]
+metadata	exit	1
+metadata	eq	stdout	""
+metadata	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+invoke	run	["{xllc}","expand","{dir}/invoke.xlls","--report","result.json"]
+invoke	exit	1
+invoke	eq	stdout	""
+invoke	json	result.json	/diagnostics/0	{"code": "constant_operand_required"}
+
+musttail	run	["{xllc}","expand","{dir}/musttail.xlls","--report","result.json"]
+musttail	exit	1
+musttail	eq	stdout	""
+musttail	json	result.json	/diagnostics/0	{"code": "musttail_adjacency"}
+
+mixed-store	run	["{xllc}","expand","{dir}/mixed-store.xlls","--report","result.json"]
+mixed-store	exit	1
+mixed-store	eq	stdout	""
+mixed-store	json	result.json	/diagnostics/0	{"code": "mixed_storage_instructions"}
+
+mixed-expression	run	["{xllc}","expand","{dir}/mixed-expression.xlls","--report","result.json"]
+mixed-expression	exit	1
+mixed-expression	eq	stdout	""
+mixed-expression	json	result.json	/diagnostics/0	{"code": "mixed_storage_instructions"}
+
+nested-phi	run	["{xllc}","expand","{dir}/nested-phi.xlls","--report","result.json"]
+nested-phi	exit	1
+nested-phi	eq	stdout	""
+nested-phi	json	result.json	/diagnostics/0	{"code": "unsupported_extension"}
+
+void-call	run	["{xllc}","expand","{dir}/void-call.xlls","--report","result.json"]
+void-call	exit	1
+void-call	eq	stdout	""
+void-call	json	result.json	/diagnostics/0	{"code": "unsupported_extension"}
+
+fast-void	run	["{xllc}","expand","{dir}/fast-void.xlls","--report","result.json"]
+fast-void	exit	1
+fast-void	eq	stdout	""
+fast-void	json	result.json	/diagnostics/0	{"code": "unsupported_extension"}
+
+numbered-void	run	["{xllc}","expand","{dir}/numbered-void.xlls","--report","result.json"]
+numbered-void	exit	1
+numbered-void	eq	stdout	""
+numbered-void	json	result.json	/diagnostics/0	{"code": "unsupported_extension"}
+
+void-store	run	["{xllc}","expand","{dir}/void-store.xlls","--report","result.json"]
+void-store	exit	1
+void-store	eq	stdout	""
+void-store	json	result.json	/diagnostics/0	{"code": "unsupported_extension"}

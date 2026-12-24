@@ -1,0 +1,23 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+match	run	["grep","-F","two words"]
+match	stdin	"one\ntwo words\nthree\n"
+match	eq	stdout	"two words\n"
+match	eq	stderr	""
+
+miss	run	["grep","-F","absent"]
+miss	stdin	"one\n"
+miss	exit	1
+miss	eq	stdout	""
+
+bytes	run	["tee","local"]
+bytes	stdin	"a\u0000b"
+bytes	same	stdout	local
+bytes	run	["cat","local"]
+bytes	eq	stdout	"a\u0000b"
+
+pointer	run	["cat"]
+pointer	stdin	"{\"a/b\":{\"~\":[false,2]},\"ignored\":true}"
+pointer	json	stdout	/a~1b/~0	[false,2]
+pointer	json	stdout		{"ignored":true}

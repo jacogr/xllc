@@ -1,0 +1,62 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+annotation	run	["{xllc}","expand","{dir}/annotation.xlls","--report","result.json"]
+annotation	exit	1
+annotation	eq	stdout	""
+annotation	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+readonly	run	["{xllc}","expand","{dir}/readonly.xlls","--report","result.json"]
+readonly	exit	1
+readonly	eq	stdout	""
+readonly	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+nested-readonly	run	["{xllc}","expand","{dir}/nested-readonly.xlls","--report","result.json"]
+nested-readonly	exit	1
+nested-readonly	eq	stdout	""
+nested-readonly	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+generic-box	run	["{xllc}","expand","{dir}/generic-box.xlls","--report","result.json"]
+generic-box	exit	1
+generic-box	eq	stdout	""
+generic-box	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+address-space	run	["{xllc}","expand","{dir}/address-space.xlls","--report","result.json"]
+address-space	exit	1
+address-space	eq	stdout	""
+address-space	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+wrong-space	run	["{xllc}","expand","{dir}/wrong-space.xlls","--report","result.json"]
+wrong-space	exit	1
+wrong-space	eq	stdout	""
+wrong-space	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+nested-space	run	["{xllc}","expand","{dir}/nested-space.xlls","--report","result.json"]
+nested-space	exit	1
+nested-space	eq	stdout	""
+nested-space	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+erased-space	run	["{xllc}","expand","{dir}/erased-space.xlls","--report","result.json"]
+erased-space	exit	1
+erased-space	eq	stdout	""
+erased-space	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+array-element	run	["{xllc}","expand","{dir}/array-element.xlls","--report","result.json"]
+array-element	exit	1
+array-element	eq	stdout	""
+array-element	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+record-field	run	["{xllc}","expand","{dir}/record-field.xlls","--report","result.json"]
+record-field	exit	1
+record-field	eq	stdout	""
+record-field	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+
+conflicting-evidence	run	["{xllc}","expand","{dir}/conflicting-evidence.xlls","--report","result.json"]
+conflicting-evidence	exit	1
+conflicting-evidence	eq	stdout	""
+conflicting-evidence	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments", "location": {"line": 12, "column": 28, "range": [441, 447]}}
+
+explicit-type	run	["{xllc}","expand","{dir}/explicit-type.xlls","--report","result.json"]
+explicit-type	exit	1
+explicit-type	eq	stdout	""
+explicit-type	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}

@@ -1,0 +1,47 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+missing-target	run	["{xllc}","expand","{dir}/missing-target.xlls","--report","result.json"]
+missing-target	exit	1
+missing-target	eq	stdout	""
+missing-target	json	result.json	/diagnostics/0	{"code": "invalid_alias", "location": {"line": 4, "column": 1, "range": [85, 96]}}
+
+self-cycle	run	["{xllc}","expand","{dir}/self-cycle.xlls","--report","result.json"]
+self-cycle	exit	1
+self-cycle	eq	stdout	""
+self-cycle	json	result.json	/diagnostics/0	{"code": "alias_cycle"}
+
+indirect-cycle	run	["{xllc}","expand","{dir}/indirect-cycle.xlls","--report","result.json"]
+indirect-cycle	exit	1
+indirect-cycle	eq	stdout	""
+indirect-cycle	json	result.json	/diagnostics/0	{"code": "alias_cycle"}
+
+generic-cycle	run	["{xllc}","expand","{dir}/generic-cycle.xlls","--report","result.json"]
+generic-cycle	exit	1
+generic-cycle	eq	stdout	""
+generic-cycle	json	result.json	/diagnostics/0	{"code": "alias_cycle", "location": {"line": 7, "column": 17, "range": [141, 146]}}
+
+unknown-target	run	["{xllc}","expand","{dir}/unknown-target.xlls","--report","result.json"]
+unknown-target	exit	1
+unknown-target	eq	stdout	""
+unknown-target	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 4, "column": 13, "range": [97, 105]}}
+
+missing-arguments	run	["{xllc}","expand","{dir}/missing-arguments.xlls","--report","result.json"]
+missing-arguments	exit	1
+missing-arguments	eq	stdout	""
+missing-arguments	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+
+arity	run	["{xllc}","expand","{dir}/arity.xlls","--report","result.json"]
+arity	exit	1
+arity	eq	stdout	""
+arity	json	result.json	/diagnostics/0	{"code": "wrong_type_arity", "location": {"line": 6, "column": 15, "range": [124, 132]}}
+
+plain-arguments	run	["{xllc}","expand","{dir}/plain-arguments.xlls","--report","result.json"]
+plain-arguments	exit	1
+plain-arguments	eq	stdout	""
+plain-arguments	json	result.json	/diagnostics/0	{"code": "unexpected_type_arguments", "location": {"line": 5, "column": 15, "range": [115, 120]}}
+
+dynamic-field	run	["{xllc}","expand","{dir}/dynamic-field.xlls","--report","result.json"]
+dynamic-field	exit	1
+dynamic-field	eq	stdout	""
+dynamic-field	json	result.json	/diagnostics/0	{"code": "dynamic_member", "location": {"line": 7, "column": 23, "range": [143, 148]}}
