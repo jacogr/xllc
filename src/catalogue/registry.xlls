@@ -73,8 +73,7 @@ define private i1 @registry.conflict(&ref %Context ~ctx, &ref %BindingFile ~prio
 	~item/related = ~prior/identity/site
 	~item/note = &s"first registered here"
 	~item/help = &s"supply only one file per binding key"
-	~message: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~message)
+	&own ~message: %Buffer = zeroinitializer
 	; The two canonical paths identify different providers.
 	&try icmp eq i32 &(@fmt.write3(~message, &s"duplicate binding <{}> from '{}' and '{}'", ~prior/identity/key, ~prior/path, ~other/path)), &Fmt::Ok
 	~item/message = @buffer.view(~message)
@@ -277,8 +276,7 @@ define internal i1 @registry.failure(&ref %Context ~ctx, &ref %BindingFile ~file
 	&if icmp eq i64 ~ctx/diagnostics/len, %before { &ret false }
 	&ref ~item: %Diagnostic = ~ctx/diagnostics/data[%before]
 	%path = ~file/path
-	~message: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~message)
+	&own ~message: %Buffer = zeroinitializer
 	; A nested failure can originate outside the selected file itself.
 	&try icmp eq i32 &(@fmt.write3(~message, &s"binding <{}> from '{}': {}", ~file/identity/key, %path, ~item/message)), &Fmt::Ok
 	~text: %Str = @buffer.view(~message)
@@ -290,8 +288,7 @@ define internal i1 @registry.failure(&ref %Context ~ctx, &ref %BindingFile ~file
 
 ; Identify the registered provider at the failed selection, including the actual file.
 define internal i1 @registry.missing(&ref %Context ~ctx, &ref %BindingFile ~file, %Span %site, %Str %key) {
-	~message: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~message)
+	&own ~message: %Buffer = zeroinitializer
 	%path = ~file/path
 	; Avoid implying that a base entry exists for a newly supplied key.
 	&try icmp eq i32 &(@fmt.write3(~message, &s"binding <{}> from '{}' does not export '{}'", ~file/identity/key, %path, %key)), &Fmt::Ok
