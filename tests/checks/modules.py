@@ -295,7 +295,7 @@ def native_functions(job):
 		"define void @body() { %xllc___.left = %xllc___/left\n bogus &(invalid) }\n"
 		"declare i32 @var(ptr, ...)\n"
 		"declare fastcc void @fast(i32)\n"
-		"declare void @attr(i8 signext %x)\n"
+		"declare void @attr(i8 noundef signext %x)\n"
 		"declare void @nested_attr(ptr noundef byval(%Pair) align 8 %x)\n"
 		"%Pair = &struct { left: i32, right: i32 }\n"
 		# Force declaration growth after publishing inline parameter addresses.

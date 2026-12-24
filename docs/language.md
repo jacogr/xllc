@@ -560,7 +560,21 @@ The receiver supplies the first parameter and participates in ordinary generic i
 
 For `wasm32-unknown-unknown`, a fixed-arity declaration can carry the two LLVM string attributes `"wasm-import-module"="env" "wasm-import-name"="inc"` in either order. A definition can carry `"wasm-export-name"="result"`. Keep the attributes on the same logical declaration. A newline immediately after `)` ends the declaration. These exact suffixes with nonempty names preserve direct shorthand eligibility. Other ABI restrictions still apply. The attributes remain in LLVM IR. An `&export` alias changes only the name visible to XLLC consumers.
 
-Limit shorthand to fixed-arity signatures with an ordinary calling convention and no unsupported ABI attributes. Use raw LLVM for variadics, opaque indirect targets, special conventions, tail calls and attribute-sensitive calls. Preserve unsupported native constructs and reject shorthand attempts that would lose ABI information. No `&call` keyword.
+A direct fixed-arity call can carry one explicit `zeroext` or `signext` per narrow integer slot. Write the attribute before the return type and after each ordinary by-value parameter type. Use literal `i1`, `i8` or `i16` types and omit the parameter name or use an SSA name. The declaration supplies the ABI even through an imported alias.
+
+```llvm
+declare zeroext i16 @adjust(i16 zeroext, i8 signext)
+
+; Emit call zeroext i16 @adjust(i16 zeroext 448, i8 signext -1).
+define zeroext i16 @example() {
+    %result = @adjust(448, -1)
+    &ret %result
+}
+```
+
+The value and the `ret` instruction still use `i16`. No promotion or signedness is inferred. Match the target's C ABI explicitly. Repeated declarations must agree on each extension. A plain function pointer cannot carry these attributes. Use a wrapper for callbacks. Keep extensions separate from generics, status or owned results, trait methods and Wasm interface suffixes.
+
+Limit shorthand to fixed-arity signatures with an ordinary calling convention and no unsupported ABI attributes. Use raw LLVM for variadics, opaque indirect targets, special conventions, tail calls and other ABI attributes. Preserve unsupported native constructs and reject shorthand attempts that would lose ABI information. No `&call` keyword.
 
 `&ret rhs` materializes a value and emits `ret` with the enclosing function's lowered return type. `&ret` alone emits `ret void` in a void function. Reject a missing or surplus return value. Native typed `ret` remains available with expanded operands. A void call is a statement, never a return value.
 

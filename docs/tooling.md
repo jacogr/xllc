@@ -76,7 +76,7 @@ Run `build/xllc expand tests/native/materialized_operands.xlls --function @dispa
 
 The fragment contains only the definition, ending at its closing brace. It can refer to globals, types, declarations, literal storage and generated adapters omitted from the output. Generated names may differ from full expansion. Use ordinary `expand` for a complete module. A focused `-o` refuses input paths and replaces the destination by rename after a successful write.
 
-Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals and loops share a nesting limit of 64. Use explicit LLVM for variadic and attribute-sensitive calls. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
+Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals and loops share a nesting limit of 64. Use explicit LLVM for variadics and unsupported ABI attributes. Run `make test TEST=native_extensions` for direct narrow integer calls with `zeroext` or `signext`, imported aliases and callback rejection. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
 
 ## Explicit targets
 

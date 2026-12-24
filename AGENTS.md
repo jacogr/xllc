@@ -60,6 +60,8 @@ Use `&typeof(X)` for type substitution or native value discovery. For a bare nam
 
 Write `%Name = &alias Type` at module and function scope. Run `make test TEST=native_local_aliases` for lexical scope, shadowing and SSA name reuse.
 
+For direct fixed calls, preserve explicit `zeroext` or `signext` on ordinary `i1`, `i8` and `i16` slots. Run `make test TEST=native_extensions` for both compilers and the independent C probe on compatible hosts.
+
 Check the [built-in identifier index](docs/builtins.md) before introducing an `&` spelling. When a form changes, update the index, its stage coverage and the matching language reference in the same PR.
 
 ## Testing

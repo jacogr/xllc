@@ -309,6 +309,11 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; A hidden result changes the argument list, never the callee name.
 	&try @section.generated(~work/body, &s"call ", %site)
+	; LLVM return attributes precede the result type only on the call.
+	&if icmp ne i64 ~signature/extension/len, 0 {
+		&try @section.generated(~work/body, ~signature/extension, %site)
+		&try @section.generated(~work/body, &" ", %site)
+	}
 	; Use the actual result even when the caller ignores it.
 	&try @section.generated(~work/body, ~signature/abi, %site)
 	; Keep the callee distinct from its result type.
@@ -337,6 +342,12 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		&try @section.generated(~work/body, ~signature/args[~i]/abi, ~entry/site)
 		; Keep the ABI type and spelling distinct.
 		&try @section.generated(~work/body, &s" ", ~entry/site)
+		; Argument attributes sit between the type and the captured value.
+		%extension = ~signature/args[~i]/extension
+		&if icmp ne i64 %extension/len, 0 {
+			&try @section.generated(~work/body, %extension, ~entry/site)
+			&try @section.generated(~work/body, &" ", ~entry/site)
+		}
 		; Reuse exactly the operand captured at this evaluation point.
 		&try @section.generated(~work/body, ~entry/value, ~entry/site)
 		~i = add i64 ~i, 1

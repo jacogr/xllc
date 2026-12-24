@@ -1,0 +1,15 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# A missing or changed attribute must not coalesce with the imported alias.
+conflicting_import	declare i16 @probe(i16 zeroext, i8 signext)
+conflicting_import	declare zeroext i16 @probe(i16 zeroext, i8)
+conflicting_import	declare zeroext i16 @probe(i16 signext, i8 signext)
+# Only one supported attribute may occupy each narrow scalar slot.
+ineligible_call	declare i16 @bad(i16 noundef zeroext)
+ineligible_call	declare i16 @bad(i16 signext zeroext)
+ineligible_call	declare zeroext signext i16 @bad(i16)
+ineligible_call	declare signext i32 @bad(i16)
+ineligible_call	declare i16 @bad(i32 zeroext)
+ineligible_call	declare i16 @bad(ptr signext)
+ineligible_call	declare fastcc zeroext i16 @bad(i16)
+ineligible_call	declare i16 @bad(i16 zeroext, ...)
