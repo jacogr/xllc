@@ -85,7 +85,7 @@ Discard failed function output and any associated literal globals. Retain diagno
 
 Reuse applicable bootstrap fixtures through the existing runner. Assemble native expansion externally and compare execution results. Check structural properties and actionable failures where execution alone is insufficient.
 
-E13 uses external `llvm-as` and `clang` to test the expanded compiler. Keep tool invocation in the test harness until the verification track.
+E13 introduced independent compilation of the expanded compiler. The reproduction harness now feeds the expansion directly to Clang.
 
 ## Verification and self-hosting
 

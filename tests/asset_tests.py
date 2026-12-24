@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from rejection_tests import cases as rejection_cases
-from runner.operations import binding_args
+from runner.operations import binding_args, compile_ir
 from runner_support import bootstrap, build, llvm, report, selected, unique
 
 
@@ -614,7 +614,7 @@ define i32 @main() {
 		if b"alloca <vscale x 4 x i32>" not in ir:
 			# A valid integer count must still expand in a raw scalable vector.
 			sys.exit(f"native_named_bytes: wrong scalable count: {ir!r}")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
+		compile_ir(ir, output)
 		sources, expected = rejection_cases("native_named_bytes", Path("tests/fixtures/named_bytes"))
 		for case, source in sources.items():
 			code, site = expected[case]

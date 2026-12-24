@@ -81,7 +81,7 @@ def runner_jobs(job):
 	check.assertIsNone(selected("sample/first").jobs[0].optimizer)
 	work = run(spec)
 	commands = stages(work)
-	for stage, count in (("expand", 2), ("assemble", 2), ("optimize", 1), ("execute", 5),
+	for stage, count in (("expand", 2), ("compile", 2), ("optimize", 1), ("execute", 5),
 			("inspect", 1), ("check", 1)):
 		# Distinct source paths with equal bytes must not alias each other.
 		check.assertEqual(commands.count(stage), count)
@@ -92,7 +92,7 @@ def runner_jobs(job):
 	check.assertFalse((work / "cases/last/run").exists())
 	check.assertFalse((work / "programs/1/optimized.bc").exists())
 	check.assertNotIn(" --report ", (work / "commands.txt").read_text())
-	check.assertEqual(stages(run(selected("sample/first"))), ["expand", "assemble", "execute"])
+	check.assertEqual(stages(run(selected("sample/first"))), ["expand", "compile", "execute"])
 	check.assertEqual(stages(run(selected("sample/check"))), ["check"])
 
 	# Keep both independent failures and report interleaved jobs in table order.
@@ -108,16 +108,16 @@ def runner_jobs(job):
 	check.assertEqual(stages(work).count("execute"), 5)
 	check.assertTrue((work / "programs/0/optimized.bc").is_file())
 
-	# IR-only and dual-mode cases share a single expansion, report and assembly.
+	# IR-only and dual-mode cases share a single expansion, report and compilation.
 	_check_ir(check)
 	table.write_text('only\tir-absent\t@main/allocations\t"alloca"\n'
 		'both\texit\t42\nboth\texit-o2\t42\nboth\tir-count\t@main\t1\t"ret i32 42"\n'
 		'both\tir-contains\t@main/header\t"define"\nonly\tir-contains\t*\t[64,109,97,105,110]\n')
 	work = run(selected())
-	check.assertEqual([stage for stage in stages(work) if not stage.endswith("-layout")],
-		["expand", "assemble", "optimize", "execute", "execute"])
+	check.assertEqual(stages(work),
+		["expand", "compile", "optimize", "execute", "execute"])
 	check.assertEqual((work / "commands.txt").read_text().count(" --report "), 1)
-	check.assertEqual(stages(run(selected("sample/only"))), ["expand", "assemble"])
+	check.assertEqual(stages(run(selected("sample/only"))), ["expand", "compile"])
 	table.write_text(table.read_text() + 'only\tir-absent\t@missing/body\t"x"\n')
 	work = run(selected(), fails=True)
 	message = (work / "failure.txt").read_text()
@@ -136,14 +136,14 @@ def runner_jobs(job):
 	check.assertIn("BLOCKED sample/both line 2 ir", message)
 	check.assertIn("TEST=sample/both", message)
 	check.assertIn("PASS sample/other", message)
-	check.assertEqual(stages(work), ["expand", "expand", "assemble", "execute"])
+	check.assertEqual(stages(work), ["expand", "expand", "compile", "execute"])
 	check.assertTrue((work / "programs/0/command-1/input-0-main.xlls").is_file())
 
-	# Fail only opt, keeping the real assembler, layout probe and JIT.
+	# Fail only opt, keeping the real compiler and JIT.
 	main.write_text(source)
 	tools = root / "tools"
 	tools.mkdir()
-	for name in ("lli", "llvm-as", "llvm-dis", "clang"):
+	for name in ("lli", "clang"):
 		# Preserve the original absolute tool selection in this child only.
 		(tools / name).symlink_to(base.tools[name])
 	(tools / "opt").write_text("#!/bin/sh\nexit 13\n")

@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 xllc is a superset of textual LLVM IR.
 
-- **Start with plain LLVM.** Use the same opaque-pointer `.ll` files you feed to `llvm-as`.
+- **Start with plain LLVM.** Use the same opaque-pointer `.ll` files you compile with `clang -x ir`.
 - **Adopt extensions gradually.** Mix as much or as little XLLC as you like with ordinary LLVM IR.
 - **Keep your toolchain.** Expand XLLC to readable LLVM IR at any time.
 

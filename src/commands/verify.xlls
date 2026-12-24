@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../diagnostics/assembler.xlls"
+&include "../diagnostics/ir.xlls"
 &include "stage.xlls"
 &include "depfile.xlls"
 &include "workspace.xlls"
@@ -13,7 +13,7 @@
 &import <unistd.h> { @close, @unlink, @lseek, @read }
 
 ; Verify the frontend on the actual IR invocation before accepting its output.
-define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref %Assembler.Result ~result) {
+define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref %IR.Result ~result) {
 	; Fixed verification and bootstrap calls retain their LLVM-specific error contract.
 	&ref ~plan: %BuildPlan = ~ctx/report/plan
 	%check = @str.equal(~ctx/report/compile/stage, &"check")
@@ -22,12 +22,12 @@ define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref 
 	&if icmp ne i32 ~result/process/kind, &Process::Exited {
 		; Retain the selected backend and product for non-IR failures.
 		&if xor i1 %fixed, true { &ret @clang.outcome(~ctx, ~result/process) }
-		@asdiag.report(~ctx/diagnostics, ~ir, ~result, zeroinitializer, true)
+		@irdiag.report(~ctx/diagnostics, ~ir, ~result, zeroinitializer)
 		&ret false
 	}
 	~diagnostics: %Str = @buffer.view(~result/process/stderr)
 	; Even a zero exit cannot establish verification without a known frontend.
-	&if !@asdiag.supported(~diagnostics) {
+	&if !@irdiag.supported(~diagnostics) {
 		; Driver argument failures can precede the frontend banner.
 		&if and i1 &(xor i1 %fixed, true), &(icmp ne i32 ~result/process/code, 0) {
 			&ret @clang.outcome(~ctx, ~result/process)
@@ -50,11 +50,11 @@ define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref 
 		; Only a parser location or a verifier failure identifies rejected LLVM IR.
 		&if xor i1 %fixed, true {
 			; Other failures belong to the selected backend.
-			&if !@asdiag.ir_error(~diagnostics, @buffer.view(~result/executable)) {
+			&if !@irdiag.ir_error(~diagnostics, @buffer.view(~result/executable)) {
 				&ret @clang.outcome(~ctx, ~result/process)
 			}
 		}
-		@asdiag.report(~ctx/diagnostics, ~ir, ~result, ~diagnostics, true)
+		@irdiag.report(~ctx/diagnostics, ~ir, ~result, ~diagnostics)
 		&ret false
 	}
 	&ret true
@@ -62,7 +62,7 @@ define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref 
 
 ; Stream expanded IR to Clang and retain the exact arguments and process outcome.
 define private i1 @clang.ir_run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, &ref %Invocation ~tool, &ref %Duration ~duration) {
-	~result: %Assembler.Result = zeroinitializer
+	~result: %IR.Result = zeroinitializer
 	~result/verbose = ~ctx/report/plan/verbose
 	; Borrow the plan's executable through diagnostic construction and report rendering.
 	~result/executable = ~ctx/report/plan/clang

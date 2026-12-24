@@ -11,6 +11,7 @@ import sys
 
 from execution_tests import execute_fixture, execute_fixtures
 from rejection_tests import cases as rejection_cases, check_type_rejection
+from runner.operations import compile_ir
 from runner_support import bootstrap, build, llvm, run_example
 
 
@@ -92,7 +93,7 @@ def check_address_paths(driver):
 		if ir.count(b"call i64 @once()") != 1 or ir.count(b"&addr(~x)") != 2:
 			# Nested indices execute once and native data stays untouched.
 			sys.exit(f"address lowering differs for {expand}: {ir!r}")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		compile_ir(ir, output, timeout=15)
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 			# The selected field and nested array slot must alias the intended objects.
 			sys.exit(f"address execution failed for {expand}")

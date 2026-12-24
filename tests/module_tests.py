@@ -12,7 +12,7 @@ import sys
 import tempfile
 
 from rejection_tests import cases
-from runner.operations import binding_args
+from runner.operations import binding_args, compile_ir
 from runner_support import bootstrap, build, inspect_json, llvm, report, run_example, selected
 
 
@@ -160,7 +160,7 @@ define i32 @main() {
 }
 """)
 		ir = subprocess.check_output([driver, "expand", root], timeout=15)
-		subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+		compile_ir(ir, work / "out.bc", timeout=15)
 		# A second expansion must use the same physical spellings and activation order.
 		if ir != subprocess.check_output([driver, "expand", root], timeout=15):
 			sys.exit("native_mixed: unstable activation")

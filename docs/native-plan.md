@@ -25,7 +25,7 @@ Keep the existing Make entry points and test harness. Check the intended target 
 
 | Issue | Needs | Scope and acceptance |
 |---|---|---|
-| [V1b](https://github.com/jacogr/xllc/issues/131) | [E13](https://github.com/jacogr/xllc/issues/71), [V1a](https://github.com/jacogr/xllc/issues/128) | Select the host root and integrate llvm-as with staged output. Keep host selection consistent across inspection, expansion and reproduction. |
+| [V1b](https://github.com/jacogr/xllc/issues/131) | [E13](https://github.com/jacogr/xllc/issues/71), [V1a](https://github.com/jacogr/xllc/issues/128) | Select the host root and stage verified bitcode output. Keep host selection consistent across inspection, expansion and reproduction. |
 | [V2](https://github.com/jacogr/xllc/issues/133) | [V1b](https://github.com/jacogr/xllc/issues/131) | Implement native check and translate LLVM diagnostics. Exercise exact and generated origins, unlocated verifier errors, launch failures and empty stderr. Keep successful checks silent and leave no persistent output. |
 | [V3](https://github.com/jacogr/xllc/issues/134) | [V2](https://github.com/jacogr/xllc/issues/133) | Render check `--json` with the shared diagnostic writer. Compare codes, locations, facts and exit status with text mode for source errors, rejected IR and missing tools. Require one document on stdout. |
 | [V4](https://github.com/jacogr/xllc/issues/135) | [V3](https://github.com/jacogr/xllc/issues/134) | Build verified bitcode and publish it atomically. Stage beside the destination, clean up on every error and verify old output survives translation, tool and publication failures. Test with `llvm-dis` and a real linked program. |

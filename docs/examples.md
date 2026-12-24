@@ -221,9 +221,9 @@ read:
 Save either reference block as `build/example.ll` and use matching LLVM tools with opaque pointers. The examples deliberately return nonzero values from `main`. Run the final command in a shell without automatic exit on nonzero status.
 
 ```sh
-llvm-as build/example.ll -o build/example.bc
+clang -x ir - -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o build/example.bc < build/example.ll
 llvm-dis build/example.bc -o build/roundtrip.ll
-llvm-as build/roundtrip.ll -o build/roundtrip.bc
+opt -passes=verify build/roundtrip.ll -o build/roundtrip.bc
 opt -passes=mem2reg -S build/roundtrip.bc -o build/promoted.ll
 lli build/promoted.ll
 echo "$?"

@@ -382,11 +382,11 @@ def native_physical(job):
 		idle.write_text("declare i64 @convert(i64)\n")
 		imports = '&import "first.ll" as a\n&import "second.ll" as b\n&import "idle.ll" as idle\n'
 
-		def assemble(source):
+		def prepare(source):
 			"""Check the exact expansion that LLVM receives before inspecting its bytes."""
 			root.write_text(source)
 			ir = ops.expand(root)
-			ops.assemble(ir, work / "out.bc")
+			ops.compile_ir(ir, work / "out.bc")
 			return ir
 
 		body = """define void @use(ptr(ptr(i8)) %p, ptr(ptr(i32)) %q) {
@@ -400,7 +400,7 @@ def native_physical(job):
 		# The first active address chooses the physical spelling in either order.
 		for alias, symbol in (("a", "@convert"), ("b", '@"convert"')):
 			callback = f"@cb = global ptr {alias}::@convert\n"
-			ir = assemble(imports + callback + body)
+			ir = prepare(imports + callback + body)
 			# The third provider has an incompatible but unused prototype.
 			if (ir.count(b"declare ") != 1 or f"declare ptr {symbol}(ptr)".encode() not in ir
 					or f"@cb = global ptr {symbol}".encode() not in ir or ir.count(f"call ptr {symbol}(".encode()) != 2
@@ -424,7 +424,7 @@ def native_physical(job):
 			sys.exit("native_physical: ambiguous typed namespace accepted")
 		# Root-included declarations participate even without qualified operands.
 		raw_decl = "declare ptr @convert(ptr)\n"
-		ir = assemble(imports + raw_decl + raw_decl + body)
+		ir = prepare(imports + raw_decl + raw_decl + body)
 		# Both typed calls must reuse the one opaque prototype in source order.
 		if ir.count(b"declare ") != 1 or raw_decl.encode() not in ir:
 			sys.exit(f"native_physical: duplicate ordinary prototype {ir!r}")
@@ -433,7 +433,7 @@ def native_physical(job):
 		(work / "included.ll").write_text(prototype)
 		definition = "define ptr(ptr(i8)) @convert(ptr(ptr(i8)) %x) { ret ptr %x }\n"
 		source = imports + '&include "included.ll"\n' + prototype + "@cb = global ptr a::@convert\n" + definition
-		ir = assemble(source)
+		ir = prepare(source)
 		# One body supplies every callback and neither prototype survives.
 		if b"declare " in ir or ir.count(b"; keep") != 2 or ir.count(b"define ptr @convert(") != 1:
 			sys.exit(f"native_physical: definition reuse {ir!r}")
@@ -444,7 +444,7 @@ def native_physical(job):
 			sys.exit("native_physical: accepted mismatched implementation")
 		# Opaque attributes and native operands must survive unchanged.
 		raw = "declare fastcc i32 @native(i32 signext)\n@hook = constant ptr @native\n"
-		if assemble(raw) != raw.encode():
+		if prepare(raw) != raw.encode():
 			# A native-only module needs no generated suffix.
 			sys.exit("native_physical: changed raw LLVM")
 

@@ -10,14 +10,16 @@ from contextvars import ContextVar
 from decimal import Decimal, InvalidOperation
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 from subprocess import CompletedProcess
 import sys
 from typing import Sequence
 
 from . import Case
-from .process import Failure, Job
+from .process import Job
 
 
 # Legacy procedures call shared helpers without passing a Job.
@@ -107,6 +109,23 @@ def report(result, status):
 	return doc
 
 
+def ir_command(clang, output):
+	"""Compile native IR from stdin without applying optimization passes."""
+	return [clang, "-x", "ir", "-", "-O0", "-c", "-emit-llvm", "-Xclang",
+		"-disable-llvm-passes", "-o", output]
+
+
+def compile_ir(ir, output, *, check=True, timeout=None):
+	"""Keep diagnostics visible on failure unless a fixture examines them itself."""
+	clang = os.environ.get("CLANG") or os.path.join(os.environ.get("LLVM_BIN", ""), "clang")
+	result = subprocess.run(ir_command(clang, output), input=ir, capture_output=True, timeout=timeout)
+	if check and result.returncode:
+		# Legacy groups report command failures without the captured parser error.
+		sys.stderr.buffer.write(result.stderr)
+		result.check_returncode()
+	return result
+
+
 class Operations:
 	"""Run one case against original fixture paths and private generated products."""
 
@@ -148,40 +167,16 @@ class Operations:
 		self.run("build", [self.config.compiler, "build", path, *self.bindings, "-o", output], inputs=[path], **options)
 		return output
 
-	def assemble(self, ir: bytes, output: Path, **options) -> Path:
-		"""Assemble the exact expanded bytes on stdin without inventing a source filename."""
+	def compile_ir(self, ir: bytes, output: Path, **options) -> Path:
+		"""Retain the native layout for both execution modes."""
 		output = self.case.work / output
-		self.run("assemble", [self.config.tools["llvm-as"], "-o", output], stdin=ir, **options)
+		self.run("compile", ir_command(self.config.tools["clang"], output), stdin=ir, **options)
 		return output
-
-	def _layout_flags(self, program: Path, **options) -> list[str]:
-		"""Only supply a host layout when the input bitcode has none."""
-		tools = self.config.tools
-		module = self.run("read-layout", [tools["llvm-dis"], program, "-o", "-"], **options)
-		if re.search(rb'^target datalayout = "[^"]+"', module.stdout, re.M):
-			# opt's --data-layout overrides even an explicit module layout.
-			return []
-		clang = tools["clang"]
-		layouts = self.job.group.run.host_layouts
-		# Concurrent optimizers must publish a single successful probe per run.
-		with self.job.group.run.layout_lock:
-			if clang not in layouts:
-				# Ask the selected Clang once, without an SDK or a source file.
-				probe = self.run("host-layout", [clang, "-S", "-emit-llvm", "-x", "c", "-", "-o", "-"], **options)
-				match = re.search(rb'^target datalayout = "([^"]+)"', probe.stdout, re.M)
-				if not match:
-					# Bare opt can fold offsets that disagree with the subsequent JIT.
-					raise Failure(f"{clang} emitted no host data layout")
-				layouts[clang] = match[1].decode("ascii")
-			return [f"--data-layout={layouts[clang]}"]
 
 	def optimize(self, program: Path, output: Path, **options) -> Path:
 		"""Optimize host bitcode without changing the original program."""
 		program, output = self.case.work / program, self.case.work / output
-		# Stream and exit expectations apply only to the optimization itself.
-		probe = {key: options[key] for key in ("cwd", "timeout", "env") if key in options}
-		flags = self._layout_flags(program, **probe)
-		self.run("optimize", [self.config.tools["opt"], *flags, "-passes=default<O2>", program, "-o", output], **options)
+		self.run("optimize", [self.config.tools["opt"], "-passes=default<O2>", program, "-o", output], **options)
 		return output
 
 	def execute(self, program: Path, *args: str, optimized: bool = False, **options) -> CompletedProcess:
@@ -206,5 +201,5 @@ class Operations:
 		return self.machine("check", source, flags, status, **options)[1]
 
 	def inspect(self, source: str | Path, *flags: str, status: int = 0, **options) -> dict:
-		"""Inspect without requiring an assembly step."""
+		"""Inspect without requiring compilation."""
 		return self.machine("inspect", source, flags, status, **options)[1]

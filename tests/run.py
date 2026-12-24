@@ -50,7 +50,7 @@ from runner_support import (
 from runner import Config
 from runner.discovery import legacy, legacy_execution
 from runner.schedule import run_selected, workers
-from runner.operations import Operations, binding_args
+from runner.operations import Operations, binding_args, compile_ir, ir_command
 from runner.plan import VERSION, bootstrap_fixture, groups, plan, prepare, resolve
 from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint as verify_fixpoint, native_reproduction
@@ -316,7 +316,7 @@ def native_append_parity():
 			check_append(ir)
 			check_reserve(ir)
 			output = build / f"append-{stem}-{label}.bc"
-			subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+			compile_ir(ir, output, timeout=15)
 			result = subprocess.run([llvm / "lli", output], capture_output=True, timeout=15)
 			if result.returncode or result.stdout or result.stderr:
 				# Exit three identifies append failure, other errors include reserve checks.
@@ -619,7 +619,7 @@ def bootstrap_headers():
 				# Repeated imports share the physical file but keep separate local selections.
 				sys.exit(f"bootstrap_headers: {host} traversal or comment mismatch: {deps}, {source!r}")
 			ir = driver["expand"](source)
-			subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+			compile_ir(ir, output, timeout=15)
 			actual = subprocess.check_output([llvm / "llvm-dis", output, "-o", "-"], timeout=15)
 			physical = b"@" + host.encode() + b".read"
 			if actual.count(b"call i32 " + physical + b"()") != 2 or b"@" + other.encode() + b".read" in actual:
@@ -947,7 +947,7 @@ def bootstrap_fallible():
 	fail = ir.index(b"ret i1 false", start, ir.index(b"\n}", start))
 	dirty = ir[:fail] + b"store i32 -1, ptr %xllc.out.0\n\t" + ir[fail:]
 	output = build / "fallible-dirty.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=dirty, check=True)
+	compile_ir(dirty, output)
 	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
 		# The old field and the caller's result must both survive a partial write.
 		sys.exit("bootstrap_fallible: failed producer published partial bytes")
@@ -961,7 +961,7 @@ def bootstrap_fallible():
 		# Equivalent payloads need no spelling comparison at the status boundary.
 		source = (b"declare !" + producer + b" @read()\n"
 			+ b"define !" + consumer + b" @forward() { &ret &try @read() }\n")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=expand(source), check=True)
+		compile_ir(expand(source), output)
 
 	header = b"declare !i32 @read()\ndeclare !void @check()\ndeclare i1 @plain()\ndeclare i32 @use(i32)\n"
 	for case in (
@@ -1036,9 +1036,9 @@ def link_host_fixture(name):
 	program = build / f"native_{name}"
 	bitcode = program.with_suffix(".bc")
 	subprocess.run([compiler, "build", source, *binding_args(), "-o", bitcode], check=True)
-	clang = shlex.split(os.environ.get("CLANG") or str(llvm / "clang"))
+	clang = os.environ.get("CLANG") or str(llvm / "clang")
 	flags = shlex.split(os.environ.get("LDFLAGS", ""))
-	subprocess.run([*clang, *flags, bitcode, "-o", program], check=True)
+	subprocess.run([clang, *flags, bitcode, "-o", program], check=True)
 	return program
 
 
@@ -1048,63 +1048,55 @@ def native_process():
 
 
 def native_assembler():
-	"""Compare descriptor-based assembly to a direct invocation of the same tool."""
-	with tempfile.TemporaryDirectory(prefix="assembler tools ", dir=build) as temp:
+	"""Compare descriptor-based IR compilation to a direct invocation of the same tool."""
+	with tempfile.TemporaryDirectory(prefix="IR tools ", dir=build) as temp:
 		# Isolate symlinks so a previous test or a parallel runner cannot select a stand-in.
-		check_assembler(link_host_fixture("assembler"), Path(temp).resolve())
+		check_ir_stream(link_host_fixture("ir_stream"), Path(temp).resolve())
 
 
-def check_assembler(program, directory):
+def check_ir_stream(program, directory):
 	"""Check real tool output, PATH search, launch failures and signal status."""
-	source = build / "assembler-input.ll"
-	pending = build / "assembler-pending.bc"
-	tool = (llvm / "llvm-as").absolute() if os.environ.get("LLVM_BIN") else Path(shutil.which("llvm-as"))
-	link = directory / "llvm-as"
-	link.symlink_to(tool)
+	source = build / "stream-input.ll"
+	pending = build / "stream-pending.bc"
+	tool = os.environ.get("CLANG") or str(llvm / "clang")
+	link = directory / "clang"
+	link.symlink_to(Path(shutil.which(tool)).absolute())
 	valid = b"; padding\n" * 2048 + b"define i32 @main() { ret i32 42 }\n"
 
-	def invoke(data, configured, expected, output):
+	def invoke(data, command, output):
 		"""Control tool lookup without changing the environment of other groups."""
 		source.write_bytes(data)
 		env = {**os.environ, "PATH": str(directory)}
-		if configured is None:
-			# Only the fallback case should search PATH.
-			env.pop("LLVM_BIN", None)
-		else:
-			# A missing configured directory must not fall through to a working PATH.
-			env["LLVM_BIN"] = str(configured)
-		return subprocess.run([program, source, expected], env=env, stdout=output,
+		return subprocess.run([program, source, *command], env=env, stdout=output,
 			stderr=subprocess.PIPE, timeout=20)
 
 	# Compare the actual bitcode bytes written to a caller-owned pending file.
-	direct = subprocess.run([link, "-o", "-"], input=valid, capture_output=True, check=True)
+	direct = subprocess.run(ir_command(link, "-"), input=valid, capture_output=True, check=True)
 	with pending.open("wb") as stream:
-		# A trailing separator and spaces must not change argv boundaries.
-		result = invoke(valid, str(directory) + "/", link, stream)
+		# Spaces must not change argv boundaries.
+		result = invoke(valid, ir_command(link, "-"), stream)
 	if result.returncode or result.stderr != direct.stderr or pending.read_bytes() != direct.stdout:
 		# A truncated input can still be valid IR, so require exact bitcode parity.
 		sys.exit(f"native_assembler: pending output mismatch: {result}")
-	result = invoke(valid, None, "llvm-as", subprocess.DEVNULL)
+	result = invoke(valid, ir_command("clang", "-"), subprocess.DEVNULL)
 	if result.returncode or result.stderr != direct.stderr:
 		# PATH lookup and discard require neither a destination path nor a shell.
 		sys.exit(f"native_assembler: PATH or discard failed: {result}")
-	bad = b"define i32 @bad() {" + b" " * 8192 + b"ret i32 %missing }\n"
-	direct = subprocess.run([link, "-o", "-"], input=bad, capture_output=True)
-	result = invoke(bad, directory, link, subprocess.PIPE)
+	bad = b"define i32 @bad() { ret i32 %" + b"x" * 8192 + b" }\n"
+	direct = subprocess.run(ir_command(link, "-"), input=bad, capture_output=True)
+	result = invoke(bad, ir_command(link, "-"), subprocess.PIPE)
 	if not direct.returncode or len(direct.stderr) <= 4096 or (
 			result.returncode, result.stdout, result.stderr) != (direct.returncode, direct.stdout, direct.stderr):
 		# Avoid pinning the wording of LLVM's parser diagnostics.
 		sys.exit(f"native_assembler: lost rejection details: {result}")
 	missing = directory / "missing"
-	result = invoke(valid, missing, missing / "llvm-as", subprocess.PIPE)
+	result = invoke(valid, [missing], subprocess.PIPE)
 	if result.returncode != 126 or result.stdout or result.stderr:
 		# Launch records are private, with operation and errno checked in the fixture.
 		sys.exit(f"native_assembler: wrong launch failure: {result}")
-	link.unlink()
-	link.symlink_to(program.resolve())
-	result = invoke(valid, directory, link, subprocess.PIPE)
+	result = invoke(valid, ["/bin/sh", "-c", "kill -TERM $$"], subprocess.PIPE)
 	if result.returncode != 143 or result.stdout or result.stderr:
-		# The stand-in verifies argv before raising SIGTERM.
+		# Distinguish a signal from a normal exit.
 		sys.exit(f"native_assembler: lost signal status: {result}")
 
 
@@ -1552,7 +1544,7 @@ def bootstrap_opaque_types(driver, work):
 				if comment not in ir or string not in ir or ir.count(b"opaque") != 3:
 					# One declaration and two lookalikes must survive in either order.
 					sys.exit(f"bootstrap opaque: wrong surviving text {ir!r}")
-				subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, check=True, timeout=15)
+				compile_ir(ir, os.devnull, timeout=15)
 	root.write_bytes(b'&include "bindings/a.xlls"\n&include "bindings/b.xlls"\n')
 	right.write_bytes(layout + b'&include "a.xlls"\n' + layout)
 	try:
@@ -1568,7 +1560,7 @@ def bootstrap_opaque_types(driver, work):
 	for other in (b"%FILE = type { i8 }\n", b"%FILE = &struct { n: i8 }\n"):
 		right.write_bytes(other)
 		ir = python["expand"](python["read_module"](root))
-		result = subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, capture_output=True, timeout=15)
+		result = compile_ir(ir, os.devnull, check=False, timeout=15)
 		if not result.returncode or b"redefinition" not in result.stderr:
 			# Mixed layouts still reach LLVM as conflicting definitions.
 			sys.exit(f"bootstrap opaque: lost layout conflict {ir!r}")
@@ -1633,7 +1625,7 @@ def opaque_layouts(driver, work):
 		" ~v = %q[]\n ~n = &sizeof(ptr(%Alias))\n ~a = &alignof(ptr(%FILE))\n"
 		" ~result = @query<ptr(%FILE)>(%q)\n &ret\n}\n")
 	ir = subprocess.check_output([driver, "expand", root], timeout=15)
-	subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, check=True, timeout=15)
+	compile_ir(ir, os.devnull, timeout=15)
 	raw = b"%FILE = type opaque\ndefine void @raw(ptr %p) {\n %v = load %FILE, ptr %p\n ret void\n}\n"
 	root.write_bytes(raw)
 	if subprocess.check_output([driver, "expand", root], timeout=15) != raw:
@@ -1667,7 +1659,7 @@ def native_opaque_types():
 			if ir.count(b"type opaque") != 1:
 				# LLVM acceptance alone would miss a dropped, unused layout.
 				sys.exit(f"native_opaque_types: wrong layout count {ir!r}")
-			subprocess.run([llvm / "llvm-as", "-o", os.devnull], input=ir, check=True, timeout=15)
+			compile_ir(ir, os.devnull, timeout=15)
 
 		def reject(source, code, path=root):
 			"""Check the first diagnostic at the offending physical source."""
@@ -2025,7 +2017,7 @@ def native_mixed_headers():
 			root.write_text(f'&import "api" {{ {name} }}\n')
 			api.write_text('&import "a" as ty\n&const Count = 2\n' + header + "\n")
 			ir = subprocess.check_output([driver, "expand", root], timeout=15)
-			subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+			compile_ir(ir, work / "out.bc", timeout=15)
 			doc = report(subprocess.run([driver, "inspect", root, "--usage", "--json"], capture_output=True, timeout=15), 0)
 			actual = [(selected(api.read_bytes(), row), selected(left.read_bytes(), row, "target_range"))
 				for row in doc["usage"] if row["kind"] == "namespace" and doc["sources"][row["source"]] == str(api)
@@ -2058,7 +2050,7 @@ define ptr(i8) @run(ptr(i8) %p) {
 """
 		root.write_text(body + choice + duplicate + '&import "api.xlls" {}\n')
 		ir = subprocess.check_output([driver, "expand", root], timeout=15)
-		subprocess.run([llvm / "llvm-as", "-o", work / "out.bc"], input=ir, check=True, timeout=15)
+		compile_ir(ir, work / "out.bc", timeout=15)
 		# Repeated imports select once and an unused explicit selection still emits.
 		if (ir.count(b"call ptr @physical(") != 2 or b"constant ptr @physical" not in ir
 				or ir.count(b"declare ptr @physical(ptr)") != 1 or ir.count(b"declare void @idle()") != 1
@@ -2740,7 +2732,7 @@ def native_callable_types():
 		# The signature annotation erases while native call syntax survives.
 		sys.exit("native_callable_types: changed raw indirect call")
 	program = build / "callable-types.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# Exercise the declaration and definition with equivalent spellings.
 		sys.exit("native_callable_types: unexpected indirect result")
@@ -2894,7 +2886,7 @@ def native_expand():
 			# File mode must never duplicate the module on stdout.
 			sys.exit(f"native_expand: wrong file output: {result}")
 		# Assembly is an external check of the fixture, independent of expansion.
-		subprocess.run([llvm / "llvm-as", output, "-o", build / "expanded.bc"], check=True)
+		compile_ir(output.read_bytes(), build / "expanded.bc")
 
 	# A consumed direct call must release the next line even for unfamiliar native results.
 	mmx = (b"declare x86_mmx @mm()\ndeclare void @target()\n"
@@ -3005,7 +2997,7 @@ def native_expand_module():
 	if result.returncode or result.stdout or result.stderr or output.read_bytes() != expected:
 		# A second expansion to a different destination must be deterministic.
 		sys.exit(f"native_expand_module: unexpected file output: {result}")
-	subprocess.run([llvm / "llvm-as", output, "-o", base / "module.bc"], check=True)
+	compile_ir(output.read_bytes(), base / "module.bc")
 
 	for use in (b"!1 = !{i32 &Code::NextExtra}", b"@missing = constant i32 &Code::NextExtra",
 			b"declare void @bad(ptr align &Code::NextExtra)", b"define i32 @bad() { ret i32 &Code::NextExtra }"):
@@ -3048,7 +3040,7 @@ def native_record_order():
 	if native != standalone.read_bytes():
 		sys.exit(f"native_record_order: changed standalone input {native!r}")
 	output = build / "record-order.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=native, check=True)
+	compile_ir(native, output)
 
 	ir = subprocess.check_output([driver, "expand", root], timeout=15)
 	order = (b'source_filename = "record_order"', b"%Peer = type", b"%Word = type i32",
@@ -3056,7 +3048,7 @@ def native_record_order():
 	# The native alias must precede the managed record that embeds it.
 	if any(ir.count(key) != 1 for key in order) or sorted(order, key=ir.index) != list(order):
 		sys.exit(f"native_record_order: incorrect layout order {ir!r}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
+	compile_ir(ir, output)
 	# The field selected through the cyclic include must retain its index.
 	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
 		sys.exit("native_record_order: incorrect field value")
@@ -3110,7 +3102,7 @@ def native_expand_sections():
 	if result.returncode or result.stdout or result.stderr or output.read_bytes() != expected:
 		# A header-only edit must leave both bodies and their numeric slots intact.
 		sys.exit(f"native_expand_sections: unexpected header edits: {result}")
-	subprocess.run([llvm / "llvm-as", output, "-o", build / "sections.bc"], check=True)
+	compile_ir(output.read_bytes(), build / "sections.bc")
 
 	source.write_bytes(
 		b'define i32 @bad() { store ptr &z"discard", ptr null\n ret i32 &Missing }\n'
@@ -3133,7 +3125,7 @@ def native_expand_sections():
 	if result.returncode or result.stderr or b'"start": %xllc_.1 = alloca i8\nbr label %xllc_.if.1' not in result.stdout:
 		# The helper checks private state and exposes its generated entry for assembly.
 		sys.exit(f"native_expand_sections: failed staged emission: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", build / "sections-private.bc"], input=result.stdout, check=True)
+	compile_ir(result.stdout, build / "sections-private.bc")
 
 
 def native_expand_bindings_lowering():
@@ -3171,7 +3163,7 @@ def native_expand_bindings_lowering():
 			or b"extractvalue %Pair %copy, 0" not in result.stdout):
 		# Direct references must not introduce slots or stores alongside the copied parameter.
 		sys.exit(f"native_expand_bindings_lowering: wrong entry or local extraction: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+	compile_ir(result.stdout, output)
 	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
 		# The SSA parameter and the original aggregate remain usable after entry setup.
 		sys.exit("native_expand_bindings_lowering: wrong execution result")
@@ -3184,7 +3176,7 @@ def native_expand_bindings_lowering():
 		if result.returncode or result.stderr or result.stdout.count(spelling) != 3:
 			# Check the generated instructions even if a future LLVM accepts fused tokens.
 			sys.exit(f"native_expand_bindings_lowering: wrong compact type {spelling!r}: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+	compile_ir(result.stdout, output)
 
 	for first, second in (
 		(b'%p.left = add i32 1, 2', b'%x = %p/left'),
@@ -3196,7 +3188,7 @@ def native_expand_bindings_lowering():
 		if result.returncode or result.stderr or result.stdout.count(b"%x = extractvalue %Pair %p, 0") != 1:
 			# Plain, annotated and escaped dotted names all remain independent.
 			sys.exit(f"native_expand_bindings_lowering: SSA name collision: {result}")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+		compile_ir(result.stdout, output)
 
 	for alternate in (b"ret i32 0", b"br label %join"):
 		# Changing only the other arm determines whether the annotated value dominates.
@@ -3205,7 +3197,7 @@ def native_expand_bindings_lowering():
 		if result.returncode or result.stderr:
 			# Expansion retains both uses and leaves graph validation to LLVM.
 			sys.exit(f"native_expand_bindings_lowering: premature dominance check: {result}")
-		verified = subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, capture_output=True)
+		verified = compile_ir(result.stdout, output, check=False)
 		if alternate.startswith(b"ret"):
 			# The defining arm is the sole predecessor of the join.
 			verified.check_returncode()
@@ -3250,7 +3242,7 @@ def native_expand_scalar():
 			or b"store i32 42, ptr %p ret i32 42" not in result.stdout):
 		# Null supports both pointer forms and ordinary compact LLVM remains untouched.
 		sys.exit(f"native_expand_scalar: pointer or native regression: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+	compile_ir(result.stdout, output)
 	if subprocess.run([llvm / "lli", output], timeout=10).returncode != 42:
 		# The return load must observe the preceding store through the captured address.
 		sys.exit("native_expand_scalar: return read moved before store")
@@ -3281,7 +3273,7 @@ def check_ssa_fields(driver):
 		# A layout query and generic discovery add no instructions or index effects.
 		sys.exit(f"native_expand_fields: unexpected pointer traversal: {probe!r}")
 	program = build / "ssa-fields.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# Check both incoming edges, receiver dispatch and writes via extracted pointers.
 		sys.exit("native_expand_fields: unexpected SSA field result")
@@ -3396,7 +3388,7 @@ def check_borrowing(driver):
 		if b"call void @bump(ptr %xllc.arg.0)" not in forward or b"load " in forward or b"alloca " in forward:
 			# A matching reference forwards the original address without a spill.
 			sys.exit(f"borrow changed object identity: {forward!r}")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		compile_ir(ir, output, timeout=15)
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 			# Conditional exits distinguish early capture from late index evaluation.
 			sys.exit("borrowed the wrong object or evaluated a skipped cleanup")
@@ -3419,7 +3411,7 @@ def native_expand_calls():
 		# Distinguish an expansion failure from invalid generated LLVM.
 		sys.exit(f"native_expand_calls: expansion failed: {result}")
 	ir = result.stdout
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	compile_ir(ir, program)
 	for name, expected in (("loads", 15), ("nested", 113), ("destination", 1), ("main", 42)):
 		# Execute each scenario separately so one wrong result cannot cancel another.
 		status = subprocess.run([llvm / "lli", "--entry-function=" + name, program], timeout=10).returncode
@@ -3442,7 +3434,7 @@ def native_expand_calls():
 			or b"call fastcc i32 @native(i32 %x)" not in result.stdout or b"call i32 @read(ptr %p)" not in result.stdout):
 		# Explicit annotations can refine an opaque result and raw calls keep their ABI.
 		sys.exit(f"native_expand_calls: incorrect ABI or missing annotation: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+	compile_ir(result.stdout, program)
 
 	header = (b"define i32 @take(&ref i32 ~n) { &ret ~n }\n"
 		b"declare void @sink()\ndeclare i32 @id(i32)\ndeclare i32 @var(i32, ...)\n"
@@ -3493,7 +3485,7 @@ def native_expand_conditionals():
 		if result.returncode or result.stderr:
 			# SSA annotations survive arm exit irrespective of dominance.
 			sys.exit(f"native_expand_conditionals: premature SSA rejection: {result}")
-		verified = subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, capture_output=True)
+		verified = compile_ir(result.stdout, program, check=False)
 		if other:
 			# The successful arm is the sole predecessor of the merge.
 			verified.check_returncode()
@@ -3512,7 +3504,7 @@ def native_expand_conditionals():
 	if result.returncode or b"ret i32\n %n" not in result.stdout or b"br label %a a: ret i32 %n" not in result.stdout:
 		# Raw return operands and same-line block boundaries retain their original bytes.
 		sys.exit(f"native_expand_conditionals: lost native instruction boundary: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+	compile_ir(result.stdout, program)
 
 	native = b"define void @raw(ptr %p) {\n indirectbr ptr %p, [label %done]\ndone:\n ret void\n}\n"
 	result = expand(native)
@@ -3524,7 +3516,7 @@ def native_expand_conditionals():
 	if result.returncode or result.stderr:
 		# The numeric slot and quoted digit name belong to different regions.
 		sys.exit(f"native_expand_conditionals: conflated label identities: {result}")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=result.stdout, check=True)
+	compile_ir(result.stdout, program)
 
 	header = b"define void @bad(i1 %flag, i32 %n, ptr %ptr) {\nentry:\n"
 
@@ -3591,7 +3583,7 @@ def native_generic_evidence_lowering():
 		if expected not in ir:
 			# Fail independently of the caller and callee agreeing on a wrong order.
 			sys.exit(f"native_generic_evidence_lowering: missing layout sequence {expected!r}: {ir!r}")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	compile_ir(ir, program)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# Distinct exit codes in the fixture identify incorrect substitutions.
 		sys.exit("native_generic_evidence_lowering: incorrect forwarded layouts")
@@ -3635,7 +3627,7 @@ def native_inferred_bindings():
 		# Discovery cannot execute a producer or an index on either side of the assignment.
 		sys.exit("native_inferred_bindings: missing or repeated effect")
 	output = build / "inferred-bindings.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# The runtime trace checks order, copy independence and active binding updates.
 		sys.exit("native_inferred_bindings: incorrect result")
@@ -3676,7 +3668,7 @@ def native_nested_inference():
 		# Discovery cannot consume names, add instructions or change hidden layouts.
 		sys.exit("native_nested_inference: explicit and inferred calls differ")
 	output = build / "nested-inference.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# The runtime trace covers evaluation order, widths and sibling completion.
 		sys.exit("native_nested_inference: wrong layout or repeated effect")
@@ -3726,7 +3718,7 @@ def native_local_queries():
 		# Preserve the original binder, address space and resolved symbolic count.
 		sys.exit("native_local_queries: lost layout evidence")
 	output = build / "local-queries.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# A misplaced load through a null pointer also fails the runtime check.
 		sys.exit("native_local_queries: incorrect query result")
@@ -3812,7 +3804,7 @@ def native_local_aliases():
 		# Inspection owns the written module interface only.
 		sys.exit(f"native_local_aliases: unexpected module aliases: {aliases}")
 	output = build / "local-aliases.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# Both sibling arms, a nested scope and the post-loop use must agree.
 		sys.exit("native_local_aliases: incorrect result")
@@ -3880,7 +3872,7 @@ def native_type_substitution():
 		if selected(path.read_bytes(), typ) != "&typeof(%Word)" or typ["llvm"] != "i32":
 			sys.exit(f"native_type_substitution: lost signature range: {typ}")
 	output = build / "type-substitution.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# The global, phi and explicitly typed native call must agree.
 		sys.exit("native_type_substitution: incorrect result")
@@ -3894,7 +3886,7 @@ def native_type_substitution():
 	if b"@address = global ptr @strlen" not in calls or b"call i64 @strlen(ptr %" not in calls or calls.count(b"load ptr") != 1:
 		# The call requires one load and the global needs only a constant address.
 		sys.exit(f"native_type_substitution: qualified operand edits: {calls!r}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=calls, check=True, timeout=15)
+	compile_ir(calls, output, timeout=15)
 
 	expected = case_diagnostics(folder.name, folder, inputs)
 	for name, body in inputs.items():
@@ -3930,7 +3922,7 @@ def native_materialized_operands():
 		if fragment not in ir:
 			sys.exit(f"native_materialized_operands: missing {fragment!r}")
 	output = build / "materialized-operands.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# The indirect call checks pointer identity and the final side-effect count.
 		sys.exit("native_materialized_operands: incorrect result")
@@ -3961,7 +3953,7 @@ def check_pointer_operands(driver):
 		if ir.count(b"load ptr,") != 1 or ir.count(b"load i32,") != 1 or b"getelementptr i8, ptr %bytes, i64 1" not in ir:
 			# Only the slot and the final word need reads. The byte base stays unchanged.
 			sys.exit(f"pointer operand changed storage or stride: {ir!r}")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		compile_ir(ir, output, timeout=15)
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 			# A snapshot must retain the exact incoming address.
 			sys.exit("incorrect pointer snapshot")
@@ -3974,7 +3966,7 @@ def check_pointer_operands(driver):
 	if b"call void @llvm.memmove" not in ir or b"store i32 42," not in ir:
 		# The erased source keeps its address and the pointer settles the literal width.
 		sys.exit(f"lost typed storage or evidence: {ir!r}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	check_operand_rejections(driver, source, folder, inputs)
 
 
@@ -4018,14 +4010,14 @@ def native_contexts():
 	with tempfile.TemporaryDirectory(dir=build, prefix="trait contexts ") as folder:
 		work = Path(folder).resolve()
 
-		def assemble(name):
+		def prepare_ir(name):
 			"""Compile one side without giving it the other side's definitions."""
 			ir = subprocess.check_output([driver, "expand", root / (name + ".xlls")], timeout=15)
-			subprocess.run([llvm / "llvm-as", "-o", work / (name + ".bc")], input=ir, check=True, timeout=15)
+			compile_ir(ir, work / (name + ".bc"), timeout=15)
 			return ir
 
-		client = assemble("client")
-		provider = assemble("provider")
+		client = prepare_ir("client")
+		provider = prepare_ir("provider")
 		record = b"{ ptr, i64, i64, ptr }"
 		# Two traits on two nested levels require four records per lifetime and two shared generic wrappers.
 		if (client.count(b"internal constant " + record) != 4 or client.count(b"alloca " + record) != 4
@@ -4098,7 +4090,7 @@ def native_contexts():
 			reject(probe.replace("(E)", "(ptr(&const i8))"), "invalid_reference_argument")
 			source.write_text(base + probe.replace("(E)", "(i32)"))
 			control = subprocess.check_output([driver, "expand", source], timeout=15)
-			subprocess.run([llvm / "llvm-as", "-o", work / "control.bc"], input=control, check=True, timeout=15)
+			compile_ir(control, work / "control.bc", timeout=15)
 		# Access is checked after selection and never makes overlapping registrations disjoint.
 		reject(touch + "&impl %Touch for %Box(ptr(&const i8))\n", "duplicate_implementation")
 
@@ -4249,7 +4241,7 @@ def native_traits():
 	with tempfile.TemporaryDirectory(dir=build, prefix="traits ") as folder:
 		work = Path(folder).resolve()
 		output = work / "app.bc"
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		compile_ir(ir, output, timeout=15)
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 		source = work / "probe.xlls"
 		report = work / "report.json"
@@ -4299,7 +4291,7 @@ def native_traits():
 		# Demand-driven emission should generate a single definition for both calls.
 		if scalar.count(b"ptr %context) {") != 1 or scalar.count(b"internal constant [") != 1:
 			sys.exit(f"native_traits: duplicated scalar table {scalar!r}")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=scalar, check=True, timeout=15)
+		compile_ir(scalar, output, timeout=15)
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 
 		# A forward association alone must not emit references to unused library symbols.
@@ -4327,7 +4319,7 @@ def native_builtin_destroy():
 	with tempfile.TemporaryDirectory(dir=build, prefix="builtin ") as folder:
 		work = Path(folder).resolve()
 		output = work / "app.bc"
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		compile_ir(ir, output, timeout=15)
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 		source = work / "probe.xlls"
 		report = work / "report.json"
@@ -4395,7 +4387,7 @@ def native_input_access_lowering():
 	with tempfile.TemporaryDirectory(dir=build, prefix="input access ") as folder:
 		work = Path(folder).resolve()
 		output = work / "app.bc"
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		compile_ir(ir, output, timeout=15)
 		subprocess.run([llvm / "lli", output], check=True, timeout=15)
 		bad = work / "bad.xlls"
 		raw = b'; &const ~n = &in\n@text = constant [10 x i8] c"&in &const"\n'
@@ -4447,7 +4439,7 @@ def native_result_producers():
 			# Surface the first ABI change before executing the fixture.
 			sys.exit(f"native_result_producers: missing {fragment!r}")
 	output = build / "result-producers.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# The caller checks status independently of sentinels and successful payloads.
 		sys.exit("native_result_producers: wrong status or publication")
@@ -4501,7 +4493,7 @@ def native_result_propagation():
 	output = build / "result-propagation.bc"
 	for program in (ir, partial):
 		# The same sentinels must survive either implementation of the physical ABI.
-		subprocess.run([llvm / "llvm-as", "-o", output], input=program, check=True, timeout=15)
+		compile_ir(program, output, timeout=15)
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 			# The fixture also distinguishes successful false, void forwarding and erased copies.
 			sys.exit("native_result_propagation: incorrect publication or call count")
@@ -4531,7 +4523,7 @@ def native_result_bindings():
 			# Check the actual branch edge and slot independently of runtime values.
 			sys.exit(f"native_result_bindings: premature or missing load for {name!r}")
 	program = build / "result-bindings.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# The scanner must recognize EOF and reject malformed input after a good prefix.
 		sys.exit("native_result_bindings: wrong iteration, binding or scanner result")
@@ -4562,7 +4554,7 @@ def native_result_bindings():
 		# Type declarations and type operands must not reserve or consume a value.
 		source.write_text(types + header + "define i32 @test() {\n" + body + "\n&ret 0\n}\n")
 		expanded = subprocess.check_output([driver, "expand", source], timeout=15)
-		subprocess.run([llvm / "llvm-as", "-o", program], input=expanded, check=True, timeout=15)
+		compile_ir(expanded, program, timeout=15)
 	for types, body in (
 		(named, "&if %v = @opt() {}\n%n = add i32 %v, 1"),
 		(named, "&if %v = @opt() {}\n%n = add i32 1, %v"),
@@ -4600,7 +4592,7 @@ def native_nested_propagation(job):
 			sys.exit(f"native_nested_propagation: missing status edge for {name!r}")
 	program = build / "nested-propagation.bc"
 	optimized = build / "nested-propagation-opt.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Failure produces trace 12, success produces 1234 and returns the earlier snapshot.
@@ -4621,7 +4613,7 @@ def native_nested_propagation(job):
 		if body.split("done:\n")[1].split("\n")[0].encode() not in output:
 			# No generated continuation may replace the user's incoming label.
 			sys.exit("native_nested_propagation: rewrote a native phi")
-		subprocess.run([llvm / "llvm-as", "-o", program], input=output, check=True, timeout=15)
+		compile_ir(output, program, timeout=15)
 	backedge = ("entry:\nbr label %loop\nloop:\n%n = phi i32 [ 0, %entry ], [ %m, %later ]\n"
 		"br label %later\nlater:\n" + split + "br label %loop")
 	for body, label in (
@@ -4667,7 +4659,7 @@ def native_defer(job):
 		sys.exit(f"native_defer: misplaced return read or cleanup: {capture!r}")
 	program = build / "defer.bc"
 	optimized = build / "defer-opt.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Verify dynamic path counts, captured bindings, snapshots and failure publication.
@@ -4685,7 +4677,7 @@ def native_defer(job):
 	if native != source.read_bytes():
 		# A native exceptional exit has no lexical cleanup obligation.
 		sys.exit("native_defer: changed native resume")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=native, check=True, timeout=15)
+	compile_ir(native, program, timeout=15)
 	source.write_text(unwind + " &defer @drop()\n" + resume)
 	result = subprocess.run([driver, "check", source, "--json"], capture_output=True, timeout=15)
 	error, = report(result, 1)["diagnostics"]
@@ -4713,7 +4705,7 @@ def run_defer_trace(job, path):
 	program = build / (path.stem + ".bc")
 	optimized = build / (path.stem + "-opt.bc")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Compare the observable argument effects and cleanup order before and after optimization.
@@ -4817,7 +4809,7 @@ def native_owner_contracts():
 		# The return ABI must carry only status and payload.
 		sys.exit(f"native_owner_contracts: changed result ABI: {ir!r}")
 	program = build / "owner-contracts.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	subprocess.run([llvm / "lli", program], check=True, timeout=15)
 
 
@@ -4844,7 +4836,7 @@ def native_owned_bindings(job):
 		sys.exit(f"native_owned_bindings: missing destroy context: {generic!r}")
 	program = build / "owned-bindings.bc"
 	optimized = build / "owned-bindings-opt.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
@@ -4894,7 +4886,7 @@ def native_owned_bindings(job):
 				sys.exit(f"native_owned_bindings: invalid destroy application: {error}")
 			source.write_text(probe.replace("(E)", "(" + valid + ")"))
 			control = subprocess.check_output([driver, "expand", source], timeout=15)
-			subprocess.run([llvm / "llvm-as", "-o", program], input=control, check=True, timeout=15)
+			compile_ir(control, program, timeout=15)
 			if prefix and b"call void @drop(ptr " not in control.split(b"define void @test()", 1)[1].split(b"\n}", 1)[0]:
 				# Checking an association must preserve the direct destructor ABI.
 				sys.exit(f"native_owned_bindings: missing direct destructor: {control!r}")
@@ -4912,7 +4904,7 @@ def native_owned_bindings(job):
 		if b"@.xllc.table." in control or b"@.xllc.adapter." in control or b"call void @leaf(" in control:
 			# Check the emitted symbols even on targets whose linker discards unused functions.
 			sys.exit(f"native_owned_bindings: unexpected witness for {element}: {control!r}")
-		subprocess.run([llvm / "llvm-as", "-o", program], input=control, check=True, timeout=15)
+		compile_ir(control, program, timeout=15)
 		# Link without optimization so dead code removal cannot hide an unresolved symbol.
 		subprocess.run([*link, "-O0", program, "-o", executable], check=True, timeout=30)
 		subprocess.run([executable], check=True, timeout=15)
@@ -4941,7 +4933,7 @@ def native_owner_moves(job):
 		sys.exit(f"native_owner_moves: unexpected flags: {restore!r}")
 	program = build / "owner-moves.bc"
 	optimized = build / "owner-moves-opt.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
@@ -4994,7 +4986,7 @@ def native_owner_parameters(job):
 		sys.exit(f"native_owner_parameters: unexpected provisional ABI: {forward!r}")
 	program = build / "owner-parameters.bc"
 	optimized = build / "owner-parameters-opt.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
@@ -5049,7 +5041,7 @@ def native_owner_slots(job):
 		sys.exit(f"native_owner_slots: unexpected erased transfer: {remove!r}")
 	program = build / "owner-slots.bc"
 	optimized = build / "owner-slots-opt.bc"
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True, timeout=15)
+	compile_ir(ir, program, timeout=15)
 	optimize_host(job, program, optimized)
 	for binary in (program, optimized):
 		# Observe successful and failed acquisitions both before and after optimization.
@@ -5073,7 +5065,7 @@ def native_indirect(job):
 	path = Path("tests/native/generic_indirect.xlls")
 	ir = subprocess.check_output([driver, "expand", path], timeout=15)
 	output = build / "generic-indirect.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
 		# Each failing mutation or raw ABI check returns a different small integer.
 		sys.exit("native_indirect: wrong snapshot or result")
@@ -5119,7 +5111,7 @@ def native_indirect(job):
 	if not re.search(rb"call void @produce\(ptr %\S+, i64 ptrtoint", nested):
 		# Nullary producers put their result immediately before the first layout pair.
 		sys.exit(f"native_indirect: wrong nullary hidden argument: {nested!r}")
-	subprocess.run([llvm / "llvm-as", "-o", build / "indirect-nullary.bc"], input=nested, check=True, timeout=15)
+	compile_ir(nested, build / "indirect-nullary.bc", timeout=15)
 	sources, expected = rejection_cases("native_indirect", Path("tests/fixtures/indirect"))
 	for case, body in sources.items():
 		code, site = expected[case]
@@ -5142,7 +5134,7 @@ def native_erased():
 		ir = subprocess.check_output([driver, "expand", path, *binding_args()], timeout=15)
 		verify(ir)
 		output = build / f"native-{path.stem}.bc"
-		subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+		compile_ir(ir, output, timeout=15)
 		if subprocess.run([llvm / "lli", output], timeout=15).returncode != expected:
 			# Identify the failing fixture without dumping its included compiler modules.
 			sys.exit(f"native_erased: wrong result for {path}")
@@ -5172,7 +5164,7 @@ def native_erased():
 		if declaration.encode() not in ir or ir.count(b"declare void @") != 1:
 			# Preserve quoted original bytes and avoid duplicate intrinsic symbols.
 			sys.exit(f"native_erased: changed declaration: {ir!r}")
-		subprocess.run([llvm / "llvm-as", "-o", build / "erased-decl.bc"], input=ir, check=True, timeout=15)
+		compile_ir(ir, build / "erased-decl.bc", timeout=15)
 
 
 def native_slots():
@@ -5194,7 +5186,7 @@ def native_slots():
 		# Hoisting the initializer would lose the counter update on later visits.
 		sys.exit(f"native_slots: misplaced loop initializer: {body!r}")
 	output = build / "generic-slots.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
+	compile_ir(ir, output, timeout=15)
 	subprocess.run([llvm / "lli", output], check=True, timeout=15)
 
 	source = build / "slots-invalid.xlls"
@@ -5242,7 +5234,7 @@ def native_aliases():
 		" &ret 0\n"
 		"}\n")
 	compact = subprocess.check_output([driver, "expand", source], timeout=15)
-	subprocess.run([llvm / "llvm-as", "-o", build / "alias-compact.bc"], input=compact, check=True, timeout=15)
+	compile_ir(compact, build / "alias-compact.bc", timeout=15)
 
 	sources, expected = rejection_cases("native_aliases", Path("tests/fixtures/aliases"))
 	for case, body in sources.items():
@@ -5280,7 +5272,7 @@ def native_generic_headers():
 		if ir.count(header) != 1:
 			# Include the affected header without dumping the whole module.
 			sys.exit(f"native_generic_headers: unexpected layout for {header!r}")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	compile_ir(ir, program)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# The fixture exercises bare calls, recursive links and by-value field selection.
 		sys.exit("native_generic_headers: wrong instantiated field or stride")
@@ -5330,7 +5322,7 @@ def native_generic_paths():
 		if ir.count(step) != 1:
 			# Identify which discovery step leaked into emitted instructions.
 			sys.exit(f"native_generic_paths: expected one {step!r}")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	compile_ir(ir, program)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# The fixture checks snapshots on either side of a mutating index.
 		sys.exit("native_generic_paths: incorrect evaluation order or base capture")
@@ -5346,7 +5338,7 @@ def native_generic_paths():
 	if [(int(a), int(b)) for a, b in pairs] != [(i, 100 + i) for i in range(24)]:
 		# Compare the two siblings around each nested operand in evaluation order.
 		sys.exit(f"native_generic_paths: lost pending replacements: {pairs}")
-	subprocess.run([llvm / "llvm-as", "-o", program], input=ir, check=True)
+	compile_ir(ir, program)
 	if subprocess.run([llvm / "lli", program], timeout=15).returncode != 42:
 		# The deepest address must reach the outermost annotated result.
 		sys.exit("native_generic_paths: incorrect nested result")
@@ -5378,7 +5370,7 @@ def native_generic_calls():
 	g2 = Path("tests/fixtures/generic/generic.xlls")
 	bootstrap = runpy.run_path("bootstrap/xllc.py")["expand"](g2.read_bytes())
 	native = subprocess.check_output([driver, "expand", g2], timeout=15)
-	subprocess.run([llvm / "llvm-as", "-o", output], input=native, check=True)
+	compile_ir(native, output)
 	status = subprocess.run([llvm / "lli", output], timeout=15).returncode
 	if status != 42:
 		# The result checks the runtime ABI independently of the IR assertions.
@@ -5446,7 +5438,7 @@ def native_generic_abi():
 	if ir.count(b"alloca i64") != 1 or b"alloca ptr" in ir:
 		# Only the concrete mutable integer needs a callee copy.
 		sys.exit(f"unexpected generic parameter copy: {ir!r}")
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True)
+	compile_ir(ir, output)
 	subprocess.run([llvm / "lli", output], check=True, timeout=15)
 	items = inspect_json(source)["declarations"]
 	external = items[1]
@@ -5476,18 +5468,19 @@ def native_expand_literals():
 	root = build / "literal-native.xlls"
 	output = build / "literal-native.bc"
 
-	def assemble(path):
+	def prepare_ir(path):
 		"""Verify the native output before execution or target-specific folding."""
 		result = subprocess.run([driver, "expand", path], capture_output=True, timeout=15)
 		if result.returncode or result.stderr:
 			# Surface the source diagnostic before asking LLVM to parse the result.
 			sys.exit(f"native_expand_literals: {path}: {result}")
-		subprocess.run([llvm / "llvm-as", "-o", output], input=result.stdout, check=True)
+		# Preserve deliberately non-host layouts for subsequent constant folding.
+		subprocess.run([llvm / "opt", "-passes=verify", "-o", output], input=result.stdout, check=True)
 		return result.stdout
 
 	# Resolve both spellings through the same declaration, including forward uses.
 	members = Path("tests/native/enum_members.xlls")
-	ir = assemble(members)
+	ir = prepare_ir(members)
 	subprocess.run([llvm / "lli", output], check=True, timeout=10)
 	for fragment in (b"%Packet = type { [2 x i8] }", b'@"&Token::Identifier" = constant i32 42',
 			b"@Token.Identifier = constant i32 42", b'c"&Token::Missing"', b"; &Token::Missing stays",
@@ -5539,11 +5532,11 @@ def native_expand_literals():
 		b'; Raw returns also participate in the module sequence.\n'
 		b'define ptr @raw() { ret ptr &z"four" }\n'
 		b'&include "literal-leaf.xlls"\n; &s"ignored"')
-	ir = assemble(root)
+	ir = prepare_ir(root)
 	# Each occurrence owns one terminated array in source order across files.
 	expected = [f'@.xllc_.str.{i} = private unnamed_addr constant [{len(word)+1} x i8] c"{word}\\00"'.encode()
 		for i, word in enumerate(("one", "two", "three", "four", "last"), 1)]
-	if ir.split(b'; &s"ignored"\n')[-1].splitlines() != expected or assemble(root) != ir:
+	if ir.split(b'; &s"ignored"\n')[-1].splitlines() != expected or prepare_ir(root) != ir:
 		# A later included collision must affect even the first reference.
 		sys.exit(f"native_expand_literals: unstable or reordered globals: {ir!r}")
 
@@ -5567,7 +5560,7 @@ def native_expand_literals():
 			b'define i64 @packed_align() { ret i64 &alignof(<{ i8, ptr }>) }\n'
 			b'; Use an embedded query in a raw instruction.\n'
 			b'define i64 @width() { ret i64 &sizeof(ptr(%Node)) }\n')
-		ir = assemble(root)
+		ir = prepare_ir(root)
 		if b"%size = ptrtoint ptr " not in ir or b"getelementptr inbounds" in ir or b"[2 x %Node]" not in ir:
 			# Constant and named queries require distinct LLVM syntax.
 			sys.exit(f"native_expand_literals: incorrect size lowering: {ir!r}")
@@ -5583,7 +5576,7 @@ def native_expand_literals():
 		b'define i64 @size() { &ret &sizeof(ptr addrspace(1)) }\n'
 		b'; Preserve the same element spelling inside a named array query.\n'
 		b'define i64 @array() {\n %n = &sizeof([4 x ptr addrspace(1)])\n ret i64 %n\n}\n')
-	ir = assemble(root)
+	ir = prepare_ir(root)
 	if b"getelementptr (ptr addrspace(1), ptr null" not in ir or b"getelementptr [4 x ptr addrspace(1)], ptr null" not in ir:
 		# The null base stays in the default space while the element keeps its own.
 		sys.exit(f"native_expand_literals: lost address space: {ir!r}")
@@ -5684,7 +5677,7 @@ def native_check(job):
 			return error
 
 		# These roots must resolve platform and CLI declarations without compiler siblings.
-		for unit in ("lib/process", "assembler", "commands/forward", "commands/driver", "commands/usage"):
+		for unit in ("lib/process", "ir_stream", "commands/forward", "commands/driver", "commands/usage"):
 			check(0, inputs=(Path(f"src/{unit}.xlls").resolve(), *binding_args()))
 
 		# Exercise field layouts, shared diagnostics and both recursive module families.
@@ -5779,7 +5772,6 @@ def native_check(job):
 		check(1, b"missing.xlls", CLANG="", LLVM_BIN=str(root))
 		# Record even a launch whose result the driver later discards.
 		tool.write_text('#!/bin/sh\necho called >> "$TRACE"\nexit 1\n')
-		(root / "llvm-as").symlink_to(tool)
 		guard = dict(CLANG=str(tool), LLVM_BIN=str(root), TRACE=str(root / "unexpected-launch"))
 		# Reject authored target choices before either compiled route launches a tool.
 		for directive in (b'target triple = "wasm32-unknown-unknown"', b'target datalayout = "e-p:32:32"',

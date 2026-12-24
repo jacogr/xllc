@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../assembler.xlls"
+&include "../ir_stream.xlls"
 &include "workspace.xlls"
 &import <string.h> { @memcpy }
 &import <stdlib.h> { @getenv, @unsetenv }
