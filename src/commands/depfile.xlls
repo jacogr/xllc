@@ -100,14 +100,14 @@ define private i1 @depfile.stage(ptr %name, %Str %bytes) {
 	%fd = @mkstemp(%name)
 	; A failed creation never owns a temporary entry.
 	&if icmp slt i32 %fd, 0 { &ret false }
+	; Only a complete staged rule transfers to the publication worker.
+	&defer(failure) @unlink(%name)
 	~ok: i1 = @file.write_all(%fd, %bytes)
 	; Surface delayed write errors before the previous rule is moved.
 	&if ~ok { ~ok = icmp eq i32 &(@fsync(%fd)), 0 }
 	; Close once on either path before promoting the file.
-	&if icmp ne i32 &(@close(%fd)), 0 { ~ok = false }
-	; Only a complete staged rule transfers to the publication worker.
-	&if !~ok { @unlink(%name) }
-	&ret ~ok
+	%closed = icmp eq i32 &(@close(%fd)), 0
+	&ret and i1 ~ok, %closed
 }
 
 ; Back up the old rule by rename over a private placeholder. A directory can
