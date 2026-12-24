@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native xllc archives
 
-Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. The archive registers no headers. For angle imports, pass `-I FILE` or `-I DIRECTORY` or use a marked `&include`. For the libc examples, use `-I /path/to/xllc/bindings` from the matching source revision. Verify the selected keys with `bin/xllc inspect --bindings -I /path/to/xllc/bindings`. See [binding lookup](bindings.md#installation-and-lookup).
+Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. The archive registers no headers. For angle imports, pass `-I FILE` or `-I DIRECTORY` or use a marked `&include`. For the libc examples, initialize the matching source revision’s submodule and use `-I /path/to/xllc/vendor/ll-libc/bindings`. Verify the selected keys with `bin/xllc inspect --bindings -I /path/to/xllc/vendor/ll-libc/bindings`.
 
 ## Nightly downloads
 
@@ -39,7 +39,9 @@ Dispatch again on master after an interruption. An already verified revision ret
 
 ## Host requirements
 
-Use [Clang](tooling.md#native-verification) for verification, compilation and linking. Set `CLANG` to one executable, set `LLVM_BIN` to its directory or put `clang` on `PATH`.
+The installed executable runs `inspect`, `expand`, `--version` and `--help` without Clang. It needs no Python, Make or standalone LLVM utilities.
+
+For `check` and `build`, install upstream Clang 21 or later or the verified Apple Clang build `clang-2100.4.1.1`. The compiler checks the frontend identity during compilation. An unsupported or unrecognized frontend cannot publish output. Set `CLANG` to one executable, set `LLVM_BIN` to its directory or put `clang` on `PATH`, in that order of precedence. Executables add a separate link step.
 
 - Linux x86-64 and arm64 require glibc. Install the system linker and libc development files for executable builds.
 - macOS on Apple silicon requires an active macOS SDK and linker for executable builds. If needed, run `export SDKROOT="$(xcrun --show-sdk-path)"`.
@@ -54,7 +56,7 @@ The top-level directory matches the archive name without `.tar.gz`. It contains 
 
 ## Verify a master build
 
-Each master Build job compares stage-2 and final bitcode, packages the final compiler, checks the archive against the build outputs and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. The [verifier](../tools/verify_package.py) checks the version and creates an application outside the extracted tree. It passes a local `answer.xlls` with `-I`, checks that the import of `<package_probe.h>` resolves to that file and supplies a separate C object with `--link-input`. The program must exit with status 42 and no output. The archive contains neither the test provider nor the object.
+Each master Build job compares stage-2 and final bitcode, packages the final compiler, checks the archive against the build outputs and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. The source tree’s `tools/verify_package.py` selects `clang` from `LLVM_BIN` or `PATH` for the C object. It checks the version and creates an application outside the extracted tree. It passes a local `answer.xlls` with `-I`, checks that the import of `<package_probe.h>` resolves to that file and supplies a separate C object with `--link-input`. The program must exit with status 42 and no output. The archive contains neither the test provider nor the object.
 
 Each native job repeats the check with `--downloaded` on the verified pair before uploading the archive and checksum for three days. This exercises the same consumer as the pinned nightly. During publication, the nightly checks the anonymous downloads against CI digests before running that mode.
 

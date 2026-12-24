@@ -11,7 +11,7 @@ The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the checko
 
 ## Hosts and tools
 
-The [CI workflow](../.github/workflows/ci.yml) uses these toolchains on master. Other versions may work with the same opaque-pointer IR.
+The [CI workflow](../.github/workflows/ci.yml) uses these toolchains on master. Check the [accepted Clang versions](tooling.md#clang-ir-verification) before selecting a toolchain.
 
 | Host | Active CI jobs | Host requirements for linking |
 |---|---|---|
@@ -25,7 +25,7 @@ This example uses the checkout’s [libc declarations](bindings.md#installed-lib
 
 ## Build the compiler
 
-Use `git clone --recurse-submodules https://github.com/jacogr/xllc.git` and `cd xllc`. In an existing checkout, run `git submodule update --init --recursive` or supply a [separate catalogue](tooling.md#source-bootstrap). You need Git, GNU Make, Python 3 and a supported Clang. Use matching LLVM tools for the test suite.
+Use `git clone --recurse-submodules https://github.com/jacogr/xllc.git` and `cd xllc`. In an existing checkout, run `git submodule update --init --recursive` or supply a [separate catalogue](tooling.md#source-bootstrap). You need Git, GNU Make, Python 3 and a supported Clang. The [test suite](tooling.md#tool-requirements) uses additional LLVM tools.
 
 Choose the setup for your host. Keep the same shell open for the rest of the guide.
 
@@ -38,11 +38,11 @@ export LLVM_BIN=/usr/lib/llvm-21/bin
 On macOS, use Homebrew LLVM and the SDK from your active developer tools.
 
 ```sh
-export LLVM_BIN="$(brew --prefix llvm)/bin"
+export LLVM_BIN="$(brew --prefix llvm@22)/bin"
 export SDKROOT="$(xcrun --show-sdk-path)"
 ```
 
-Check both tools, then build. To use an external catalogue, export its absolute path as `BINDINGS_DIR` before running these commands. The [Python bootstrap](bootstrap.md) gets you started without a previous copy of xllc.
+Check the Clang version, then build. To use an external catalogue, export its absolute path as `BINDINGS_DIR` before running these commands. The [Python bootstrap](bootstrap.md) gets you started without a previous copy of xllc.
 
 ```sh
 "$LLVM_BIN/clang" --version

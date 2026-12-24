@@ -24,6 +24,30 @@ Each run prints a private directory under `build/bench/`. Its `fixpoint/` subdir
 - `optimize` uses target-aware Clang `-O2 -S -emit-llvm` on native bitcode. `optimized_compile` feeds the optimized text back to Clang with LLVM passes disabled. Both raw and optimized bitcode go through the same Clang `-O0 -c` backend and separate link with `-Wl,-v`. This isolates the IR transformation from backend optimization. Python bitcode uses the same backend and link. For the default compiler workload, both resulting native executables must reproduce the verified IR. Custom workload programs are linked and left unexecuted.
 - The [runner](../tests/bench.py) counts static instructions in line-oriented LLVM IR. An SSA element count makes an alloca dynamic. Copies are direct memcpy and memmove calls including LLVM intrinsics. Scalarized operations contribute loads and stores instead. These counts do not measure executed instructions, bytes moved or runtime performance.
 
+## Clang migration
+
+The [K1 baseline](https://github.com/jacogr/xllc/issues/800) used `770370c`. For [K7](https://github.com/jacogr/xllc/issues/806), the compiler at `f058307` processed the same `src/xllc.xlls`, includes, version asset and libc catalogue at `63fba40`. Both compilers expanded the root to the same 4,055,443 bytes. Replaying the original assembler on that IR reproduced the saved K1 bitcode byte for byte.
+
+These are separate native CLI processes on Darwin arm64 with Homebrew LLVM 22.1.8 and the active Xcode SDK. Run `check`, then `build` with a `.bc` destination, then `build` with a suffixless destination. Use `-I vendor/ll-libc/bindings`, default O0, one warmup and five timed runs per command. Values are median wall milliseconds with the observed range in parentheses. Counts come from separate `--report` runs and include the tools directly invoked by xllc.
+
+| Command | K1 tools → K7 tools | K1 ms | K7 ms | Median change |
+|---|---|---:|---:|---:|
+| Check | 1 → 1 | 492 (480–565) | 492 (483–517) | <1% |
+| O0 bitcode | 1 → 1 | 489 (485–845) | 543 (536–554) | +11% |
+| Executable | 3 → 2 | 1,126 (1,120–1,144) | 1,039 (1,027–1,324) | −8% |
+
+**O0 bitcode regressed.** A separate comparison alternating the two binaries on the same host also showed a slowdown, from 522 to 543 ms (+4%). Replaying the reported O0 tool commands directly on identical IR took 163 ms for the old assembler and 191 ms for Clang. Clang check took 149 ms. Each tool ran once to warm up and nine more times in rotating order. The target-specific bitcode grew from 1,128,472 to 1,293,152 bytes. Check skips bitcode emission. Executables now compile IR straight to an object before linking. The small samples and variable host load limit the precision of these estimates.
+
+[Baseline CI](https://github.com/jacogr/xllc/actions/runs/51534517454) and [post-migration CI](https://github.com/jacogr/xllc/actions/runs/51566491808) used the sources and tests of their respective revisions. These single runs include setup and scheduling differences. Use the fixed workload above for compiler comparisons.
+
+| Host | Build job, seconds | Three generations, seconds | Test job, seconds | External bindings test step, seconds |
+|---|---:|---:|---:|---:|
+| Linux x86-64 | 16 → 10 | 5 → 4 | 149 → 187 | 143 → 171 |
+| Linux arm64 | 18 → 15 | 6 → 5 | 171 → 182 | 165 → 173 |
+| Darwin arm64 | 21 → 70 | 9 → 14 | paused | paused |
+
+The Darwin job switched from Homebrew LLVM 20 to Homebrew LLVM 22, with 40 seconds in the install step. Both Linux hosts used Ubuntu Clang 21.1.8. All three builds passed bitcode verification and both [relocated package checks](distribution.md#verify-a-master-build). Both Linux suites passed. Darwin functional checks ran locally. The additional Linux LLVM 23 job remained paused.
+
 ## Pre-adoption baseline
 
 Three samples of `src/xllc.xlls` at [b44c702](https://github.com/jacogr/xllc/commit/b44c70210ee821000fd4bef28c1bc594ca9b05c1) on arm64 macOS 27.0.1. The 63 inputs totaled 541,715 bytes. A, B, C and both linked native variants reproduced 1,503,203 IR bytes with SHA-256 `1857e6fd131f4c1affc9fc03be5fba20176a371ce93fc9f00081409db255b66c`.
