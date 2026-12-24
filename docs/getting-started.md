@@ -11,13 +11,15 @@ The [README loop](../README.md#a-loop-in-xllc) imports `@printf` from the checko
 
 ## Hosts and tools
 
-The [CI workflow](../.github/workflows/ci.yml) tests the following combinations. These versions describe CI coverage. Other versions may work with the same opaque-pointer IR.
+The [CI workflow](../.github/workflows/ci.yml) uses these toolchains on master. Other versions may work with the same opaque-pointer IR.
 
-| Host | LLVM in CI | Host requirements for linking |
+| Host | Active CI jobs | Host requirements for linking |
 |---|---|---|
-| Linux x86-64 | 21 and 23 | glibc development files and system linker |
-| Linux arm64 | 21 | glibc development files and system linker |
-| macOS Apple silicon | Homebrew LLVM 20 | Active developer tools and macOS SDK |
+| Linux x86-64 | Build and Test with LLVM 21 | glibc development files and system linker |
+| Linux arm64 | Build and Test with LLVM 21 | glibc development files and system linker |
+| macOS Apple silicon | Build with Homebrew LLVM 22 | Active developer tools and macOS SDK |
+
+The macOS arm64 Test job and the additional Linux x86-64 Test job with LLVM 23 are paused during the [scheduler review](https://github.com/jacogr/xllc/issues/770).
 
 This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. Verification and bitcode assembly use `llvm-as`. Host code generation, optimization and linking also use Clang. To use a packaged executable, see [native archives](distribution.md).
 
