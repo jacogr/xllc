@@ -1,0 +1,9 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Each nested argument runs once and the dependent pointer result remains indexable.
+nested	exit	42
+nested	ir-count	*	3	"call i32 @take("
+nested	ir-contains	*	"getelementptr i32, ptr %p"
+nested	ir-contains	*	"call ptr @view(ptr "
+nested	ir-contains	*	"call void @increment(ptr "
