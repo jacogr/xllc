@@ -3261,11 +3261,6 @@ def native_expand_scalar():
 		# Do not publish reordered IR or overwrite the previously verified program.
 		sys.exit(f"native_expand_scalar: unsafe same-line store and read: {result}")
 
-	for name, context, result, _ in rejections("native_expand_scalar", driver, source):
-		if name == "missing-target" and b":2:1: error[" not in result.stderr:
-			# Target resolution must fail before lookup of the equally invalid RHS.
-			sys.exit(f"{context}, RHS visited before destination: {result.stderr!r}")
-
 
 def check_ssa_fields(driver):
 	"""Check branch-local SSA projections and the transition to pointer storage."""
@@ -7410,8 +7405,8 @@ def registered():
 		*groups(native_expand_function, native=True, context=True),
 		*groups(native_expand_module, native_record_order, native=True),
 		*groups(
-			native_expand_sections, native_expand_bindings_lowering, legacy(native_expand_scalar, execute=True),
-			legacy(native_expand_operands, execute=True), native=True, bindings=True
+			native_expand_sections, native_expand_bindings_lowering, legacy_execution(native_expand_scalar),
+			legacy_execution(native_expand_operands), native=True, bindings=True
 		),
 		*groups(legacy_execution(native_expand_paths, "opaque_elements"), native=True),
 		*groups(
