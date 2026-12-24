@@ -27,12 +27,11 @@ from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand, native_target_compile,
 )
-from checks import bootstrap_modules, bootstrap_symbols, byte_diagnostics, language, results
+from checks import bootstrap_modules, bootstrap_symbols, byte_diagnostics, inspection, language, results
 from checks.bootstrap_rejections import bootstrap_rejections
 from checks.cli import native_cli, usage_vectors
 from checks.generic_locals import generic_locals
 from checks.inspect_imports import native_inspect_imports
-from checks.inspection import native_inspect
 from checks.modules import (
 	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
 )
@@ -40,7 +39,6 @@ from checks.opaque import native_opaque_types
 from checks.operands import native_expand_operands, native_expand_paths
 from checks.wasm import native_wasm_interface, native_wasm_link
 from checks.target_profiles import native_profiles, native_target_driver, native_target_guards, native_target_header
-from checks.usage import native_inspect_usage
 from checks.selective import native_selective
 from checks.traits import native_traits, native_witness_access
 from execution_tests import execute_fixtures
@@ -62,7 +60,6 @@ from runner.operations import Operations, binding_args, compile_ir, ir_command
 from runner.plan import VERSION, bootstrap_fixture, groups, plan, prepare, resolve
 from runner_tests import runner_context, runner_operations, runner_process
 from reproduction import compiler_root, native_fixpoint as verify_fixpoint, native_reproduction
-from symbol_tests import native_inspect_symbol
 
 
 def plain(job):
@@ -976,315 +973,6 @@ def native_candidates():
 		+ "".join(f"declare void @extra{i}()\n" for i in range(6))
 		+ '&import "a.xlls" as ns\n&import "./a.xlls" as again\n&import "b.xlls" as ns\n')
 	run_example("native_candidates", 0, "tests/native", stderr=b"")
-
-
-def reference_sites(doc, lines):
-	"""Match each JSON occurrence to its physical source and the corresponding text line."""
-	if len(lines) != len(doc["references"]) + 2:
-		# Even an unused target has a heading and a summary.
-		sys.exit(f"wrong reference listing for {doc['target']}: {lines}")
-	previous = (-1, -1)
-	for row, line in zip(doc["references"], lines[1:-1], strict=True):
-		path = Path(doc["sources"][row["source"]])
-		data = path.read_bytes()
-		start, end = row["range"]
-		owner = doc["declarations"][row["enclosing"]]
-		number = data.count(b"\n", 0, start) + 1
-		column = start - data.rfind(b"\n", 0, start)
-		expected = f'{path}:{number}:{column}  {row["kind"]} in {owner["name"]}'.encode()
-		if (line != expected or owner["source"] != row["source"] or (row["source"], start) <= previous
-				or not 0 <= owner["range"][0] <= start < end <= owner["range"][1] <= len(data)):
-			# Repeated spellings must still have distinct, ordered positions in their own declaration.
-			sys.exit(f"wrong reference site for {doc['target']}: {row} {owner} {line!r}, expected {expected!r}")
-		previous = row["source"], start
-		yield row, (path, owner["name"], number, column, data[start:end])
-
-
-def annotation_sites(name, doc, lines):
-	"""Resolve the authored type, constant or enum member before comparing its uses."""
-	target = doc["target"]
-	decl = doc["declarations"][target["declaration"]]
-	site = decl
-	spelling = decl["name"]
-	if "member" in target:
-		# Member positions are relative to the owning declaration.
-		site = decl["members"][target["member"]]
-		spelling += "::" + site["name"]
-	if (target["name"] != name.removeprefix("ns::") or target["name"].removeprefix("&") != spelling
-			or target["target_source"] != decl["source"] or target["target_range"] != site["name_range"]):
-		# Qualified names and aliases must navigate to their own physical declarations.
-		sys.exit(f"wrong reference target for {name}: {target} {site}")
-	sites = []
-	for row, site in reference_sites(doc, lines):
-		if row["kind"] != "reference":
-			# An annotation never contributes a caller.
-			sys.exit(f"unexpected annotation role: {row}")
-		sites.append(site)
-	return target.get("member"), sites
-
-
-def native_inspect_literal_refs(job):
-	"""Check exact constant and member identities without invoking LLVM."""
-	case = job.group.case("literals")
-	ops = Operations(job, case)
-	base = case.cwd
-	env = {"PATH": str(base / "no-tools"), "LLVM_BIN": str(base / "no-tools")}
-	root, leaf = base / "root.xlls", base / "leaf.xlls"
-	leaf.write_bytes(b'&const Status.Success = 7\n&enum Status { Idle, Ready, Unused }\n'
-		b'&enum Peer { Ready }\n@local = global i32 &Status::Ready\n@dotted = global i32 &Status.Success\n'
-		b'@noise = constant [14 x i8] c"&Status::Ready" ; &Status::Ready\n')
-	root.write_bytes(b'&import "leaf.xlls" { &Status::Ready, &Status.Success, &Peer::Ready }\n'
-		b'&import "leaf.xlls" as ns\n@first = global i32 ns::&Status::Ready\n'
-		b'@second = global i32 ns::&Status.Success\n@third = global i32 &Peer::Ready\n'
-		b'define i32 @read() {\n  ~value: i32 = &Status.Success\n  %p = &addr(~value)\n'
-		b'  %sum = add i32 &Status::Ready, &Status::Ready\n  &ret %sum\n}\n')
-
-	def query(name, status=0):
-		"""Compare each selected operand and declaration with its text location."""
-		doc = ops.inspect(root, "--refs", name, status=status, env=env)
-		if status:
-			# A missing member or invalid operand must not yield a successful empty array.
-			if doc["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in doc:
-				# Reject a coincidental match on the enum or the declaration-only key.
-				sys.exit(f"native_inspect_literal_refs: wrong diagnostic {doc}")
-			return
-		args = [job.group.config.native, "inspect", root, "--refs", name]
-		lines = job.run("inspect", args, cwd=base, case=case, env=env, timeout=15).stdout.splitlines()
-		return annotation_sites(name, doc, lines)
-
-	ready = (1, [(root, "@first", 3, 21, b"ns::&Status::Ready"), (root, "@read", 9, 18, b"&Status::Ready"),
-		(root, "@read", 9, 34, b"&Status::Ready"), (leaf, "@local", 4, 21, b"&Status::Ready")])
-	dotted = (None, [(root, "@second", 4, 22, b"ns::&Status.Success"), (root, "@read", 7, 17, b"&Status.Success"),
-		(leaf, "@dotted", 5, 22, b"&Status.Success")])
-	for prefix in ("", "ns::"):
-		# Selective and namespace imports expose the same physical symbols.
-		for name, expected in (("&Status::Ready", ready), ("&Status.Success", dotted),
-				("&Peer::Ready", (0, [(root, "@third", 5, 21, b"&Peer::Ready")])), ("&Status::Unused", (2, []))):
-			actual = query(prefix + name)
-			if actual != expected:
-				# Siblings, strings, registrations and address markers cannot create extra sites.
-				sys.exit(f"native_inspect_literal_refs: {name} produced {actual}")
-	for invalid in ("&Status.Ready", "&Status::Success", "&Status::Missing", "&Status", "&addr(~value)",
-			"&enum", "ns::&Status.Ready", "missing::&Status::Ready"):
-		# Keep declaration keys and directives outside the operand namespace.
-		query(invalid, 1)
-
-	# Keep the original root available for replaying the earlier references.
-	root = base / "provider.xlls"
-	api = base / "api.xlls"
-	root.write_bytes(b'&import "api.xlls" { @active }\n')
-	api.write_bytes(b'&import "leaf.xlls" as ty\ndeclare void @active([ty::&Status.Success x i8])\n'
-		b'declare void @inactive([ty::&Status.Success x i8])\n')
-	doc = ops.inspect(root, "--refs", "&Status.Success", env=env)
-	active, inactive, local = doc["references"]
-	if (doc["declarations"][active["enclosing"]]["name"] != "@active" or "enclosing" in inactive or
-			doc["declarations"][local["enclosing"]]["name"] != "@dotted" or
-			any(Path(doc["sources"][row["source"]]) != api or selected(api.read_bytes(), row) != "ty::&Status.Success"
-				for row in (active, inactive))):
-		# Resolved array extents remain authored references before physical activation.
-		sys.exit(f"native_inspect_literal_refs: wrong provider sites {doc['references']}")
-
-
-def native_inspect_type_refs():
-	"""Check resolved annotation spans independently of native SSA names."""
-	driver = build / "xllc"
-	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
-	with tempfile.TemporaryDirectory(dir=build) as directory:
-		base = Path(directory).resolve()
-		root, leaf = base / "root.xlls", base / "leaf.xlls"
-		leaf.write_bytes(b"%Node = &struct { next: ptr(%Node), value: i32 }\n"
-			b"%Alias = &alias %Node\n&generic T\n%Box = &struct { value: ptr(T) }\n"
-			b"%Holder = &struct { p: ptr(ptr(%Node)), q: %Box(%Node), alias: %Alias }\n")
-		root.write_bytes(b'&include "leaf.xlls"\n%Unused = &struct { value: i32 }\n'
-			b'&generic T\ndefine internal void @take(ptr(T) %p) { &ret }\n'
-			b'define ptr(%Node) @sample(ptr(%Node) %arg, ptr(%Alias) %other, i32 %Node) {\n'
-			b'  ~x: ptr(%Node) = %arg\n  ~y: ptr(%Alias) = %other\n  @take<%Node>(%arg)\n  @take(%arg)\n'
-			b'  %n = add i32 %Node, 1\n  &ret %arg\n}\n')
-
-		def check(name, expected):
-			"""Compare both projections to exact byte offsets in the original files."""
-			args = [driver, "inspect", root, "--refs", name]
-			result = subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15)
-			doc = report(result, 0)
-			text = subprocess.check_output(args, env=env, timeout=15).splitlines()
-			if result.stdout != subprocess.check_output([*args, "--json"], env=env, timeout=15):
-				# Forward and repeated resolution must not affect observation order.
-				sys.exit(f"native_inspect_type_refs: unstable report for {name}")
-			member, actual = annotation_sites(name, doc, text)
-			if member is not None or actual != expected:
-				# Neither the repeated SSA token nor an expanded alias target is a type use.
-				sys.exit(f"native_inspect_type_refs: unexpected sites for {name}: {actual}")
-
-		check("%Node", [(root, "@sample", line, col, b"%Node") for line, col in
-			((5, 12), (5, 31), (6, 11), (8, 9))] + [
-			(leaf, "%Node", 1, 29, b"%Node"), (leaf, "%Alias", 2, 17, b"%Node"),
-			(leaf, "%Holder", 5, 32, b"%Node"), (leaf, "%Holder", 5, 49, b"%Node")])
-		check("%Alias", [(root, "@sample", 5, 48, b"%Alias"), (root, "@sample", 7, 11, b"%Alias"),
-			(leaf, "%Holder", 5, 64, b"%Alias")])
-		check("%Box", [(leaf, "%Holder", 5, 44, b"%Box")])
-		check("%Unused", [])
-		leaf.write_bytes(b"%Node = &struct { value: i32 }\n")
-		root.write_bytes(b'&import "leaf.xlls" as ns\n&import "leaf.xlls" { %Node }\n'
-			b'@zero = global ns::%Node zeroinitializer\n'
-			b'define void @visit(ptr(%Node) %arg, ptr(ns::%Node) %next) { &ret }\n')
-		expected = [(root, "@zero", 3, 16, b"ns::%Node"), (root, "@visit", 4, 24, b"%Node"),
-			(root, "@visit", 4, 41, b"ns::%Node")]
-		check("%Node", expected)
-		check("ns::%Node", expected)
-		args = [driver, "inspect", root]
-		plain = subprocess.check_output(args, env=env, timeout=15)
-		focused = subprocess.check_output([*args, "--refs", "ns::%Node"], env=env, timeout=15)
-		if (b'&import "leaf.xlls" as ns' not in plain or
-				not focused.startswith(f"{leaf}:1:1  References to %Node\n".encode())):
-			# Keep the registration list in ordinary text and lead focused text with its target.
-			sys.exit(f"native_inspect_type_refs: unexpected import listing {plain} {focused}")
-		inventory = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
-		detailed = report(subprocess.run([*args, "--refs", "ns::%Node", "--json"],
-			env=env, capture_output=True, timeout=15), 0)
-		if not inventory.get("imports") or any(detailed[key] != inventory[key] for key in
-				("sources", "edges", "declarations", "imports")):
-			# Both JSON modes retain the same source, declaration and import ordinals.
-			sys.exit("native_inspect_type_refs: changed inspection inventory")
-		error = report(subprocess.run([driver, "inspect", root, "--refs", "wrong::%Node", "--json"],
-			env=env, capture_output=True, timeout=15), 1)
-		if error["diagnostics"][0]["code"] != "unknown_reference_target" or "references" in error:
-			# The shared physical type cannot grant an unregistered namespace.
-			sys.exit(f"native_inspect_type_refs: unexpected qualified target {error}")
-		api = base / "api.xlls"
-		root.write_bytes(b'&import "api.xlls" { @active }\n')
-		for registration, spelling in ((b'&include "leaf.xlls"', b"%Node"),
-				(b'&import "leaf.xlls" as ty', b"ty::%Node")):
-			# Prototype annotations resolve even when no operand activates the external.
-			api.write_bytes(registration + b"\ndeclare void @active(" + spelling +
-				b")\ndeclare void @inactive(" + spelling + b")\n")
-			args = [driver, "inspect", root, "--refs", "%Node"]
-			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), 0)
-			active, inactive = doc["references"]
-			text = subprocess.check_output(args, env=env, timeout=15)
-			if (doc["declarations"][active["enclosing"]]["name"] != "@active" or "enclosing" in inactive or
-					b"reference in @inactive" not in text or
-					any(Path(doc["sources"][row["source"]]) != api or selected(api.read_bytes(), row) != spelling.decode()
-						for row in (active, inactive))):
-				# Omit an unavailable inventory position while retaining the authored site.
-				sys.exit(f"native_inspect_type_refs: misplaced prototype annotations {active} {inactive}")
-
-
-def native_inspect_refs():
-	"""Find individual authored sites with no LLVM tools or linker available."""
-	driver = build / "xllc"
-	env = {**os.environ, "PATH": str(build / "no-tools"), "LLVM_BIN": str(build / "no-tools")}
-	with tempfile.TemporaryDirectory(dir=build) as directory:
-		base = Path(directory).resolve()
-		root = base / "root.xlls"
-
-		def refs(name, status=0):
-			"""Require stable locations, enclosing inventory positions and text output."""
-			args = [driver, "inspect", root, "--refs", name]
-			doc = report(subprocess.run([*args, "--json"], env=env, capture_output=True, timeout=15), status)
-			text = subprocess.run(args, env=env, capture_output=True, timeout=15)
-			if status:
-				# Failed queries must not leak a partial inventory.
-				error, = doc["diagnostics"]
-				if text.returncode != status or error["code"].encode() not in text.stderr or "references" in doc or "sources" in doc:
-					# Both projections should preserve the target diagnostic.
-					sys.exit(f"native_inspect_refs: inconsistent error {doc} {text}")
-				return error["code"]
-			if text.returncode or text.stderr or b"References to " not in text.stdout or "usage" in doc:
-				# Focused text is independent of the ordinary inventory listing.
-				sys.exit(f"native_inspect_refs: unexpected response {text}")
-			target = doc["target"]
-			data = Path(doc["sources"][target["target_source"]]).read_bytes()
-			if data[slice(*target["target_range"])] != target["name"].encode():
-				# The target range belongs to the provider even for an alias.
-				sys.exit(f"native_inspect_refs: target mismatch {target}")
-			actual = []
-			files = set()
-			for row, (path, owner, *_) in reference_sites(doc, text.stdout.splitlines()):
-				if path != root:
-					# Even an imported function is used in the consumer in these fixtures.
-					sys.exit(f"native_inspect_refs: unexpected consumer {path} for {row}")
-				files.add(row["source"])
-				actual.append((owner, row["kind"], *row["range"]))
-			callers = {owner for owner, kind, _, _ in actual if kind == "call"}
-			summary = ", ".join(f"{n} {label}{'s' if n != 1 else ''}" for n, label in
-				((len(actual), "site"), (len(callers), "caller"), (len(files), "file")))
-			if not text.stdout.endswith((summary + "\n").encode()):
-				# Repetition and callbacks affect site totals independently of callers.
-				sys.exit(f"native_inspect_refs: wrong summary {text.stdout}")
-			return actual
-
-		source = ('; 雪 @visit\r\n@callback = constant ptr @visit\n@text = constant [6 x i8] c"@visit"\n'
-			'define void @visit() {\n  @visit()\n  &ret\n}\n'
-			'define void @one() {\n  @visit()\n  @visit()\n  &defer @visit()\n  &ret\n}\n'
-			'define void @two() {\n  call void @visit()\n  ret void\n}\n'
-			'declare void @idle()\n@early = global ptr @cell.read\n%Cell = &struct { value: i32 }\n'
-			'define i32 @cell.read(%Cell %v) {\n  &ret 1\n}\n'
-			'define i32 @read(%Cell %v) {\n  &ret %v.read()\n}\n').encode()
-		root.write_bytes(source)
-		positions = [m.start() for m in re.finditer(b"@visit", source)]
-		expected = [(owner, "address" if owner == "@callback" else "call", pos, pos + 6) for owner, pos in zip(
-			["@callback", "@visit", "@one", "@one", "@one", "@two"], [positions[1], *positions[4:]], strict=True)]
-		actual = refs("@visit")
-		if actual != expected or refs("@idle") != []:
-			# Preserve repeated, recursive and deferred calls but skip opaque text and declarations.
-			sys.exit(f"native_inspect_refs: wrong local references {actual} expected {expected}")
-		start = source.index(b".read()", source.index(b"@read("))
-		receiver = refs("@cell.read")
-		early = source.index(b"@cell.read")
-		if receiver != [("@early", "address", early, early + 10), ("@read", "call", start + 1, start + 5)]:
-			# A resolved receiver points at its operation, without the base expression.
-			sys.exit(f"native_inspect_refs: unexpected operation {receiver}")
-		if refs("@absent", 1) != "unknown_reference_target":
-			# Missing names are different from unused declarations.
-			sys.exit("native_inspect_refs: missing target accepted")
-		if refs("@callback", 1) != "unknown_reference_target":
-			# A global pointer is not a function target.
-			sys.exit("native_inspect_refs: accepted global target")
-		root.write_text('declare void @many()\ndeclare void @many()\n')
-		if refs("@many", 1) != "ambiguous_reference_target":
-			# A physical symbol cannot choose between authored prototypes.
-			sys.exit("native_inspect_refs: ambiguous target accepted")
-		(base / "api.ll").write_text('declare void @physical()\n&export @physical as @go\n')
-		source = (b'&import "api.ll" { @go }\n&import "api.ll" as api\n'
-			b'@addr = global ptr api::@go\ndefine void @run() {\n  @go()\n  &ret\n}\n')
-		root.write_bytes(source)
-		ns, alias = source.index(b"api::@go"), source.index(b"@go()")
-		actual = refs("@physical")
-		if refs("@go") != actual or refs("api::@go") != actual:
-			# Querying the root alias and its qualified export selects the same authored target.
-			sys.exit("native_inspect_refs: mismatched root aliases")
-		if actual != [("@addr", "address", ns, ns + 8), ("@run", "call", alias, alias + 3)]:
-			# Import clauses register spellings and must not appear as uses.
-			sys.exit(f"native_inspect_refs: wrong imported sites {actual}")
-		root.write_text('&import "api.ll" as api\n')
-		if refs("api::@go") != []:
-			# Resolving the query alone must not activate a provider or invent a use.
-			sys.exit("native_inspect_refs: unused provider generated a site")
-
-		source = (b'declare void @visit()\ndeclare void @save(ptr)\n'
-			b'define void @run() {\n  call void @visit ; trivia\n  ()\n  call void @visit\n  ()\n  ret void\n}\n'
-			b'define void @register() {\n  call void @save(ptr @visit)\n  ret void\n}\n')
-		root.write_bytes(source)
-		first, second, callback = [m.start() for m in re.finditer(b"@visit", source)][1:]
-		actual = refs("@visit")
-		if actual != [("@run", "call", first, first + 6), ("@run", "call", second, second + 6),
-				("@register", "address", callback, callback + 6)]:
-			# Native argument groups can follow trivia, while passing a callback is an address use.
-			sys.exit(f"native_inspect_refs: wrong native roles {actual}")
-
-		for fixture, target, spelling, count in (
-			("fixtures/native_generic_calls/arguments/nested", "@pass", b"@pass", 2),
-			("fixtures/native_generic_calls/arguments/nested", "@increment", b"@increment", 1),
-			("run/generic_receivers", "@data.cell.stride", b"stride", 2),
-		):
-			# Exercise nested type groups and receiver dispatch with explicit arguments.
-			root = Path(f"tests/{fixture}.xlls").resolve()
-			source = root.read_bytes()
-			actual = refs(target)
-			if len(actual) != count or any(owner != "@main" or kind != "call" or source[start:end] != spelling
-					for owner, kind, start, end in actual):
-				# The range excludes the type list and the call's argument group.
-				sys.exit(f"native_inspect_refs: wrong generic call sites for {target} {actual}")
 
 
 def inspect_generics(path):
@@ -5134,11 +4822,7 @@ def registered():
 			native_resolve, shared=True, assets=(VERSION,), context=True, parallel=True,
 			bindings=True
 		),
-		*groups(native_inspect, native=True, bindings=True, context=True),
-		*groups(native_inspect_usage, native=True),
-		*groups(native_inspect_symbol, native=True, bindings=True),
-		*groups(native_inspect_refs, native_inspect_type_refs, native=True),
-		*groups(native_inspect_literal_refs, native=True, context=True),
+		*inspection.registered(),
 		*groups(
 			legacy(native_callable_types), native_callback_contracts, native_callback_calls_lowering,
 			native_callback_inference_lowering, native_callback_paths, legacy(native_callback_pilot),

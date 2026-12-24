@@ -1,16 +1,31 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Native inspection of the compiler and a cyclic pair of source files."""
+"""Native inspection, symbol navigation and authored references."""
 
 import os
 from pathlib import Path
 import subprocess
 import sys
 
+from checks.references import native_inspect_literal_refs, native_inspect_refs, native_inspect_type_refs
+from checks.symbols import native_inspect_symbol
+from checks.usage import native_inspect_usage
 from reproduction import compiler_root
+from runner.plan import groups
 from runner.profiles import snippets
 from runner_support import binding_args, build, inspect_json, project_headers, selected
+
+
+def registered():
+	"""Preserve selector order and opt in only the two catalogue consumers."""
+	return (
+		*groups(native_inspect, native=True, bindings=True, context=True),
+		*groups(native_inspect_usage, native=True),
+		*groups(native_inspect_symbol, native=True, bindings=True),
+		*groups(native_inspect_refs, native_inspect_type_refs, native=True),
+		*groups(native_inspect_literal_refs, native=True, context=True),
+	)
 
 
 def native_inspect(job):

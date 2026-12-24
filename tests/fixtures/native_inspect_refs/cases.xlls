@@ -1,0 +1,60 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module calls
+; 雪 @visit
+@callback = constant ptr @visit
+@text = constant [6 x i8] c"@visit"
+define void @visit() {
+  @visit()
+  &ret
+}
+define void @one() {
+  @visit()
+  @visit()
+  &defer @visit()
+  &ret
+}
+define void @two() {
+  call void @visit()
+  ret void
+}
+declare void @idle()
+@early = global ptr @cell.read
+%Cell = &struct { value: i32 }
+define i32 @cell.read(%Cell %v) {
+  &ret 1
+}
+define i32 @read(%Cell %v) {
+  &ret %v.read()
+}
+; case module ambiguous
+declare void @many()
+declare void @many()
+; case module api.ll
+declare void @physical()
+&export @physical as @go
+; case module aliases
+&import "api.ll" { @go }
+&import "api.ll" as api
+@addr = global ptr api::@go
+define void @run() {
+  @go()
+  &ret
+}
+; case module unused
+&import "api.ll" as api
+; case module native
+declare void @visit()
+declare void @save(ptr)
+define void @run() {
+  call void @visit ; trivia
+  ()
+  call void @visit
+  ()
+  ret void
+}
+define void @register() {
+  call void @save(ptr @visit)
+  ret void
+}

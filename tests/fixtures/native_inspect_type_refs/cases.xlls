@@ -1,0 +1,31 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; case module leaf.xlls
+%Node = &struct { next: ptr(%Node), value: i32 }
+%Alias = &alias %Node
+&generic T
+%Box = &struct { value: ptr(T) }
+%Holder = &struct { p: ptr(ptr(%Node)), q: %Box(%Node), alias: %Alias }
+; case module root.xlls
+&include "leaf.xlls"
+%Unused = &struct { value: i32 }
+&generic T
+define internal void @take(ptr(T) %p) { &ret }
+define ptr(%Node) @sample(ptr(%Node) %arg, ptr(%Alias) %other, i32 %Node) {
+  ~x: ptr(%Node) = %arg
+  ~y: ptr(%Alias) = %other
+  @take<%Node>(%arg)
+  @take(%arg)
+  %n = add i32 %Node, 1
+  &ret %arg
+}
+; case module node
+%Node = &struct { value: i32 }
+; case module imports
+&import "leaf.xlls" as ns
+&import "leaf.xlls" { %Node }
+@zero = global ns::%Node zeroinitializer
+define void @visit(ptr(%Node) %arg, ptr(ns::%Node) %next) { &ret }
+; case module provider.xlls
+&import "api.xlls" { @active }
