@@ -1,0 +1,162 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The driver chooses a private directory name. Read the actual saved bytes.
+saved-success	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","app","--save-temps","--report","result.json"]
+saved-success	contains	stderr	"saved temporaries in .xllc-"
+saved-success	json	result.json		{"success":true,"invocations":[{"stage":"compile"},{"stage":"link"}]}
+saved-success	run	["find",".","-name","build.json","-exec","cat","{}","+"]
+saved-success	same	stdout	result.json
+saved-success	run	["find",".","-type","f","-print"]
+saved-success	contains	stdout	"/compiled.o\n"
+saved-success	contains	stdout	"/compile.stderr\n"
+saved-success	contains	stdout	"/link.stderr\n"
+saved-success	absent	stdout	"/linked"
+saved-success	absent	stdout	".partial"
+saved-success	run	["find",".","-name","expanded.ll","-exec","cat","{}","+"]
+saved-success	contains	stdout	"call i32 @increment(i32 41)"
+saved-success	run	["./app"]
+saved-success	exit	42
+
+# Explicit report failure occurs after publication. The private report survives.
+report-failure	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","app.bc","--save-temps","--report","missing/result.json"]
+report-failure	exit	1
+report-failure	contains	stderr	"error[report_write_failed]"
+report-failure	missing	missing/result.json
+report-failure	run	["find",".","-name","build.json","-exec","cat","{}","+"]
+report-failure	json	stdout		{"success":true,"diagnostics":[]}
+report-failure	run	["{lli}","app.bc"]
+report-failure	exit	42
+
+# A second error while reporting must preserve the original failure.
+saved-expand	run	["{xllc}","build","{dir}/../failures/type.xlls","-o","app.bc","--save-temps","--report","missing/result.json"]
+saved-expand	exit	1
+saved-expand	contains	stderr	"error[storage_type_mismatch]"
+saved-expand	contains	stderr	"error[report_write_failed]"
+saved-expand	missing	app.bc
+saved-expand	run	["find",".","-name","build.json","-exec","cat","{}","+"]
+saved-expand	json	stdout		{"failed_stage":"expand","diagnostics":[{"code":"storage_type_mismatch"}],"invocations":[]}
+saved-expand	run	["find",".","-type","f","-print"]
+saved-expand	count	stdout	1	"\n"
+saved-expand	contains	stdout	"/build.json\n"
+
+# Retain the rejected IR and raw verifier output without promoting the object.
+saved-verifier	run	["cp","{dir}/../answer.v1.xlls","app"]
+saved-verifier	run	["{xllc}","build","{dir}/../failures/dominance.xlls","-o","app","--save-temps","--report","result.json"]
+saved-verifier	exit	1
+saved-verifier	same	app	{dir}/../answer.v1.xlls
+saved-verifier	json	result.json		{"failed_stage":"compile","diagnostics":[{"code":"llvm_rejected_ir"}],"invocations":[{"stage":"compile"}]}
+saved-verifier	run	["find",".","-name","build.json","-exec","cat","{}","+"]
+saved-verifier	same	stdout	result.json
+saved-verifier	run	["find",".","-name","compile.stderr","-exec","cat","{}","+"]
+saved-verifier	contains	stdout	"does not dominate"
+saved-verifier	absent	stdout	"error[llvm_rejected_ir]"
+saved-verifier	run	["find",".","-name","expanded.ll","-exec","cat","{}","+"]
+saved-verifier	contains	stdout	"ret i32 %v"
+saved-verifier	run	["find",".","-type","f","-print"]
+saved-verifier	absent	stdout	"/compiled.o\n"
+saved-verifier	absent	stdout	"/link.stderr"
+
+# Recover the saved caller object and resolve its missing symbol on a fresh link.
+saved-link	run	["{xllc}","build","{dir}/../native/caller.xlls","-o","app","--save-temps","--report","result.json"]
+saved-link	exit	1
+saved-link	missing	app
+saved-link	json	result.json		{"failed_stage":"link","diagnostics":[{"code":"clang_failed"}],"invocations":[{"stage":"compile","exit_code":0},{"stage":"link"}]}
+saved-link	run	["find",".","-name","link.stderr","-exec","cat","{}","+"]
+saved-link	contains	stdout	"external_value"
+saved-link	run	["find",".","-name","compiled.o","-exec","cp","{}","caller.o",";"]
+saved-link	exists	caller.o
+saved-link	run	["{xllc}","build","{dir}/../native/provider.xlls","--link-input","caller.o","-o","relinked"]
+saved-link	run	["./relinked"]
+saved-link	exit	42
+
+# Failed depfile staging leaves a usable candidate and the old public bytes.
+saved-publish	run	["cp","{dir}/../answer.v1.xlls","old.bc"]
+saved-publish	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","old.bc","--depfile","missing/app.d","--save-temps","--report","result.json"]
+saved-publish	exit	1
+saved-publish	same	old.bc	{dir}/../answer.v1.xlls
+saved-publish	json	result.json		{"failed_stage":"publish","diagnostics":[{"code":"depfile_write_failed"}]}
+saved-publish	run	["find",".","-name","compiled.bc","-exec","cp","{}","candidate.bc",";"]
+saved-publish	exists	candidate.bc
+saved-publish	run	["{lli}","candidate.bc"]
+saved-publish	exit	42
+
+# A symlinked directory hides the identity of the input from lexical checks.
+parent-alias	run	["mkdir","real"]
+parent-alias	run	["ln","-s","real","via"]
+parent-alias	run	["cp","{dir}/../answer.v1.xlls","real/file.bc"]
+parent-alias	run	["{xllc}","build","real/file.bc","-o","via/file.bc","--report","alias.json"]
+parent-alias	exit	1
+parent-alias	json	alias.json		{"failed_stage":"publish","diagnostics":[{"code":"output_is_source"}],"invocations":[]}
+parent-alias	same	via/file.bc	{dir}/../answer.v1.xlls
+
+# A final symlink is unsafe even when its target is unrelated to the input.
+leaf-alias	run	["cp","{dir}/../failures/type.xlls","original"]
+leaf-alias	run	["ln","-s","original","alias.bc"]
+leaf-alias	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","alias.bc","--report","result.json"]
+leaf-alias	exit	1
+leaf-alias	json	result.json		{"diagnostics":[{"code":"output_open_failed"}],"invocations":[]}
+leaf-alias	same	original	{dir}/../failures/type.xlls
+leaf-alias	run	["readlink","alias.bc"]
+leaf-alias	eq	stdout	"original\n"
+
+# Both writers must reject an aliased destination even before that file exists.
+sidecar-alias	run	["mkdir","real"]
+sidecar-alias	run	["ln","-s","real","via"]
+sidecar-alias	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","out.bc","--depfile","via/data","--report","real/data"]
+sidecar-alias	exit	1
+sidecar-alias	contains	stderr	"error[invalid_depfile_path]"
+sidecar-alias	contains	stderr	"error[report_write_failed]"
+sidecar-alias	missing	real/data
+sidecar-alias	missing	out.bc
+
+# Bootstrap must reject invalid inputs before publishing either output.
+bootstrap-include	run	["python3","{bootstrap}","build","{dir}/../../modules/graph/missing.xlls","-o","out.bc","--depfile","out.d"]
+bootstrap-include	exit	1
+bootstrap-include	contains	stderr	"lib/broken.xlls: include at byte 85:"
+bootstrap-include	contains	stderr	"lib/absent.ll"
+bootstrap-include	missing	out.bc
+bootstrap-include	missing	out.d
+
+bootstrap-binding	run	["python3","{bootstrap}","build","{dir}/../../modules/bindings/main.xlls","-o","out.bc"]
+bootstrap-binding	exit	1
+bootstrap-binding	contains	stderr	"unknown_header at byte 85: register <web/dom>"
+bootstrap-binding	missing	out.bc
+
+bootstrap-cycle	run	["python3","{bootstrap}","build","{dir}/../../errors/aliases/self-cycle.xlls","-o","out.bc"]
+bootstrap-cycle	exit	1
+bootstrap-cycle	contains	stderr	"alias cycle at b'%A'"
+bootstrap-cycle	missing	out.bc
+
+bootstrap-break	run	["python3","{bootstrap}","build","{dir}/../../errors/loops/outside-break.xlls","-o","out.bc"]
+bootstrap-break	exit	1
+bootstrap-break	contains	stderr	"b'&break' outside loop"
+bootstrap-break	missing	out.bc
+
+# A late verifier failure must also preserve previously published bytes.
+bootstrap-verifier	run	["cp","{dir}/../answer.v1.xlls","out.bc"]
+bootstrap-verifier	run	["cp","{dir}/../failures/type.xlls","out.d"]
+bootstrap-verifier	run	["python3","{bootstrap}","build","{dir}/../failures/dominance.xlls","-o","out.bc","--depfile","out.d"]
+bootstrap-verifier	exit	1
+bootstrap-verifier	contains	stderr	"does not dominate"
+bootstrap-verifier	same	out.bc	{dir}/../answer.v1.xlls
+bootstrap-verifier	same	out.d	{dir}/../failures/type.xlls
+
+depth-limit	run	["{xllc}","build","{dir}/limit.xlls","-o","limit.bc"]
+depth-limit	run	["{lli}","limit.bc"]
+depth-limit	exit	42
+
+depth-overflow	run	["{xllc}","check","{dir}/overflow.xlls","--json"]
+depth-overflow	exit	1
+depth-overflow	json	stdout	/diagnostics	[{"code":"control_depth","location":{"line":15,"column":3}}]
+
+# Three unguarded failures share a return. Two more have a live defer,
+# which must also execute once on the normal path through the arm.
+sharing	run	["{xllc}","expand","{dir}/../../lifetime/results/shared_failure.xlls","--function","@run"]
+sharing	count	stdout	3	"ret i1 false"
+sharing	count	stdout	3	"call void @count("
+
+layout	run	["{clang}","-std=c11","-O2","-c","{dir}/layout.c","{dir}/../../generics/extensions/probe.c"]
+layout	run	["{xllc}","build","{dir}/layout.xlls","--link-input","layout.o","--link-input","probe.o","-o","layout"]
+layout	run	["./layout"]
+layout	exit	42
