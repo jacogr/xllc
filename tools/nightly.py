@@ -1,13 +1,18 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Publish a nightly, or run 'plan FILE' on an offline maintenance snapshot.
+"""Publish a nightly, or run 'plan FILE' on an offline snapshot.
 
 See tests/suite/nightly/stale.json for an example. releases contains GitHub
 release objects, pointer is the observed version string (null for missing
 bytes), tags maps public release tags to commits and ancestry maps commits
 to lists of proven strict ancestors. Use full lowercase SHAs throughout.
 Missing edges grant no authority to retire a pending release.
+
+For publication add request (sha and version). See tests/suite/nightly/requests/promote.json.
+ci records the master push run fields and digests by package filename.
+verification binds the native results by platform to that SHA and digest map.
+Omit verification before the native jobs and omit both on verified retries.
 """
 
 import hashlib
@@ -29,6 +34,11 @@ def gh(*args):
 	return subprocess.check_output(["gh", *args], text=True).strip()
 
 
+def master_push(run, sha):
+	"""Only the original master push can supply packages for this SHA."""
+	return run["head_sha"] == sha and run["head_branch"] == "master" and run["event"] == "push"
+
+
 def ci_run():
 	"""Wait up to 30 minutes for the selected push, including workflow registration."""
 	path = API + f"/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha={SHA}&per_page=1"
@@ -39,7 +49,7 @@ def ci_run():
 		runs = data.get("workflow_runs", [data])
 		if runs:
 			run = runs[0]
-			if run["head_sha"] != SHA or run["head_branch"] != "master" or run["event"] != "push":
+			if not master_push(run, SHA):
 				# Never substitute the most recent green run for the selected push.
 				raise ValueError("unexpected CI run for " + SHA)
 			if run["status"] == "completed":
@@ -112,12 +122,17 @@ def archive_name(platform, version):
 	return f"xllc-{version}-{platform}.tar.gz"
 
 
-def check_assets(item, digests=None, *, version=None):
-	"""Require the exact package pairs even after CI digests expire."""
+def package_names(version):
+	"""Derive the complete archive and checksum set for a single version."""
 	from verify_package import PLATFORMS
 
+	return {archive_name(host, version) + suffix for host in PLATFORMS for suffix in ("", ".sha256")}
+
+
+def check_assets(item, digests=None, *, version=None):
+	"""Require the exact package pairs even after CI digests expire."""
 	assets = item["assets"]
-	expected = {archive_name(host, version or VERSION) + suffix for host in PLATFORMS for suffix in ("", ".sha256")}
+	expected = package_names(version or VERSION)
 	if len(assets) != len(expected) or {a["name"] for a in assets} != expected:
 		# A verified title alone cannot establish that the set is still complete.
 		raise ValueError("nightly asset set changed or incomplete")
@@ -359,6 +374,9 @@ def check_publication_time(value):
 
 def candidates(releases, tags):
 	"""Separate public verified releases and pending uploads after checking identities."""
+	if not isinstance(releases, list) or not isinstance(tags, dict):
+		# Empty containers of the wrong shape cannot prove a tag is available.
+		raise ValueError("invalid nightly inventory")
 	confirmed = True
 	verified = {}
 	pending = []
@@ -416,26 +434,117 @@ def candidates(releases, tags):
 	return verified, pending, confirmed
 
 
-def plan(snapshot):
-	"""Choose one maintenance action without consulting the checkout or GitHub."""
-	pointer = snapshot["pointer"]
-	history = ancestors(snapshot["ancestry"])
-	verified, pending, confirmed = candidates(snapshot["releases"], snapshot["tags"])
+def verified_head(pointer, verified, history):
+	"""Identify the only release that can safely replace the current selection."""
 	if pointer is not None and not any(item["tag_name"] == "nightly-" + pointer for item in verified.values()):
 		# Recovery from lost bytes must not conceal a dangling selection.
 		raise ValueError("pointer does not select a verified nightly")
 	if not verified:
 		# No candidate has completed native verification yet.
-		return {"action": "done"}
+		return None
 	heads = [sha for sha in verified if verified.keys() - {sha} <= history.get(sha, set())]
 	if len(heads) != 1:
 		# Neither publication date nor a stale pointer resolves a fork.
 		raise ValueError("no unique verified nightly head")
-	head = heads[0]
-	version = verified.pop(head)["tag_name"][8:]
-	if pointer != version or not confirmed:
+	return heads[0]
+
+
+def publication(snapshot, sha, version, item):
+	"""Decide how far the pinned CI and native checks permit this release to advance."""
+	from verify_package import PLATFORMS
+
+	ci = snapshot["ci"]
+	if not master_push(ci, sha) or ci["status"] != "completed" or ci["conclusion"] != "success":
+		# The executor owns polling. Only a finished master push supplies packages.
+		raise ValueError("expected successful master push CI for requested SHA")
+	digests = ci["digests"]
+	if (digests.keys() != package_names(version)
+			or any(not re.fullmatch(r"sha256:[0-9a-f]{64}", digest) for digest in digests.values())):
+		# Every archive and checksum must have an observed CI digest.
+		raise ValueError("invalid nightly CI package set")
+	if not item or item["draft"]:
+		# Private uploads may be partial, but every existing file must belong to this set.
+		if "verification" in snapshot or "nightly-" + version in snapshot["tags"]:
+			# A private upload cannot have public evidence or take over an existing ref.
+			raise ValueError("unexpected public evidence for private candidate")
+		if item:
+			# Interrupted private uploads must still be unpublished.
+			assets = item["assets"]
+			if (item.get("published_at") is not None or not isinstance(assets, list)
+					or len({a["name"] for a in assets}) != len(assets)
+					or any(a["name"] not in digests or a["digest"] != digests[a["name"]] for a in assets)):
+				# Reject duplicate, unrelated or changed draft assets before resuming.
+				raise ValueError("invalid nightly draft assets")
+		return {"action": "publish", "version": version}
+
+	# Public candidates are immutable, even when a verification run is retried.
+	check_assets(item, digests, version=version)
+	if "verification" not in snapshot:
+		# Only a public set matching CI can be handed to the native jobs.
+		return {"action": "verify", "version": version}
+	checks = snapshot["verification"]
+	if (checks["sha"] != sha or checks["digests"] != digests
+			or checks["results"] != {host: "success" for host in PLATFORMS}):
+		# A partial matrix or a pass on different bytes cannot authorize promotion.
+		raise ValueError("invalid nightly verification evidence")
+	return {"action": "promote", "version": version}
+
+
+def requested_action(snapshot, head, history, verified, pending):
+	"""Resolve the requested tag and commit before reading any transient CI facts."""
+	from datetime import datetime
+
+	request = snapshot["request"]
+	if set(request) != {"sha", "version"}:
+		# The version uniquely determines the tag. Reject competing identities.
+		raise ValueError("invalid nightly request")
+	sha, version = request["sha"], request["version"]
+	if (not re.fullmatch(r"[0-9a-f]{40}", sha)
+			or not re.fullmatch(r"0\.0\.[0-9]{6}\.[0-9]{4}-" + sha[:7], version)):
+		# Never compare or publish a short commit or mismatched version.
+		raise ValueError("invalid nightly request")
+	try:
+		datetime.strptime(version[4:15], "%y%m%d.%H%M")
+	except ValueError:
+		# Match the version clock accepted by build-info.sh.
+		raise ValueError("invalid nightly request") from None
+	tag = "nightly-" + version
+	item = verified.get(sha) or next((i for i in pending if i["target_commitish"] == sha), None)
+	tag_owner = next((i for i in snapshot["releases"] if i["tag_name"] == tag), None)
+	if item is not tag_owner:
+		# The same record must own both identities, or both must be unused.
+		raise ValueError("conflicting nightly request identity")
+	if head and sha in history.get(head, set()):
+		# Older requests stop without needing their CI artifacts.
+		return {"action": "skip"}
+	if sha == head:
+		# A verified retry falls through to ordinary maintenance.
+		return None
+	if head and head not in history.get(sha, set()):
+		# Neither an unknown relationship nor a fork permits publication.
+		raise ValueError("requested SHA does not follow verified nightly")
+	return publication(snapshot, sha, version, item)
+
+
+def plan(snapshot):
+	"""Choose one offline action, repairing verified selection before any request."""
+	pointer = snapshot["pointer"]
+	history = ancestors(snapshot["ancestry"])
+	verified, pending, confirmed = candidates(snapshot["releases"], snapshot["tags"])
+	head = verified_head(pointer, verified, history)
+	if head and (pointer != verified[head]["tag_name"][8:] or not confirmed):
 		# A separate snapshot must confirm readback before retirement.
-		return {"action": "select", "version": version}
+		return {"action": "select", "version": verified[head]["tag_name"][8:]}
+	if "request" in snapshot:
+		# A confirmed selection may supersede, satisfy or precede the request.
+		action = requested_action(snapshot, head, history, verified, pending)
+		if action:
+			# Only a retry of the selected commit continues into retirement.
+			return action
+	if not head:
+		# Maintenance has no verified baseline from which to retire releases.
+		return {"action": "done"}
+	del verified[head]
 	old = [item for item in pending if item["target_commitish"] in history.get(head, set())]
 	old.extend(excess(verified.values()))
 	if old:

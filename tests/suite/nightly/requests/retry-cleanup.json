@@ -1,0 +1,64 @@
+{
+  "pointer": "0.0.261224.0317-000000b",
+  "tags": {
+    "nightly-0.0.261224.0317-000000a": "000000a000000000000000000000000000000000",
+    "nightly-0.0.261224.0317-000000b": "000000b000000000000000000000000000000000"
+  },
+  "ancestry": {
+    "000000a000000000000000000000000000000000": ["0000009000000000000000000000000000000000"],
+    "000000b000000000000000000000000000000000": ["000000a000000000000000000000000000000000"]
+  },
+  "releases": [
+    {
+      "id": 10,
+      "tag_name": "nightly-0.0.261224.0317-000000a",
+      "name": "Nightly 0.0.261224.0317-000000a",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000a000000000000000000000000000000000",
+      "body": "Source 000000a000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000a-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000a-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000a-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000a-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000a-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000a-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 11,
+      "tag_name": "nightly-0.0.261224.0317-000000b",
+      "name": "Nightly 0.0.261224.0317-000000b",
+      "draft": false,
+      "prerelease": true,
+      "target_commitish": "000000b000000000000000000000000000000000",
+      "body": "Source 000000b000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": "2026-12-22T03:17:00Z",
+      "assets": [
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-x86_64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-linux-arm64.tar.gz.sha256"},
+        {"name": "xllc-0.0.261224.0317-000000b-darwin-arm64.tar.gz"},
+        {"name": "xllc-0.0.261224.0317-000000b-darwin-arm64.tar.gz.sha256"}
+      ]
+    },
+    {
+      "id": 9,
+      "tag_name": "nightly-0.0.261224.0317-0000009",
+      "name": "Pending native checks 0.0.261224.0317-0000009",
+      "draft": true,
+      "prerelease": true,
+      "target_commitish": "0000009000000000000000000000000000000000",
+      "body": "Source 0000009000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": null,
+      "assets": []
+    }
+  ],
+  "request": {
+    "sha": "000000b000000000000000000000000000000000",
+    "version": "0.0.261224.0317-000000b"
+  }
+}
