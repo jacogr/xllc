@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+%Holder = &struct { field: %R }
+&builtin destroy
+declare void @release(&ref %Holder)
+
+; An inline field shares the lifetime of its holder.
+define void @test() {
+	&own ~h: %Holder = zeroinitializer
+	~a = &extract ~h/field
+	&ret
+}

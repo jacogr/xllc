@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare &own %R @make()
+declare void @read(i32)
+
+; A typed pointer annotation must retain the origin of the field borrow.
+define void @test() {
+	~a = @make()
+	&ref ~f: i32 = ptr(i32) &addr(~a/n)
+	~b = &move ~a
+	@read(~f)
+	&ret
+}

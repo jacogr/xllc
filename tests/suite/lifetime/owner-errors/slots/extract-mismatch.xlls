@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+%Other = &struct { n: i32 }
+
+; The destination record must match the extracted slot type.
+define void @test(ptr(%R) %p) {
+	~a: %Other = &extract %p[]
+	&ret
+}

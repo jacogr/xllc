@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare void @use(%R)
+
+; Extraction cannot feed an ordinary value argument.
+define void @test(ptr(%R) %p) {
+	@use(&extract %p[])
+	&ret
+}

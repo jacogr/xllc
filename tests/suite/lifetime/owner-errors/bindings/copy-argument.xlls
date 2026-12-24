@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+&builtin destroy
+declare void @drop(&ref %R)
+declare void @use(%R)
+
+; Passing the whole value to an ordinary parameter would copy the owner.
+define void @test() {
+	&own ~r: %R = zeroinitializer
+	@use(~r)
+	&ret
+}
