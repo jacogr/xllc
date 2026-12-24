@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A store through the direct address must feed the subsequent call.
+; case module direct-store
+&const One = 1
+define i32 @read(i32 ~x) {
+ ~y: i32 =
+  add i32 ~x, &One
+ ret i32 ~y
+}
+define i32 @main() {
+ ~p: ptr(i32)
+ ~n: i32 = &One
+ ~p = &addr(~n)
+ store i32 41, ptr &addr(~n)
+ %r: i32 = call i32 @read(i32 ~n)
+ ret i32 %r
+}
