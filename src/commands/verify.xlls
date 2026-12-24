@@ -26,10 +26,18 @@ define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref 
 		&ret false
 	}
 	~diagnostics: %Str = @buffer.view(~result/process/stderr)
+	%explicit = icmp ne i64 ~ctx/inputs/target/triple/len, 0
+	; Host Clang normally fills in a missing triple for implicit native input.
+	&if %explicit {
+		; An override on an explicit route would invalidate guards and layout.
+		&if @irdiag.overridden(~diagnostics) {
+			&ret @stage.error(~ctx/diagnostics, &"target_mismatch", ~diagnostics, &"select the exact target supported by this Clang backend")
+		}
+	}
 	; Even a zero exit cannot establish verification without a known frontend.
 	&if !@irdiag.supported(~diagnostics) {
 		; Driver argument failures can precede the frontend banner.
-		&if and i1 &(xor i1 %fixed, true), &(icmp ne i32 ~result/process/code, 0) {
+		&if and i1 &(or i1 %explicit, &(xor i1 %fixed, true)), &(icmp ne i32 ~result/process/code, 0) {
 			&ret @clang.outcome(~ctx, ~result/process)
 		}
 		~item: %Diagnostic = zeroinitializer
@@ -48,8 +56,8 @@ define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref 
 	; A verified process may still reject the module.
 	&if icmp ne i32 ~result/process/code, 0 {
 		; Only a parser location or a verifier failure identifies rejected LLVM IR.
-		&if xor i1 %fixed, true {
-			; Other failures belong to the selected backend.
+		&if or i1 %explicit, &(xor i1 %fixed, true) {
+			; Unknown backends can also fail during explicit check and O0 bitcode.
 			&if !@irdiag.ir_error(~diagnostics, @buffer.view(~result/executable)) {
 				&ret @clang.outcome(~ctx, ~result/process)
 			}
@@ -92,6 +100,19 @@ define private i1 @clang.emit(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, i1
 	&if %check {
 		~tool/stage = &"check"
 		~tool/output = &"/dev/null"
+	}
+	; Clang's blanket warning suppression also disables override errors. Preserve
+	; native forwarding but reject this combination once root selection is known.
+	&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
+		~i: i64 = 0
+		; Check only compile options, before the first tool invocation.
+		&while icmp ult i64 ~i, ~ctx/report/plan/flagCount {
+			; Other warning preferences precede the driver's explicit override policy.
+			&if @str.equal(@machine.string(~ctx/report/plan/flags[~i]), &"-w") {
+				&ret @stage.error(~ctx/diagnostics, &"invalid_clang_arg", &"cannot suppress target override diagnostics", &"remove --clang-arg=-w when selecting a target")
+			}
+			~i = add i64 ~i, 1
+		}
 	}
 	; Environment changes must precede driver selection and fork.
 	&if !@clang.environment(~ctx) {

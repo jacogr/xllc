@@ -923,8 +923,10 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 				&try @emit.directive(~ctx, ~out/output, ~ctx/module/layout_site, &"target datalayout = \22", ~ctx/inputs/target/layout)
 			}
 		}
-		; A CLI selection can add a missing triple to layout-only input.
-		&if or i1 &(xor i1 ~ctx/module/preserve_target, true), &(icmp eq i64 ~ctx/module/triple_site/end, 0) {
+		; Compilation uses the normalized spelling in both IR and argv.
+		&if ~ctx/compiling {
+			&try @emit.directive(~ctx, ~out/output, zeroinitializer, &"target triple = \22", ~ctx/inputs/target/triple)
+		} &elif or i1 &(xor i1 ~ctx/module/preserve_target, true), &(icmp eq i64 ~ctx/module/triple_site/end, 0) {
 			&try @emit.directive(~ctx, ~out/output, ~ctx/module/triple_site, &"target triple = \22", ~ctx/inputs/target/triple)
 		}
 	}

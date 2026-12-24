@@ -117,6 +117,23 @@ define private %Str @irdiag.line(&ref %Str ~text) {
 	&ret %line
 }
 
+; Reject driver retargeting on explicit builds, including a warning from a
+; tool that did not promote the override to an error. Ignore source excerpts.
+define internal i1 @irdiag.overridden(%Str ~text) {
+	; Match only Clang's unlocated override diagnostic at a line boundary.
+	&while icmp ne i64 ~text/len, 0 {
+		%line = @irdiag.line(~text)
+		~pos: i64 = 0
+		; The frontend emits either severity depending on warning policy.
+		&if !@irdiag.take(%line, ~pos, &"warning: ") {
+			&if !@irdiag.take(%line, ~pos, &"error: ") { &continue }
+		}
+		; Other driver and parser diagnostics keep their normal classification.
+		&if @irdiag.take(%line, ~pos, &"overriding the module target triple with ") { &ret true }
+	}
+	&ret false
+}
+
 ; SDK warnings may precede the identity. Never accept a substring inside another message.
 define internal i1 @irdiag.supported(&ref %Str ~text) {
 	~scan: %Str = ~text

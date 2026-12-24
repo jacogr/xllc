@@ -9,10 +9,18 @@
 ; The Darwin launcher reads SDKROOT before Clang sees the selected triple.
 ; In this single-shot CLI clear host settings before borrowing any tool paths.
 define internal i1 @clang.environment(&ref %Context ~ctx) {
-	; Native and other target drivers retain the caller's environment.
-	&if icmp ne i32 &System.IsDarwin, 1 { &ret true }
-	&if !@str.equal(~ctx/inputs/target/triple, &"wasm32-unknown-unknown") { &ret true }
-	&try icmp eq i32 &(@unsetenv(&z"SDKROOT")), 0
+	&ref ~target: %TargetProfile = ~ctx/inputs/target
+	; Implicit native leaves SDK and deployment defaults to Clang.
+	&if icmp eq i64 ~target/triple/len, 0 { &ret true }
+	; A Darwin target also consults deployment settings when cross-compiling.
+	&if icmp ne i32 &System.IsDarwin, 1 {
+		&if !@str.equal(~target/os, &"darwin") { &ret true }
+	}
+	; Keep the SDK only for a compatible Darwin deployment. The explicit
+	; version in the triple supersedes all inherited deployment settings.
+	&if !@profile.native_link(~target) {
+		&try icmp eq i32 &(@unsetenv(&z"SDKROOT")), 0
+	}
 	&try icmp eq i32 &(@unsetenv(&z"MACOSX_DEPLOYMENT_TARGET")), 0
 	&try icmp eq i32 &(@unsetenv(&z"IPHONEOS_DEPLOYMENT_TARGET")), 0
 	&try icmp eq i32 &(@unsetenv(&z"TVOS_DEPLOYMENT_TARGET")), 0
@@ -67,7 +75,7 @@ define internal ptr @clang.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
 	&ret ~arg
 }
 
-; An explicit target owns its platform options. Never attach the host SDK to it.
+; Compilation and linking share the same target and eligible host SDK.
 define internal i1 @clang.platform(&ref %Context ~ctx, &ref %Invocation ~tool, i1 %link) {
 	&ref ~target: %TargetProfile = ~ctx/inputs/target
 	; Keep the normalized triple in one argument with invocation lifetime.
@@ -75,7 +83,8 @@ define internal i1 @clang.platform(&ref %Context ~ctx, &ref %Invocation ~tool, i
 		%arg = @clang.join(~ctx, &"--target=", ~target/triple)
 		&try icmp ne ptr %arg, null
 		@clang.arg(~tool, %arg)
-		&ret true
+		; A foreign target must never inherit an SDK, even from a populated plan.
+		&if !@profile.native_link(~target) { &ret true }
 	}
 	; Only native Darwin selects an SDK. Keep a path containing spaces intact.
 	&ref ~sdk: %Str = ~ctx/report/plan/sdk
@@ -106,9 +115,9 @@ define internal i1 @clang.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, 
 	%ll = @str.equal(~plan/emit, &"ll")
 	%fixed = @clang.fixed(~plan, %check)
 	~tool/argv = &addr(~tool/local[0])
-	; The longest vector is check with an explicit target and a final null.
+	; Check uses up to 15 fixed arguments, two target options, an SDK pair and null.
 	&if icmp ne i64 ~plan/flagCount, 0 {
-		~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/flagCount, 17), &sizeof(ptr))
+		~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/flagCount, 20), &sizeof(ptr))
 		&try icmp ne ptr ~tool/argv, null
 	}
 	~tool/input = &"expanded_ir"
@@ -153,6 +162,10 @@ define internal i1 @clang.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, 
 	&while icmp ult i64 ~i, ~plan/flagCount {
 		@clang.arg(~tool, ~plan/flags[~i])
 		~i = add i64 ~i, 1
+	}
+	; Apply the driver's override policy after user warning preferences.
+	&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
+		@clang.arg(~tool, &z"-Werror=override-module")
 	}
 	~tool/argv[~tool/count] = null
 	&ret true

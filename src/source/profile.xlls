@@ -25,7 +25,42 @@ define internal void @profile.default(&ref %TargetProfile ~target) {
 	ret void
 }
 
-; Keep the public CLI restricted to the complete freestanding target name.
+; Keep explicit names safe for quoted LLVM strings and a single driver argument.
+define internal i1 @profile.valid(%Str %name) {
+	&try icmp ne i64 %name/len, 0
+	~i: i64 = 0
+	; An opaque backend name follows the same spelling rules as an exact guard.
+	&while icmp ult i64 ~i, %name/len {
+		%byte = %name/data[~i]
+		%letter = icmp ult i8 &(sub i8 &(or i8 %byte, 32), 'a'), 26
+		%digit = icmp ult i8 &(sub i8 %byte, '0'), 10
+		; Only underscore can start a name with punctuation.
+		&if xor i1 &(or i1 %letter, %digit), true {
+			&if icmp ne i8 %byte, '_' {
+				&try icmp ne i64 ~i, 0
+				&try icmp ne i64 &(@str.find_byte(&".+-", %byte)), -1
+			}
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Only registered GNU and macOS profiles can share native startup files.
+define internal i1 @profile.native_link(&ref %TargetProfile ~target) {
+	; Leave implicit host defaults to the driver.
+	&if icmp eq i64 ~target/triple/len, 0 { &ret true }
+	; Freestanding Wasm has no native link route.
+	&if @str.equal(~target/triple, &"wasm32-unknown-unknown") { &ret false }
+	; Opaque profiles have no verified ABI, even with a familiar architecture.
+	&try icmp ne i64 ~target/layout/len, 0
+	~host: %TargetProfile = zeroinitializer
+	@profile.default(~host)
+	&try @str.equal(~target/os, ~host/os)
+	&ret @str.equal(~target/arch, ~host/arch)
+}
+
+; Populate the registered freestanding profile before general normalization.
 define internal i1 @profile.select(&ref %TargetProfile ~target, %Str %name) {
 	&try @str.equal(%name, &"wasm32-unknown-unknown")
 	~target/triple = %name
@@ -43,6 +78,29 @@ define private i1 @profile.take(&ref %Str ~rest, %Str %prefix) {
 	&try @str.equal(@str.slice(~rest, 0, %prefix/len), %prefix)
 	~rest = @str.slice(~rest, %prefix/len, ~rest/len)
 	&ret true
+}
+
+; Clang silently raises older arm64 macOS deployments to 11 in Mach-O.
+; Check the normalized deployment before compiling, never during inspection.
+define internal i1 @profile.supports_deployment(&ref %TargetProfile ~target) {
+	; Only a registered versioned Darwin profile has a known deployment.
+	&if !@str.equal(~target/os, &"darwin") { &ret true }
+	~version: %Str = ~target/triple
+	; Implicit Darwin has no version and keeps the compiler's defaults.
+	&if !@profile.take(~version, &"arm64-apple-macosx") { &ret true }
+	~major: i64 = 0
+	~pos: i64 = 0
+	; Normalization guarantees decimal components. Stop at eleven to bound
+	; arithmetic even when a spelling has many digits or leading zeroes.
+	&while icmp ult i64 ~pos, ~version/len {
+		%byte = ~version/data[~pos]
+		; A dot ends the major component before reaching the minimum.
+		&if icmp eq i8 %byte, '.' { &ret false }
+		~major = add i64 &(mul i64 ~major, 10), &(zext i8 &(sub i8 %byte, '0') to i64)
+		&if icmp uge i64 ~major, 11 { &ret true }
+		~pos = add i64 ~pos, 1
+	}
+	&ret false
 }
 
 ; Count one to three nonempty decimal components. Zero leaves the triple opaque.

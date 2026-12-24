@@ -184,7 +184,7 @@ def native_target_header(job):
 	run("inspect", flag, "-Imissing", error="target_mismatch")
 	output.write_bytes(b"keep")
 	for source, code in ((opaque + b"\n" + foreign, "unsupported_target_directive"),
-			(b'target triple = "x86_64-linux-gnu"', "unsupported_target_directive"),
+			(b'target triple = ""', "unsupported_target_directive"),
 			(triple + b"\n" + foreign, "target_mismatch")):
 		# Neither an unsafe layout nor an unsupported profile may reach Clang.
 		main.write_bytes(source)
@@ -299,3 +299,127 @@ def native_target_guards(job):
 			location = run(command, error="unavailable_target_property")
 			if location["path"] != str(main) or location["line"] != 3 or location["column"] != 1:
 				sys.exit(f"native_target_guards: wrong guard location {location}")
+
+
+def native_target_driver(job):
+	"""Check actual target artifacts, host linkage and failed publication."""
+	ops = Operations(job, job.group.case("driver"))
+	work = ops.case.cwd
+	main = work / "main.xlls"
+	report = work / "report.json"
+	output = work / "result"
+	deps = work / "result.d"
+	body = 'define i32 @main() { ret i32 0 }\n'
+	darwin = sys.platform == "darwin"
+	cpu = {"arm64": "aarch64"}.get(platform.machine(), platform.machine())
+	host = "aarch64-apple-macos14.4" if darwin else f"{cpu}-linux-gnu"
+	native = "arm64-apple-macosx14.4.0" if darwin else f"{cpu}-unknown-linux-gnu"
+	foreign = "x86_64" if darwin or cpu == "aarch64" else "aarch64"
+	env = {"CLANG": str(ops.config.tools["clang"]), "SDKROOT": "/missing host sdk"}
+	if darwin:
+		# Deliberately request another version in the inherited environment.
+		env["SDKROOT"] = ops.run("sdk", ["xcrun", "--show-sdk-path"]).stdout.decode().strip()
+		env["MACOSX_DEPLOYMENT_TARGET"] = "13.0"
+
+	def run(emit, *options, error=None, tool=None):
+		"""Collect the exact arguments even for failed backend requests."""
+		args = [emit] if emit in ("inspect", "expand", "check") else ["build", "--emit=" + emit, "-o", output, "--depfile", deps]
+		report.write_bytes(b"old")
+		ops.run(emit, [ops.config.native, *args, main, *options, "--report", report],
+			status=int(error is not None), env={**env, "CLANG": str(tool or env["CLANG"])}, inputs=[main])
+		doc = json.loads(report.read_bytes())
+		if error and doc["diagnostics"][0]["code"] != error:
+			# Check the failure category independently of the exit status.
+			sys.exit(f"native_target_driver: expected {error}, got {doc['diagnostics']}")
+		return doc
+
+	def arguments(doc, name, count):
+		"""Exclude probes, duplicate triples and leaked platform switches."""
+		tools = doc["invocations"]
+		if len(tools) != count or doc["target"]["triple"] != name:
+			sys.exit(f"native_target_driver: wrong profile or tool count {doc}")
+		for tool in tools:
+			# The compile and link stages must agree on both target and SDK.
+			argv = tool["argv"]
+			if [arg for arg in argv if arg.startswith("--target=")] != ["--target=" + name]:
+				sys.exit(f"native_target_driver: wrong triple {argv}")
+			sdk = darwin and name == native
+			if ("-isysroot" in argv) != sdk or (sdk and argv[argv.index("-isysroot") + 1] != env["SDKROOT"]):
+				sys.exit(f"native_target_driver: wrong SDK {argv}")
+			if [arg for arg in argv if arg.startswith("--sysroot=")] != (
+					["--sysroot=" + env["SDKROOT"]] if sdk and tool["stage"] == "link" else []):
+				sys.exit(f"native_target_driver: wrong linker SDK {argv}")
+
+	# Author an alias and require the canonical spelling in both IR and argv.
+	main.write_text(f'target triple = "{host}"\n' + body)
+	arguments(run("check", "--target=" + native), native, 1)
+	for kind in ("bc", "ll", "asm", "obj", "exe"):
+		# Inspect each generated artifact before the next build replaces it.
+		arguments(run(kind), native, 2 if kind == "exe" else 1)
+		if kind in ("bc", "ll"):
+			ir = ops.run("read", [ops.config.tools["opt"], "-S", "-passes=verify", output, "-o", "-"]).stdout
+			if f'target triple = "{native}"'.encode() not in ir:
+				sys.exit(f"native_target_driver: incorrect IR target {ir!r}")
+		if darwin and kind in ("obj", "exe"):
+			# Read the deployment version from both Mach-O products.
+			loads = ops.run("deployment", ["otool", "-l", output]).stdout
+			if not re.search(rb"\bminos 14\.4(?:\.0)?\s", loads):
+				sys.exit(f"native_target_driver: missing macOS 14.4 in {kind} {loads!r}")
+	ops.run("execute", [output])
+	main.write_text(body)
+	arguments(run("exe", "--target=" + host), native, 2)
+
+	# GNU vendor names remain distinct. Musl can compile without an authored layout.
+	for vendor, abi in (("pc", "gnu"), ("unknown", "musl")):
+		name = f"{foreign}-{vendor}-linux-{abi}"
+		option = name if vendor == "pc" else f"{foreign}-linux-musl"
+		arguments(run("obj", "--target=" + option, "-O2"), name, 1)
+		obj = output.read_bytes()
+		if obj[:4] != b"\x7fELF" or int.from_bytes(obj[18:20], "little") != {"x86_64": 62, "aarch64": 183}[foreign]:
+			sys.exit(f"native_target_driver: wrong foreign object for {name}")
+
+	output.write_bytes(b"keep")
+	deps.write_bytes(b"keep")
+	# Clang can silently raise a 10.15 ARM64 deployment to 11. Preserve the
+	# selected profile on tool-free routes, but never let a product drift.
+	old = "aarch64-apple-macos10.15"
+	header = f'target triple = "{old}"\n'
+	main.write_text(header + body)
+	arguments(run("inspect"), "arm64-apple-macosx10.15.0", 0)
+	arguments(run("expand", "--target=arm64-apple-macos10.15"), "arm64-apple-macosx10.15.0", 0)
+	for kind in ("obj", "exe"):
+		# A root error is located at the triple. CLI errors precede reporting.
+		doc = run(kind, error="unsupported_target")
+		if doc["invocations"] or doc["diagnostics"][0]["location"]["line"] != 1:
+			sys.exit(f"native_target_driver: unsupported deployment reached Clang {doc}")
+		report.write_bytes(b"keep")
+		ops.run("deployment-option", [ops.config.native, "build", main, "--target=arm64-apple-macos10.15",
+			"--emit=" + kind, "-o", output, "--depfile", deps, "--report", report], status=2, inputs=[main])
+		if report.read_bytes() != b"keep" or output.read_bytes() != b"keep" or deps.read_bytes() != b"keep":
+			sys.exit("native_target_driver: rejected deployment replaced output")
+	for name in (f"{foreign}-linux-gnu", f"{cpu}-linux-musl", "unknown-backend"):
+		# A root-selected incompatible executable must fail before compilation.
+		main.write_text(f'target triple = "{name}"\n' + body)
+		if run("exe", error="unsupported_target_command")["invocations"]:
+			sys.exit(f"native_target_driver: tried to link {name}")
+	main.write_text('&include "leaf.ll"\n')
+	(work / "leaf.ll").write_text('target datalayout = "e-p:16:16"\n')
+	if run("obj", "--target=x86_64-linux-musl", error="unsupported_target_directive")["invocations"]:
+		sys.exit("native_target_driver: compiled unverified included layout")
+	main.write_text(body)
+	if run("obj", "--target=" + host, "--clang-arg=-w", error="invalid_clang_arg")["invocations"]:
+		sys.exit("native_target_driver: allowed blanket suppression of override diagnostics")
+	for kind in ("check", "obj"):
+		# A missing backend must not be reported as a parse error or a bad frontend.
+		doc = run(kind, "--target=unknown-backend", error="clang_failed")
+		arguments(doc, "unknown-backend", 1)
+		if "unknown" not in doc["diagnostics"][0]["message"].lower():
+			sys.exit(f"native_target_driver: lost backend message {doc}")
+	fake = work / "override"
+	fake.write_text('#!/bin/sh\ncat >/dev/null\nprintf partial\n'
+		'echo "clang -cc1 version 22.0.0 based upon LLVM 22.0.0 default target test" >&2\n'
+		'echo "warning: overriding the module target triple with another-target [-Woverride-module]" >&2\n')
+	fake.chmod(0o755)
+	arguments(run("obj", "--target=" + host, tool=fake, error="target_mismatch"), native, 1)
+	if output.read_bytes() != b"keep" or deps.read_bytes() != b"keep":
+		sys.exit("native_target_driver: failed request replaced output or dependencies")

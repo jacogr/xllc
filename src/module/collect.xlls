@@ -587,6 +587,8 @@ define private i1 @collect.target_value(&ref %Context ~ctx, %Span %site, %Span %
 		&if !@str.equal(~value, ~target/layout) { &ret @header.mismatch(~ctx, %literal) }
 	}
 	~first = %site
+	; Compiled triples are emitted once using the same normalized name as Clang.
+	&if and i1 %triple, ~ctx/compiling { &ret @collect.omit(~ctx, %site) }
 	; Keep native layout-only text and any unrelocated standalone bytes intact.
 	&if or i1 ~ctx/module/preserve_target, &(icmp eq i64 ~target/triple/len, 0) { &ret true }
 	&ret @collect.omit(~ctx, %site)
@@ -610,11 +612,21 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 	&if and i1 ~ctx/compiling, &(icmp eq i64 ~ctx/inputs/target/triple/len, 0) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~site, &"unsupported_target_directive", &"cannot validate authored LLVM target for native compilation", &"remove the triple or datalayout, or use expand to preserve it")
 	}
+	; Late and dependent layouts need the same ABI evidence as the root header.
+	&if and i1 ~ctx/compiling, &(xor i1 ~triple, true) {
+		&if icmp eq i64 ~ctx/inputs/target/layout/len, 0 { &ret @header.unverified(~ctx, ~literal) }
+	}
 	; In an intact root, discovery validated only the last value of each kind.
 	; Record the actual sites here and keep every original byte in its fragment.
 	&if icmp ule i64 ~site/end, %prefix {
 		~ctx/module/preserve_target = true
-		&if ~triple { ~ctx/module/triple_site = ~site } &else { ~ctx/module/layout_site = ~site }
+		&if ~triple {
+			~ctx/module/triple_site = ~site
+			; Compile with the effective normalized triple even for repeated headers.
+			&if ~ctx/compiling { &ret @collect.omit(~ctx, ~site) }
+		} &else {
+			~ctx/module/layout_site = ~site
+		}
 		&ret true
 	}
 	; Each kind owns a separate duplicate location.
