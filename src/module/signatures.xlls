@@ -31,6 +31,8 @@ define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 
 ; Compare one argument from the offered contract to the implementation.
 define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~to, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%Type) ~owner, i32 %check) {
+	; Even a directional callback match must preserve fixed operand extensions.
+	&try @str.equal(~from/extension, ~to/extension)
 	; Ownership transfers always agree on their commitment point.
 	&if or i1 &(@parameter.transfers(~from/mode)), &(@parameter.transfers(~to/mode)) {
 		; Neither a copy nor a different transfer can replace the original.
@@ -78,6 +80,8 @@ define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~t
 define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature ~target, ptr(%Generics) ~scope, ptr(%Type) ~owner, i32 %check) {
 	; The fixed prefix and variadic tail are independent parts of the ABI.
 	&try icmp eq i64 ~required/count, ~target/count
+	; Equal widths do not guarantee the same extension contract.
+	&try @str.equal(~required/extension, ~target/extension)
 	; A variadic declaration cannot stand in for a fixed signature.
 	&try icmp eq i1 ~required/variadic, ~target/variadic
 	; Raw declarations can repeat but cannot supply an adapter or callback.
@@ -148,6 +152,11 @@ define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, 
 		; Render the marker next to the payload.
 		&try @buffer.append_byte(~out, %marker)
 	}
+	; Explain a mismatched return ABI even when both widths are identical.
+	&if icmp ne i64 ~signature/extension/len, 0 {
+		&try @buffer.append(~out, ~signature/extension)
+		&try @buffer.append_byte(~out, ' ')
+	}
 	; Results appear before the ordered parameter group.
 	&try @type.describe(~out, ~files, ~signature/result, %canonical)
 	; Separate an annotated return pointer from the next group.
@@ -167,6 +176,11 @@ define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, 
 		}
 		; Nested callback pointers recurse through their own signatures.
 		&try @type.describe(~out, ~files, ~arg/typ, %canonical)
+		; Retain the attribute after its own parameter type.
+		&if icmp ne i64 ~arg/extension/len, 0 {
+			&try @buffer.append_byte(~out, ' ')
+			&try @buffer.append(~out, ~arg/extension)
+		}
 		~i = add i64 ~i, 1
 	}
 	; The ellipsis is outside the fixed argument array.

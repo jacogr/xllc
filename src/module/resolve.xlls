@@ -450,12 +450,13 @@ define internal i1 @resolve.external_views(&ref %Function ~left, &ref %Function 
 	&try @resolve.plain_external(~right)
 	; Compare every fixed operand and the direct result.
 	&try icmp eq i64 ~left/signature/count, ~right/signature/count
-	; A matching parameter list cannot compensate for a different return ABI.
+	; Only pointer annotations may differ, never the result extension or type.
+	&try @str.equal(~left/signature/extension, ~right/signature/extension)
 	&try @str.equal(~left/signature/abi, ~right/signature/abi)
 	~i: i64 = 0
-	; Only pointer annotations may differ after validation.
+	; Each extension belongs to a specific operand.
 	&while icmp ult i64 ~i, ~left/signature/count {
-		; Preserve exact scalar widths and pointer address spaces.
+		&try @str.equal(~left/signature/args[~i]/extension, ~right/signature/args[~i]/extension)
 		&try @str.equal(~left/signature/args[~i]/abi, ~right/signature/args[~i]/abi)
 		~i = add i64 ~i, 1
 	}

@@ -16,6 +16,7 @@ import tempfile
 import time
 
 from checks.catalogue import native_catalogue, native_import_calls, native_installed_bindings
+from checks.extensions import native_extensions
 from checks.cli import native_cli, usage_vectors
 from checks.inspect_imports import native_inspect_imports
 from checks.opaque import native_opaque_types
@@ -43,6 +44,7 @@ def registered():
 		*groups(native_catalogue, legacy(native_imports), native=True, bindings=True),
 		*groups(native_opaque_types, native=True),
 		*groups(native_import_calls, native=True, bindings=True),
+		*groups(native_extensions, native=True, context=True, parallel=True),
 		*groups(native_inspect_imports, native=True),
 	)
 

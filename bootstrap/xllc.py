@@ -369,6 +369,11 @@ def collect_fields(source, item, types):
 	item.update(fields=fields, lowered=item["name"] + b" = type { " + b", ".join(layout) + b" }")
 
 
+def integer_extension(typ, attribute):
+	"""Recognize only explicit extension contracts on narrow integer slots."""
+	return typ in (b"i1", b"i8", b"i16") and attribute in (b"zeroext", b"signext")
+
+
 def parameter(source, span, ordinal, types):
 	"""Separate the incoming ABI from the binding needed at function entry."""
 	parts = pieces(source, span.start, span.stop)
@@ -389,13 +394,18 @@ def parameter(source, span, ordinal, types):
 			if mode == b"ssa":
 				# Mutable by-value arguments will need a local copy.
 				mode = b"copy"
+	extension = b""
+	if mode == b"ssa" and len(parts) == 2 and integer_extension(source[parts[0]], source[parts[1]]):
+		# Keep the attribute in the header, separate from the value type.
+		extension = source[parts.pop()]
 	spelling = source[parts[0].start:parts[-1].stop]
 	info = types.get(spelling)
 	abi = info.llvm
 	if mode == b"&ref":
 		# The caller supplies the address even for scalar references.
 		abi = b"ptr"
-	return dict(mode=mode, name=name, incoming=incoming, type=info, abi=abi, spelling=spelling, span=span)
+	return dict(mode=mode, name=name, incoming=incoming, type=info, abi=abi, extension=extension,
+		spelling=spelling, span=span)
 
 
 def collect_signature(source, item, types):
@@ -420,7 +430,9 @@ def collect_signature(source, item, types):
 	):
 		# Include the constructor name in the annotated result.
 		first -= 1
-	result = types.get(source[parts[first].start:parts[i - 1].stop])
+	# Only literal integer spellings may carry an extension, even through aliases.
+	spelling = source[parts[first].start:parts[i - 1].stop]
+	result = types.get(spelling)
 	marker = source[parts[first - 1]]
 	fallible = marker == b"!"
 	if marker == b"?":
@@ -437,6 +449,11 @@ def collect_signature(source, item, types):
 	first_type = 1
 	if source[parts[1]] in (b"internal", b"private"):
 		# Local linkage affects visibility without changing the calling convention.
+		first_type += 1
+	extension = b""
+	if not fallible and first == first_type + 1 and integer_extension(spelling, marker):
+		# The original prefix already emits this attribute at the declaration.
+		extension = marker
 		first_type += 1
 	eligible = start == parts[first_type].start and i + 2 == len(parts)
 	if fallible and (not eligible or result.llvm is None or any(result.variables(inline=True))):
@@ -491,7 +508,11 @@ def collect_signature(source, item, types):
 			output.append(separator + b"i64 " + size + b", i64 " + align)
 			separator = b", "
 	output.append(source[cursor:header.stop])
-	item.update(name=source[parts[i]], result=result, args=args, abi=abi,
+	extensions = (extension, *(arg["extension"] for arg in args))
+	if any(extensions):
+		# Hidden status and layout arguments require a different convention.
+		eligible = eligible and not fallible and not item["layouts"]
+	item.update(name=source[parts[i]], result=result, args=args, abi=abi, extensions=extensions,
 		eligible=eligible, fallible=fallible, lowered=b"".join(output))
 
 
@@ -538,6 +559,11 @@ def collect(source, types):
 		elif item["kind"] in (b"declare", b"define"):
 			# Definitions and external declarations share the same call lookup.
 			collect_signature(source, item, types)
+			prior = calls.get(item["name"])
+			if prior and (any(prior["extensions"]) or any(item["extensions"])) and (
+					prior["extensions"] != item["extensions"] or prior["eligible"] != item["eligible"]):
+				# A later declaration cannot silently change the ABI of an earlier one.
+				raise ValueError(f"conflicting extension attributes for {item['name']!r}")
 			calls[item["name"]] = item
 	return items, fields, calls
 
@@ -1385,12 +1411,17 @@ class Function:
 			else:
 				# Keep ordinary operands and deferred calls on their existing path.
 				value = self.materialize(arg, expected=target)
-			values.append(param["abi"] + b" " + value)
+			# Only the call operand carries the extension after its type.
+			attribute = param["extension"]
+			values.append(param["abi"] + (b" " + attribute if attribute else b"") + b" " + value)
 		for actual in bindings.values():
 			# Only bare caller variables forward runtime pairs. Pointers use LLVM layout.
 			values.append(b"i64 " + layout_value(actual, b"&sizeof", self.layouts))
 			values.append(b"i64 " + layout_value(actual, b"&alignof", self.layouts))
 		result = b"i1" if fallible else info.llvm
+		if signature["extensions"][0]:
+			# Return attributes belong before the type on calls, never on ret.
+			result = signature["extensions"][0] + b" " + result
 		line = b"call " + result + b" " + name + b"(" + b", ".join(values) + b")"
 		if fallible:
 			# Standalone guards discard payloads without ever reading their storage.

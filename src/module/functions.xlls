@@ -18,7 +18,7 @@
 &enum Passing { Direct, Reference, Indirect }
 %Parameter = &struct {
 	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32,
-	typ: %Type, abi: %Str, expected: ptr(%Type)
+	typ: %Type, abi: %Str, extension: %Str, expected: ptr(%Type)
 }
 ; Ownership is part of the source contract even for a by-value ABI.
 define internal i1 @parameter.transfers(i32 %mode) {
@@ -30,7 +30,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 ; The source contract owns stable binders and a fixed parameter array. A shallow
 ; copy shares both until substitution creates new parameters in their final arena.
 %Signature = &struct {
-	result: %Type, return_span: %Span, parameters: %Span, abi: %Str,
+	result: %Type, return_span: %Span, parameters: %Span, abi: %Str, extension: %Str,
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
 	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
 }
@@ -39,7 +39,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 	method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, linkage: %Str,
-	eligible: i1, implementation: ptr(%Function), signature: %Signature
+	eligible: i1, extended: i1, implementation: ptr(%Function), signature: %Signature
 }
 
 ; Report both a missing definition body and a misplaced managed opener.
@@ -146,6 +146,14 @@ define private i1 @function.grouped(%Str %word) {
 	&ret or i1 &(@function.grouped_result(%word)), &(@type.marker(%word))
 }
 
+; Only a single explicit narrow integer extension can travel to a direct call.
+define private i1 @function.extension(%Str %typ, %Str %attribute) {
+	&try or i1 &(@str.equal(%attribute, &"zeroext")), &(@str.equal(%attribute, &"signext"))
+	; Match the authored width without inferring any target-dependent promotion.
+	&if @str.equal(%typ, &"i16") { &ret true }
+	&ret or i1 &(@str.equal(%typ, &"i8")), &(@str.equal(%typ, &"i1"))
+}
+
 ; Read the result from the right so native modifiers cannot displace it.
 define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span ~name) {
 	~parts: %Type.Parts
@@ -233,13 +241,19 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 				}
 			}
 		}
-		; Keep attributes outside the replacement and out of shorthand calls.
+		; Leave the extension outside the result type and its replacement span.
 		&if icmp ne i64 ~fn/signature/return_span/start, %start/start {
 			; Never erase unrecognized tokens between ownership and the result.
 			&if ~fn/signature/owned {
 				&ret @diagnostics.error(~parser/diagnostics[], %start, &s"invalid_owned_result", &s"unexpected owned result prefix", &s"write &own Type, &own !Type or &own ?Type")
 			}
-			~fn/eligible = false
+			; Other prefixes still require explicit LLVM calls.
+			&if and i1 &(icmp eq i64 ~parts/len, 1), &(@function.extension(%base, %marker)) {
+				~fn/signature/extension = %marker
+				~fn/extended = true
+			} &else {
+				~fn/eligible = false
+			}
 		}
 	}
 	; Erase the ownership marker together with any status marker.
@@ -436,7 +450,16 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	}
 	; Unconsumed attributes can change the ABI of an otherwise simple type.
 	&if icmp ne i64 ~index, ~parts/len {
-		~fn/eligible = false
+		; An ordinary scalar can have one attribute before its optional name.
+		%ordinary = icmp eq i32 ~arg/mode, &Parameter::Ordinary
+		%single = icmp eq i64 &(add i64 ~index, 1), ~parts/len
+		%attribute = @span.bytes(~parser/sources[], ~parts/first[1])
+		&if and i1 &(and i1 %ordinary, %single), &(@function.extension(%base, %attribute)) {
+			~arg/extension = %attribute
+			~fn/extended = true
+		} &else {
+			~fn/eligible = false
+		}
 		~attrs: %Span = %span
 		~attrs/start = ~range/end
 		; Exclude the one permitted final binding from the attribute region.
@@ -580,6 +603,8 @@ define internal i1 @function.type(&ref %Type.Parser ~parser, &ref %Type.Parts ~p
 	}
 	; Unmodeled attributes and address spaces retain the native spelling.
 	&if !~fn/eligible { &ret true }
+	; Function pointer types do not encode declaration attributes.
+	&if ~fn/extended { &ret true }
 	~fn/signature/plain_signature = true
 	~fn/signature/ordinary_abi = xor i1 ~fn/signature/variadic, true
 	~out/signature = @arena.alloc(~parser/arena[], 1, &sizeof(%Signature))
@@ -643,6 +668,14 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~fn/signature/parameters))
 	%ok = @function.arguments(~parser, ~fn, ~scan)
 	@scanner.destroy(~scan)
+	; Limit extensions to direct fixed interfaces without hidden conventions.
+	&if ~fn/extended {
+		%indirect = or i1 ~fn/method, ~fn/signature/variadic
+		%managed = or i1 ~fn/signature/owned, &(icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary)
+		%hidden = or i1 %managed, &(icmp ne ptr ~fn/signature/generics, null)
+		%unsupported = or i1 %indirect, %hidden
+		~fn/eligible = and i1 ~fn/eligible, &(and i1 %plain, &(xor i1 %unsupported, true))
+	}
 	; Native catalogues accept plain variadic declarations even without shorthand.
 	; Never coalesce differently named Wasm imports using just their operand types.
 	~fn/signature/plain_signature = and i1 %plain, ~fn/eligible
