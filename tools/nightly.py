@@ -16,6 +16,7 @@ Omit verification before the native jobs and omit both on verified retries.
 
 maintain --dry-run --repo OWNER/REPO previews current maintenance with GETs
 only. Add --snapshot to include the observed plan input (including drafts).
+Omit --dry-run to apply maintenance from fresh observations, never a saved plan.
 """
 
 import hashlib
@@ -650,9 +651,32 @@ def collect_history(api, verified, pending, calls):
 	return facts
 
 
-def collect(api, calls):
+def pointer_bytes(api, item):
+	"""Read a single complete version line by immutable asset ID, preserving its bytes."""
+	check_pointer(item)
+	if not item or not item["assets"]:
+		# Only observed absence permits repair without a backup.
+		return None
+	asset, = item["assets"]
+	data = subprocess.check_output(["gh", "api", api + "/releases/assets/" + str(asset["id"]),
+		"-H", "Accept: application/octet-stream"])
+	if not re.fullmatch(rb"[^\r\n]+\n", data):
+		# A malformed download cannot stand in for the previous pointer.
+		raise ValueError("invalid nightly pointer bytes")
+	return data
+
+
+def tag_target(api, tag):
+	"""Look up the current ref independently of release metadata."""
+	return gh("api", api + "/git/ref/tags/" + tag, "--jq", ".object.sha")
+
+
+def collect(api, calls=None):
 	"""Read the pointer and public identities by exact asset ID and tag, without CI."""
-	calls["releases"] = 1
+	if calls is None:
+		# Only a preview exposes per-inventory request counts.
+		calls = {}
+	calls.update(releases=1, pointer=0, tags=0, compare=0)
 	pages = release_pages(api)
 	calls["releases"] = len(pages)
 	releases = [item for page in pages for item in page]
@@ -663,46 +687,211 @@ def collect(api, calls):
 		tag = item["tag_name"]
 		if tag == "nightly" and item["assets"]:
 			# An observed absence permits repair. A failed download must stop it.
-			check_pointer(item)
-			asset, = item["assets"]
 			calls["pointer"] += 1
-			data = subprocess.check_output(["gh", "api", api + "/releases/assets/" + str(asset["id"]),
-				"-H", "Accept: application/octet-stream"])
-			if not re.fullmatch(rb"[^\r\n]+\n", data):
-				# A populated pointer must contain exactly one complete version line.
-				raise ValueError("invalid nightly pointer bytes")
-			pointer = data[:-1].decode("ascii")
+			pointer = pointer_bytes(api, item)[:-1].decode("ascii")
 		elif not item["draft"] and producer_version(tag, item):
 			# The rolling tag is independent of the selected release commit.
 			calls["tags"] += 1
-			tags[tag] = gh("api", api + "/git/ref/tags/" + tag, "--jq", ".object.sha")
+			tags[tag] = tag_target(api, tag)
 	verified, pending, _ = candidates(releases, tags)
 	return {"releases": releases, "pointer": pointer, "tags": tags,
 		"ancestry": collect_history(api, verified, pending, calls)}
 
 
-def preview():
-	"""Keep read-only maintenance independent of event metadata and live dispatch."""
+def owner(item):
+	"""Pin the release ID and producer fields across reads and pointer uploads."""
+	fields = ("id", "tag_name", "name", "target_commitish", "draft", "prerelease", "body", "published_at")
+	return tuple(item[key] for key in fields)
+
+
+def identity(item):
+	"""Include asset identities while ignoring mutable download counters."""
+	assets = sorted((a["id"], a["name"], a.get("digest")) for a in item["assets"])
+	return owner(item), assets
+
+
+def recheck(api, item):
+	"""Refuse a changed release, including a public tag that moved independently."""
+	current = json.loads(gh("api", api + "/releases/" + str(item["id"])))
+	tag = item["tag_name"]
+	if identity(current) != identity(item):
+		# A replaced release or a newly promoted candidate needs another plan.
+		raise ValueError("nightly release changed: " + tag)
+	if tag != "nightly" and not item["draft"] and tag_target(api, tag) != item["target_commitish"]:
+		# The rolling tag is an anchor, and drafts never own a public ref.
+		raise ValueError("unexpected nightly tag target: " + tag)
+
+
+def checked_pointer(api, item, version):
+	"""Bind the observed pointer bytes to the same rolling release immediately before a write."""
+	if item:
+		# A changed asset ID invalidates even an otherwise identical release.
+		recheck(api, item)
+	old = pointer_bytes(api, item)
+	if old != (None if version is None else (version + "\n").encode()):
+		# Never retire or replace against a stale selection.
+		raise ValueError("nightly pointer changed")
+	return old
+
+
+def rolling_bytes(api, pointer):
+	"""Permit asset changes during replacement only on the original rolling release."""
+	current = json.loads(gh("api", api + "/releases/" + str(pointer["id"])))
+	if owner(current) != owner(pointer):
+		# Never restore bytes into an unrelated release.
+		raise ValueError("rolling release changed")
+	return pointer_bytes(api, current)
+
+
+def select_pointer(repo, api, selected, pointer, previous):
+	"""Replace only version.txt, restoring saved bytes once if the upload fails."""
+	recheck(api, selected)
+	old = checked_pointer(api, pointer, previous)
+	data = (selected["tag_name"][8:] + "\n").encode()
+	with tempfile.TemporaryDirectory() as directory:
+		path = Path(directory) / "version.txt"
+		path.write_bytes(data)
+		if not pointer:
+			# Only the rolling release may be created by maintenance.
+			gh("release", "create", "nightly", str(path), "--repo", repo, "--target", selected["target_commitish"],
+				"--prerelease", "--latest=false", "--title", POINTER,
+				"--notes", "Read version.txt for the latest verified nightly.")
+			return
+		if old != data:
+			# Remove only the observed asset ID. Upload without clobbering a new file.
+			upload = ("release", "upload", "nightly", str(path), "--repo", repo)
+			try:
+				if old:
+					# The previous bytes are already saved before this non-atomic replacement.
+					gh("api", "--method", "DELETE", api + "/releases/assets/" + str(pointer["assets"][0]["id"]))
+					if rolling_bytes(api, pointer) is not None:
+						# Another writer or a stale read prevents a safe upload.
+						raise ValueError("nightly pointer slot not empty")
+				gh(*upload)
+			except (OSError, subprocess.CalledProcessError, ValueError):
+				if old and rolling_bytes(api, pointer) is None:
+					# Restore at most once and still propagate the original failure.
+					path.write_bytes(old)
+					gh(*upload)
+					if rolling_bytes(api, pointer) != old:
+						# A failed restoration requires manual inspection before retry.
+						raise ValueError("nightly pointer restoration failed")
+				raise
+		if pointer["draft"]:
+			# Resume an interrupted initial publication of the rolling release only.
+			if rolling_bytes(api, pointer) != data:
+				# Do not publish an incomplete private pointer.
+				raise ValueError("draft pointer readback failed")
+			gh("api", "--method", "PATCH", api + "/releases/" + str(pointer["id"]),
+				"-F", "draft=false", "-f", "make_latest=false")
+
+
+def retire_one(api, old, selected, pointer, version):
+	"""Delete exactly the reviewed release ID and, only for public releases, its unchanged tag."""
+	recheck(api, selected)
+	checked_pointer(api, pointer, version)
+	recheck(api, old)
+	gh("api", "--method", "DELETE", api + "/releases/" + str(old["id"]))
+	if not old["draft"]:
+		# Recheck after release deletion. A moved or reused tag must survive.
+		tag = old["tag_name"]
+		if any(r["tag_name"] == tag for page in release_pages(api) for r in page):
+			# The release persisted or another release now owns this tag.
+			raise ValueError("retired nightly tag still in use: " + tag)
+		checked_pointer(api, pointer, version)
+		if tag_target(api, tag) != old["target_commitish"]:
+			# A failed or partial cleanup requires operator review.
+			raise ValueError("unexpected retirement target " + tag)
+		gh("api", "--method", "DELETE", api + "/git/refs/tags/" + tag)
+		refs = json.loads(gh("api", api + "/git/matching-refs/tags/" + tag))
+		if any(ref["ref"] == "refs/tags/" + tag for ref in refs):
+			# A release listing alone cannot detect an orphan or recreated tag.
+			raise ValueError("retired nightly tag still present: " + tag)
+
+
+def maintenance_state(api):
+	"""Derive each permitted write from the same fresh, request-free inventory."""
+	snapshot = collect(api)
+	decision = plan(snapshot)
+	if decision["action"] not in ("select", "retire", "done"):
+		# No candidate or workflow operations are available on this path.
+		raise ValueError("unexpected maintenance action: " + decision["action"])
+	return snapshot["pointer"], decision, {r["tag_name"]: r for r in snapshot["releases"]}
+
+
+def apply_maintenance(repo):
+	"""Apply one selection and at most the initial cleanup set from fresh observations."""
+	api = "repos/" + repo
+	observed, decision, items = maintenance_state(api)
+	if decision["action"] == "select":
+		# No deletion until exact readback and renewed validation of the chosen release.
+		version = decision["version"]
+		selected = items["nightly-" + version]
+		pointer = items.get("nightly")
+		select_pointer(repo, api, selected, pointer, observed)
+		observed, decision, items = maintenance_state(api)
+		if (observed != version or items["nightly"]["draft"]
+				or (pointer and items["nightly"]["id"] != pointer["id"])
+				or identity(items["nightly-" + version]) != identity(selected)):
+			# Never retry an unconfirmed replacement or clean up after it.
+			raise ValueError("nightly pointer readback failed")
+	if decision["action"] == "retire":
+		# Freeze the authorized set so a changing inventory cannot extend the loop.
+		version = observed
+		selected, pointer = items["nightly-" + version], items["nightly"]
+		batch = [r for r in items.values() if r["id"] in decision["drafts"] or r["tag_name"] in decision["tags"]]
+		for old in batch:
+			# Each subsequent deletion needs fresh eligibility and the original identities.
+			if (decision["action"] != "retire" or
+					(old["id"] not in decision["drafts"] and old["tag_name"] not in decision["tags"])):
+				# A fresh decision can narrow but never extend this invocation's scope.
+				raise ValueError("nightly retirement plan changed")
+			retire_one(api, old, selected, pointer, version)
+			observed, decision, items = maintenance_state(api)
+			if (observed != version or identity(items["nightly"]) != identity(pointer)
+					or identity(items["nightly-" + version]) != identity(selected)):
+				# Stop even after the last deletion if the verified selection changed.
+				raise ValueError("nightly selection changed during retirement")
+			if old["tag_name"] in items or any(r["id"] == old["id"] for r in items.values()):
+				# A repeated identity signals a stalled deletion or external interference.
+				raise ValueError("nightly retirement made no progress")
+	if decision["action"] != "done":
+		# A new selection or expanded batch requires another reviewed run.
+		raise ValueError("nightly maintenance did not converge")
+	return {"decision": decision, "pointer": observed}
+
+
+def maintenance_cli():
+	"""Keep standalone maintenance independent of event metadata and live dispatch."""
 	import argparse
 
 	parser = argparse.ArgumentParser(prog="nightly.py maintain", allow_abbrev=False)
-	parser.add_argument("--dry-run", action="store_true", required=True)
+	parser.add_argument("--dry-run", action="store_true")
 	parser.add_argument("--repo", required=True)
 	parser.add_argument("--snapshot", action="store_true")
 	args = parser.parse_args(sys.argv[2:])
-	if not re.fullmatch(r"[a-zA-Z0-9-]+/[a-zA-Z0-9_.-]+", args.repo):
+	if (not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*/[a-zA-Z0-9_.-]+", args.repo)
+			or args.repo.split("/")[1] in (".", "..")):
 		# Require an explicit owner and repository for all API paths.
 		parser.error("expected OWNER/REPO")
+	if args.snapshot and not args.dry_run:
+		# Saved evidence is solely for offline inspection.
+		parser.error("--snapshot requires --dry-run")
 	calls = dict(releases=0, pointer=0, tags=0, compare=0)
 	try:
-		snapshot = collect("repos/" + args.repo, calls)
-		report = {"decision": plan(snapshot), "calls": calls, "pointer": snapshot["pointer"]}
-		if args.snapshot:
-			# Include draft metadata only when explicitly requested for offline replay.
-			report["snapshot"] = snapshot
+		if args.dry_run:
+			# A preview has no path to a mutation, even when planning fails.
+			snapshot = collect("repos/" + args.repo, calls)
+			report = {"decision": plan(snapshot), "calls": calls, "pointer": snapshot["pointer"]}
+			if args.snapshot:
+				# Include draft metadata only when explicitly requested for offline replay.
+				report["snapshot"] = snapshot
+		else:
+			# Only this path may apply decisions from a fresh collection.
+			report = apply_maintenance(args.repo)
 	except (OSError, subprocess.CalledProcessError, KeyError, TypeError, ValueError) as error:
 		# Incomplete evidence must never fall through to a workflow operation.
-		print(json.dumps({"error": str(error), "calls": calls}))
+		print(json.dumps({"error": str(error), **({"calls": calls} if args.dry_run else {})}))
 		return 1
 	print(json.dumps(report))
 	return 0
@@ -710,9 +899,9 @@ def preview():
 
 if __name__ == "__main__":
 	if sys.argv[1:2] == ["maintain"]:
-		# The preview never loads a build or dispatches a workflow entry point.
+		# Standalone maintenance never loads a build or dispatches a workflow entry point.
 		sys.dont_write_bytecode = True
-		sys.exit(preview())
+		sys.exit(maintenance_cli())
 
 	if sys.argv[1:2] == ["plan"]:
 		# Offline snapshots can never enter workflow dispatch or write bytecode.
