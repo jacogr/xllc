@@ -550,16 +550,6 @@ define void @probe(&ref %Box ~box) {
 		sys.exit(f"generic_collections: accepted {source!r}")
 
 
-def generic_inference():
-	"""Check call-local layout bindings, typed results and single evaluation."""
-	run_example("generic_inference", 42)
-
-
-def generic_wrappers():
-	"""Check that callee variables cannot capture same-named caller layouts."""
-	run_example("generic_wrappers", 4, builder=bootstrap)
-
-
 def generic_errors():
 	"""Reject ambiguous declarations and incomplete or surplus explicit type lists."""
 	path = build / "generic-error.xlls"
@@ -970,16 +960,6 @@ def calls():
 		sys.exit("calls: missing named results or standalone void call")
 
 
-def skip():
-	"""The documented slice scanner should skip exactly two whitespace bytes."""
-	run_example("skip", 2)
-
-
-def buffer():
-	"""The documented one-byte buffer should retain the first successful write."""
-	run_example("buffer", 42)
-
-
 def bootstrap_defer():
 	"""Check observable cleanup effects using only Python and LLVM."""
 	run_example("defer", 42, "tests/fixtures/bootstrap", builder=bootstrap)
@@ -1081,11 +1061,6 @@ def bootstrap_fallible():
 		sys.exit(f"bootstrap_fallible: accepted {case!r}")
 
 
-def try_condition():
-	"""Check single evaluation and early boolean returns inside a loop."""
-	run_example("try", 42)
-
-
 def include():
 	"""Check layout placement, depth-first value order and module-wide numbering."""
 	ir = run_example("include", 42)
@@ -1107,18 +1082,6 @@ def include_missing():
 	if not result.returncode or b"absent dependency.xlls" not in result.stderr:
 		# A generic assembler failure would not identify the missing file.
 		sys.exit(f"include_missing: unexpected result {result.returncode}, {result.stderr!r}")
-
-
-def constants():
-	"""Verify forward substitution, exact token boundaries and protected text."""
-	ir = run_example("constants", 42)
-	for fragment in (b"%Type = type { [2 x i8] }", b"@kind = constant i32 2",
-			b'@"&Type.Pointer" = constant i32 -1', b'c"&Type.Pointer\\00"',
-			b"; &Type.Pointer is the next implicit member.", b"; Keep &Type.Pointer literal", b"icmp eq i32 %kind, 2", b"call i1 @is_pointer(i32 2)"):
-		# Execution alone cannot reveal a rewritten comment or an unused global.
-		if fragment not in ir:
-			# Identify the specific substitution or protected token that changed.
-			sys.exit(f"constants: missing {fragment!r}")
 
 
 def constants_errors():
@@ -7684,12 +7647,17 @@ def registered():
 		*groups(bootstrap_fallible, bootstrap_defer, generic_locals),
 		*groups(generic_receivers, generic_storage, shared=True),
 		*groups(erased_errors),
-		*groups(generic_collections, generic_inference, shared=True),
-		*groups(generic_wrappers, generic_errors),
-		*groups(
-			headers, variables, storage, control, literals, sizeof, calls, skip, buffer, try_condition, include,
-			include_missing, constants, constants_errors, shared=True
-		),
+		*groups(generic_collections, shared=True),
+		bootstrap_fixture("generic_inference", shared=True),
+		bootstrap_fixture("generic_wrappers"),
+		*groups(generic_errors),
+		*groups(headers, variables, storage, control, literals, sizeof, calls, shared=True),
+		bootstrap_fixture("skip", shared=True),
+		bootstrap_fixture("buffer", shared=True),
+		bootstrap_fixture("try_condition", shared=True),
+		*groups(include, include_missing, shared=True),
+		bootstrap_fixture("constants", shared=True),
+		*groups(constants_errors, shared=True),
 		*groups(native_cli, native=True),
 		*groups(
 			native_binding_files, native_web_bindings, native_binding_directories, native_binding_includes,

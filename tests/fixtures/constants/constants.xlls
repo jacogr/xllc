@@ -26,4 +26,4 @@ define i32 @main() {
 	&ret zext i8 ~value/bytes[1] to i32
 }
 
-&include "../fixtures/constants/values.xlls"
+&include "values.xlls"

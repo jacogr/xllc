@@ -147,14 +147,15 @@ def _program(job, task, cases):
 		try:
 			source = _source(ops.case, owner)
 			if task.bootstrap:
-				# Check the actual Python translation twice, then run its build output.
+				# Inspect Python output even when COMPILER builds the executable bitcode.
 				script = ops.config.root / bootstrap
 				ir = stable_expansion(owner.name, source, script)
 				(work / "program.ll").write_bytes(ir)
 				index = {"*": (0, len(ir))}
 				document = MISSING
 				output = work / "program.bc"
-				expansion = ops.run("build", [script, "build", source, *ops.bindings, "-o", output],
+				builder = ops.config.compiler if task.shared else script
+				expansion = ops.run("build", [builder, "build", source, *ops.bindings, "-o", output],
 					inputs=[source], cwd=work)
 				program = output
 			else:

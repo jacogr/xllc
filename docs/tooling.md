@@ -489,7 +489,7 @@ Run `make test TEST=string_set` for the [ordered string set](extraction.md#order
 
 Run `make test TEST=generic/generic KEEP=1` for the [generic ABI fixture](../tests/fixtures/generic/cases.tsv). Its `bootstrap_fixture("generic")` registration keeps the group serial and independent of the native executable and `COMPILER`. Use the usual program rows. Only the module scope `*` is available for literal IR checks because Python emits no section report.
 
-The runner reads the source once for the IR checks, expands it twice with the same Python translator and requires identical bytes. Inspect those bytes in `programs/0/program.ll`. The separate Python `build` invocation produces `program.bc` for execution. Cases sharing a source and binding selection share this preparation. With no stream assertions, bootstrap examples check the exit status alone. Set `stderr` to `""` to require silence on both streams.
+The runner reads the source once for the IR checks, expands it twice with the same Python translator and requires identical bytes. Inspect those bytes in `programs/0/program.ll`. The separate `build` invocation produces `program.bc` for execution. By default this also uses Python. With `bootstrap_fixture("constants", shared=True)` the [constant checks](../tests/fixtures/constants/cases.tsv) still inspect the repeated Python expansion, while `COMPILER` builds the bitcode. Only a local builder requires the native Make target. Cases sharing a source and binding selection share this preparation. With no stream assertions, bootstrap examples check the exit status alone. Set `stderr` to `""` to require silence on both streams.
 
 ### Literal IR expectations
 
