@@ -1,0 +1,13 @@
+{
+  "arguments": [
+    "@g(1, &(add i32 2, 3))",
+    "{ i32, [2 x <4 x i8>] }",
+    "','",
+    "&z\",;\""
+  ],
+  "statements": [
+    "%x = ; }\n\n ; blank\n @f(@g(1, &(add i32 2, 3)), ; )\n { i32, [2 x <4 x i8>] }, ; )\n ',', ; )\n &z\",;\", ; trailing\n)",
+    "%y = add i32 %x, ; more\n\n 1",
+    "ret i32 %y"
+  ]
+}
