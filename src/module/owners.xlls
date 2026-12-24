@@ -187,16 +187,23 @@ define internal i1 @owner.reactivate(&ref %FunctionEmitter ~work, ptr(%Owner) ~o
 	&ret true
 }
 
-; Each static exit tests its own path's bit and rejoins before older actions.
+; Use the state at this exit without changing the facts for sibling paths.
 define internal i1 @owner.destroy(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
 	; Rejection leaves the original resource in the caller.
 	&if ~owner/provisional { &ret true }
-	%site = ~owner/call/site
 	~active: %Str
+	; Reserve the existing SSA position so later inspected flags keep their names.
+	&try @name.temp(~work, ~active)
+	; A mixed join needs its runtime bit even when it retains a move site.
+	&if !~owner/state/maybe {
+		; Every reaching edge has already transferred this object.
+		&if icmp ne i64 ~owner/state/site/end, 0 { &ret true }
+		; Every reaching edge still owns this acquisition.
+		&ret @owner.drop(~work, ~owner)
+	}
+	%site = ~owner/call/site
 	~drop: %Str
 	~next: %Str
-	; Use generated names to preserve native SSA numbering.
-	&try @name.temp(~work, ~active)
 	; Only the active edge borrows the object.
 	&try @name.label(~work, ~drop)
 	; Both edges continue through the remaining suffix.
@@ -210,14 +217,21 @@ define internal i1 @owner.destroy(&ref %FunctionEmitter ~work, &ref %Owner ~owne
 	&try @block.branch(~work, %site, %site, ~active, ~drop, ~next)
 	; The active block exclusively consumes this acquisition.
 	&try @block.label(~work, ~drop, %site)
+	; Reset only on the active edge before rejoining older actions.
+	&try @owner.drop(~work, ~owner)
+	; A destructor returns void and cannot propagate failure.
+	&try @block.jump(~work, ~next, %site)
+	&ret @block.label(~work, ~next, %site)
+}
+
+; Direct and conditional cleanup perform the same flag update and call.
+define private i1 @owner.drop(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
+	%site = ~owner/call/site
 	~work/scratch/len = 0
 	; Reset the entry before reuse on the next iteration.
 	&try icmp eq i32 &(@fmt.write1(~work/scratch, &s"store i1 false, ptr {}\0A\09", ~owner/active)), &Fmt::Ok
 	; No caller-visible flag is passed to the destructor.
 	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 	; Share layout, method-slot and context emission with explicit calls.
-	&try @call.destructor(~work, ~owner)
-	; A destructor returns void and cannot propagate failure.
-	&try @block.jump(~work, ~next, %site)
-	&ret @block.label(~work, ~next, %site)
+	&ret @call.destructor(~work, ~owner)
 }
