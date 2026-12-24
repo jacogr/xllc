@@ -171,6 +171,15 @@ def _check_profiles(config, registered, write, check):
 	check.assertEqual((first.name, first.source, first.exit, first.optimized), ("b", b"raw\x00", None, 2))
 	check.assertEqual(first.args, ("", "$x *", "a\tb"))
 	check.assertEqual(second.source, b"start\r\n  \xff\r\nend\r\n")
+	# Staged driver inputs must never replace or nest under the generated source.
+	for path in ("source.xlls", "SOURCE.xlls/child"):
+		write("zeta/cases.tsv", f'a\terror\tbad\na\tinitial\t{path}\t[]\n')
+		with check.assertRaisesRegex(SystemExit, "conflicts with generated"):
+			selected()
+	# Programs stage files only after compilation in their separate runtime directory.
+	write("zeta/cases.tsv", "a\texit\t0\na\tinitial\tsource.xlls\t[]\n")
+	program, = selected()
+	check.assertFalse(program.staged_snippet)
 	# A runtime output still requests execution alongside a literal assertion.
 	write("zeta/cases.tsv", 'a\tir-contains\t@"name/with slash"/header\t"define"\na\tstdout\t""\n')
 	profile, = selected()

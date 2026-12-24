@@ -15,6 +15,7 @@ from .legacy import owner
 from .pointers import MISSING
 from .operations import Operations, bootstrap, decode, project_bindings, stable_expansion
 from .process import Failure, Job
+from .profiles import SNIPPET_NAME
 from .ranges import bounds
 
 
@@ -103,7 +104,7 @@ def _source(case, profile):
 	"""Keep real paths and materialize each snippet only in its owning case."""
 	if isinstance(profile.source, bytes):
 		# Identical bytes from separate snippets still need distinct source identities.
-		path = case.work / "source.xlls"
+		path = (case.cwd if profile.staged_snippet else case.work) / SNIPPET_NAME
 		path.write_bytes(profile.source)
 		return path
 	return profile.source

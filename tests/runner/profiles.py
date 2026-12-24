@@ -16,6 +16,7 @@ from .ir import ROWS as IR_ROWS, literals
 from .ranges import Sources
 
 
+SNIPPET_NAME = "source.xlls"
 COMMANDS = ("driver", "inspect", "check", "expand", "build")
 
 
@@ -35,6 +36,11 @@ class Profile:
 	document: Document | None
 	bindings: bool = False
 	ir: tuple = ()
+
+	@property
+	def staged_snippet(self):
+		"""Put generated driver inputs beside any files they may include or embed."""
+		return isinstance(self.source, bytes) and self.command != "program" and bool(self.io.initial)
 
 	@property
 	def stdout(self):
@@ -193,7 +199,13 @@ def _profile(folder, name, line, props, blocks, sources):
 	if command != "driver":
 		# Only a raw command can omit its source.
 		source = _source(folder, name, props.get("source", (None,))[0], blocks)
-	return Profile(name, line, source, command, args, status, optimized, error, io, document, "bindings" in props, ir)
+	profile = Profile(name, line, source, command, args, status, optimized, error, io, document, "bindings" in props, ir)
+	if profile.staged_snippet:
+		# Reserve the root filename and its descendants even on case-insensitive hosts.
+		for path, *_ in (*io.initial, *io.final):
+			if path.parts[0].casefold() == SNIPPET_NAME:
+				raise ValueError(f"{path} conflicts with generated {SNIPPET_NAME}")
+	return profile
 
 
 def profiles(manifest, requested):

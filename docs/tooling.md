@@ -523,6 +523,7 @@ Use `make test TEST=runner/io/binary KEEP=1` to see the [binary fixture](../test
 - Write `stdin`, `stdout` or `stderr` followed by a tab and a JSON string or array of bytes. Strings use UTF-8. An empty string or `[]` means zero bytes. Keep tabs and newlines escaped inside JSON.
 - Alternatively use `<case>.stdin`, `<case>.stdout` or `<case>.stderr`. A case input replaces the shared `stdin` file, including when empty. Without input the command receives EOF. Each stream has at most one case definition.
 - Use `initial PATH VALUE` to seed a file before each run and `unchanged PATH` to compare its final bytes with that seed. Use tabs between fields. Run `make test TEST=runner/profiles/preserve` to check a rejected expansion preserves the original output.
+- For a driver snippet with `initial` files, the runner writes `source.xlls` beside those files so relative includes and embeds resolve in the case directory. Reserve that name for the snippet. Real source paths and shared program builds keep their original locations.
 - Use `file PATH VALUE` or a file under `<case>.files/` to compare output bytes. The runner checks nested files and allows extra outputs. Use `exists PATH` for a regular file and `absent PATH` to forbid any entry. Give each path one final expectation. Paths must stay inside the working directory. Run `make test TEST=runner/shared/publish` to check both IR and report publication.
 
 ### JSON expectations
