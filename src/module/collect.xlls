@@ -8,6 +8,7 @@
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "diagnostics.xlls"
 &include "functions.xlls"
 &include "builtins.xlls"
 &include "globals.xlls"
@@ -564,6 +565,60 @@ define private i1 @collect.omit(&ref %Context ~ctx, %Span %site) {
 	&ret true
 }
 
+; Read a directive operand across LLVM whitespace, including comment lines.
+define private i1 @collect.operand(&ref %Scanner ~scan, &ref %Token ~token) {
+	~span: %Span = zeroinitializer
+	&ret @scanner.step(~scan, false, ~span, ~token)
+}
+
+; Keep the exact source span for relocation. No LLVM layout parsing or rewriting.
+define private i1 @collect.target_value(&ref %Context ~ctx, %Span %site, %Span %literal, %Str %expected, &ref %Span ~first) {
+	; A repeated directive is ambiguous even if LLVM would accept the last one.
+	&if icmp ne i64 ~first/end, 0 {
+		&ret @resolve.conflict(~ctx/diagnostics, %site, ~first, &"duplicate_target_directive", &"duplicate LLVM target directive", &"keep at most one triple and one datalayout")
+	}
+	%quoted = @span.bytes(~ctx/sources, %literal)
+	%value = @str.slice(%quoted, 1, &(sub i64 %quoted/len, 1))
+	; Only exact profile strings can be used without silently retargeting the source.
+	&if !@str.equal(%value, %expected) {
+		&ret @diagnostics.error(~ctx/diagnostics, %literal, &"target_mismatch", &"LLVM target directive conflicts with --target", &"remove the directive or use the selected profile spelling")
+	}
+	~first = %site
+	&ret @collect.omit(~ctx, %site)
+}
+
+; Look ahead without consuming LLVM target extension types such as target("...").
+define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span ~site) {
+	~tail: %Span = ~site
+	~tail/start = ~scan/pos
+	~tail/end = ~scan/end
+	~look: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~tail)
+	&defer @scanner.destroy(~look)
+	~token: %Token
+	&try @collect.operand(~look, ~token)
+	; Only the two target keywords introduce module directives.
+	%key = @span.bytes(~ctx/sources, ~token/span)
+	%triple = @str.equal(%key, &"triple")
+	&if xor i1 &(or i1 %triple, &(@str.equal(%key, &"datalayout"))), true { &ret true }
+	~site/end = ~token/span/end
+	&try @collect.operand(~look, ~token)
+	; Require a quoted LLVM string after the assignment.
+	&if @str.equal(@span.bytes(~ctx/sources, ~token/span), &"=") {
+		&try @collect.operand(~look, ~token)
+		; Switch to the matching independent directive slot.
+		&if icmp eq i32 ~token/kind, &Token::String {
+			~site/end = ~token/span/end
+			~scan/pos = ~look/pos
+			; The selected profile outlives collection and emission.
+			&if %triple {
+				&ret @collect.target_value(~ctx, ~site, ~token/span, ~ctx/inputs/target/triple, ~ctx/module/triple_site)
+			}
+			&ret @collect.target_value(~ctx, ~site, ~token/span, ~ctx/inputs/target/layout, ~ctx/module/layout_site)
+		}
+	}
+	&ret @diagnostics.error(~ctx/diagnostics, ~site, &"invalid_target_directive", &"invalid LLVM target directive", &"use target triple or target datalayout followed by = and a quoted string")
+}
+
 ; An export changes only the exposed spelling. Resolve its target after discovery.
 define private i1 @collect.export(&ref %Context ~ctx, &ref %Head ~head) {
 	; Validate the complete directive before reading either name.
@@ -621,6 +676,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 		~registration: i1 = false
 		; Continue through nested operands, skipping comments and line trivia.
 		&while true {
+			%previous = ~head/full/end
 			; The scanner owns delimiter diagnostics and continuation rules.
 			&try @scanner.step(~scan, false, ~head/full, ~token)
 			; A newline can interrupt a native prefix before its required operand.
@@ -674,6 +730,22 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			&if ~registration { &continue }
 			; Quoted identifiers, literals and punctuation remain opaque to discovery.
 			&if icmp eq i32 ~token/kind, &Token::Word {
+				; Only explicit targets claim module-level LLVM target directives.
+				&if and i1 &(icmp ne i64 ~ctx/inputs/target/triple/len, 0), &(icmp eq i64 ~scan/depth, 0) {
+					; A target extension type leaves the cursor unchanged.
+					&if @str.equal(@span.bytes(~ctx/sources, ~token/span), &"target") {
+						%before = ~scan/pos
+						&try @collect.target(~ctx, ~scan, ~token/span)
+						; Keep adjacent LLVM statements independent, even on one line.
+						&if icmp ne i64 ~scan/pos, %before {
+							~head/full/end = %previous
+							; Finish a preceding declaration before starting the next one.
+							&if icmp ne i64 ~head/count, 0 { &break }
+							~head/full = zeroinitializer
+							&continue
+						}
+					}
+				}
 				; Only a leading keyword can introduce a registration.
 				&if icmp eq i64 ~head/count, 0 {
 					~registration = @str.equal(@span.bytes(~ctx/sources, ~token/span), &s"&import")

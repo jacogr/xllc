@@ -17,7 +17,7 @@ OS guards, input ownership, command reports and both build depfile writers are i
 ```
 
 Both compilers default to the native host. The bootstrap accepts the same
-guard syntax and only builds for its host. Native module inspection can
+guard syntax and only builds for its host. The native compiler's inspect and expand commands can
 select `--target=wasm32-unknown-unknown` before loading the root. The same
 profile applies to includes, quoted imports and registered bindings.
 

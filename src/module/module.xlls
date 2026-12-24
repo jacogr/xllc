@@ -79,6 +79,7 @@ define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn)
 %AccessSite = &struct { site: %Span, id: i64, symbol: i64, next: ptr(%AccessSite) }
 %Access = &struct { arena: ptr(%Arena), first: ptr(%AccessSite), last: ptr(%AccessSite), view: ptr(%Visibility) }
 %Module = &struct {
+	triple_site: %Span, layout_site: %Span,
 	access: %Access,
 	focus: %InspectTarget, usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
