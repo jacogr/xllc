@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-"""Compare the internal static registry with independent Clang layouts."""
+"""Check profile layouts, root selection and guard evaluation."""
 
 import json
 from pathlib import Path
@@ -9,7 +9,7 @@ import platform
 import re
 import sys
 
-from runner.operations import Operations
+from runner.operations import Operations, bootstrap_api
 
 
 def native_profiles(job):
@@ -203,3 +203,99 @@ def native_target_header(job):
 	error = run("check", error="llvm_rejected_ir", compile_ir=True)[1]["diagnostics"][0]
 	if error["location"]["line"] != 2 or error["location"]["path"] != str(main):
 		sys.exit(f"native_target_header: lost original mapping {error}")
+
+
+def native_target_guards(job):
+	"""Compare exact triples without inferring unavailable profile properties."""
+	ops = Operations(job, job.group.case("guards"))
+	work = ops.case.cwd
+	main = work / "main.xlls"
+	report = work / "report.json"
+	blocked = {"CLANG": str(work / "absent"), "LLVM_BIN": str(work), "PATH": str(work)}
+	read_module = bootstrap_api().read_module
+	wasm = "wasm32-unknown-unknown"
+	musl = "x86_64-linux-musl"
+
+	def run(command, *args, error=None):
+		"""Assert the tool-free route and return the authored diagnostic on failure."""
+		report.write_bytes(b"old")
+		result = ops.run(command, [ops.config.native, command, main, *args, "--report", report],
+			status=int(error is not None), env=blocked, inputs=[main])
+		doc = json.loads(report.read_bytes())
+		if doc["invocations"]:
+			# Neither matching nor unknown properties need a backend.
+			sys.exit(f"native_target_guards: unexpected tool {doc['invocations']}")
+		if error:
+			# Reject a secondary parse or missing-file error in place of the guard.
+			diagnostic = doc["diagnostics"][0]
+			if diagnostic["code"] != error:
+				sys.exit(f"native_target_guards: expected {error}, got {diagnostic}")
+			return diagnostic["location"]
+		return result.stdout
+
+	# Implicit native is not a triple, even when the OS and architecture agree.
+	main.write_text(''.join(f'&cfg(target="{name}") &include "missing"\n' for name in (
+		"x86_64-linux-gnu", "aarch64-linux-gnu", "arm64-apple-macosx14.0", wasm, "native",
+	)) + '&cfg(target="custom-V1+foo") { @skip = constant i32 1 }\n@keep = constant i32 1\n')
+	if b"@skip" in read_module(main) or b"@skip" in run("expand"):
+		sys.exit("native_target_guards: implicit target matched")
+
+	# Even an authored triple cannot switch the Python bootstrap away from native.
+	main.write_text(f'target triple = "{wasm}"\n&cfg(target="{wasm}") {{ @skip = global i32 1 }}\n')
+	if b"@skip" in read_module(main):
+		sys.exit("native_target_guards: bootstrap selected a root triple")
+
+	for selector in ('""', '"a b"', '"linux-*"', '"*"', '"a/b"', '"a\\33"', '123', '"a", os="linux"'):
+		# Bootstrap and native must reject invalid syntax before touching the include.
+		main.write_text(f'&cfg(target={selector}) &include "missing"\n')
+		run("inspect", error="invalid_include_guard")
+		try:
+			read_module(main)
+		except ValueError as exc:
+			# A rejected include path alone would not demonstrate selector validation.
+			if "invalid include guard" not in str(exc):
+				raise
+		else:
+			sys.exit(f"native_target_guards: bootstrap accepted {selector}")
+
+	for root, match, miss in (
+		("x86_64-unknown-linux-gnu", "x86_64-linux-gnu", "x86_64-pc-linux-gnu"),
+		("aarch64-apple-macos14.4", "arm64-apple-macosx14.4.0", "arm64-apple-macos14.5"),
+		(musl, "x86_64-unknown-linux-musl", "x86_64-linux-gnu"),
+		("custom-V1+foo", "custom-V1+foo", "custom-v1+foo"),
+		("", wasm, musl),
+	):
+		# Select the binding declaration and include using one profile on both routes.
+		args = ["-Iapi"]
+		header = f'target triple = "{root}"\n' if root else ""
+		if not root:
+			# Only Wasm has a CLI selector.
+			args.append("--target=" + wasm)
+		(work / "api").write_text(f'&binding web <demo>\n&cfg(target="{match}") {{ declare i32 @foreign() }}\n')
+		(work / "leaf").write_text('@found = constant i32 1\n')
+		main.write_text(header + f'&cfg ( target = "{match}" ) &include "leaf"\n'
+			f'&cfg(target="{miss}") {{\n&cfg(os="linux") &include "missing"\n@skip = global i32 0\n}}\n'
+			'&import <demo> { @foreign }\n@fn = constant ptr @foreign\n')
+		names = {item["name"] for item in json.loads(run("inspect", *args, "--json"))["declarations"]}
+		ir = run("expand", *args)
+		if names != {"@foreign", "@found", "@fn"} or b"@found" not in ir or b"@skip" in ir:
+			sys.exit(f"native_target_guards: wrong selection for {root}: {names} {ir!r}")
+
+	# Opaque targets retain authored layout bytes and defer size queries to LLVM.
+	header = f'target triple = "{musl}"\n'
+	layout = 'target datalayout = "e-p:16:16"\n'
+	for authored in ("", layout):
+		# An absent layout must not generate an empty assignment.
+		main.write_text(header + authored + f'&cfg(target="{musl}") {{\n'
+			'@size = constant i64 &sizeof(ptr)\n@align = constant i64 &alignof(ptr)\n}\n')
+		ir = run("expand")
+		if ir.count(b"getelementptr") != 2 or ir.count(b"target datalayout") != int(bool(authored)) or authored.encode() not in ir:
+			sys.exit(f"native_target_guards: wrong opaque expansion {ir!r}")
+	for predicate in ('os="linux"', 'arch="x86_64"', 'pointer_width="64"'):
+		# The outer exact guard enters the nested block, so this query is evaluated.
+		main.write_text(header + f'&cfg(target="{musl}") {{\n&cfg({predicate}) &include "missing"\n}}\n')
+		for command in ("inspect", "expand"):
+			# Both commands should point at the predicate, before any file access.
+			location = run(command, error="unavailable_target_property")
+			if location["path"] != str(main) or location["line"] != 3 or location["column"] != 1:
+				sys.exit(f"native_target_guards: wrong guard location {location}")

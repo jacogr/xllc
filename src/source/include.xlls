@@ -9,6 +9,7 @@
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
 &include "binding.xlls"
+&include "profile.xlls"
 &include "scanner.xlls"
 &include "source.xlls"
 &include "span.xlls"
@@ -77,16 +78,51 @@ define private i1 @include.take(%Str %line, &ref i64 ~pos, %Str %token) {
 	&ret true
 }
 
+; Consume a quoted triple without treating opaque names as registered ABIs.
+define private i1 @include.target_value(%Str %line, &ref i64 ~pos, &ref %Str ~value, &ref %Buffer ~normalized) {
+	&try @include.take(%line, ~pos, &"\22")
+	%start = ~pos
+	; No whitespace, escapes, wildcards or predicates inside a target name.
+	&while icmp ult i64 ~pos, %line/len {
+		%byte = %line/data[~pos]
+		; Only a closing quote completes the spelling.
+		&if icmp eq i8 %byte, '"' {
+			&try icmp ne i64 ~pos, %start
+			~profile: %TargetProfile
+			&try @profile.resolve(~profile, @str.slice(%line, %start, ~pos), ~normalized)
+			~value = ~profile/triple
+			~pos = add i64 ~pos, 1
+			&ret true
+		}
+		; Allow ASCII letters, digits and underscore, with separators after the first byte.
+		&try icmp ne i8 %byte, '$'
+		&if icmp ne i64 &(@str.find_byte(&".+-", %byte)), -1 {
+			&try icmp ne i64 ~pos, %start
+		} &else {
+			&try @scanner.word(%byte)
+		}
+		~pos = add i64 ~pos, 1
+	}
+	&ret false
+}
+
 ; Parse one known target selector. Unknown values are errors even on a mismatch.
-define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %Str ~directive, &ref i1 ~active) {
+define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %Str ~directive, &ref i1 ~active, &ref i1 ~unavailable) {
 	; A direct loader caller may have no CLI to initialize the native profile.
 	@profile.default(~target)
 	~pos: i64 = 4
 	&try @include.take(%line, ~pos, &"(")
 	~expected: %Str
 	~value: %Str
+	~normalized: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~normalized)
+	%exact = @include.take(%line, ~pos, &"target")
 	; Restrict each selector to its own vocabulary.
-	&if @include.take(%line, ~pos, &"os") {
+	&if %exact {
+		~expected = ~target/triple
+		&try @include.take(%line, ~pos, &"=")
+		&try @include.target_value(%line, ~pos, ~value, ~normalized)
+	} &elif @include.take(%line, ~pos, &"os") {
 		~expected = ~target/os
 		&try @include.take(%line, ~pos, &"=")
 		; Freestanding Wasm has no host OS.
@@ -122,6 +158,9 @@ define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %
 			~value = &"64"
 		}
 	}
+	; The empty native triple matches no exact name. Missing properties on an
+	; opaque profile are unknown, so a comparison cannot decide the branch.
+	~unavailable = and i1 &(xor i1 %exact, true), &(icmp eq i64 ~expected/len, 0)
 	~active = @str.equal(~expected, ~value)
 	; No additional tests or arguments may follow the value.
 	&try @include.take(%line, ~pos, &s")")
@@ -461,9 +500,15 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		~active: i1 = true
 		; Validate guarded statements before deciding whether to visit the path.
 		&if @include.guarded(%line) {
+			~unavailable: i1
 			; The entire original statement anchors the correction.
-			&if !@include.guard(%line, %walk/inputs[]/target, ~directive, ~active) {
-				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select os, arch or pointer_width with &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
+			&if !@include.guard(%line, %walk/inputs[]/target, ~directive, ~active, ~unavailable) {
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select target, os, arch or pointer_width with &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
+			}
+			; Only evaluated guards require a known property. Point at the selector.
+			&if ~unavailable {
+				~site/end = sub i64 ~site/end, ~directive/len
+				&ret @diagnostics.error(%walk/items, ~site, &"unavailable_target_property", &"selected target has no known value for this guard", &"use an exact &cfg(target = \22x86_64-linux-musl\22) guard or select a known profile")
 			}
 			; The enclosing scanner balanced the whole block without visiting any paths.
 			&if icmp eq i8 ~directive/data[0], '{' {

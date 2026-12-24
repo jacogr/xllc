@@ -46,6 +46,29 @@ tests. Invalid selector names and values produce an error. For example,
 `&cfg(arch = "wasm32")` selects Wasm on either host. Both native OS
 branches are inactive for that target.
 
+Use `target` to match a complete explicit triple. For example, this block
+is active for a root triple of `x86_64-unknown-linux-musl`.
+
+```llvm
+&cfg(target = "x86_64-linux-musl") {
+  declare i32 @musl_only()
+}
+```
+
+The quoted name starts with an ASCII letter, digit or underscore. Subsequent
+characters may also include `-`, `.` and `+`. The comparison is case-sensitive
+after [normalization](clang-plan.md#gt1--one-profile-three-states). An omitted
+vendor in a supported Linux GNU or musl spelling means `unknown`. An explicit
+`pc` stays distinct. On Apple ARM64, `aarch64-apple-macos14.4` matches
+`arm64-apple-macosx14.4.0`. There are no wildcard or version comparisons.
+Implicit native selection and the Python bootstrap match no exact target.
+
+Opaque profiles support exact guards. Evaluating `os`, `arch` or
+`pointer_width` on one produces `unavailable_target_property` at the guard.
+A nested guard inside an inactive block is never evaluated. Inspection and
+expansion still preserve authored layouts and leave `&sizeof` and `&alignof`
+as LLVM expressions without consulting host properties.
+
 Put the selector and the include or opening brace on one physical line. An inline include must have a valid relative path even when inactive.
 
 Use a block for complete module statements. Active declarations belong to the enclosing scope and retain their original source locations.

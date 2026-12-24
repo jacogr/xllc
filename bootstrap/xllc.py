@@ -2189,7 +2189,7 @@ def apply_exports(text, aliases):
 
 
 # Only horizontal whitespace may separate a selector from its operand.
-_guard = re.compile(rb'&cfg[ \t]*\([ \t]*(os|arch|pointer_width)[ \t]*=[ \t]*"([a-z0-9_]+)"[ \t]*\)[ \t]*')
+_guard = re.compile(rb'&cfg[ \t]*\([ \t]*(os|arch|pointer_width|target)[ \t]*=[ \t]*"([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)"[ \t]*\)[ \t]*')
 _selectors = {"os": ("darwin", "linux", "unknown"), "arch": ("aarch64", "x86_64", "wasm32"),
 	"pointer_width": ("32", "64")}
 _machine = os.uname().machine
@@ -2199,6 +2199,9 @@ _native_arch = "aarch64" if _machine == "arm64" else _machine
 def guard_active(match, host):
 	"""Bootstrap builds only the native compiler, including its profile constants."""
 	key, value = (part.decode() for part in match.groups())
+	if key == "target":
+		# Implicit native has no explicit triple, even on a matching host.
+		return False
 	return value == {"os": host, "arch": _native_arch, "pointer_width": "64"}[key]
 
 
@@ -2215,7 +2218,7 @@ def selected_ranges(source, path, host, start=0, end=None, depth=0):
 			continue
 		match = _guard.match(source, first.start, last.stop)
 		if (not match or host not in ("darwin", "linux")
-				or match[2].decode() not in _selectors[match[1].decode()]):
+				or (match[1] != b"target" and match[2].decode() not in _selectors[match[1].decode()])):
 			# Reject unknown values even when the selector would be inactive.
 			raise ValueError(f"{path}: invalid include guard at byte {first.start}")
 		if source.startswith(b"&include", match.end()):
