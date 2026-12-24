@@ -28,6 +28,7 @@ from driver_tests import (
 	clang_ir, native_build, native_codegen, native_expand_function, native_forward, native_link, native_optimized,
 	native_saved_reports, native_target, native_target_expand,
 )
+from checks.cli import native_cli
 from checks.modules import (
 	native_external_views, native_functions, native_include, native_module, native_physical, native_resolve, native_types,
 )
@@ -7607,54 +7608,6 @@ def native_stats():
 		if arena["blocks"] < 2 or not 0 < arena["largest_block"] < arena["reserved"]:
 			# Count the entire chain rather than just the current allocation block.
 			sys.exit(f"native_stats: incomplete permanent arena: {arena}")
-
-
-def native_cli():
-	"""Check the native driver's exit status and keep both output streams distinct."""
-	driver = build / "xllc"
-	version = (build / "version.txt").read_bytes()
-	if not re.fullmatch(rb"[0-9]{6}\.[0-9]{4}-[0-9a-f]{7}\n", version):
-		# Reject a malformed asset even if the driver faithfully reproduces it.
-		sys.exit(f"native_cli: malformed version: {version!r}")
-	for option, expected in (("--help", (b"Usage: xllc", b"inspect input.xlls", b"expand input.xlls", b"check input.xlls [--json]", b"build input.xlls -o output.bc", b"no default headers", b"--help", b"--version")),
-			("--version", (b"xllc 0.0." + version,))):
-		# Each standalone option must produce its own response on stdout alone.
-		result = subprocess.run([driver, option], capture_output=True)
-		matches = result.stdout == expected[0] if option == "--version" else all(part in result.stdout for part in expected)
-		if result.returncode or result.stderr or not matches:
-			# Include both streams so linker or runtime failures remain visible.
-			sys.exit(f"native_cli: unexpected {option} response: {result}")
-	for args, code in (
-		([], "missing_command"),
-		(["--unknown"], "unknown_option"),
-		(["unknown"], "unknown_command"),
-		(["--help", "--version"], "unexpected_arguments"),
-		(["build"], "invalid_input_count"),
-		(["build", "--emit=bc"], "invalid_input_count"),
-		(["build", "input", "-o"], "invalid_output_count"),
-		(["build", "input", "--json"], "unknown_option"),
-		(["build", "input", "-o", "out", "extra"], "invalid_input_count"),
-		(["build", "--unknown", "-o", "out"], "unknown_option"),
-		(["check"], "invalid_input_count"),
-		(["check", "--unknown"], "unknown_option"),
-		(["check", "a", "b"], "invalid_input_count"),
-		(["expand"], "invalid_input_count"),
-		(["expand", "--json"], "unknown_option"),
-		(["expand", "input", "--json"], "unexpected_arguments"),
-		(["expand", "input", "--function"], "invalid_function_count"),
-		(["expand", "input", "--function", "@f", "--function", "@g"], "invalid_function_count"),
-		(["expand", "input", "-o"], "invalid_output_count"),
-		(["expand", "input", "-o", "out", "extra"], "invalid_output_count"),
-		(["inspect"], "invalid_input_count"),
-		(["inspect", "a", "b"], "invalid_input_count"),
-		(["inspect", "--unknown"], "unknown_option"),
-	):
-		# Cover missing, unknown and excess arguments before any successful dispatch.
-		result = subprocess.run([driver, *args], capture_output=True)
-		prefix = f"xllc: error[{code}]: ".encode()
-		if result.returncode != 2 or result.stdout or b"Usage: xllc" not in result.stderr or not result.stderr.startswith(prefix):
-			# A crash or silent failure cannot substitute for actionable guidance.
-			sys.exit(f"native_cli: unexpected usage response: {result}")
 
 
 def registered():
