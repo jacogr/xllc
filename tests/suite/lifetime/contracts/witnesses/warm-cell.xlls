@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+&import "cell.xlls" {}
+
+; Populate the concrete witness cache before the next sibling.
+define void @warm(&const %Cell ~c) {
+	@use(&addr(~c))
+	@use(&addr(~c))
+	&ret
+}

@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+&import "cell.xlls" {}
+
+; Reuse the same adapter through an independent empty import.
+define void @client(&const %Cell ~c) {
+	@use(&addr(~c))
+	@use(&addr(~c))
+	&ret
+}

@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+&import "box.xlls" {}
+
+; The cached capture must not hide a missing cell provider.
+define void @client(&const %Box(%Cell) ~b) {
+	@use(&addr(~b))
+	@use(&addr(~b))
+	&ret
+}

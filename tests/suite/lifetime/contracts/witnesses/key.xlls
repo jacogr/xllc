@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Key = &trait { i64 @hash(&const Self) }
+%Cell = &struct { n: i64 }
+%Alias = &alias %Cell
+&generic T
+%Box = &struct { value: ptr(T) }
+
+; Request a witness without naming either implementation.
+&generic T: %Key
+declare void @use(&const T)

@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../traits/contracts.xlls" { %Buffer }
+
+; This unused definition would drop the parameter at return.
+define void @use(&own %Buffer ~b) { &ret }

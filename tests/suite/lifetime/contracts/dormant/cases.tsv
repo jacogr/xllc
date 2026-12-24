@@ -1,0 +1,43 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+legal	run	["{xllc}","inspect","{dir}/legal.xlls","--json"]
+legal	json	stdout	/success	true
+legal	run	["{xllc}","expand","{dir}/legal.xlls"]
+legal	contains	stdout	"define i1 @next(ptr %xllc.out.0)"
+legal	count	stdout	1	"call void @release(ptr"
+
+result	run	["{xllc}","inspect","{dir}/result.xlls","--json"]
+result	exit	1
+result	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"line":7,"column":9,"range":[192,204]}}]
+
+fallible	run	["{xllc}","inspect","{dir}/fallible.xlls","--json"]
+fallible	exit	1
+fallible	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"line":7,"column":9,"range":[181,194]}}]
+
+optional	run	["{xllc}","inspect","{dir}/optional.xlls","--json"]
+optional	exit	1
+optional	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"line":7,"column":8,"range":[201,214]}}]
+
+parameter	run	["{xllc}","inspect","{dir}/parameter.xlls","--json"]
+parameter	exit	1
+parameter	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"line":7,"column":23,"range":[205,217]}}]
+
+transfer	run	["{xllc}","inspect","{dir}/transfer.xlls","--json"]
+transfer	exit	1
+transfer	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"line":7,"column":23,"range":[209,222]}}]
+
+definition	run	["{xllc}","inspect","{dir}/definition.xlls","--json"]
+definition	exit	1
+definition	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"line":7,"column":18,"range":[214,229]}}]
+
+generic	run	["{xllc}","inspect","{dir}/generic.xlls","--json"]
+generic	exit	1
+generic	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"line":6,"column":9,"range":[153,159]}}]
+
+sibling	run	["{xllc}","inspect","{dir}/sibling.xlls","--json"]
+sibling	exit	1
+sibling	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":7,"column":9,"range":[192,204]},"related":{"location":{"line":7,"column":1,"range":[207,223]}}}]
+sibling	contains	stdout	"/make.xlls\""
+sibling	contains	stdout	"/release.xlls\""
+sibling	contains	stdout	"add an empty import"

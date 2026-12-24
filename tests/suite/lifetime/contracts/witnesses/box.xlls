@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+
+; Dispatch through the captured inner witness.
+&generic T: %Key
+define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
+&generic T: %Key
+&impl %Key for %Box(T)

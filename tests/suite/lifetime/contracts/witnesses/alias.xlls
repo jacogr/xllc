@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+
+; Alias spelling does not create a second type.
+&impl %Key for %Alias { hash = @alias.hash }
+
+; Supply a working method when this registration stands alone.
+define private i64 @alias.hash(&const %Alias ~c) { &ret ~c/n }

@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "key.xlls"
+
+; Only dispatch through the trait may reach this private method externally.
+define private i64 @cell.hash(&const %Cell ~c) { &ret ~c/n }
+&impl %Key for %Cell
