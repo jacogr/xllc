@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &struct { n: i32 }
+%Handle = &alias ptr(%Box)
+
+; The receiver operation belongs to the provider, even through a local alias.
+declare i32 @box.read(ptr(%Box))
