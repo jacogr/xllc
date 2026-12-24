@@ -23,10 +23,9 @@ fixtures = Path("tests/fixtures")
 
 
 def registered():
-	"""Keep the bootstrap group independent of native preparation and bind only the asset helper."""
+	"""Prepare the native driver even for bootstrap_embed, which compares both compilers."""
 	return (
-		*groups(bootstrap_embed),
-		*groups(native_slice_inventory, native_embed, native=True),
+		*groups(bootstrap_embed, native_slice_inventory, native_embed, native=True),
 		*groups(native_assets, native=True, bindings=True),
 		*groups(legacy(native_named_bytes), native_byte_lengths, native=True),
 	)
