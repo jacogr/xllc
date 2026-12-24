@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 
+from checks.cli import usage_vectors
 from runner.operations import binding_args
 from runner_support import bootstrap, build, fingerprint, llvm, project_headers, report, selected, unique
 
@@ -755,18 +756,16 @@ def native_inspect_bindings():
 			sys.exit(f"native_inspect_bindings: wrong inventory {doc} {listing}")
 
 	inventory({})
-	for args in (("--source",), ("stdio.h", "time.h"), ("--source", "--json"), ("stdio.h", "--json", "--source"),
-			("--key=", "--json"), ("--key=a", "--key=b", "--json"), ("--key=a", "b", "--json"),
-			("--unknown", "--json"), ("--stats", "--stats")):
+	for line, code, args in usage_vectors("native_inspect_bindings"):
 		# Invalid combinations cannot publish raw source bytes.
 		result = run(*args)
-		if args[-1] == "--json":
+		if args and args[-1] == "--json":
 			# A final JSON flag requests the usual structured usage error.
-			if report(result, 2)["diagnostics"][0]["code"] != "unexpected_arguments":
-				sys.exit(f"native_inspect_bindings: wrong usage error {args}")
-		elif result.returncode != 2 or b"unexpected_arguments" not in result.stderr or result.stdout:
+			if report(result, 2)["diagnostics"][0]["code"] != code:
+				sys.exit(f"native_inspect_bindings: native_inspect_bindings.tsv:{line}: wrong usage error {args}")
+		elif result.returncode != 2 or code.encode() not in result.stderr or result.stdout:
 			# Human usage diagnostics belong exclusively on stderr.
-			sys.exit(f"native_inspect_bindings: accepted {args}")
+			sys.exit(f"native_inspect_bindings: native_inspect_bindings.tsv:{line}: accepted {args}")
 	with tempfile.TemporaryDirectory(dir=build, prefix="headers ") as folder:
 		work = Path(folder).resolve()
 		# The inventory reads markers only, even when the remaining bytes are malformed.

@@ -1,0 +1,10 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+# Expected diagnostic code	JSON argv before -Imissing --report PATH
+unsupported_target	["inspect", "--target=wasm32", "missing"]
+duplicate_target	["inspect", "--target=wasm32-unknown-unknown", "missing", "--target=wasm32-unknown-unknown"]
+unsupported_target_command	["inspect", "--bindings", "--target=wasm32-unknown-unknown"]
+unsupported_target_command	["build", "missing", "--target=wasm32-unknown-unknown", "--emit=exe", "-o", "out.bc"]
+unsupported_target_command	["build", "missing", "--target=wasm32-unknown-unknown", "-o", "out"]
+unsupported_target_command	["build", "--target=wasm32-unknown-unknown", "missing"]
+invalid_clang_arg	["build", "--target=wasm32-unknown-unknown", "missing", "--emit=obj", "--clang-arg=--target=x86_64-linux-gnu"]

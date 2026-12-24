@@ -5691,8 +5691,9 @@ def native_check(job):
 				("unknown_binding", 2), ("unknown_binding", 5)]:
 			# Do not lose earlier diagnostics when releasing a failed function.
 			sys.exit(f"native_check: expected both function errors: {doc}")
-		check(2, b"invalid_input_count", inputs=())
-		check(2, b"unknown_option", inputs=("--unknown",))
+		for _, code, inputs in usage_vectors("native_check"):
+			# Keep the paired text and JSON probes and their directory snapshot together.
+			check(2, code.encode(), inputs=inputs)
 		source.write_bytes(b"%Node = &struct { x: i32, y: i32 }\ndefine i32 @f(&ref %Node ~node) {\n ret i32 ~node/nope\n}\n")
 		error = check(1, b"unknown_field", b"x, y")
 		if (error["data"] != {"type": "%Node", "field": "nope", "available": ["x", "y"]} or
