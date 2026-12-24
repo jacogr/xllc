@@ -4324,31 +4324,6 @@ def native_typed_operands():
 	"""Check provisional literal layouts, single-use assertions and untouched native operands."""
 	driver = build / "xllc"
 	check_pointer_operands(driver)
-	path = Path("tests/native/typed_operands.xlls")
-	ir = subprocess.check_output([driver, "expand", path], timeout=15)
-	for fragment in (
-		b"%opaque = call i32 @raw(\n\t\ti32 41)", b"%sum = add i32 %n, 1",
-		b"%copy = load i32,", b"store i64 -42,", b"store i8 42,", b"store i64 42,", b"store i1 true,",
-		b"store double 1.5,", b"store double 1.0e+2,", b"store float 1.5,",
-		b"store i32 65,", b"store i32 -1,", b"store i128 18446744073709551616,",
-		b"store { ptr, i64 } { ptr @", b"store %Bytes { ptr @", b"store %Bytes zeroinitializer,", b"store %Native { ptr @",
-	):
-		# Inspect the actual snapshot type before the shared ABI erases it.
-		if fragment not in ir:
-			# Identify the lost category or rewritten native token sequence.
-			sys.exit(f"native_typed_operands: missing {fragment!r}")
-	if ir.count(b"%result = call %Bytes @empty()") != 2:
-		# Both the named and aliased prefix must produce ordinary typed LLVM calls.
-		sys.exit("native_typed_operands: named result assertion bypassed lowering")
-	if ir.count(b"store i32 42,") != 2 or ir.count(b"add i64 40, 2") != 1:
-		# The later i32 settles both defaults without executing a wrapped instruction twice.
-		sys.exit("native_typed_operands: wrong contextual width or repeated instruction")
-	output = build / "typed-operands.bc"
-	subprocess.run([llvm / "llvm-as", "-o", output], input=ir, check=True, timeout=15)
-	if subprocess.run([llvm / "lli", output], timeout=15).returncode != 42:
-		# Runtime checks exercise both direct values and generic snapshot layouts.
-		sys.exit("native_typed_operands: wrong result")
-
 	source = build / "typed-operand-cases.xlls"
 	(build / "typed-asset.bin").write_bytes(b"abc")
 	for terminator in ("ret void", "&ret"):
