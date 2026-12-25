@@ -1,0 +1,76 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @put(&ref i32 ~n)
+declare void @read(i32)
+declare i1 @test(&ref i32 ~n)
+
+define void @before(i1 %skip, i1 %run) {
+	~n: i32
+	&while %run {
+		&if %skip { &continue }
+		@put(~n)
+		@read(~n)
+	}
+	&ret
+}
+
+define void @cond(i1 %skip) {
+	~n: i32
+	&while @test(~n) {
+		&if %skip { &continue }
+		@read(~n)
+	}
+	&ret
+}
+
+define i32 @break_gap(i1 %skip) {
+	~n: i32
+	&while true {
+		&if %skip { &continue }
+		@put(~n)
+		&break
+	}
+	&ret ~n
+}
+
+define i32 @break_partial(i1 %skip, i1 %init) {
+	~n: i32
+	&while true {
+		&if %skip {
+			&if %init { ~n = 1 }
+			&continue
+		}
+		@put(~n)
+		&break
+	}
+	&ret ~n
+}
+
+define i32 @bypass(i1 %stop) {
+	~n: i32
+	&while true {
+		&if %stop { &break }
+		@put(~n)
+		&break
+	}
+	&ret ~n
+}
+
+define i32 @zero_trip(i1 %run) {
+	~n: i32
+	&while %run {
+		@put(~n)
+	}
+	&ret ~n
+}
+
+define void @deferred_gap(i1 %skip, i1 %run) {
+	~n: i32
+	&while %run {
+		&if %skip { &continue }
+		&defer @read(~n)
+		&defer @put(~n)
+	}
+	&ret
+}
