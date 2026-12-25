@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = null) ptr @resize(&owned(success) ptr, &owned(success) ptr)
+
+; The original borrower still controls the slot after recapture.
+define i1 @wrong(&ref ptr ~p) {
+	%addr = &addr(~p)
+	&ref ~q: ptr = %addr
+	%via = &addr(~q)
+	~p = &try @resize(~p, %via[])
+	&ret true
+}

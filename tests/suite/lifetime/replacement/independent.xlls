@@ -8,6 +8,9 @@ declare void @drop(&owned ptr)
 define i1 @valid(&owned ptr ~p, &ref ptr ~other) {
 	&defer @drop(~p)
 	%addr = &addr(~other)
-	~p = &try @resize(~p, %addr)
+	&ref ~q: ptr = %addr
+	&ref ~r: ptr = ~q
+	%via = &addr(~r)
+	~p = &try @resize(~p, %via)
 	&ret true
 }

@@ -96,3 +96,15 @@ captured-alias	exit	1
 captured-alias	contains	stderr	":10:24: error[borrowed_move]"
 
 independent	run	["{xllc}","check","{dir}/independent.xlls"]
+
+recaptured-owner	run	["{xllc}","expand","{dir}/recaptured-owner.xlls"]
+recaptured-owner	exit	1
+recaptured-owner	contains	stderr	":13:24: error[borrowed_move]"
+
+recaptured-slot	run	["{xllc}","expand","{dir}/recaptured-slot.xlls"]
+recaptured-slot	exit	1
+recaptured-slot	contains	stderr	":11:24: error[borrowed_move]"
+
+chained-slot	run	["{xllc}","expand","{dir}/chained-slot.xlls"]
+chained-slot	exit	1
+chained-slot	contains	stderr	":11:24: error[borrowed_move]"

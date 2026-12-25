@@ -96,10 +96,9 @@ define private i1 @move.alias_root(&ref %FunctionEmitter ~work, %Span ~site, &re
 	&ret true
 }
 
-; A local reference to a field must retain the owner's availability checks.
+; Local references carry the storage root even without a cleanup entry.
+; Borrowed pointer parameters also need this identity during replacement.
 define internal i1 @move.borrow(&ref %FunctionEmitter ~work, %Span %rhs, %Span %implicit, &ref %Binding ~alias) {
-	; No currently visible binding can require cleanup without an entry.
-	&if icmp eq ptr ~work/cleanup, null { &ret true }
 	; Implicit storage uses the root already selected before evaluating indices.
 	&if icmp ne i64 %implicit/end, 0 {
 		&ret @move.alias_root(~work, %implicit, ~alias)
