@@ -9,7 +9,6 @@
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
 &include "../lib/string_set.xlls"
-&import <stdlib.h> { @free }
 &import <unistd.h> { @readlink }
 
 ; A live file ID and zero-based half-open byte range [start, end).
@@ -69,8 +68,11 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 	&ret
 }
 
-; Own immutable allocations independently of the movable descriptor array.
-%Input = &struct { path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1 }
+; Path and bytes borrow the two allocations even when the descriptor moves.
+%Input = &struct {
+	path: %Str, bytes: %Str, path_owner: ptr(i8), bytes_owner: ptr(i8),
+	site: %Span, source: i64, embedded: i1, catalogue: i1
+}
 ; Uses survive descriptor growth and preserve the original expression for pass 2.
 %EmbedUse = &struct { site: %Span, input: i64, terminated: i1 }
 %Embeds = &struct { data: ptr(%EmbedUse), len: i64, cap: i64 }
@@ -101,19 +103,19 @@ define private i32 @input.read(&ref %Input ~src, %Str %path) {
 	; Terminate the owned path only for libc, excluding the zero from its view.
 	&if !@buffer.append_byte(~name, 0) { &ret &File::NoSpace }
 	~name/len = sub i64 ~name/len, 1
-	~src/path = @buffer.detach(~name)
+	~src/path = @buffer.detach(~name, ~src/path_owner)
 	~content: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~content)
 	%status = @file.read(~src/path/data, ~content)
 	; Transfer even partial bytes to the descriptor's single cleanup path.
-	~src/bytes = @buffer.detach(~content)
+	~src/bytes = @buffer.detach(~content, ~src/bytes_owner)
 	&ret %status
 }
 
 ; Release complete snapshots and unpublished partial reads through one path.
 define private void @input.destroy(&ref %Input ~item) {
-	@free(~item/path/data)
-	@free(~item/bytes/data)
+	@heap.release(~item/path_owner)
+	@heap.release(~item/bytes_owner)
 	ret void
 }
 

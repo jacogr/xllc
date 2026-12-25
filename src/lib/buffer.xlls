@@ -64,9 +64,11 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 	ret void
 }
 
-; Transfer the allocation to a caller that will free the returned data pointer.
-define internal %Str @buffer.detach(&ref %Buffer ~buf) {
+; Move the allocation into a distinct empty owner slot. The returned view
+; borrows its initialized prefix until the caller releases that owner.
+define internal %Str @buffer.detach(&ref %Buffer ~buf, &ref ptr(i8) ~owner) {
 	%bytes = @buffer.view(~buf)
+	~owner = ~buf/data
 	~buf = zeroinitializer
 	&ret %bytes
 }

@@ -111,6 +111,9 @@ define private i1 @test.sources(&ref %Sources ~files, &ref %Inputs ~inputs) {
 	&try icmp ugt i64 ~inputs/paths/cap, %slots
 	; The original path key must still lead to its original input.
 	&try icmp eq i64 &(@index.find(&addr(~inputs/paths), &s"build/source-mixed")), ~mixed
+	; Descriptor growth must preserve each owner through the last source read.
+	&try icmp eq ptr ~inputs/data[~mixed]/path_owner, ~files/data[1]/path/data
+	&try icmp eq ptr ~inputs/data[~mixed]/bytes_owner, %original
 	; Both views continue to borrow their respective immutable allocations.
 	&try icmp eq ptr ~files/data[1]/path/data, ~inputs/data[~mixed]/path/data
 	%after = @span.bytes(&addr(~files), ~saved)
