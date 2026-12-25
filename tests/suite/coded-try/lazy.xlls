@@ -1,0 +1,54 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lifetime/ownership/owner_library.xlls"
+
+%Error = &enum i8 { Missing, Invalid = 7 }
+
+; Presence is independent of the false payload.
+define ?i1 @flag(i1 %present) {
+	@record(1)
+	; A missing flag has no readable payload.
+	&if !%present { &none }
+	&ret false
+}
+
+; Record each evaluation of the replacement code.
+define %Error @reason(%Error %code) {
+	@record(2)
+	&ret %code
+}
+
+; An ordinary call consumes the nested present false.
+define i32 @convert(i1 %value) {
+	@record(4)
+	&ret zext i1 %value to i32
+}
+
+; Each rejection must evaluate its own code once and then run cleanup.
+define !(%Error)i32 @read(i1 %present, i1 %valid) {
+	&defer(failure) @record(3)
+	&try(@reason(&Error::Missing)) @flag(true)
+	&try(@reason(&Error::Invalid)) %valid
+	&ret @convert(&try(@reason(&Error::Missing)) @flag(%present))
+}
+
+; The trace detects eager evaluation and cleanup in the wrong order.
+define i32 @main() {
+	; The plain false guard skips the final call.
+	&if %a = @read(true, false) { &ret 1 } &else %invalid {
+		&if icmp ne i8 %invalid, 7 { &ret 2 }
+	}
+	&if !@expect(123) { &ret 3 }
+	; A missing nested operand skips the consumer.
+	&if %b = @read(false, true) { &ret 4 } &else %missing {
+		&if icmp ne i8 %missing, 0 { &ret 5 }
+	}
+	&if !@expect(1123) { &ret 6 }
+	; Two present false values must not evaluate either code.
+	&if %c = @read(true, true) {
+		&if icmp ne i32 %c, 0 { &ret 7 }
+	} &else %unexpected { &ret 8 }
+	&if !@expect(114) { &ret 9 }
+	&ret 42
+}

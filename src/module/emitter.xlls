@@ -38,7 +38,7 @@
 %Dispatch = &struct { bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
 	provider: %Span, selected: ptr(%Decl), trivial_destroy: ptr(%Signature), callback: ptr(%Signature), callback_site: %Span,
-	transfers: ptr(%Transfer), site: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
+	transfers: ptr(%Transfer), site: %Span, rejection: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
 ; A resolved call retains its contract even when no instruction is needed.
@@ -119,7 +119,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), moving: ptr(%Owner), move_site: %Span,
 	; Only nested fallible operands of a plain boolean return can reject it.
 	boolean_return: i1,
-	acquisition: %Span, acquired: i1, propagation: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
+	acquisition: %Span, acquired: i1, propagation: %Span, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%A = &enum i8 { Bad }
+%B = &enum i8 { Bad }
+
+; The replacement must type-check even on a constant true predicate.
+define !(%A)void @bad() {
+	&try(&B::Bad) true
+	&ret
+}

@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Error = &enum i8 { Bad }
+declare !(%Error)i32 @read()
+
+; Replacing an existing code would discard the underlying failure.
+define !(%Error)i32 @bad() { &ret &try(&Error::Bad) @read() }

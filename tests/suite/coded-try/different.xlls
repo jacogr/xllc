@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%A = &enum i8 { Bad }
+%B = &enum i8 { Bad }
+declare !(%A)void @read()
+
+; Translation requires an explicit failure arm.
+define !(%B)void @bad() {
+	&try(&B::Bad) @read()
+	&ret
+}

@@ -1,0 +1,37 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lifetime/ownership/owner_library.xlls"
+
+%Error = &enum i8 { Bad = 7 }
+
+; Consume the owner only while constructing a failure.
+define %Error @consume(&owned %Resource ~item) {
+	@record(2)
+	&ret &Error::Bad
+}
+
+; A call predicate returns an ordinary boolean.
+define i1 @ready(i1 %ok) { &ret %ok }
+
+; Failure moves the resource. Success must retain it for the continuation.
+define !(%Error)void @run(i1 %ok) {
+	~item = @create(1)
+	&defer(failure) @record(3)
+	&try(@consume(&move ~item)) @ready(%ok)
+	@record(~item/digit)
+	&ret
+}
+
+; The trace catches a lost, premature or duplicate destruction.
+define i32 @main() {
+	; Success observes the live owner before its normal destruction.
+	&if @run(true) { @record(4) } &else %unexpected { &ret 1 }
+	&if !@expect(114) { &ret 2 }
+	; Failure consumes the owner before running deferred cleanup.
+	&if @run(false) { &ret 3 } &else %err {
+		&if icmp ne i8 %err, 7 { &ret 4 }
+	}
+	&if !@expect(213) { &ret 5 }
+	&ret 42
+}

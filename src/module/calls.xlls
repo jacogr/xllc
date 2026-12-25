@@ -439,7 +439,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	; A nested failure terminates immediately, skipping all remaining siblings.
 	&if %propagate {
 		; Split before a load, an erased copy or a forwarded void success.
-		&try @control.status(~work, %site, ~out/value, ~error)
+		&try @control.status(~work, %site, ~out/value, ~error, ~call/rejection)
 		; Nested propagation resumes only on successful acceptance.
 		&try @transfer.accept(~work, ~call/transfers)
 	}
@@ -615,7 +615,7 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &r
 	; All other directives retain their original operand boundaries.
 	&if !@str.equal(@span.bytes(~parser/sources[], %op), &s"&try") { &ret true }
 	; Top-level assignments and returns already supply a dedicated operand range.
-	&try @call.strip(~work, ~parts)
+	&try @call.strip(~work, ~parts, ~work/rejection)
 	~rhs = ~parts/span
 	~work/propagation = ~rhs
 	&ret true
@@ -623,18 +623,19 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &r
 
 ; Parse the call beneath one explicit propagation marker without changing
 ; the parent's decision, its evidence key or its pending replacements.
-define private i1 @call.strip(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts) {
+define private i1 @call.strip(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~code) {
 	%op = ~parts/first[0]
 	; A callee and its argument group are both required.
 	&if icmp uge i64 ~parts/len, 3 {
-		~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 		~inner: %Span = ~parts/span
 		~inner/start = ~parts/first[1]/start
-		; Rebuild the grouped units for normal receiver and type-list selection.
-		&try @type.parts(~parser, ~inner, ~parts)
-		%first = @span.bytes(~parser/sources[], ~parts/first[0])
-		; Only a single managed call can transfer control at this operand.
-		&if @call.head(~work, ~parts, %first/data[0]) { &ret true }
+		&try @control.operand(~work, ~inner, ~parts, ~code)
+		; A domain expression cannot replace the callee and its arguments.
+		&if icmp uge i64 ~parts/len, 2 {
+			%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
+			; Only a single managed call can transfer control at this operand.
+			&if @call.head(~work, ~parts, %first/data[0]) { &ret true }
+		}
 	}
 	&ret @diagnostics.error(~work/inputs/diagnostics[], %op, &s"invalid_try_operand", &s"expected a complete fallible call", &s"write &try @function(arguments) as the entire operand")
 }
@@ -661,7 +662,7 @@ define private i1 @call.condition(&ref %FunctionEmitter ~work, &ref %Signature ~
 }
 
 ; Check source conventions independently of the shared physical i1 result.
-define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~signature, %Span %head, %Span %site, i1 %discard, i1 %marked, &ref i32 ~use) {
+define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~signature, %Span %head, %Span %site, i1 %discard, i1 %marked, &ref %Span ~code, &ref i32 ~use) {
 	; Compare both ends so an argument cannot borrow its parent's local handler.
 	&if and i1 &(icmp ne ptr ~work/condition, null), &(xor i1 %marked, true) {
 		&ref ~test: %Condition = &addr(~work/condition[])
@@ -674,6 +675,8 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 	}
 	%start = icmp eq i64 ~work/propagation/start, %site/start
 	%whole = and i1 %start, &(icmp eq i64 ~work/propagation/end, %site/end)
+	; A whole RHS was unwrapped before discovery. Nested markers own their code.
+	&if %whole { ~code = ~work/rejection }
 	%propagate = or i1 %marked, %whole
 	%guard = and i1 %whole, &(icmp eq i32 ~work/guard, &Guard::Candidate)
 	; Ordinary booleans remain valid conditions, but provide no status payload.
@@ -688,12 +691,18 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 	&if !%propagate {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"bind the result in &if or use &try for a matching status call")
 	}
-	; Never invent, discard or reinterpret an error code during propagation.
-	&if !@signature.same_error(~signature, ~work/fn[]/signature) {
+	%coded = icmp ne i64 ~code/end, 0
+	; Only absence needs a replacement. A failure keeps its own contract.
+	&if %coded {
+		; Require local handling for any translation of an existing failure.
+		&if icmp ne i32 ~signature/outcome, &Outcome::Optional {
+			&ret @call.error(~work, %head, ~signature/return_span, &s"invalid_try_replacement", &s"coded propagation requires an optional call or boolean guard", &s"use bare &try for matching errors or handle failure with &else")
+		}
+	} &elif !@signature.same_error(~signature, ~work/fn[]/signature) {
 		&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"try_error_mismatch", &s"propagation requires the same error domain", &s"handle the call with &if and map the failure explicitly")
 	}
 	; Only a matching producer can forward absence, even in a nested argument.
-	%mismatch = icmp ne i32 ~signature/outcome, ~work/fn[]/signature/outcome
+	%mismatch = and i1 &(xor i1 %coded, true), &(icmp ne i32 ~signature/outcome, ~work/fn[]/signature/outcome)
 	&if and i1 %mismatch, &(icmp eq i32 ~signature/outcome, &Outcome::Optional) {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")
 	}
@@ -851,12 +860,13 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		~call = ~saved[]
 		&ret true
 	}
+	~call = zeroinitializer
 	; Retain the whole marked argument as the cache key while selecting its callee.
 	%marked = @str.equal(@span.bytes(~work/inputs/sources[], ~parts/first[0]), &s"&try")
 	; Discovery and emission must inspect the same call target.
 	&if %marked {
 		; Strip only this operand's marker, never one in a child argument.
-		&try @call.strip(~work, ~parts)
+		&try @call.strip(~work, ~parts, ~call/rejection)
 	}
 	; All call forms end with the same optional type list and argument group.
 	&if icmp ult i64 ~parts/len, 2 { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
@@ -869,7 +879,6 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	; A global reference alone is not an argument list.
 	&if icmp ne i8 %group/data[0], '(' { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
-	~call = zeroinitializer
 	~call/site = %site
 	~head: %Span = ~parts/first[0]
 	~selected: ptr(%Decl) = null
@@ -949,7 +958,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		~candidate_id = ~origin[]/candidate
 	}
 	; Validate propagation before inferring any layout from the destination.
-	&try @call.outcome(~work, ~signature, ~head, %site, %discard, %marked, ~call/use)
+	&try @call.outcome(~work, ~signature, ~head, %site, %discard, %marked, ~call/rejection, ~call/use)
 	; Capture a decision once before its cached materialization.
 	&if icmp ne ptr ~work/inspection, null {
 		&try @call.observe(~work, ~call, ~head, ~candidate_id)
@@ -1104,6 +1113,18 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&ret ~ok
 }
 
+; Explicit failure and coded rejection evaluate the same domain-constrained operand.
+define internal i1 @call.failure_code(&ref %FunctionEmitter ~work, %Span %expr) {
+	&ref ~domain: %Type = &addr(~work/fn[]/signature/error_type[])
+	~code: %Value
+	&try @value.context(~work, %expr, @type.canonical(~domain), zeroinitializer, ~code)
+	; Equal widths are insufficient for distinct domains.
+	&if !@call.matches(@type.canonical(~domain), ~code) {
+		&ret @call.mismatch(~work, %expr, ~domain/span, @type.canonical(~domain), ~code, &s"error_type_mismatch", &s"use a value of the declared error domain")
+	}
+	&ret @storage.failure(~work, %expr, ~code/value)
+}
+
 ; A negative exit leaves the success slot untouched. Only typed failure
 ; publishes a code in the independent error slot.
 define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span %op, %Span ~extra, i1 %failure) {
@@ -1121,13 +1142,7 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 			&ret @call.error(~work, %op, ~domain/span, &s"missing_error_value", &s"missing failure code", &s"supply a value of the declared error domain")
 		}
 		~extra/end = %site/end
-		~code: %Value
-		&try @value.context(~work, ~extra, @type.canonical(~domain), zeroinitializer, ~code)
-		; Equal widths are insufficient for distinct domains.
-		&if !@call.matches(@type.canonical(~domain), ~code) {
-			&ret @call.mismatch(~work, ~extra, ~domain/span, @type.canonical(~domain), ~code, &s"error_type_mismatch", &s"use a value of the declared error domain")
-		}
-		&try @storage.failure(~work, ~extra, ~code/value)
+		&try @call.failure_code(~work, ~extra)
 	} &elif icmp ne i64 ~extra/end, 0 {
 		; Bare failure and absence cannot ignore an effectful operand.
 		&ret @call.error(~work, ~extra, ~work/fn[]/signature/return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")

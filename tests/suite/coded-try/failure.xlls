@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Error = &enum i8 { Bad }
+declare !void @read()
+
+; Bare failure is not an ordinary predicate or optional absence.
+define !(%Error)void @bad() {
+	&try(&Error::Bad) @read()
+	&ret
+}
