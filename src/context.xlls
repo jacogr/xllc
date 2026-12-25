@@ -16,7 +16,26 @@
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &struct { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
+%Context = &struct { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, findings: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
+
+; Count each observation without making a worker depend on its retention.
+define internal void @context.finding(&ref %Context ~ctx, &ref %Diagnostic ~item) {
+	; A stats-only run needs the total but no strings or source records.
+	&if icmp ne ptr ~ctx/snapshot, null {
+		~ctx/snapshot[]/analysis/findings = add i64 ~ctx/snapshot[]/analysis/findings, 1
+	}
+	; Only sidecars and the single selected definition publish details.
+	&if or i1 ~ctx/report/enabled, ~ctx/module/focus/symbol_only {
+		; Retention failures must never trigger error recovery or suppress output.
+		&if !@diagnostics.add(~ctx/findings, ~item) {
+			; Focused inspection can run without a snapshot.
+			&if icmp ne ptr ~ctx/snapshot, null {
+				~ctx/snapshot[]/analysis/dropped = add i64 ~ctx/snapshot[]/analysis/dropped, 1
+			}
+		}
+	}
+	&ret
+}
 
 ; Snapshot the available prefix even when loading or declaration collection failed.
 define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
@@ -54,6 +73,9 @@ define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) 
 	~out/slots = add i64 &(add i64 ~ctx/inputs/paths/cap, ~ctx/module/physical/cap), &(add i64 ~ctx/module/names/cap, ~ctx/module/symbols/keys/cap)
 	@snapshot.arena(~out/permanent, ~ctx/arena)
 	@snapshot.arena(~out/messages, ~ctx/diagnostics/text)
+	; Keep retained analysis costs separate from error reporting.
+	~out/analysis/record_bytes = mul i64 ~ctx/findings/cap, &sizeof(%Diagnostic)
+	@snapshot.arena(~out/analysis/text, ~ctx/findings/text)
 	&ret
 }
 
@@ -66,7 +88,7 @@ define private i1 @context.report(&ref %Context ~ctx, &ref %Buffer ~out) {
 	; Render in insertion order while all sources and message bytes are live.
 	&while icmp ult i64 ~i, ~ctx/diagnostics/len {
 		; Do not emit a partial rendering on allocation failure.
-		&try @text.render(~out, ~ctx/sources, ~ctx/diagnostics/data[~i])
+		&try @text.render(~out, ~ctx/sources, ~ctx/diagnostics/data[~i], &s"error")
 		~i = add i64 ~i, 1
 	}
 	&ret @file.write_all(2, @buffer.view(~out))
@@ -83,6 +105,7 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@buffer.reset(~ctx/report/plan/clang)
 	; Link paths and depfile descriptors share canonical bytes in the context arena.
 	@string_set.destroy(~ctx/report/plan/files)
+	@diagnostics.destroy(~ctx/findings)
 	@diagnostics.destroy(~ctx/diagnostics)
 	; Drop registration indices before their arena and source keys.
 	@string_set.destroy(~ctx/imports/files/directories)

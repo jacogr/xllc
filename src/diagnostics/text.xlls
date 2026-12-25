@@ -104,16 +104,16 @@ define private i1 @text.note(&ref %Buffer ~out, &ref %Sources ~files, %Span %sit
 }
 
 ; Render one record into caller-owned storage without writing to a stream.
-define internal i1 @text.render(&ref %Buffer ~out, &ref %Sources ~files, &ref %Diagnostic ~item) {
+define internal i1 @text.render(&ref %Buffer ~out, &ref %Sources ~files, &ref %Diagnostic ~item, %Str %kind) {
 	; An unreadable root has no descriptor from which to resolve a location.
 	&if ~item/unlocated {
-		&ret icmp eq i32 &(@fmt.write3(~out, &s"xllc: error[{}]: {}\0Ahelp: {}\0A", ~item/code, ~item/message, ~item/help)), &Fmt::Ok
+		&ret icmp eq i32 &(@fmt.write4(~out, &s"xllc: {}[{}]: {}\0Ahelp: {}\0A", %kind, ~item/code, ~item/message, ~item/help)), &Fmt::Ok
 	}
 	%loc = @span.location(~files, ~item/primary)
 	; Start with a location usable by editors and build logs.
 	&try @text.position(~out, ~files, ~item/primary/file, %loc)
 	; Preserve generated text verbatim.
-	&try icmp eq i32 &(@fmt.write2(~out, &s": error[{}]: {}\0A", ~item/code, ~item/message)), &Fmt::Ok
+	&try icmp eq i32 &(@fmt.write3(~out, &s": {}[{}]: {}\0A", %kind, ~item/code, ~item/message)), &Fmt::Ok
 	; Only the primary span needs a source excerpt.
 	&try @text.excerpt(~out, ~files, ~item/primary, %loc/line)
 	; Resolve each declaration independently of the primary source.

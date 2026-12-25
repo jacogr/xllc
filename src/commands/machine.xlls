@@ -147,7 +147,7 @@ define private i1 @machine.tool(&ref %Json ~out, &ref %Invocation ~run, &ref %Du
 
 ; Render one allocator's actual block accounting.
 define private i1 @machine.arena(&ref %Json ~out, %Str %key, &ref %ArenaStats ~arena) {
-	; Keep the two lifetime domains separate.
+	; Keep each lifetime domain separate.
 	&try @json.field.object(~out, %key)
 	; Count backing blocks across the arena chain.
 	&try @json.field.unsigned(~out, &s"blocks", ~arena/blocks)
@@ -205,6 +205,18 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @json.field.object(~out, &s"stats")
 	; Include diagnostic count even when no file was readable.
 	&try @json.field.unsigned(~out, &s"diagnostics", ~stats/diagnostics)
+	; Shallow inventories and early failures never visited a body.
+	&if ~e/present {
+		&ref ~analysis: %AnalysisStats = &addr(~stats/analysis)
+		&try @json.field.object(~out, &s"analysis")
+		&try @json.field.unsigned(~out, &s"bodies", ~analysis/bodies)
+		&try @json.field.unsigned(~out, &s"findings", ~analysis/findings)
+		&try @json.field.unsigned(~out, &s"unknowns", ~analysis/unknowns)
+		&try @json.field.unsigned(~out, &s"dropped", ~analysis/dropped)
+		&try @json.field.unsigned(~out, &s"record_bytes", ~analysis/record_bytes)
+		&try @machine.arena(~out, &s"text", ~analysis/text)
+		&try @json.end_object(~out)
+	}
 	; The file and line counts refer to registered sources.
 	&try @json.field.object(~out, &s"sources")
 	; Count each registered source once.
@@ -442,6 +454,8 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	}
 	; Reuse success and diagnostics without duplicating the inspection inventory.
 	&try @diagnostics.json(~out, ~ctx/sources, ~ctx/diagnostics, %success)
+	; Findings accompany the operation even when a later stage fails.
+	&try @findings.json(~out, ~ctx/sources, ~ctx/findings)
 	; Partial loads retain their published prefix.
 	&try @machine.inputs(~out, ~ctx)
 	; Explicit objects and archives have paths only, separate from hashed inputs.

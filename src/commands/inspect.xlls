@@ -425,7 +425,9 @@ define private i1 @inspect.edges(&ref %Buffer ~out, &ref %Sources ~files) {
 }
 
 ; Share the exact interface row between the inventory and a single symbol.
-define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
+define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Decl ~item) {
+	&ref ~files: %Sources = &addr(~ctx/sources)
+	&ref ~module: %Module = &addr(~ctx/module)
 	; An individual member navigates to its own token and omits siblings.
 	&if and i1 ~module/focus/symbol_only, &(@module.enum(~item)) {
 		; An owner query still requests the full member list.
@@ -471,6 +473,12 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 			&try @inspect.calls(~out, ~files, ~module)
 			; Only the selected worker owns these static cleanup facts.
 			&try @inspect.cleanup(~out, ~files, ~module/focus/cleanup)
+			~finding: i64 = 0
+			; Render only this definition's observations on the inspection stream.
+			&while icmp ult i64 ~finding, ~ctx/findings/len {
+				&try @text.render(~out, ~files, ~ctx/findings/data[~finding], &s"finding")
+				~finding = add i64 ~finding, 1
+			}
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; Managed and native types have different field availability.
@@ -512,7 +520,9 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 }
 
 ; Traverse the authoritative declaration order once, skipping raw entries.
-define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module) {
+define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Context ~ctx) {
+	&ref ~files: %Sources = &addr(~ctx/sources)
+	&ref ~module: %Module = &addr(~ctx/module)
 	; Keep physical edges separate from interleaved declarations.
 	&try @inspect.edges(~out, ~files)
 	~i: i64 = 0
@@ -523,7 +533,7 @@ define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 		; Only declarations with an interface have an inventory row.
 		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
 		; Each declaration owns its nested interface rows.
-		&try @inspect.row(~out, ~files, ~module, ~item)
+		&try @inspect.row(~out, ~ctx, ~item)
 	}
 	&ret true
 }
