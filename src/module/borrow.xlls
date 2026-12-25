@@ -74,12 +74,19 @@ define internal ptr(&const %PathState) @borrow.value(&ref %Value ~value) {
 	&if ~value/address_of { &ret null }
 	; A loaded element is independent of the address that supplied it.
 	&if icmp eq i32 ~value/selection/kind, &StorageSelection::Backing { &ret null }
-	&ret @borrow.origin(~value/selection/path, ~value/type)
+	&ret @borrow.origin(~value/selection/path, &(@borrow.pointer(~value)))
 }
 
-; Element addresses always follow backing. Other values supply their
-; written type so only pointers can inherit from a descriptor.
-define private ptr(&const %PathState) @borrow.origin(ptr(%StoragePath) ~path, ptr(%Type) %written) {
+; Keep the selection rule across cleanup without retaining a temporary type.
+define internal i1 @borrow.pointer(&ref %Value ~value) {
+	; Untyped values cannot prove that they carry an enclosing address.
+	&if icmp eq ptr ~value/type, null { &ret false }
+	%type = @type.canonical(~value/type[])
+	&ret icmp eq i32 %type[]/kind, &Type::Pointer
+}
+
+; Only element addresses and pointer loads inherit through a descriptor.
+define private ptr(&const %PathState) @borrow.origin(ptr(%StoragePath) ~path, i1 %inherit) {
 	; A pointer field can carry the enclosing view's backing. A copied
 	; length or a loaded byte is independent of future replacement.
 	&while icmp ne ptr ~path, null {
@@ -88,11 +95,8 @@ define private ptr(&const %PathState) @borrow.origin(ptr(%StoragePath) ~path, pt
 		&if icmp ne ptr %state, null {
 			&if icmp ne i64 %state[]/len, 0 { &ret %state }
 		}
-		; Only pointer loads or addresses into backing inherit from parents.
-		&if icmp ne ptr %written, null {
-			%type = @type.canonical(%written[])
-			&if icmp ne i32 %type[]/kind, &Type::Pointer { &ret null }
-		}
+		; A scalar captures only its own state.
+		&if !%inherit { &ret null }
 		~path = ~path[]/parent
 	}
 	&ret null
@@ -118,7 +122,7 @@ define internal ptr(&const %PathState) @borrow.address(&ref %FunctionEmitter ~wo
 	; A backing address retains both its pointer path and any known owner.
 	; Even a pointer currently aimed at inline bytes may be replaced.
 	&if %backing {
-		%state = @borrow.origin(%path, null)
+		%state = @borrow.origin(%path, true)
 		; A known owner augments the pointer path without replacing it.
 		&if icmp ne ptr %state, null {
 			~set: %BorrowUnion = zeroinitializer
@@ -483,7 +487,8 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 			; The selected exit supplies the current initialization state.
 			@initialization.apply(~work, ~event[]/path)
 		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
-			~event[]/arg[]/state = ~event[]/path[]/state
+			; Look up the current owner, including a view assigned after registration.
+			~event[]/arg[]/state = @borrow.origin(~event[]/path, ~event[]/inherit)
 			@borrow.capture_fields(~work, ~event[]/path, ~event[]/arg[]/fields)
 		} &elif icmp eq i32 %kind, &BorrowAction::Element {
 			; The pointer's owner may have changed since registration.

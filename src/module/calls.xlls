@@ -567,7 +567,12 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&if and i1 &(or i1 %input, %plain), &(icmp ne ptr %args[~i]/path, null) {
 				; The selected exit supplies a deferred input's final fields.
 				&if icmp ne ptr ~work/registering, null {
-					@borrow.stage(~work, &BorrowAction::Capture, %args[~i]/path, ~arg, &addr(%args[~i]))
+					%event = @borrow.event(~work, &BorrowAction::Capture, %args[~i]/path, ~arg, &addr(%args[~i]))
+					; A reference exposes its object directly. Only a pointer
+					; value also carries dependencies of an enclosing record.
+					&if and i1 %plain, &(icmp ne ptr %event, null) {
+						%event[]/inherit = @borrow.pointer(~value)
+					}
 				} &else {
 					@borrow.capture_fields(~work, %args[~i]/path, %args[~i]/fields)
 				}

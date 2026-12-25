@@ -187,3 +187,42 @@ define void @deferredarg(&ref %Reader ~r, &ref %Bytes ~ext) {
 	~r/input/data = @external(~ext)
 	&ret
 }
+
+declare void @pass_length(i64, &ref(invalidate) %Bytes ~b)
+
+; A pointer loaded from a view carries the same backing into a call.
+define void @fieldarg(&ref %Reader ~r) {
+	~v = ~r.view()
+	@pass(~v/data, ~r/input)
+	&ret
+}
+
+; The first selected cleanup must resolve the enclosing view too.
+define void @fielddefer(&ref %Reader ~r) {
+	~v = ~r.view()
+	&defer @pass(~v/data, ~r/input)
+	&ret
+}
+
+; A pointer field may gain its backing after registration.
+define void @fieldlate(&ref %Reader ~r) {
+	~v: %View = zeroinitializer
+	&defer @pass(~v/data, ~r/input)
+	~v = ~r.view()
+	&ret
+}
+
+; The inverse replacement detaches the pointer before cleanup.
+define void @fieldclear(&ref %Reader ~r) {
+	~v = ~r.view()
+	&defer @pass(~v/data, ~r/input)
+	~v = zeroinitializer
+	&ret
+}
+
+; Loading a length consumes the view but passes an independent scalar.
+define void @fieldlength(&ref %Reader ~r) {
+	~v = ~r.view()
+	&defer @pass_length(~v/len, ~r/input)
+	&ret
+}

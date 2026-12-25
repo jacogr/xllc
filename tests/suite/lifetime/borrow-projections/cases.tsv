@@ -95,3 +95,15 @@ regen	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@regen","--json"]
 regen	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":177},"related":{"location":{"line":180}}}]
 deferredarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@deferredarg","--json"]
 deferredarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":186},"related":{"location":{"line":187}}}]
+
+# A pointer load inherits the enclosing view at evaluation, a length does not.
+fieldarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldarg","--json"]
+fieldarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~v/data","source":"~r/input/data"},"related":{"location":{"line":195}}}]
+fielddefer	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fielddefer","--json"]
+fielddefer	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~v/data","source":"~r/input/data"},"related":{"location":{"line":202}}}]
+fieldlate	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldlate","--json"]
+fieldlate	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~v/data","source":"~r/input/data"},"location":{"line":210},"related":{"location":{"line":211}}}]
+fieldclear	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldclear","--json"]
+fieldclear	absent	stdout	"\"findings\":["
+fieldlength	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldlength","--json"]
+fieldlength	absent	stdout	"\"findings\":["
