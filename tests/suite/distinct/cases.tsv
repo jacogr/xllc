@@ -26,6 +26,10 @@ view	run	["{xllc}","build","{dir}/view.xlls","-o","view.bc"]
 view	run	["{lli}","view.bc"]
 view	exit	42
 
+predicate	run	["{xllc}","build","{dir}/predicate.xlls","-o","predicate.bc"]
+predicate	run	["{lli}","predicate.bc"]
+predicate	exit	42
+
 sibling	run	["{xllc}","expand","{dir}/sibling.xlls"]
 sibling	exit	1
 sibling	contains	stderr	"error[argument_type_mismatch]: expected %Slot, got %Other"
@@ -81,3 +85,23 @@ space	contains	stderr	"error[storage_type_mismatch]"
 local	run	["{xllc}","expand","{dir}/local.xlls"]
 local	exit	1
 local	contains	stderr	"error[invalid_local_alias]"
+
+condition	run	["{xllc}","expand","{dir}/condition.xlls"]
+condition	exit	1
+condition	contains	stderr	"error[condition_type_mismatch]"
+
+guard	run	["{xllc}","expand","{dir}/guard.xlls"]
+guard	exit	1
+guard	contains	stderr	"error[condition_type_mismatch]"
+
+failure	run	["{xllc}","expand","{dir}/failure.xlls"]
+failure	exit	1
+failure	contains	stderr	"error[invalid_try_result]"
+
+nested	run	["{xllc}","expand","{dir}/nested.xlls"]
+nested	exit	1
+nested	contains	stderr	"error[invalid_try_result]"
+
+filter	run	["{xllc}","expand","{dir}/filter.xlls"]
+filter	exit	1
+filter	contains	stderr	"error[invalid_defer_outcome]"

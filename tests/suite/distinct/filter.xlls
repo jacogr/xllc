@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Flag = &alias(distinct) i1
+
+declare void @done()
+
+; An ordinary domain result has no cleanup status.
+define %Flag @test() {
+	&defer(failure) @done()
+	&ret 0
+}

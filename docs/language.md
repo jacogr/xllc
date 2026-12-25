@@ -255,7 +255,7 @@ A fitting integer literal takes its domain from the destination. For a known val
 ~word: i32 = i32 ~slot
 ```
 
-Here `%word` has type `i32`. The converted value cannot supply writable storage. Extract the integer before constructing a sibling domain. Use an LLVM instruction for width changes. Explicit pointer views retain their existing address-space and access rules. Raw LLVM instructions remain under LLVM type checking.
+Here `%word` has type `i32`. The converted value cannot supply writable storage. Even a domain over `i1` needs explicit extraction for a condition. An ordinary result in that domain cannot signal guard failure or select conditional cleanup. Extract the integer before constructing a sibling domain. Use an LLVM instruction for width changes. Explicit pointer views retain their existing address-space and access rules. Raw LLVM instructions remain under LLVM type checking.
 
 Inside a function, `%Name = &alias Type` creates a type name without defining an SSA value or allocating storage. It resolves the target immediately using the types and values visible at that statement. A local alias can use an enclosing generic parameter or an applied module template. It cannot declare type parameters, refer to a later local alias or reuse a module type name. Bare `T` and the local name `%T` are distinct.
 

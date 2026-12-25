@@ -1225,7 +1225,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&if %status { &ret @section.generated(~work/body, &s"\0A\09ret i1 true", ~site) }
 		&ret @section.generated(~work/body, &s"\0A\09ret void", ~site)
 	}
-	%boolean = and i1 &(xor i1 %status, true), &(@str.equal(~result/llvm, &s"i1"))
+	%boolean = and i1 &(xor i1 %status, true), &(@type.boolean(~result))
 	~value: %Value
 	; Preserve the selected value before emitting any cleanup.
 	&if ~extract {

@@ -81,7 +81,7 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	; Unknown native instruction results remain under LLVM verification.
 	&if icmp ne ptr ~value/type, null {
 		; Known conditions never gain an implicit comparison or conversion.
-		&if !@str.equal(~value/type[]/llvm, &s"i1") {
+		&if !@type.boolean(~value/type[]) {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], ~condition, &s"condition_type_mismatch", &s"condition must have type i1", &s"use an explicit comparison or an i1 value")
 		}
 	}

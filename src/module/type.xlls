@@ -1002,6 +1002,14 @@ define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
 	&ret @type.accept(~left, ~right, null, null, zeroinitializer, false)
 }
 
+; Control flow requires plain i1 even when a domain has the same ABI.
+define internal i1 @type.boolean(&ref %Type ~written) {
+	&ref ~typ: %Type = @type.canonical(~written)
+	; Transparent aliases resolve to the native leaf. Domains remain named.
+	&try icmp eq i32 ~typ/kind, &Type::Native
+	&ret @str.equal(~typ/llvm, &s"i1")
+}
+
 ; A nominal integer retains its declaring header after canonicalization.
 define internal i1 @type.domain(&ref %Type ~typ) {
 	; Synthesized types need no declaration.
