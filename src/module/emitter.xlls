@@ -108,7 +108,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.
-&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown }
+&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape }
 %BorrowEvent = &struct {
 	kind: i32, path: ptr(%StoragePath), site: %Span,
 	arg: ptr(%BorrowActual), next: ptr(%BorrowEvent)

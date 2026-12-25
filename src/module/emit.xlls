@@ -290,6 +290,16 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		&if and i1 %typed, &(icmp eq ptr ~edits/staged, null) {
 			&ret @operand.misplaced(~scan/diagnostics[], ~token/span)
 		}
+		; Raw spans may contain several instructions. A new opcode ends
+		; the previous writable context even on the same physical line.
+		&if and i1 &(icmp ne ptr %work, null), &(icmp eq i64 ~scan/depth, 0) {
+			; Nested operand groups are handled by their own staged walker.
+			&if @operand.member(%word, &s"call invoke callbr store atomicrmw cmpxchg") {
+				~edits/writable = true
+			} &elif ~edits/writable {
+				&if @scalar.opcode(%word) { ~edits/writable = false }
+			}
+		}
 		; Only a staged instruction may emit loads before its source prefix.
 		&if icmp ne ptr ~edits/staged, null {
 			@operand.observe(~policy, ~scan, ~token/kind, %byte, %word)
@@ -452,6 +462,16 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					; Use the same exact source positions as managed annotations.
 					&try @annotation.record(%work, ~token/span)
 				}
+			} &elif ~edits/writable {
+				; A saved slot address can be passed without an operand rewrite.
+				~key: %Str
+				&if @module.key(%work[]/arena, %word, ~key) {
+					%def = @definitions.find(%work[]/definitions, ~key)
+					; Native values without a captured slot have no DI identity.
+					&if icmp ne ptr %def, null {
+						@initialization.escape(%work[], %def[]/captured, ~edits/escapes)
+					}
+				}
 			}
 		}
 		; Preserve a native callee across a split result spelling.
@@ -502,8 +522,11 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
 	&defer @scanner.destroy(~scan)
 	~ok: i1 = @emit.tokens(~work/inputs, ~edits, ~scan, &addr(~work), &addr(~work), null)
-	; An operand failure must never replay a partial instruction.
-	&if ~ok { ~ok = @operand.replay(~work, %range, %origin, %dest, %mark) }
+	; All operand reads precede native writes. A failed operand prevents replay.
+	&if ~ok {
+		@initialization.commit(~work, ~edits/escapes)
+		~ok = @operand.replay(~work, %range, %origin, %dest, %mark)
+	}
 	~work/replacements/len = %mark
 	&ret ~ok
 }
@@ -556,6 +579,10 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 		; Parameter names remain local even in a verbatim header.
 		&if icmp ne ptr ~interface, null { ~header = ~interface[]/function }
 		~ok = @emit.tokens(~ctx, ~edits, ~scan, ~locals, %work, ~header)
+		; A raw body span ends before the next managed operand can read a slot.
+		&if and i1 ~ok, &(icmp ne ptr ~edits/escapes, null) {
+			@initialization.commit(~locals[], ~edits/escapes)
+		}
 	}
 	&ret ~ok
 }

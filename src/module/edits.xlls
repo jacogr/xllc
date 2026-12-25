@@ -8,6 +8,7 @@
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "emitter.xlls"
+&include "initialization.xlls"
 &include "functions.xlls"
 &include "typedef.xlls"
 &include "type.xlls"
@@ -17,7 +18,8 @@
 %Edits = &struct {
 	out: ptr(%Section), files: ptr(%Sources), pending: %Span,
 	layout: ptr(%TypeDef), function: ptr(%Function), ordinal: i64,
-	list_start: i64, list_end: i64, comma: %Span, staged: ptr(%Replacements), result: i1
+	list_start: i64, list_end: i64, comma: %Span, staged: ptr(%Replacements), result: i1,
+	writable: i1, escapes: ptr(%InitializationEscape)
 }
 
 ; Commit only the gap before the edit so intervening trivia survives verbatim.

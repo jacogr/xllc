@@ -963,6 +963,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	; A completed write repairs only its own destination.
 	&if and i1 &(xor i1 ~declare, true), &(icmp eq i32 ~target/selection/kind, &StorageSelection::Named) {
 		@borrow.assign(~work, ~target/selection/path, ~evidence)
+		@initialization.write(~work, ~target/selection)
 	}
 	; Nested calls preserve this borrow until the captured address is no longer needed.
 	~work/borrowed = %borrows
@@ -975,6 +976,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Only initialized storage may enter the cleanup chain.
 		&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~target, ~stmt/first)
 		~binding = &addr(~work/bindings/data[%index])
+		; Seed the published binding so its first lookup reuses the same root.
+		@initialization.declare(~work, ~binding[], &(icmp ne i64 ~stmt/equal/end, 0))
 		; Keep ordinary independent locals sparse.
 		&if icmp ne ptr ~evidence, null {
 			@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)

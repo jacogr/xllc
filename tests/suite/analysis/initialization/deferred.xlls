@@ -1,0 +1,48 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @read(i32)
+declare void @output(&ref i32 ~dest)
+
+define void @first_initialized(i1 %flag) {
+	~n: i32
+	&defer @read(~n)
+	&defer @output(~n)
+	&if %flag {
+		~n = 1
+		&ret
+	}
+	&ret
+}
+
+define void @same_inverted(i1 %flag) {
+	~n: i32
+	&defer @read(~n)
+	&defer @output(~n)
+	&if !%flag { &ret }
+	~n = 1
+	&ret
+}
+
+define !void @skipped() {
+	~n: i32
+	&defer @read(~n)
+	&defer(failure) @output(~n)
+	&ret
+}
+
+define void @initialized() {
+	~n: i32
+	&defer @read(~n)
+	&defer @output(~n)
+	~n = 1
+	&ret
+}
+
+define void @both(i1 %flag) {
+	~n: i32
+	&defer @read(~n)
+	&defer @output(~n)
+	&if %flag { &ret }
+	&ret
+}

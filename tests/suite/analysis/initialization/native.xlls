@@ -1,0 +1,42 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @put(ptr)
+declare void @pair(ptr, i32)
+
+define i32 @saved_call() {
+	~n: i32
+	%p = &addr(~n)
+	call void @put(ptr %p)
+	&ret ~n
+}
+
+define i32 @saved_store() {
+	~n: i32
+	%p = &addr(~n)
+	store i32 42, ptr %p
+	&ret ~n
+}
+
+define i32 @direct_store() {
+	~n: i32
+	store i32 42, ptr &addr(~n)
+	&ret ~n
+}
+
+define void @later_operand() {
+	~n: i32
+	%p = &addr(~n)
+	call void @pair(ptr %p, i32 ~n)
+	&ret
+}
+
+define i32 @address_only() {
+	~n: i32
+	%p = &addr(~n)
+	store i32 42, ptr @slot
+	%same = icmp eq ptr %p, null
+	&ret ~n
+}
+
+@slot = internal global i32 0

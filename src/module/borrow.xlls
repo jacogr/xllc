@@ -59,7 +59,12 @@ define internal void @borrow.assign(&ref %FunctionEmitter ~work, ptr(%StoragePat
 	&if icmp eq ptr %path, null { &ret }
 	%old = %path[]/state
 	; A write without any old or new evidence needs no log.
-	&if and i1 &(icmp eq ptr ~state, null), &(icmp eq ptr %old, null) { &ret }
+	&if icmp eq ptr ~state, null {
+		; An untouched path has no dependencies.
+		&if icmp eq ptr %old, null { &ret }
+		; The store hook records initialization changes separately.
+		&if and i1 %path[]/di_tracked, &(icmp eq i64 %old[]/len, 0) { &ret }
+	}
 	~initial: i32 = &Initialization::Inherit
 	; Initialization belongs to the destination.
 	&if icmp ne ptr %old, null { ~initial = %old[]/initialization }
@@ -94,6 +99,7 @@ define internal void @managed.read(&ref %FunctionEmitter ~work, ptr(%StoragePath
 		&if icmp ne ptr ~path, null { @borrow.stage(~work, &BorrowAction::Read, ~path, %site, null) }
 		&ret
 	}
+	@initialization.read(~work, ~path, %site)
 	; Registration is independent of evidence on the first iteration.
 	&if icmp ne ptr ~work/path_loop, null { @path_loop.read(~work, ~path, %site) }
 	; Most functions have no tracked destinations.
@@ -213,6 +219,9 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 		; Reads consult the destination after all preceding cleanups.
 		&if icmp eq i32 %kind, &BorrowAction::Read {
 			@managed.read(~work, ~event[]/path, ~event[]/site)
+		} &elif icmp eq i32 %kind, &BorrowAction::Escape {
+			; The selected exit supplies the current initialization state.
+			@initialization.apply(~work, ~event[]/path)
 		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
 			~event[]/arg[]/state = ~event[]/path[]/state
 		} &elif icmp eq i32 %kind, &BorrowAction::Conflict {
