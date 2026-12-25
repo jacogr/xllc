@@ -101,3 +101,8 @@ path-state	eq	stderr	""
 path-join	run	["{xllc}","build","{dir}/path_join.xlls","-I","{bindings}","-o","join.bc"]
 path-join	run	["{lli}","join.bc"]
 path-join	eq	stderr	""
+
+# Later reads see early continues, while break-only exits never repeat.
+path-loop	run	["{xllc}","build","{dir}/path_loop.xlls","-I","{bindings}","-o","loop.bc"]
+path-loop	run	["{lli}","loop.bc"]
+path-loop	eq	stderr	""

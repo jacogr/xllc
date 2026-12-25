@@ -1,0 +1,178 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/module/emit.xlls"
+&include "../../../src/module/prepare.xlls"
+
+; A fresh view can refer to a different source on the next iteration.
+define private ptr(&const %PathState) @view_state(&ref %Arena ~arena, ptr(%StoragePath) %source) {
+	~dep: %Dependency = zeroinitializer
+	~dep/source = %source
+	~dep/backing = true
+	~dep/acquired/start = 4
+	&ret @path_state.create(~arena, &addr(~dep), 1, &Initialization::Initialized, true)
+}
+
+; An early continue leaves a stale value after cleanup. The sibling repairs
+; the value on fallthrough but first reads it on entry to that arm.
+define private i1 @early(&ref %FunctionEmitter ~work) {
+	~source: %StoragePath = zeroinitializer
+	~view: %StoragePath = zeroinitializer
+	%fresh = @view_state(~work/arena, &addr(~source))
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	~frame: %PathLoop
+	@path_loop.begin(~work, ~frame)
+	@path_loop.edge(~work, ~frame/exits)
+	~arms: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~arms)
+	~site: %Span = zeroinitializer
+	~site/start = 10
+	&try @path_state.invalidate(~work, &addr(~view), &addr(~source), true, ~site, &Invalidation::Mutate)
+	%live = ~work/path_changes
+	@path_loop.edge(~work, ~frame/back)
+	&try icmp eq ptr ~work/path_changes, %live
+	@path_join.arm(~work, ~arms, false)
+	&try icmp eq ptr ~view/state, %fresh
+	~site/start = 20
+	@path_loop.read(~work, &addr(~view), ~site)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	@path_join.arm(~work, ~arms, true)
+	@path_join.finish(~work, ~arms, false)
+	@path_loop.edge(~work, ~frame/back)
+	@path_loop.finish(~work, ~frame)
+	; The zero-trip exit must include the possible later stale state.
+	&try icmp eq i64 ~frame/uses[]/site/start, 20
+	&try icmp eq i64 ~frame/uses[]/stale[]/invalidated/start, 10
+	&try icmp eq i8 ~view/state[]/data[0]/reason, &Invalidation::Mutate
+	&try !~work/path_changes[]/replaced
+	&try icmp eq i64 ~work/path_gaps, 0
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; An unconditional refresh shields reads even if the body ends stale.
+; A conditional one does not. A break can repair every actual exit.
+define private i1 @refresh(&ref %FunctionEmitter ~work) {
+	~source: %StoragePath = zeroinitializer
+	~view: %StoragePath = zeroinitializer
+	%fresh = @view_state(~work/arena, &addr(~source))
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	~frame: %PathLoop
+	@path_loop.begin(~work, ~frame)
+	~choice: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~choice)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	@path_join.arm(~work, ~choice, true)
+	@path_join.finish(~work, ~choice, true)
+	~site: %Span = zeroinitializer
+	~site/start = 11
+	@path_loop.read(~work, &addr(~view), ~site)
+	&try icmp ne ptr ~frame/uses, null
+	&try @path_state.invalidate(~work, &addr(~view), &addr(~source), true, ~site, &Invalidation::Release)
+	@path_loop.edge(~work, ~frame/back)
+	@path_state.rewind(~work, ~frame/back/mark)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	@path_loop.edge(~work, ~frame/exits)
+	@path_loop.finish(~work, ~frame)
+	&try icmp ne ptr ~frame/uses[]/stale, null
+	&try icmp eq ptr ~view/state, %fresh
+	&try ~work/path_changes[]/replaced
+	; An equal write before the read cuts off the incoming value.
+	@path_loop.begin(~work, ~frame)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	@path_loop.read(~work, &addr(~view), ~site)
+	&try icmp eq ptr ~frame/uses, null
+	&try @path_state.invalidate(~work, &addr(~view), &addr(~source), true, ~site, &Invalidation::Release)
+	@path_loop.edge(~work, ~frame/back)
+	@path_loop.finish(~work, ~frame)
+	&try icmp eq ptr ~view/state, %fresh
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; Coincident marks see the first condition read. The inner break replaces
+; the source, which is a gap at the outer backedge, not stale evidence.
+define private i1 @nested_loops(&ref %FunctionEmitter ~work) {
+	~a: %StoragePath = zeroinitializer
+	~b: %StoragePath = zeroinitializer
+	~view: %StoragePath = zeroinitializer
+	%first = @view_state(~work/arena, &addr(~a))
+	%second = @view_state(~work/arena, &addr(~b))
+	&try @path_state.record(~work, &addr(~view), %first, true)
+	~outer: %PathLoop
+	~inner: %PathLoop
+	@path_loop.begin(~work, ~outer)
+	@path_loop.edge(~work, ~outer/exits)
+	@path_loop.begin(~work, ~inner)
+	~site: %Span = zeroinitializer
+	~site/start = 12
+	@path_loop.read(~work, &addr(~view), ~site)
+	~site/start = 13
+	@path_loop.read(~work, &addr(~view), ~site)
+	&try @path_state.record(~work, &addr(~view), %second, true)
+	@path_loop.edge(~work, ~inner/exits)
+	@path_loop.finish(~work, ~inner)
+	&try icmp eq ptr ~work/path_loop, &addr(~outer)
+	&try icmp eq ptr ~view/state, %second
+	&try !~inner/uses[]/changed_source
+	&try icmp eq i64 ~inner/uses[]/site/start, 12
+	@path_loop.edge(~work, ~outer/back)
+	@path_loop.finish(~work, ~outer)
+	&try icmp eq i64 ~outer/uses[]/site/start, 12
+	&try icmp eq ptr ~outer/uses[]/next, null
+	&try ~outer/uses[]/changed_source
+	&try icmp eq ptr ~outer/uses[]/stale, null
+	&try icmp eq i64 ~work/path_gaps, 1
+	&try icmp eq i64 ~view/state[]/len, 2
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; A parent replacement between marks stops only the outer observation.
+; A later child write cannot suppress a whole-record read.
+define private i1 @record_loop(&ref %FunctionEmitter ~work) {
+	~root: %StoragePath = zeroinitializer
+	~child: %StoragePath = zeroinitializer
+	~root/children = &addr(~child)
+	~child/parent = &addr(~root)
+	%ready = @path_state.create(~work/arena, null, 0, &Initialization::Initialized, true)
+	%empty = @path_state.create(~work/arena, null, 0, &Initialization::Uninitialized, true)
+	~outer: %PathLoop
+	~inner: %PathLoop
+	@path_loop.begin(~work, ~outer)
+	&try @path_state.record(~work, &addr(~root), %ready, true)
+	@path_loop.begin(~work, ~inner)
+	@path_loop.read(~work, &addr(~child), zeroinitializer)
+	&try icmp eq ptr ~outer/uses, null
+	; The false edge can execute before any write in the body.
+	@path_loop.edge(~work, ~inner/exits)
+	&try @path_state.record(~work, &addr(~root), %empty, true)
+	@path_loop.edge(~work, ~inner/back)
+	@path_loop.finish(~work, ~inner)
+	&try ~inner/uses[]/uninitialized
+	&try icmp eq i32 &(@path_state.initialization(&addr(~child))), &Initialization::Uninitialized
+	@path_loop.finish(~work, ~outer)
+	; Refresh only the child. The parent still has an incoming use.
+	@path_loop.begin(~work, ~outer)
+	&try @path_state.record(~work, &addr(~child), %ready, true)
+	@path_loop.read(~work, &addr(~root), zeroinitializer)
+	&try icmp eq ptr ~outer/uses[]/path, &addr(~root)
+	&try icmp eq ptr ~outer/uses[]/next, null
+	@path_loop.finish(~work, ~outer)
+	&ret icmp eq ptr ~work/path_changes, null
+}
+
+; Each failure exit identifies one class of loop edge.
+define i32 @main() {
+	~work: %FunctionEmitter = zeroinitializer
+	&defer @emitter.release(~work)
+	; Observe a late read after an earlier continue.
+	&if !@early(~work) { &ret 1 }
+	; Distinguish unconditional refresh from a possible bypass.
+	&if !@refresh(~work) { &ret 2 }
+	; Changed sources are gaps only on actual backedges.
+	&if !@nested_loops(~work) { &ret 3 }
+	; Check propagation across nested marks and field selections.
+	&if !@record_loop(~work) { &ret 4 }
+	&ret 0
+}

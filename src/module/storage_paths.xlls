@@ -29,6 +29,22 @@
 	replaced: i1, joined_replacement: i1, previous: ptr(%PathChange)
 }
 
+; Only detached changes belong to the accumulator. An empty reaching arm
+; differs from an arm that returned before the continuation.
+%PathJoin = &struct {
+	mark: ptr(%PathChange), changes: ptr(%PathChange), seen: i1, outer: ptr(%PathJoin)
+}
+
+; Retain the first incoming read independently of branch rewinds. Validation
+; fills in possible next-iteration evidence after the last backedge.
+%LoopUse = &struct {
+	path: ptr(%StoragePath), site: %Span, next: ptr(%LoopUse),
+	stale: ptr(&const %Dependency), uninitialized: i1, changed_source: i1
+}
+%PathLoop = &struct {
+	parent: ptr(%PathLoop), uses: ptr(%LoopUse), back: %PathJoin, exits: %PathJoin
+}
+
 ; Only the function arena owns these nodes. Names borrow source bytes, never
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
