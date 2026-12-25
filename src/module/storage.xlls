@@ -155,6 +155,10 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	~work/borrow_site = %previous
 	; An extraction already defined the requested result.
 	&if !%address {
+		; Both extracted and loaded values can read incoming storage.
+		&if icmp ne ptr ~work/path_loop, null {
+			@path_loop.read(~work, ~object/selection/path, ~site)
+		}
 		; Storage paths still need their final load.
 		&if icmp ne ptr ~out/type, null { &ret true }
 	}

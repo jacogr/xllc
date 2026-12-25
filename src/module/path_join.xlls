@@ -4,12 +4,6 @@
 &include "../lib/array.xlls"
 &include "path_state.xlls"
 
-; Only detached changes belong to the accumulator. An empty reaching arm
-; differs from an arm that returned before the continuation.
-%PathJoin = &struct {
-	mark: ptr(%PathChange), changes: ptr(%PathChange), seen: i1, outer: ptr(%PathJoin)
-}
-
 ; Reuse one entry per destination. In sequence the last snapshot wins,
 ; but any definite write cuts off incoming uses, even for equal snapshots.
 define private ptr(%PathChange) @path_join.compact(ptr(%PathChange) ~arm) {
@@ -63,7 +57,7 @@ define private %PathState @path_join.snapshot(ptr(&const %PathState) %state) {
 
 ; A whole-object replacement also covers each descendant. A write to a
 ; single field cannot supply the converse proof for its parent.
-define private i1 @path_join.written(ptr(%PathChange) %changes, ptr(%StoragePath) ~path) {
+define internal i1 @path_join.written(ptr(%PathChange) %changes, ptr(%StoragePath) ~path) {
 	; Compaction already combined repeated writes to each exact path.
 	&while icmp ne ptr ~path, null {
 		%entry = @path_state.find(%changes, ~path)
@@ -184,11 +178,8 @@ define internal void @path_join.tested(&ref %FunctionEmitter ~work, &ref %PathJo
 	&ret
 }
 
-; Restore the sibling entry even for a return or another terminated edge.
-define internal void @path_join.arm(&ref %FunctionEmitter ~work, &ref %PathJoin ~join, i1 %reaches) {
-	%changes = @path_state.rewind(~work, ~join/mark)
-	; A terminated arm supplies no evidence to the continuation.
-	&if !%reaches { &ret }
+; Fold a detached chronological history against the restored incoming paths.
+define internal void @path_join.add(&ref %FunctionEmitter ~work, &ref %PathJoin ~join, ptr(%PathChange) %changes) {
 	%arm = @path_join.compact(%changes)
 	; Seed from the first reaching edge without inventing a bypass.
 	&if !~join/seen {
@@ -198,6 +189,14 @@ define internal void @path_join.arm(&ref %FunctionEmitter ~work, &ref %PathJoin 
 		; Include even an empty arm once another edge reaches the join.
 		@path_join.merge(~work/arena, ~join, %arm)
 	}
+	&ret
+}
+
+; Restore the sibling entry even for a return or another terminated edge.
+define internal void @path_join.arm(&ref %FunctionEmitter ~work, &ref %PathJoin ~join, i1 %reaches) {
+	%changes = @path_state.rewind(~work, ~join/mark)
+	; A terminated arm supplies no evidence to the continuation.
+	&if %reaches { @path_join.add(~work, ~join, %changes) }
 	&ret
 }
 

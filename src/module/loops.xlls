@@ -7,6 +7,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "conditional.xlls"
+&include "path_loop.xlls"
 &include "emitter.xlls"
 &include "regions.xlls"
 &include "section.xlls"
@@ -55,7 +56,10 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	; Resolve the condition in the enclosing scope on every visit.
 	&try @control.test(~work, ~op, ~condition, ~entry, ~targets/exit, ~test)
 	; A literal true loop can reach its exit only through break.
-	@move.merge(~targets/join, &(xor i1 &(@str.equal(@span.bytes(~work/inputs/sources[], ~condition), &s"true")), true), false)
+	%may_exit = xor i1 &(@str.equal(@span.bytes(~work/inputs/sources[], ~condition), &s"true")), true
+	@move.merge(~targets/join, %may_exit, false)
+	; The zero-trip edge includes all prerequisites of the test.
+	&if %may_exit { @path_loop.edge(~work, ~work/path_loop[]/exits) }
 	; Only the successful test reaches the body.
 	&try @block.label(~work, ~entry, ~op)
 	; Borrow the new targets until the body restores its bindings and region.
@@ -74,6 +78,7 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	&if !~work/flow/block/terminated {
 		; An outer owner must be ready for the next header.
 		&try @move.backedge(~work, ~targets/join, %site, &s"fallthrough")
+		@path_loop.edge(~work, ~work/path_loop[]/back)
 	}
 	@move.merge(~targets/join, false, true)
 	; A selected report also records changed ownership at the join.
@@ -98,8 +103,11 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 	&try @cleanup.exit(~work, ~loop[]/cleanup, ~site, &(select i1 %exit, &typeof(%Str) &s"break", &typeof(%Str) &s"continue"), &CleanupWhen::Success)
 	; Break contributes to the exit while continue repeats the header.
 	&if %exit {
+		@path_loop.edge(~work, ~work/path_loop[]/exits)
 		@move.merge(~loop[]/join, true, false)
 	} &else {
+		; Capture the repeating edge before an enclosing arm rewinds it.
+		@path_loop.edge(~work, ~work/path_loop[]/back)
 		~loop[]/continued = ~op
 		; Validate before the enclosing arm restores its snapshot.
 		&try @move.backedge(~work, ~loop[]/join, ~site, &s"continue")
@@ -223,6 +231,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&try @block.label(~work, ~failure, ~op)
 	%region = ~work/flow/region
 	~join: ptr(%OwnerJoin) = null
+	%paths = ~work/path_changes
 	; Deferred releases and replacement moves belong only to the failure edge.
 	&try @move.snapshot(~work, ~join)
 	; A replacement runs only here. Its moves cannot reach the successful edge.
@@ -238,6 +247,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(~work, null, %site, &s"try_failure", &CleanupWhen::Failure)
 	; Resume with the untouched success state.
+	@path_state.rewind(~work, %paths)
 	@move.merge(~join, false, true)
 	~work/flow/region = %region
 	; A failed condition always returns the same boolean value.
@@ -303,7 +313,10 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 		&defer @scanner.destroy(~scan)
 		; Only a loop introduces new transfer targets.
 		&if @str.equal(%word, &s"&while") {
+			~paths: %PathLoop
+			@path_loop.begin(~work, ~paths)
 			~ok = @loop.expand(~work, ~scan, %site, %op)
+			@path_loop.finish(~work, ~paths)
 		} &else {
 			; Retain the outer loop through every alternate and nested test.
 			~ok = @control.chain(~work, ~scan, %site, %loop)

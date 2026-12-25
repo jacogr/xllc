@@ -119,7 +119,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, query_names: ptr(%QueryName), query_indexed: i1, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Path history shares the function arena, independent of binding scope.
-	path_changes: ptr(%PathChange),
+	path_changes: ptr(%PathChange), path_loop: ptr(%PathLoop), path_gaps: i64,
 	; Track staged borrows separately from lexical defers and local moves.
 	tracking: i1, raw_origins: ptr(%RawOrigin), repeating: i1, checks: ptr(%LifetimeUse),
 	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),
@@ -299,6 +299,8 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/definitions = zeroinitializer
 	@buffer.reset(~work/scratch)
 	~work/path_changes = null
+	~work/path_loop = null
+	~work/path_gaps = 0
 	@arena.destroy(~work/arena)
 	ret void
 }

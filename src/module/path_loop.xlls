@@ -1,0 +1,231 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "path_join.xlls"
+
+; Every trip evaluates the condition. Keep distinct frames even when no
+; change separates this header from an enclosing loop's entry.
+define internal void @path_loop.begin(&ref %FunctionEmitter ~work, &ref %PathLoop ~frame) {
+	~frame = zeroinitializer
+	~frame/parent = ~work/path_loop
+	~frame/back/mark = ~work/path_changes
+	~frame/exits/mark = ~work/path_changes
+	~work/path_loop = &addr(~frame)
+	&ret
+}
+
+; An ancestor replacement covers a field. The converse would hide reads
+; of unrelated siblings when only one member was refreshed.
+define private i1 @path_loop.covers(ptr(%StoragePath) %dest, ptr(%StoragePath) ~path) {
+	; Walk toward the root without expanding any field table.
+	&while icmp ne ptr ~path, null {
+		; Compare storage identities, independently of alias evidence.
+		&if icmp eq ptr ~path, %dest { &ret true }
+		~path = ~path[]/parent
+	}
+	&ret false
+}
+
+; A branch rewind cannot discard a read already seen on another arm.
+define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~frame, ptr(%StoragePath) %path, %Span %site, i1 %earlier) {
+	~use: ptr(%LoopUse) = ~frame/uses
+	; Keep the first use even across nested or coincident marks.
+	&while icmp ne ptr ~use, null {
+		; A whole read before field discovery precedes any direct use.
+		&if icmp eq ptr ~use[]/path, %path {
+			; Ordinary repeats keep the original observation.
+			&if %earlier { ~use[]/site = %site }
+			&ret
+		}
+		~use = ~use[]/next
+	}
+	~use = @arena.create(~arena)
+	; Missing analysis evidence cannot interrupt compilation.
+	&if icmp eq ptr ~use, null { &ret }
+	~use[] = zeroinitializer
+	~use[]/path = %path
+	~use[]/children = %path[]/children
+	~use[]/site = %site
+	~use[]/next = ~frame/uses
+	~frame/uses = ~use
+	&ret
+}
+
+; Visit each log entry at most once across all enclosing headers. Only a
+; definite replacement cuts off an incoming read, never an invalidation.
+define internal void @path_loop.read(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site) {
+	~frame: ptr(%PathLoop) = ~work/path_loop
+	~entry: ptr(%PathChange) = ~work/path_changes
+	; Native operands without a path have no incoming identity.
+	&if icmp eq ptr %path, null { &ret }
+	; A whole-object read also observes its already tracked fields. Sparse
+	; children may have different replacement histories from their parent.
+	~child: ptr(%StoragePath) = %path[]/children
+	; Never expand the layout to discover additional fields.
+	&while icmp ne ptr ~child, null {
+		@path_loop.read(~work, ~child, %site)
+		~child = ~child[]/next
+	}
+	; Stop only after considering every header sharing this mark.
+	&while icmp ne ptr ~frame, null {
+		; Earlier entries belong to the enclosing loop.
+		&while icmp ne ptr ~entry, ~frame[]/back/mark {
+			; A later refresh makes this read independent of the loop input.
+			&if ~entry[]/replaced {
+				; A sibling write still leaves the selected field live.
+				&if @path_loop.covers(~entry[]/path, %path) { &ret }
+			}
+			~entry = ~entry[]/previous
+		}
+		@path_loop.remember(~work/arena, ~frame[], %path, %site, false)
+		~frame = ~frame[]/parent
+	}
+	&ret
+}
+
+; Sparse fields are prepended. Only the new prefix was invisible at the
+; whole read. Older siblings already had their own replacement checks.
+define private void @path_loop.fields(&ref %Arena ~arena, &ref %PathLoop ~frame, ptr(%StoragePath) ~child, ptr(%StoragePath) %stop, %Span %site) {
+	; Every descendant of a newly interned field is also new.
+	&while icmp ne ptr ~child, %stop {
+		@path_loop.remember(~arena, ~frame, ~child, %site, true)
+		@path_loop.fields(~arena, ~frame, ~child[]/children, null, %site)
+		~child = ~child[]/next
+	}
+	&ret
+}
+
+; Capture one edge after its cleanup. Keep the live entries intact because
+; enclosing conditional and loop marks may point anywhere in this suffix.
+define internal void @path_loop.edge(&ref %FunctionEmitter ~work, &ref %PathJoin ~join) {
+	~entry: ptr(%PathChange) = ~work/path_changes
+	~copy: ptr(%PathChange) = null
+	; Prepending newest first gives the join its chronological input.
+	&while icmp ne ptr ~entry, ~join/mark {
+		%node = @arena.create<%PathChange>(~work/arena)
+		; Never fold a truncated history into a reaching alternative.
+		&if icmp eq ptr %node, null { &ret }
+		%node[] = ~entry[]
+		%node[]/previous = ~copy
+		~copy = %node
+		~entry = ~entry[]/previous
+	}
+	; Missing paths on either edge must see the real header state.
+	%live = @path_state.rewind(~work, ~join/mark)
+	@path_join.add(~work, ~join, ~copy)
+	@path_state.replay(~work, %live)
+	&ret
+}
+
+; A new backing source can be mutated before the next read. A fresh
+; end-of-body witness alone cannot prove stability on the following trip.
+define private i1 @path_loop.contains(ptr(&const %PathState) %incoming, %Dependency %dep) {
+	; No earlier evidence connects this source to the destination.
+	&if icmp eq ptr %incoming, null { &ret false }
+	~i: i64 = 0
+	; Acquisition sites can change while the underlying source stays fixed.
+	&while icmp ult i64 ~i, %incoming[]/len {
+		%old = %incoming[]/data[~i]
+		; An embedded address and its backing have different guarantees.
+		&if and i1 &(icmp eq ptr %old/source, %dep/source), &(icmp eq i1 %old/backing, %dep/backing) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Validate only after all sibling reads and repeating edges are known.
+define private void @path_loop.validate(&ref %FunctionEmitter ~work, &ref %LoopUse ~use, ptr(%PathChange) %changes) {
+	~use/uninitialized = icmp eq i32 &(@path_state.effective(~use/path, %changes)), &Initialization::Uninitialized
+	%entry = @path_state.find(%changes, ~use/path)
+	; An unchanged path adds no new stale evidence at the header.
+	&if icmp eq ptr %entry, null { &ret }
+	%incoming = ~use/path[]/state
+	%after = %entry[]/after
+	; Lost coverage is a gap rather than a proof that a view is safe.
+	&if icmp eq ptr %after, null {
+		~use/changed_source = icmp ne ptr %incoming, null
+	} &else {
+		; Keep checking known evidence even with a partially unknown union.
+		&if icmp ne ptr %incoming, null {
+			~use/changed_source = and i1 %incoming[]/known, &(xor i1 %after[]/known, true)
+		}
+		~i: i64 = 0
+		; A single unrepaired backedge suffices. Preserve its complete witness.
+		&while icmp ult i64 ~i, %after[]/len {
+			%dep = %after[]/data[~i]
+			; Count unsupported changes independently of known invalidations.
+			&if !@path_loop.contains(%incoming, %dep) { ~use/changed_source = true }
+			; The join preserves the first deterministic stale alternative.
+			&if and i1 &(icmp eq ptr ~use/stale, null), &(icmp ne i8 %dep/reason, &Invalidation::None) {
+				~use/stale = &addr(%after[]/data[~i])
+			}
+			~i = add i64 ~i, 1
+		}
+	}
+	; Count once per incoming path and loop, regardless of source count.
+	&if ~use/changed_source { ~work/path_gaps = add i64 ~work/path_gaps, 1 }
+	&ret
+}
+
+; An exit override computed against the first header may hide inherited
+; initialization from a changed ancestor on a later trip.
+define private i1 @path_loop.unchanged(ptr(%PathChange) %changes, ptr(%StoragePath) ~path) {
+	; Keep the exit-only snapshot only when its input chain is intact.
+	&while icmp ne ptr ~path, null {
+		; The later arm must instead use the carried state for this path.
+		&if icmp ne ptr &(@path_state.find(%changes, ~path)), null { &ret false }
+		~path = ~path[]/parent
+	}
+	&ret true
+}
+
+; One more trip may carry changes to a false test or a later break. A
+; definite exit write shields that destination from the backedge state.
+define private void @path_loop.later(&ref %FunctionEmitter ~work, &ref %PathLoop ~frame) {
+	~entry: ptr(%PathChange) = ~frame/back/changes
+	; Carry only changes not killed by every reaching exit.
+	&while icmp ne ptr ~entry, null {
+		; An ancestor written on exit also protects its fields.
+		&if !@path_join.written(~frame/exits/changes, ~entry[]/path) {
+			@path_state.record(~work, ~entry[]/path, ~entry[]/after, ~entry[]/replaced)
+		}
+		~entry = ~entry[]/previous
+	}
+	~entry = ~frame/exits/changes
+	; Preserve exit-only effects, including equal writes and invalidations.
+	&while icmp ne ptr ~entry, null {
+		; A carried alternative already covers the other side of this join.
+		%unchanged = @path_loop.unchanged(~frame/back/changes, ~entry[]/path)
+		&if or i1 %unchanged, &(@path_join.written(~frame/exits/changes, ~entry[]/path)) {
+			@path_state.record(~work, ~entry[]/path, ~entry[]/after, ~entry[]/replaced)
+		}
+		~entry = ~entry[]/previous
+	}
+	@path_join.arm(~work, ~frame/exits, true)
+	&ret
+}
+
+; Forget the body walk and expose only possible continuations to outer loops.
+define internal void @path_loop.finish(&ref %FunctionEmitter ~work, &ref %PathLoop ~frame) {
+	@path_state.rewind(~work, ~frame/back/mark)
+	~work/path_loop = ~frame/parent
+	; A break-only body has no next iteration to validate.
+	&if ~frame/back/seen {
+		~use: ptr(%LoopUse) = ~frame/uses
+		; Visit newest reads first so the earliest enclosing read wins.
+		&while icmp ne ptr ~use, null {
+			@path_loop.fields(~work/arena, ~frame, ~use[]/path[]/children, ~use[]/children, ~use[]/site)
+			~use = ~use[]/next
+		}
+		~use = ~frame/uses
+		; Earlier continues can affect reads discovered later in the walk.
+		&while icmp ne ptr ~use, null {
+			@path_loop.validate(~work, ~use[], ~frame/back/changes)
+			~use = ~use[]/next
+		}
+		; A repeating loop without a reachable exit has no continuation.
+		&if ~frame/exits/seen { @path_loop.later(~work, ~frame) }
+	}
+	@path_state.replay(~work, ~frame/exits/changes)
+	&ret
+}
