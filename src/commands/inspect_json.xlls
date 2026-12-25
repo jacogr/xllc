@@ -252,13 +252,11 @@ define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &r
 		&try @json.field.string(~out, &s"kind", &s"alias")
 		; Preserve the full semantic type alongside the written target.
 		&if ~module/focus/symbol_only {
-			~scratch: %Buffer = zeroinitializer
-			~ok: i1 = @type.describe(~scratch, ~files, ~def/target[], true)
-			; Release the temporary spelling even when publication fails.
-			&if ~ok { ~ok = @json.field.string(~out, &s"canonical", @buffer.view(~scratch)) }
-			@buffer.destroy(~scratch)
-			; An incomplete canonical shape cannot be published.
-			&try ~ok
+			&owned ~scratch: %Buffer = zeroinitializer
+			; Describe the entire target before publishing its spelling.
+			&try @type.describe(~scratch, ~files, ~def/target[], true)
+			; Copy the canonical bytes before leaving this arm.
+			&try @json.field.string(~out, &s"canonical", @buffer.view(~scratch))
 		}
 		; Inspect original occurrences without recursively expanding definitions.
 		&try @json.key(~out, &s"target")
@@ -393,8 +391,7 @@ define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, pt
 
 ; Preserve authored descriptors alongside the canonical receiver projection.
 define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~files, &ref %InspectOperation ~row) {
-	~scratch: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~scratch)
+	&owned ~scratch: %Buffer = zeroinitializer
 	; The return contract keeps its original outcome and ownership flags.
 	&try @json.field.object(~out, &s"specialized")
 	; A projected type may combine spans from several files.

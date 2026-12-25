@@ -181,12 +181,10 @@ define private i1 @workspace.remove(&ref %Artifact ~file) {
 
 ; Report retained paths with one complete line, including on early failures.
 define private i1 @workspace.notice(&ref %Workspace ~space) {
-	~line: %Buffer = zeroinitializer
-	~ok: i1 = icmp eq i32 &(@fmt.write1(~line, &s"xllc: saved temporaries in {}\0A", @buffer.view(~space/directory))), &Fmt::Ok
+	&owned ~line: %Buffer = zeroinitializer
 	; Never print only a prefix of a workspace name after allocation failure.
-	&if ~ok { ~ok = @file.write_all(2, @buffer.view(~line)) }
-	@buffer.destroy(~line)
-	&ret ~ok
+	&try icmp eq i32 &(@fmt.write1(~line, &s"xllc: saved temporaries in {}\0A", @buffer.view(~space/directory))), &Fmt::Ok
+	&ret @file.write_all(2, @buffer.view(~line))
 }
 
 ; Visit only tracked names before rmdir. Unexpected entries remain untouched.

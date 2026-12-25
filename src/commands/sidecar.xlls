@@ -21,15 +21,12 @@ define private ptr @sidecar.parent(%Str %path) {
 	~dir: %Str = @file.directory(%path)
 	; A bare filename belongs to the command's current directory.
 	&if icmp eq i64 ~dir/len, 0 { &ret @realpath(&z".", null) }
-	~name: %Buffer = zeroinitializer
-	~resolved: ptr = null
+	&owned ~name: %Buffer = zeroinitializer
 	; Resolve only a complete terminated directory spelling.
-	&if @buffer.append(~name, ~dir) {
-		; Directory views end in a slash, not a C terminator.
-		&if @buffer.append_byte(~name, 0) { ~resolved = @realpath(~name/data, null) }
-	}
-	@buffer.destroy(~name)
-	&ret ~resolved
+	&if !@buffer.append(~name, ~dir) { &ret null }
+	; Directory views end in a slash, not a C terminator.
+	&if !@buffer.append_byte(~name, 0) { &ret null }
+	&ret @realpath(~name/data, null)
 }
 
 ; Test two unresolved basenames on the destination filesystem. A private
@@ -321,10 +318,8 @@ define internal i1 @sidecar.write(&ref %Context ~ctx, %Str %bytes) {
 
 ; Publish staged bytes through a sibling after the caller validates the destination.
 define internal i1 @sidecar.replace(ptr %path, %Str %bytes) {
-	~name: %Buffer = zeroinitializer
-	~ok: i1 = @build.template(~name, @machine.string(%path))
+	&owned ~name: %Buffer = zeroinitializer
 	; Never pass an unfinished template to the filesystem.
-	&if ~ok { ~ok = @sidecar.publish(~name/data, %path, %bytes) }
-	@buffer.destroy(~name)
-	&ret ~ok
+	&try @build.template(~name, @machine.string(%path))
+	&ret @sidecar.publish(~name/data, %path, %bytes)
 }
