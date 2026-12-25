@@ -29,14 +29,16 @@ define private i1 @directory.push(&ref %DirectoryWalk ~walk, %Str %parent, %Str 
 	~item/kind = %kind
 	%slash = icmp ne i8 %parent/data[&(sub i64 %parent/len, 1)], '/'
 	%start = add i64 %parent/len, &(zext i1 %slash to i64)
-	~item/path/len = add i64 %start, %name/len
-	~item/path/data = @arena.alloc(~walk/names, &(add i64 ~item/path/len, 1))
+	%len = add i64 %start, %name/len
+	~data: ptr(i8) = @arena.alloc(~walk/names, &(add i64 %len, 1))
 	; The next readdir may invalidate the directory entry name.
-	&try icmp ne ptr ~item/path/data, null
-	@memcpy(~item/path/data, %parent/data, %parent/len)
+	&try icmp ne ptr ~data, null
+	@memcpy(~data, %parent/data, %parent/len)
 	; The filesystem root already supplies its separator.
-	&if %slash { ~item/path/data[%parent/len] = '/' }
-	@memcpy(&addr(~item/path/data[%start]), %name/data, &(add i64 %name/len, 1))
+	&if %slash { ~data[%parent/len] = '/' }
+	@memcpy(&addr(~data[%start]), %name/data, &(add i64 %name/len, 1))
+	~item/path/data = ~data
+	~item/path/len = %len
 	~slot: i64 = ~queue/len
 	~queue/len = add i64 ~queue/len, 1
 	; Move larger ancestors down without duplicating any path allocation.
