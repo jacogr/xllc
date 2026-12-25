@@ -154,18 +154,17 @@ define private i1 @clang.emit(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, i1
 define private i1 @check.discard(&ref %Context ~ctx, &ref %Section ~ir) {
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &"check" }
-	%stream = @fopen(&z"/dev/null", &z"wb")
 	; An unopened stream has no descriptor or close obligation.
-	&if icmp eq ptr %stream, null {
-		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
+	&if %stream = @fopen(&z"/dev/null", &z"wb") {
+		%ok = @clang.emit(~ctx, ~ir, @fileno(%stream), true)
+		; Always close the owned stream while retaining any earlier failure.
+		&if icmp ne i32 &(@fclose(%stream)), 0 {
+			; Only a successful tool outcome can be superseded by cleanup.
+			&if %ok { &ret @stage.error(~ctx/diagnostics, &s"output_write_failed", &s"cannot close /dev/null", &s"check the discard device") }
+		}
+		&ret %ok
 	}
-	%ok = @clang.emit(~ctx, ~ir, @fileno(%stream), true)
-	; Always close the owned stream while retaining any earlier failure.
-	&if icmp ne i32 &(@fclose(%stream)), 0 {
-		; Only a successful tool outcome can be superseded by cleanup.
-		&if %ok { &ret @stage.error(~ctx/diagnostics, &s"output_write_failed", &s"cannot close /dev/null", &s"check the discard device") }
-	}
-	&ret %ok
+	&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot open /dev/null", &s"check device permissions")
 }
 
 ; Never replace an existing source, including an included file or a canonical alias.

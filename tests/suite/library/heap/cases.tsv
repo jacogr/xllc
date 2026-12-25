@@ -17,11 +17,11 @@ calls	json	stdout	/symbol/calls	[{"spelling":"@rejected"},{"spelling":"@heap.zer
 
 first	run	["{xllc}","check","{dir}/first.xlls","-I","{bindings}","--json"]
 first	exit	1
-first	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[241,258]}}]
+first	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[328,345]}}]
 
 rest	run	["{xllc}","check","{dir}/rest.xlls","-I","{bindings}","--json"]
 rest	exit	1
-rest	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[241,263]}}]
+rest	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[328,350]}}]
 
 borrow	run	["{xllc}","check","{dir}/borrow.xlls","-I","{bindings}","--json"]
 borrow	exit	1

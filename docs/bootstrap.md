@@ -87,7 +87,7 @@ Compare observable call order and argument values for Python-built and native-bu
 
 ## MS4a local cleanup
 
-Native [SSA owners](language.md#local-ssa-owners), including consuming register parameters and success bindings, remain outside the bootstrap subset. In shared code, explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the consumer in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the function by its declared function name. Python looks up receiver calls by convention.
+The bootstrap supports [SSA owners](language.md#local-ssa-owners) only for [guarded external handles](#external-failure-sentinels). Use native compilation for consuming register parameters and ordinary register adoption. In shared code, explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the consumer in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the function by its declared function name. Python looks up receiver calls by convention.
 
 The [trace fixture](../tests/suite/lifetime/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/bootstrap`.
 
@@ -110,7 +110,9 @@ A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&own
 
 ## External failure sentinels
 
-The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in an unowned `i1` or non-owning optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. The native compiler checks ownership and provisional transfers. Use native compilation for SSA owners, local ownership conditions and typed rejection. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
+The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in an unowned `i1` or non-owning optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
+
+For local handling, `&if %stream = @fopen(%path, %mode)` binds the direct result on success. Use a consuming call such as `@fclose(%stream)` there, directly or deferred. After publishing an allocation into caller storage, `&release %data` ends the obligation without a reset. The native compiler checks ownership and provisional transfers. Use native compilation for typed rejection. See [heap publication](../src/lib/heap.xlls) and run `make test TEST=library/acquisition`.
 
 ## MS5b concrete owning results
 

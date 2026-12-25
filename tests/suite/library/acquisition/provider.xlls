@@ -1,0 +1,37 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+
+; A representable allocation still has to handle exhaustion.
+define ptr @reject(i64 %count, i64 %size) {
+	@putchar(65)
+	&ret null
+}
+
+; The path serves as a stable handle except for an explicit open failure.
+define ptr @stream(ptr(i8) %path, ptr %mode) {
+	&if icmp eq i8 %path[], 'x' { &ret null }
+	&ret %path
+}
+
+; A short read can signal EOF or a primary failure.
+define i64 @read_bytes(ptr %data, i64 %size, i64 %count, ptr %handle) {
+	&ret 0
+}
+
+; Only the error handle reports a read failure.
+define i32 @failed(ptr(i8) %handle) {
+	&ret zext i1 &(icmp eq i8 %handle[], 'e') to i32
+}
+
+; A nonempty request always writes short.
+define i64 @write_bytes(ptr %data, i64 %size, i64 %count, ptr %handle) {
+	&ret 0
+}
+
+; Trace each cleanup and force a secondary failure.
+define i32 @finish(ptr(i8) %handle) {
+	@putchar(&(zext i8 %handle[] to i32))
+	&ret -1
+}

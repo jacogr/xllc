@@ -116,42 +116,41 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 
 ; The linker uses named files. Redirect both unused standard streams to the null device.
 define private i1 @link.invoke(&ref %Context ~ctx) {
-	%stream = @fopen(&z"/dev/null", &z"r+")
 	; No descriptor is owned if the null device cannot be opened.
-	&if icmp eq ptr %stream, null {
-		&ret @stage.error(~ctx/diagnostics, &s"link_setup_failed", &s"cannot open /dev/null", &s"check device permissions")
+	&if %stream = @fopen(&z"/dev/null", &z"r+") {
+		; Keep a failed preparation out of the invocation list.
+		&if !@link.arguments(~ctx) {
+			@fclose(%stream)
+			&ret @stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot prepare link arguments", &s"check available memory")
+		}
+		&ref ~tool: %Invocation = ~ctx/report/link
+		~result: %Process.Result = zeroinitializer
+		%fd = @fileno(%stream)
+		; Rendering must succeed before the linker may replace the staged file.
+		&if !@clang.announce(~ctx, ~tool) {
+			@fclose(%stream)
+			&ret false
+		}
+		%start = @system.monotonic_ns(~ctx/timing/clock)
+		@process.run(~tool/argv, %fd, %fd, ~result)
+		@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/link)
+		~tool/kind = ~result/kind
+		~tool/code = ~result/code
+		~tool/operation = ~result/operation
+		%closed = @fclose(%stream)
+		%accepted = @clang.outcome(~ctx, ~result)
+		%retained = @workspace.stderr(~ctx, ~tool, @buffer.view(~result/stderr))
+		@buffer.reset(~result/stderr)
+		%ok = and i1 %accepted, %retained
+		; Keep the original child failure ahead of secondary close errors.
+		&try %ok
+		; A descriptor error still blocks successful publication.
+		&if icmp ne i32 %closed, 0 {
+			&ret @stage.error(~ctx/diagnostics, &s"link_setup_failed", &s"cannot close /dev/null", &s"check device permissions")
+		}
+		&ret true
 	}
-	; Keep a failed preparation out of the invocation list.
-	&if !@link.arguments(~ctx) {
-		@fclose(%stream)
-		&ret @stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot prepare link arguments", &s"check available memory")
-	}
-	&ref ~tool: %Invocation = ~ctx/report/link
-	~result: %Process.Result = zeroinitializer
-	%fd = @fileno(%stream)
-	; Rendering must succeed before the linker may replace the staged file.
-	&if !@clang.announce(~ctx, ~tool) {
-		@fclose(%stream)
-		&ret false
-	}
-	%start = @system.monotonic_ns(~ctx/timing/clock)
-	@process.run(~tool/argv, %fd, %fd, ~result)
-	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/link)
-	~tool/kind = ~result/kind
-	~tool/code = ~result/code
-	~tool/operation = ~result/operation
-	%closed = @fclose(%stream)
-	%accepted = @clang.outcome(~ctx, ~result)
-	%retained = @workspace.stderr(~ctx, ~tool, @buffer.view(~result/stderr))
-	@buffer.reset(~result/stderr)
-	%ok = and i1 %accepted, %retained
-	; Keep the original child failure ahead of secondary close errors.
-	&try %ok
-	; A descriptor error still blocks successful publication.
-	&if icmp ne i32 %closed, 0 {
-		&ret @stage.error(~ctx/diagnostics, &s"link_setup_failed", &s"cannot close /dev/null", &s"check device permissions")
-	}
-	&ret true
+	&ret @stage.error(~ctx/diagnostics, &s"link_setup_failed", &s"cannot open /dev/null", &s"check device permissions")
 }
 
 ; Read the core Wasm magic and version from the newly reopened output.
@@ -188,31 +187,30 @@ define internal i1 @link.run(&ref %Context ~ctx) {
 	&if %symlink {
 		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"linker returned a symlink", &s"check the Clang driver")
 	}
-	%stream = @fopen(~file/owned, &z"rb+")
 	; A zero exit cannot substitute for an output file.
-	&if icmp eq ptr %stream, null {
-		; Suppress a stale artifact path when the linker removed the placeholder.
-		&if icmp eq i32 &(@system.errno()), &ENOENT { ~file/owned = null }
-		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot open linked output", &s"check the Clang driver")
-	}
-	%fd = @fileno(%stream)
-	%wasm = @str.equal(~ctx/report/plan/emit, &"wasm")
-	~valid: i1
-	; A Wasm module needs a versioned header, independent of host mode bits.
-	&if %wasm {
-		~valid = @link.wasm_header(%fd)
-	} &else {
-		%nonempty = icmp sgt i64 &(@lseek(%fd, 0, &SEEK_END)), 0
-		~valid = and i1 %nonempty, &(icmp eq i32 &(@access(~file/owned, &X_OK)), 0)
-	}
-	%synced = icmp eq i32 &(@fsync(%fd)), 0
-	%closed = icmp eq i32 &(@fclose(%stream)), 0
-	; Close the staged output even when validation failed.
-	&if xor i1 &(and i1 ~valid, &(and i1 %synced, %closed)), true {
+	&if %stream = @fopen(~file/owned, &z"rb+") {
+		%fd = @fileno(%stream)
+		%wasm = @str.equal(~ctx/report/plan/emit, &"wasm")
+		~valid: i1
+		; A Wasm module needs a versioned header, independent of host mode bits.
 		&if %wasm {
-			&ret @stage.error(~ctx/diagnostics, &"invalid_link_output", &"cannot finalize Wasm module", &"check the Wasm header, version and available space")
+			~valid = @link.wasm_header(%fd)
+		} &else {
+			%nonempty = icmp sgt i64 &(@lseek(%fd, 0, &SEEK_END)), 0
+			~valid = and i1 %nonempty, &(icmp eq i32 &(@access(~file/owned, &X_OK)), 0)
 		}
-		&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot finalize linked executable", &s"check executable permissions and available space")
+		%synced = icmp eq i32 &(@fsync(%fd)), 0
+		%closed = icmp eq i32 &(@fclose(%stream)), 0
+		; Close the staged output even when validation failed.
+		&if xor i1 &(and i1 ~valid, &(and i1 %synced, %closed)), true {
+			&if %wasm {
+				&ret @stage.error(~ctx/diagnostics, &"invalid_link_output", &"cannot finalize Wasm module", &"check the Wasm header, version and available space")
+			}
+			&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot finalize linked executable", &s"check executable permissions and available space")
+		}
+		&ret @workspace.promote(~ctx, ~file)
 	}
-	&ret @workspace.promote(~ctx, ~file)
+	; Suppress a stale artifact path when the linker removed the placeholder.
+	&if icmp eq i32 &(@system.errno()), &ENOENT { ~file/owned = null }
+	&ret @stage.error(~ctx/diagnostics, &s"invalid_link_output", &s"cannot open linked output", &s"check the Clang driver")
 }
