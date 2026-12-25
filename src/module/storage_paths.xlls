@@ -6,11 +6,33 @@
 &include "../source/span.xlls"
 &include "type.xlls"
 
+; A zero reason denotes a live dependency. Keep the two sites together so a
+; repeated invalidation cannot pair an earlier reason with a later witness.
+&enum Invalidation { None, Release, Move, Replace, Mutate, Scope }
+%Dependency = &struct {
+	source: ptr(%StoragePath), backing: i1, reason: i8,
+	acquired: %Span, invalidated: %Span
+}
+
+; Null state means unknown dependencies and inherited initialization.
+; A known empty slice instead represents independence from local storage.
+&enum Initialization { Inherit, Uninitialized, Initialized }
+%PathState = &struct {
+	data: ptr(&const %Dependency), len: i64, initialization: i32, known: i1
+}
+
+; The head pointer itself is a mark. Before and after may be identical
+; even when this operation definitely replaced the destination value.
+%PathChange = &struct {
+	path: ptr(%StoragePath), before: ptr(&const %PathState), after: ptr(&const %PathState),
+	replaced: i1, previous: ptr(%PathChange)
+}
+
 ; Only the function arena owns these nodes. Names borrow source bytes, never
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
 	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
-	children: ptr(%StoragePath), next: ptr(%StoragePath)
+	children: ptr(%StoragePath), next: ptr(%StoragePath), state: ptr(&const %PathState)
 }
 
 ; An indexed use keeps its last named prefix. Inline elements belong to the
@@ -56,6 +78,7 @@ define internal void @storage_path.field(&ref %Arena ~arena, &ref %StorageSelect
 	~use/path[]/name = ~field/name
 	~use/path[]/site = ~field/name_span
 	~use/path[]/children = null
+	~use/path[]/state = null
 	~use/path[]/next = %parent[]/children
 	%parent[]/children = ~use/path
 	&ret

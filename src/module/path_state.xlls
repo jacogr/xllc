@@ -1,0 +1,146 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/arena.xlls"
+&include "../source/span.xlls"
+&include "emitter.xlls"
+&include "storage_paths.xlls"
+
+; Read overrides at use time. Rewinding a parent also restores the effective
+; state of every inheriting child, including children discovered later.
+define internal i32 @path_state.initialization(ptr(%StoragePath) ~path) {
+	; Stop at the nearest explicit override, including a root default.
+	&while icmp ne ptr ~path, null {
+		%state = ~path[]/state
+		; Untouched paths have no allocated state.
+		&if icmp ne ptr %state, null {
+			; A dependency-only change need not override initialization.
+			&if icmp ne i32 %state[]/initialization, &Initialization::Inherit {
+				&ret %state[]/initialization
+			}
+		}
+		~path = ~path[]/parent
+	}
+	&ret &Initialization::Inherit
+}
+
+; Copy only when evidence first changes. Invalidation can then fill in
+; witnesses without changing the source or any other destination.
+define private ptr(%Dependency) @path_state.clone(&ref %Arena ~arena, ptr(&const %Dependency) %data, i64 %len) {
+	~items: ptr(%Dependency) = @arena.alloc(~arena, %len)
+	; Empty and unrepresentable slices have no writable elements.
+	&if icmp eq ptr ~items, null { &ret null }
+	~i: i64 = 0
+	; Preserve every dependency, including earlier stale witnesses.
+	&while icmp ult i64 ~i, %len {
+		~items[~i] = %data[~i]
+		~i = add i64 ~i, 1
+	}
+	&ret ~items
+}
+
+; Publish only completed arena slices. Later copies share this snapshot.
+define private ptr(&const %PathState) @path_state.freeze(&ref %Arena ~arena, ptr(%Dependency) ~items, i64 %len, i32 %initialization, i1 %known) {
+	~state: ptr(%PathState) = @arena.create(~arena)
+	; Never publish a partial snapshot.
+	&if icmp eq ptr ~state, null { &ret null }
+	~state[]/data = ~items
+	~state[]/len = %len
+	~state[]/initialization = %initialization
+	~state[]/known = %known
+	&ret ~state
+}
+
+; Capture caller-owned evidence, including known independent empty slices.
+define internal ptr(&const %PathState) @path_state.create(&ref %Arena ~arena, ptr(&const %Dependency) %data, i64 %len, i32 %initialization, i1 %known) {
+	~items: ptr(%Dependency) = @path_state.clone(~arena, %data, %len)
+	; Only a nonempty slice requires backing storage.
+	&if and i1 &(icmp ne i64 %len, 0), &(icmp eq ptr ~items, null) { &ret null }
+	&ret @path_state.freeze(~arena, ~items, %len, %initialization, %known)
+}
+
+; Apply one fresh or replayed entry. Replay records the actual incoming
+; snapshot so a later rewind preserves the enclosing prefix.
+define private void @path_state.apply(&ref %FunctionEmitter ~work, ptr(%PathChange) %entry) {
+	%entry[]/previous = ~work/path_changes
+	%entry[]/before = %entry[]/path[]/state
+	%entry[]/path[]/state = %entry[]/after
+	~work/path_changes = %entry
+	&ret
+}
+
+; Call after RHS evaluation. A write of the same state still kills incoming
+; uses. Failure leaves both the path and the enclosing log unchanged.
+define internal i1 @path_state.record(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(&const %PathState) %after, i1 %replaced) {
+	; An untracked selection cannot acquire a history.
+	&if icmp eq ptr %path, null { &ret false }
+	%entry = @arena.create<%PathChange>(~work/arena)
+	; Allocation failure only loses pilot evidence.
+	&try icmp ne ptr %entry, null
+	%entry[]/path = %path
+	%entry[]/after = %after
+	%entry[]/replaced = %replaced
+	@path_state.apply(~work, %entry)
+	&ret true
+}
+
+; Invalidate one destination's matching dependencies. Only the first loss
+; of a particular guarantee supplies evidence. The destination was not written.
+define internal i1 @path_state.invalidate(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(%StoragePath) %source, i1 %backing, %Span %site, i8 %reason) {
+	; None is not an invalidation, even for an otherwise matching source.
+	&if icmp eq i8 %reason, &Invalidation::None { &ret true }
+	; Unknown coverage alone supplies no witness.
+	&if icmp eq ptr %path, null { &ret true }
+	%state = %path[]/state
+	; An untouched path carries no known dependencies.
+	&if icmp eq ptr %state, null { &ret true }
+	~items: ptr(%Dependency) = null
+	~i: i64 = 0
+	; The same source can contribute both a slot and its backing.
+	&while icmp ult i64 ~i, %state[]/len {
+		%dep = %state[]/data[~i]
+		%match = and i1 &(icmp eq ptr %dep/source, %source), &(icmp eq i1 %dep/backing, %backing)
+		; Stale evidence always retains its original reason and both sites.
+		&if and i1 %match, &(icmp eq i8 %dep/reason, &Invalidation::None) {
+			; Do not allocate for unrelated or already stale slices.
+			&if icmp eq ptr ~items, null {
+				~items = @path_state.clone(~work/arena, %state[]/data, %state[]/len)
+				&try icmp ne ptr ~items, null
+			}
+			~items[~i]/reason = %reason
+			~items[~i]/invalidated = %site
+		}
+		~i = add i64 ~i, 1
+	}
+	; Without a transition there is no event to replay.
+	&if icmp eq ptr ~items, null { &ret true }
+	%after = @path_state.freeze(~work/arena, ~items, %state[]/len, %state[]/initialization, %state[]/known)
+	&try icmp ne ptr %after, null
+	&ret @path_state.record(~work, %path, %after, false)
+}
+
+; Detach only entries newer than this live ancestor mark. Reverse that
+; suffix in place so the returned chain is ready for chronological replay.
+define internal ptr(%PathChange) @path_state.rewind(&ref %FunctionEmitter ~work, ptr(%PathChange) %mark) {
+	~pending: ptr(%PathChange) = null
+	; Unwind newest first, leaving the marked entry itself untouched.
+	&while icmp ne ptr ~work/path_changes, %mark {
+		%entry = ~work/path_changes
+		~work/path_changes = %entry[]/previous
+		%entry[]/path[]/state = %entry[]/before
+		%entry[]/previous = ~pending
+		~pending = %entry
+	}
+	&ret ~pending
+}
+
+; Consume a detached chain exactly once without allocating another log.
+define internal void @path_state.replay(&ref %FunctionEmitter ~work, ptr(%PathChange) ~pending) {
+	; Preserve the next detached entry before relinking the current one.
+	&while icmp ne ptr ~pending, null {
+		%entry = ~pending
+		~pending = ~pending[]/previous
+		@path_state.apply(~work, %entry)
+	}
+	&ret
+}

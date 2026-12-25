@@ -24,6 +24,7 @@
 &include "operands.xlls"
 &include "parameters.xlls"
 &include "path.xlls"
+&include "path_state.xlls"
 &include "resolve.xlls"
 &include "scalar.xlls"
 &include "storage.xlls"
