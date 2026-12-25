@@ -3,9 +3,9 @@
 
 &include "../lib/arena.xlls"
 &include "../lib/file.xlls"
+&include "../lib/heap.xlls"
 &import <dirent.h> { @opendir, @readdir, @closedir, &DT_DIR, &DT_REG, &DT_LNK, &DT_UNKNOWN, &DirentTypeOffset, &DirentNameOffset }
 &import <errno.h> { @errno_location }
-&import <stdlib.h> { @free }
 &import <string.h> { @strlen, @strcmp, @memcpy }
 
 ; All descendants of one argument share a canonical root prefix. Compare full
@@ -15,7 +15,7 @@
 
 ; Each CLI root owns only its pending entries and their temporary C strings.
 define internal void @directory.destroy(&ref %DirectoryWalk ~walk) {
-	@free(~walk/queue/data)
+	@heap.release(~walk/queue/data)
 	@arena.destroy(~walk/names)
 	&ret
 }

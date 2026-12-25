@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../../../src/lib/array.xlls"
-&import <stdlib.h> { @free }
+&include "../../../../src/lib/heap.xlls"
 
 ; The owner may replace each pointer but can only read the borrowed integers.
 define internal i1 @grow(&ref %Array(ptr(&const i32)) ~items, &const i32 ~first, &const i32 ~last) {
@@ -36,8 +36,8 @@ define i32 @main() {
 	~b: i32 = 25
 	~items: %Array(ptr(&const i32)) = zeroinitializer
 	%ok = @grow(~items, ~a, ~b)
-	; Release the allocation at the native ABI without changing the slot type.
-	call void @free(ptr ~items/data)
+	; Release only the backing storage through its typed slot.
+	@heap.release(~items/data)
 	; Both compilers must preserve the live prefix and element access.
 	&if !%ok { &ret 1 }
 	&ret 42

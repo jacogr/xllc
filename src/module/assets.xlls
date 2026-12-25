@@ -1,11 +1,11 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&include "../lib/heap.xlls"
 &include "../source/input.xlls"
 &include "constants.xlls"
 &include "emitter.xlls"
 &include "diagnostics.xlls"
-&import <stdlib.h> { @calloc }
 
 ; Give named inline constants distinct slots after the stable input IDs.
 define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files) {
@@ -15,7 +15,7 @@ define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files)
 	&if and i1 &(icmp eq i64 ~files/embeds/len, 0), &(icmp eq i64 %inline, 0) { &ret true }
 	; The combined slot count must fit before allocating the backing table.
 	&try @array.add(~files/len, %inline, ~out/asset_count)
-	~out/assets = @calloc(~out/asset_count, &sizeof(%Backing))
+	~out/assets = @heap.zero(~out/asset_count)
 	&ret icmp ne ptr ~out/assets, null
 }
 

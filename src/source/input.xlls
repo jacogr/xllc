@@ -5,6 +5,7 @@
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
+&include "../lib/heap.xlls"
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
 &include "../lib/string_set.xlls"
@@ -152,7 +153,7 @@ define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, 
 
 ; Drop borrowed keys before their backing allocations, after all source users.
 define internal void @inputs.destroy(&ref %Inputs ~inputs) {
-	@free(~inputs/embeds/data)
+	@heap.release(~inputs/embeds/data)
 	@requests.destroy(~inputs/requests)
 	@index.destroy(~inputs/paths)
 	; Only the published prefix owns storage.
@@ -160,7 +161,7 @@ define internal void @inputs.destroy(&ref %Inputs ~inputs) {
 		~inputs/len = sub i64 ~inputs/len, 1
 		@input.destroy(~inputs/data[~inputs/len])
 	}
-	@free(~inputs/data)
+	@heap.release(~inputs/data)
 	~inputs = zeroinitializer
 	ret void
 }

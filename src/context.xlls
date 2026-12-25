@@ -7,13 +7,13 @@
 &include "lib/arena.xlls"
 &include "lib/buffer.xlls"
 &include "lib/file.xlls"
+&include "lib/heap.xlls"
 &include "lib/timing.xlls"
 &include "module/module.xlls"
 &include "module/visibility.xlls"
 &include "snapshot.xlls"
 &include "source/include.xlls"
 &include "source/source.xlls"
-&import <stdlib.h> { @free }
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
 %Context = &struct { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
@@ -78,7 +78,7 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	%reported = @context.report(~ctx, ~out)
 	%errors = icmp ne i64 ~ctx/diagnostics/len, 0
 	@buffer.destroy(~out)
-	@free(~ctx/report/data)
+	@heap.release(~ctx/report/data)
 	@buffer.destroy(~ctx/report/workspace/directory)
 	@buffer.destroy(~ctx/report/plan/clang)
 	; Link paths and depfile descriptors share canonical bytes in the context arena.
@@ -90,8 +90,8 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@index.destroy(~ctx/imports/files/paths)
 	@index.destroy(~ctx/imports/files/keys)
 	@buffer.destroy(~ctx/imports/files/marker)
-	@free(~ctx/imports/files/pending/data)
-	@free(~ctx/imports/files/entries/data)
+	@heap.release(~ctx/imports/files/pending/data)
+	@heap.release(~ctx/imports/files/entries/data)
 	@catalogues.destroy(~ctx/imports/cache)
 	@module.destroy(~ctx/imports/deferred)
 	@module.destroy(~ctx/module)

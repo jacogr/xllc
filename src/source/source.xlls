@@ -3,8 +3,8 @@
 
 &include "../lib/array.xlls"
 &include "../lib/file.xlls"
+&include "../lib/heap.xlls"
 &include "input.xlls"
-&import <stdlib.h> { @free }
 
 ; An empty site denotes an unmarked physical source.
 %BindingIdentity = &struct { ecosystem: %Str, key: %Str, site: %Span }
@@ -84,7 +84,7 @@ define internal i32 @sources.register(&ref %Sources ~files, &ref %Inputs ~inputs
 	~src/site = %site
 	; A failed index owns only its partial line starts.
 	&if !@source.index(~src) {
-		@free(~src/starts)
+		@heap.release(~src/starts)
 		&ret &File::NoSpace
 	}
 	~files/data[~files/len] = ~src
@@ -108,10 +108,10 @@ define internal void @sources.destroy(&ref %Sources ~files) {
 	; Only published descriptors own complete line indexes.
 	&while icmp ne i64 ~files/len, 0 {
 		~files/len = sub i64 ~files/len, 1
-		@free(~files/data[~files/len]/starts)
+		@heap.release(~files/data[~files/len]/starts)
 	}
-	@free(~files/edges/data)
-	@free(~files/data)
+	@heap.release(~files/edges/data)
+	@heap.release(~files/data)
 	~files = zeroinitializer
 	ret void
 }
