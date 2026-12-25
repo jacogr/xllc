@@ -20,7 +20,7 @@
 
 ; A direct operand can lack a source annotation. Storage always has one.
 ; A known address retains the authored declaration through operand prefixes.
-%Value = &struct { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner), selection: %StorageSelection }
+%Value = &struct { evidence: ptr(&const %PathState), address_of: i1, type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner), selection: %StorageSelection }
 
 &include "path.xlls"
 &include "moves.xlls"
@@ -156,13 +156,13 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	; An extraction already defined the requested result.
 	&if !%address {
 		; Both extracted and loaded values can read incoming storage.
-		&if icmp ne ptr ~work/path_loop, null {
-			@path_loop.read(~work, ~object/selection/path, ~site)
-		}
+		~out/selection = ~object/selection
+		@managed.read(~work, ~object/selection/path, ~site)
 		; Storage paths still need their final load.
 		&if icmp ne ptr ~out/type, null { &ret true }
 	}
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
+	~out/address_of = %address
 	~out/origin = ~object/origin
 	~out/selection = ~object/selection
 	; Carry the source object's borrow separately from the value's own

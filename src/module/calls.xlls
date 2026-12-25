@@ -260,8 +260,97 @@ define private i1 @call.effect(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 	&ret true
 }
 
+; Allocate argument snapshots only when the declaration supplies a contract.
+define private ptr(%BorrowActual) @call.actuals(&ref %FunctionEmitter ~work, &ref %Signature ~sig) {
+	~i: i64 = 0
+	; An effect can conflict with any sibling, including an earlier argument.
+	&while icmp ult i64 ~i, ~sig/count {
+		&if or i1 &(icmp ne ptr ~sig/borrowed, null), &(icmp ne i32 ~sig/args[~i]/invalidation, &InvalidateWhen::None) {
+			&ret @arena.alloc(~work/arena, ~sig/count)
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret null
+}
+
+; Share the edge classification used by inspection. A nested propagation
+; has already entered its success continuation when this runs.
+define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%StoragePath) %source, %Span %site, i32 %effect) {
+	%edge = @call.invalidation(~work, ~call, %effect)
+	; Only a direct test controls two distinct local successors.
+	&if or i1 &(@str.equal(%edge, &s"then")), &(@str.equal(%edge, &s"body")) {
+		@borrow.queue(~work, ~work/condition[]/yes, %source, %site)
+	} &elif or i1 &(@str.equal(%edge, &s"else")), &(@str.equal(%edge, &s"exit")) {
+		@borrow.queue(~work, ~work/condition[]/no, %source, %site)
+	} &elif @str.equal(%edge, &s"reject") {
+		@borrow.queue(~work, ~work/guard_no, %source, %site)
+	} &elif and i1 &(@str.equal(%edge, &s"continue")), &(icmp ne i32 ~call/use, &CallUse::Propagate) {
+		@borrow.queue(~work, ~work/guard_yes, %source, %site)
+	} &else {
+		; Unconditional effects and saved statuses have no protected successor.
+		@borrow.mutate(~work, %source, %site)
+	}
+	&ret
+}
+
+; Bind declared source ordinals after evaluating all arguments in order.
+define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref %Value ~out) {
+	&ref ~sig: %Signature = @call.signature(~call)
+	~i: i64 = 0
+	; Check conflicts against the captured inputs before mutating live paths.
+	&while icmp ult i64 ~i, ~sig/count {
+		%effect = ~sig/args[~i]/invalidation
+		%source = %args[~i]/path
+		; A computed pointer need not identify any single local descriptor.
+		&if icmp ne i32 %effect, &InvalidateWhen::None {
+			&if icmp eq ptr %source, null {
+				~work/path_gaps = add i64 ~work/path_gaps, 1
+			} &else {
+				~j: i64 = 0
+				; The mutating actual cannot conflict with itself.
+				&while icmp ult i64 ~j, ~sig/count {
+					&if icmp ne i64 ~i, ~j { @borrow.conflict(~work, %args[~j], %source, %args[~i]/site) }
+					~j = add i64 ~j, 1
+				}
+				@call.mutation(~work, ~call, %source, %args[~i]/site, %effect)
+			}
+		}
+		~i = add i64 ~i, 1
+	}
+	~source: ptr(%BorrowSource) = ~sig/borrowed
+	; An ordinary call cannot establish a fresh view.
+	&if icmp eq ptr ~source, null { &ret }
+	~items: ptr(%Dependency) = @arena.alloc(~work/arena, ~sig/count)
+	; Missing analysis storage never blocks lowering.
+	&if icmp eq ptr ~items, null { &ret }
+	~len: i64 = 0
+	~known: i1 = true
+	; Receiver actuals occupy ordinal zero like ordinary first arguments.
+	&while icmp ne ptr ~source, null {
+		%path = %args[~source[]/ordinal]/path
+		; Keep partial evidence from other named arguments.
+		&if icmp eq ptr %path, null {
+			~work/path_gaps = add i64 ~work/path_gaps, 1
+			~known = false
+		} &else {
+			~items[~len] = zeroinitializer
+			~items[~len]/source = %path
+			~items[~len]/acquired = ~call/site
+			~items[~len]/backing = true
+			~len = add i64 ~len, 1
+		}
+		~source = ~source[]/next
+	}
+	; A fully unknown result contributes no active scan entry.
+	&if icmp ne i64 ~len, 0 {
+		~work/scans/acquisitions = add i64 ~work/scans/acquisitions, 1
+		~out/evidence = @path_state.freeze(~work/arena, ~items, ~len, &Initialization::Inherit, ~known)
+	}
+	&ret
+}
+
 ; Materialize a complete argument before appending its stable replacement.
-define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
+define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, ptr(%BorrowActual) %args) {
 	&ref ~signature: %Signature = @call.signature(~call)
 	&ref ~env: %Substitution = ~call/env
 	~edits: %Edits = zeroinitializer
@@ -304,6 +393,12 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&if !@call.matches(~expected[], ~value) {
 				&ret @call.argument_error(~work, ~param, ~arg, ~expected, ~value)
 			}
+		}
+		; Freeze evidence before the next argument runs.
+		&if icmp ne ptr %args, null {
+			%args[~i]/path = ~value/selection/path
+			%args[~i]/state = @borrow.value(~value)
+			%args[~i]/site = ~arg
 		}
 		; Ordinary references contribute no effect to the focused call.
 		&if and i1 &(icmp ne ptr ~call/observed, null), &(icmp ne i32 ~param/invalidation, &InvalidateWhen::None) {
@@ -1188,7 +1283,8 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 		&if ~ok { ~ok = @move.remember(~work, ~call/callback_owner, ~parts/first[0], ~work/borrowed) }
 	}
 	; Never index the parameter array after a failed arity check.
-	&if ~ok { ~ok = @call.arguments(~work, ~call, ~scan) }
+	%args = @call.actuals(~work, ~signature)
+	&if ~ok { ~ok = @call.arguments(~work, ~call, ~scan, %args) }
 	~work/preparing = %preparing
 	~work/borrowed = %borrowed
 	; Commit only after every argument and the call itself have been validated.
@@ -1197,6 +1293,8 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	@cleanup.drop(~work, %cleanup)
 	; Failed arguments never authorize a partial parent call.
 	&if ~ok { ~ok = @call.emit(~work, ~call, %mark, %dest, %discard, ~out, ~object) }
+	; A failed lowering cannot supply evidence for another call.
+	&if and i1 ~ok, &(icmp ne ptr %args, null) { @call.borrow(~work, ~call, %args, ~out) }
 	~work/replacements/len = %mark
 	; Only the call owning the enclosing branch supplies the physical status.
 	&if or i1 &(icmp eq i32 ~call/use, &CallUse::Local), &(icmp eq i32 ~call/use, &CallUse::Guard) { ~out/type = %context }

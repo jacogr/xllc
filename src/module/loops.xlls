@@ -59,7 +59,13 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	%may_exit = xor i1 &(@str.equal(@span.bytes(~work/inputs/sources[], ~condition), &s"true")), true
 	@move.merge(~targets/join, %may_exit, false)
 	; The zero-trip edge includes all prerequisites of the test.
-	&if %may_exit { @path_loop.edge(~work, ~work/path_loop[]/exits) }
+	&if %may_exit {
+		%mark = ~work/path_changes
+		@borrow.apply(~work, ~test/no)
+		@path_loop.edge(~work, ~work/path_loop[]/exits)
+		@path_state.rewind(~work, %mark)
+	}
+	@borrow.apply(~work, ~test/yes)
 	; Only the successful test reaches the body.
 	&try @block.label(~work, ~entry, ~op)
 	; Borrow the new targets until the body restores its bindings and region.
@@ -198,6 +204,9 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
 	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection)
+	@borrow.apply(~work, ~work/guard_yes)
+	~work/guard_yes = null
+	~work/guard_no = null
 	&ret @transfer.accept(~work, %accepts)
 }
 
@@ -232,6 +241,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	%region = ~work/flow/region
 	~join: ptr(%OwnerJoin) = null
 	%paths = ~work/path_changes
+	@borrow.apply(~work, ~work/guard_no)
 	; Deferred releases and replacement moves belong only to the failure edge.
 	&try @move.snapshot(~work, ~join)
 	; A replacement runs only here. Its moves cannot reach the successful edge.

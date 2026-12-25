@@ -215,6 +215,18 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 		&try @json.field.unsigned(~out, &s"dropped", ~analysis/dropped)
 		&try @json.field.unsigned(~out, &s"record_bytes", ~analysis/record_bytes)
 		&try @machine.arena(~out, &s"text", ~analysis/text)
+		&try @json.field.object(~out, &s"paths")
+		&try @json.field.unsigned(~out, &s"acquisitions", ~analysis/paths/acquisitions)
+		&try @json.field.unsigned(~out, &s"invalidations", ~analysis/paths/invalidations)
+		&try @json.field.unsigned(~out, &s"scans", ~analysis/paths/scans)
+		&try @json.field.unsigned(~out, &s"visits", ~analysis/paths/visits)
+		&try @json.field.unsigned(~out, &s"peak_visits", ~analysis/paths/peak_visits)
+		&try @json.field.unsigned(~out, &s"changes", ~analysis/paths/changes)
+		&try @json.field.unsigned(~out, &s"peak_live", ~analysis/paths/peak_live)
+		&try @json.field.unsigned(~out, &s"arms", ~analysis/paths/arms)
+		&try @json.field.unsigned(~out, &s"entries", ~analysis/paths/entries)
+		&try @json.field.unsigned(~out, &s"peak_arm", ~analysis/paths/peak_arm)
+		&try @json.end_object(~out)
 		&try @json.end_object(~out)
 	}
 	; The file and line counts refer to registered sources.

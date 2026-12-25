@@ -324,6 +324,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 			; Entry transfers affect both successors, including a later alternate.
 			@move.tested(~join)
 			@path_join.tested(~work, ~paths)
+			@borrow.apply(~work, ~test/yes)
 			; Preserve the call location across the recursive success body.
 			&if ~test/fallible {
 				~failure = ~test/call
@@ -339,6 +340,8 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		%reaches = xor i1 ~work/flow/block/terminated, true
 		@move.merge(~join, %reaches, true)
 		@path_join.arm(~work, ~paths, %reaches)
+		; The next elif, else or implicit bypass starts on this false edge.
+		@borrow.apply(~work, ~test/no)
 	}
 	; Falling out of a chain cannot silently consume failure.
 	&if icmp ne i64 ~failure/end, 0 { &ret @outcome.missing(~work, ~failure, ~error) }

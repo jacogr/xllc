@@ -40,7 +40,12 @@
 	peak_used: i64, peak_reserved: i64, peak_scratch: i64
 }
 ; Definition visits include discarded workers. Counters do not retain worker state.
+%PathStats = &struct {
+	acquisitions: i64, invalidations: i64, scans: i64, visits: i64, peak_visits: i64,
+	changes: i64, live: i64, peak_live: i64, arms: i64, entries: i64, peak_arm: i64
+}
 %AnalysisStats = &struct {
+	paths: %PathStats,
 	bodies: i64, findings: i64, unknowns: i64, dropped: i64, record_bytes: i64, text: %ArenaStats
 }
 %Snapshot = &struct {

@@ -80,7 +80,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 %QueryName = &struct { key: %Str, site: %Span, next: ptr(%QueryName) }
 
 ; A condition borrows one call output until its success edge opens.
-%Condition = &struct { accepts: ptr(%Transfer), call: %Span, name: %Span, direct: %Str, slot: %Storage, error: %Storage, owned: i1, fallible: i1, loop: i1 }
+%Condition = &struct { yes: ptr(%BorrowEffect), no: ptr(%BorrowEffect), accepts: ptr(%Transfer), call: %Span, name: %Span, direct: %Str, slot: %Storage, error: %Storage, owned: i1, fallible: i1, loop: i1 }
 
 ; In-progress entries detect recursive evidence requests. Completed entries
 ; share a single invocation-local slot across statements and branches.
@@ -120,6 +120,8 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, query_names: ptr(%QueryName), query_indexed: i1, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Path history shares the function arena, independent of binding scope.
 	path_changes: ptr(%PathChange), path_loop: ptr(%PathLoop), path_gaps: i64,
+	destinations: ptr(%StoragePath), reported_uses: ptr(%ReportedUse), scans: %PathStats,
+	guard_yes: ptr(%BorrowEffect), guard_no: ptr(%BorrowEffect),
 	; Track staged borrows separately from lexical defers and local moves.
 	tracking: i1, raw_origins: ptr(%RawOrigin), repeating: i1, checks: ptr(%LifetimeUse),
 	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),
@@ -301,6 +303,11 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/path_changes = null
 	~work/path_loop = null
 	~work/path_gaps = 0
+	~work/destinations = null
+	~work/reported_uses = null
+	~work/guard_yes = null
+	~work/guard_no = null
+	~work/scans = zeroinitializer
 	@arena.destroy(~work/arena)
 	ret void
 }

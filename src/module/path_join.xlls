@@ -6,10 +6,12 @@
 
 ; Reuse one entry per destination. In sequence the last snapshot wins,
 ; but any definite write cuts off incoming uses, even for equal snapshots.
-define private ptr(%PathChange) @path_join.compact(ptr(%PathChange) ~arm) {
+define private ptr(%PathChange) @path_join.compact(ptr(%PathChange) ~arm, &ref %PathStats ~stats) {
+	~count: i64 = 0
 	~head: ptr(%PathChange) = null
 	; Rewind supplied the entries in source order.
 	&while icmp ne ptr ~arm, null {
+		~count = add i64 ~count, 1
 		%entry = ~arm
 		~arm = ~arm[]/previous
 		%old = @path_state.find(~head, %entry[]/path)
@@ -23,6 +25,10 @@ define private ptr(%PathChange) @path_join.compact(ptr(%PathChange) ~arm) {
 			%old[]/replaced = or i1 %old[]/replaced, %entry[]/replaced
 		}
 	}
+	~stats/arms = add i64 ~stats/arms, 1
+	~stats/entries = add i64 ~stats/entries, ~count
+	; Empty arms still count in the denominator.
+	&if icmp ugt i64 ~count, ~stats/peak_arm { ~stats/peak_arm = ~count }
 	&ret ~head
 }
 
@@ -180,7 +186,7 @@ define internal void @path_join.tested(&ref %FunctionEmitter ~work, &ref %PathJo
 
 ; Fold a detached chronological history against the restored incoming paths.
 define internal void @path_join.add(&ref %FunctionEmitter ~work, &ref %PathJoin ~join, ptr(%PathChange) %changes) {
-	%arm = @path_join.compact(%changes)
+	%arm = @path_join.compact(%changes, ~work/scans)
 	; Seed from the first reaching edge without inventing a bypass.
 	&if !~join/seen {
 		~join/changes = %arm

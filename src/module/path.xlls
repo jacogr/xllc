@@ -21,7 +21,7 @@
 &include "type.xlls"
 &include "typed.xlls"
 &include "origins.xlls"
-&include "path_loop.xlls"
+&include "borrow.xlls"
 &include "diagnostics.xlls"
 &include "scalar.xlls"
 
@@ -312,8 +312,8 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 		&ret true
 	}
 	; Dereferencing reads the pointer even when taking a pointee address.
-	&if and i1 %pointer, &(icmp ne ptr ~work/path_loop, null) {
-		@path_loop.read(~work, ~object/selection/path, %site)
+	&if %pointer {
+		@managed.read(~work, ~object/selection/path, %site)
 	}
 	; Capture a stored pointer before evaluating any effects in the index.
 	&if and i1 %pointer, &(xor i1 %ssa, true) {

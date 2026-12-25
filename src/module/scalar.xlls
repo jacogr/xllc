@@ -358,9 +358,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		; Single operands flow to the final store without an artificial alias.
 		&try @value.direct(~work, %expr, %word, ~out)
 		; Discovery alone never registers a loop read.
-		&if icmp ne ptr ~work/path_loop, null {
-			@path_loop.read(~work, ~out/selection/path, %expr)
-		}
+		@managed.read(~work, ~out/selection/path, %expr)
 		; A bare SSA pointer still needs an instruction defining a checked alias.
 		&if and i1 &(icmp ne i64 %dest/len, 0), &(icmp eq i8 %word/data[0], '%') {
 			; Only a pointer annotation supplies an identity operation.
@@ -609,6 +607,8 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	; Bind before retaining a reference to the potentially relocated table.
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~target, ~stmt/first)
 	~work/bindings/data[%index]/reference = true
+	; A direct reference aliases the selected descriptor, not a new backing.
+	&if ~address/address_of { ~work/bindings/data[%index]/storage/selection = ~address/selection }
 	~work/bindings/data[%index]/storage/via = ~address/owner
 	; A reference initialized from a captured address still names that slot.
 	&if icmp ne ptr ~address/origin, null {
@@ -906,6 +906,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	}
 	; An existing ordinary destination cannot adopt an implicit transfer.
 	&try @move.target(~work, ~target/type, &(or i1 ~stmt/initialize, &(or i1 ~declare, &(icmp ne ptr ~restore, null))))
+	~evidence: ptr(&const %PathState) = null
 	~handled: i1 = false
 	; Only a declared array supplies the context for a list initializer.
 	&if and i1 %annotated, &(icmp ne i64 ~stmt/rhs/end, 0) {
@@ -952,9 +953,14 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				}
 			}
 			~origin = ~value/origin
+			~evidence = @borrow.value(~value)
 			; The final write remains at the original execution point.
 			&try @storage.store(~work, ~target, ~value/value, ~stmt/span)
 		}
+	}
+	; A completed write repairs only its own destination.
+	&if and i1 &(xor i1 ~declare, true), &(icmp eq i32 ~target/selection/kind, &StorageSelection::Named) {
+		@borrow.assign(~work, ~target/selection/path, ~evidence)
 	}
 	; Nested calls preserve this borrow until the captured address is no longer needed.
 	~work/borrowed = %borrows
@@ -967,6 +973,11 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Only initialized storage may enter the cleanup chain.
 		&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~target, ~stmt/first)
 		~binding = &addr(~work/bindings/data[%index])
+		; Keep ordinary independent locals sparse.
+		&if icmp ne ptr ~evidence, null {
+			@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)
+			@borrow.assign(~work, ~binding[]/storage/selection/path, ~evidence)
+		}
 	} &elif icmp ne ptr ~restore, null {
 		; Ordinary values do not carry a fresh obligation.
 		&if !~work/acquired {
@@ -1106,6 +1117,12 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/first, &s"duplicate_owner", &s"owner requires a fresh SSA definition", &s"use a fresh SSA name")
 	}
 	&ref ~def: %Definition = ~work/definitions/data[%index]
+	%evidence = @borrow.value(~value)
+	; The destination keeps the snapshot even if its source is overwritten.
+	&if icmp ne ptr %evidence, null {
+		@storage_path.root(~work/arena, ~work/inputs/sources[], ~def/site, ~def/path)
+		@borrow.assign(~work, ~def/path, %evidence)
+	}
 	~def/origin = ~value/origin
 	~def/borrowed = ~value/borrowed
 	; A managed derived address retains availability without creating an owner.

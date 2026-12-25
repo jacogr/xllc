@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "path_join.xlls"
+&include "borrow_findings.xlls"
 
 ; Every trip evaluates the condition. Keep distinct frames even when no
 ; change separates this header from an enclosing loop's entry.
@@ -54,8 +55,6 @@ define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~fram
 ; Visit each log entry at most once across all enclosing headers. Only a
 ; definite replacement cuts off an incoming read, never an invalidation.
 define internal void @path_loop.read(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site) {
-	~frame: ptr(%PathLoop) = ~work/path_loop
-	~entry: ptr(%PathChange) = ~work/path_changes
 	; Native operands without a path have no incoming identity.
 	&if icmp eq ptr %path, null { &ret }
 	; A whole-object read also observes its already tracked fields. Sparse
@@ -66,6 +65,15 @@ define internal void @path_loop.read(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		@path_loop.read(~work, ~child, %site)
 		~child = ~child[]/next
 	}
+	@path_loop.observe(~work, %path, %site)
+	&ret
+}
+
+; An enclosing view consumed through a projection needs only its own
+; observation. Visiting all of its children would also read unrelated fields.
+define internal void @path_loop.observe(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site) {
+	~frame: ptr(%PathLoop) = ~work/path_loop
+	~entry: ptr(%PathChange) = ~work/path_changes
 	; Stop only after considering every header sharing this mark.
 	&while icmp ne ptr ~frame, null {
 		; Earlier entries belong to the enclosing loop.
@@ -221,6 +229,10 @@ define internal void @path_loop.finish(&ref %FunctionEmitter ~work, &ref %PathLo
 		; Earlier continues can affect reads discovered later in the walk.
 		&while icmp ne ptr ~use, null {
 			@path_loop.validate(~work, ~use[], ~frame/back/changes)
+			; A later trip can reach this use through an earlier continue.
+			&if icmp ne ptr ~use[]/stale, null {
+				@borrow.finding(~work, ~use[]/path, ~use[]/site, ~use[]/stale[], false)
+			}
 			~use = ~use[]/next
 		}
 		; A repeating loop without a reachable exit has no continuation.

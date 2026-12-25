@@ -680,6 +680,22 @@ define private void @emit.record(&ref %RunReport ~report, i64 %start, &ref %Decl
 	&ret
 }
 
+; Aggregate per-function counters before the path arena is released.
+define private void @emit.analysis(&ref %AnalysisStats ~stats, &ref %FunctionEmitter ~work) {
+	~stats/unknowns = add i64 ~stats/unknowns, ~work/path_gaps
+	~stats/paths/acquisitions = add i64 ~stats/paths/acquisitions, ~work/scans/acquisitions
+	~stats/paths/invalidations = add i64 ~stats/paths/invalidations, ~work/scans/invalidations
+	~stats/paths/scans = add i64 ~stats/paths/scans, ~work/scans/scans
+	~stats/paths/visits = add i64 ~stats/paths/visits, ~work/scans/visits
+	@snapshot.maximum(~stats/paths/peak_visits, ~work/scans/peak_visits)
+	~stats/paths/changes = add i64 ~stats/paths/changes, ~work/scans/changes
+	@snapshot.maximum(~stats/paths/peak_live, ~work/scans/peak_live)
+	~stats/paths/arms = add i64 ~stats/paths/arms, ~work/scans/arms
+	~stats/paths/entries = add i64 ~stats/paths/entries, ~work/scans/entries
+	@snapshot.maximum(~stats/paths/peak_arm, ~work/scans/peak_arm)
+	&ret
+}
+
 ; Sample each definition once while all private storage is still live.
 define private void @emit.snapshot(&ref %EmissionStats ~stats, &ref %ModuleEmitter ~parent, &ref %Decl ~item, &ref %FunctionEmitter ~work, i1 %committed) {
 	~arena: %ArenaStats = zeroinitializer
@@ -789,6 +805,7 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 		&if !%global {
 			; A rejected definition still contributed to the bodies visited.
 			%snapshot[]/analysis/bodies = add i64 %snapshot[]/analysis/bodies, 1
+			@emit.analysis(%snapshot[]/analysis, ~work)
 			@emit.snapshot(%snapshot[]/emission, ~parent, ~item, ~work, ~ok)
 		}
 	}

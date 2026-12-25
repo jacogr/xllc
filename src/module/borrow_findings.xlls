@@ -1,0 +1,50 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "emitter.xlls"
+&include "../diagnostics/diagnostic.xlls"
+
+; First use wins, even when a replay or a later iteration observes the
+; same invalidation again. Conflict sites belong to individual calls.
+define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site, %Dependency %dep, i1 %conflict) {
+	%ctx = ~work/inputs/context
+	; Standalone internal probes have no reporting context.
+	&if icmp eq ptr %ctx, null { &ret }
+	~item: %Diagnostic = zeroinitializer
+	~item/primary = %site
+	~item/related = %dep/acquired
+	~item/note = &s"view acquired here"
+	~item/secondary = %dep/invalidated
+	~item/help = &s"refresh the view after mutation or copy its contents first"
+	; A call can consume its input while changing the same backing.
+	&if %conflict {
+		~item/code = &s"borrow_conflict"
+		~item/message = &s"input view overlaps an invalidating argument"
+		~item/secondary_note = &s"this argument can invalidate the view"
+	} &else {
+		~seen: ptr(%ReportedUse) = ~work/reported_uses
+		; Compare source offsets within this function only.
+		&while icmp ne ptr ~seen, null {
+			; The destination distinguishes independently consumed aliases.
+			&if and i1 &(icmp eq ptr ~seen[]/path, %path), &(icmp eq i64 ~seen[]/site/start, %dep/invalidated/start) { &ret }
+			~seen = ~seen[]/next
+		}
+		~seen = @arena.create(~work/arena)
+		; Missing analysis storage cannot reject the function.
+		&if icmp eq ptr ~seen, null { &ret }
+		~seen[]/path = %path
+		~seen[]/site = %dep/invalidated
+		~seen[]/next = ~work/reported_uses
+		~work/reported_uses = ~seen
+		~item/code = &s"borrow_invalidated"
+		~item/message = &s"use of a view after possible backing mutation"
+		~item/secondary_note = &s"backing guarantee ended here"
+	}
+	@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
+	@diagnostic.string(~item, &s"reason", &s"mutate")
+	; Nested call results need not have their own binding.
+	&if icmp ne ptr %path, null { @diagnostic.string(~item, &s"value", %path[]/name) }
+	@diagnostic.string(~item, &s"source", %dep/source[]/name)
+	@context.finding(%ctx[], ~item)
+	&ret
+}
