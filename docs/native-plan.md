@@ -172,14 +172,14 @@ Each pilot needs the clean S2 gate and both translators supporting the exact sou
 | [R3](https://github.com/jacogr/xllc/issues/199) | [S2](https://github.com/jacogr/xllc/issues/137), [G7](https://github.com/jacogr/xllc/issues/105), [L7b](https://github.com/jacogr/xllc/issues/148) | Snapshot-before-growth append for compatible tables. Use the address-taking pilot until both translators support indirect by-value calls. |
 | [R4](https://github.com/jacogr/xllc/issues/200) | [S2](https://github.com/jacogr/xllc/issues/137), [G8](https://github.com/jacogr/xllc/issues/106), [G9](https://github.com/jacogr/xllc/issues/107), [L9h](https://github.com/jacogr/xllc/issues/158) | Select readable receiver calls and inferred bindings. Check order, ambiguity and generated output. |
 | [R5](https://github.com/jacogr/xllc/issues/201) | [S2](https://github.com/jacogr/xllc/issues/137), [G10](https://github.com/jacogr/xllc/issues/108), [L10c](https://github.com/jacogr/xllc/issues/161) | Completed. Retain the existing scanner paths and G10 support. |
-| [R6](https://github.com/jacogr/xllc/issues/202) | [S2](https://github.com/jacogr/xllc/issues/137), [read-only bootstrap support](https://github.com/jacogr/xllc/issues/335), [L11](https://github.com/jacogr/xllc/issues/163) | Deferred. Pilot genuinely read-only references first and audit nested access and foreign writes. |
+| [R6](https://github.com/jacogr/xllc/issues/202) | [S2](https://github.com/jacogr/xllc/issues/137), [read-only bootstrap support](https://github.com/jacogr/xllc/issues/335), [L11](https://github.com/jacogr/xllc/issues/163) | Pilot genuinely read-only references first and audit nested access and foreign writes. |
 | [R7](https://github.com/jacogr/xllc/issues/203) | [S2](https://github.com/jacogr/xllc/issues/137), [G11](https://github.com/jacogr/xllc/issues/109), [L12](https://github.com/jacogr/xllc/issues/164) | Pilot ordinary lexical cleanup on a bounded temporary resource. Stop for review. |
 
 The [R5 evidence](https://github.com/jacogr/xllc/issues/201#issuecomment-7907078962) showed 22 net extra lines for the include walker and 73 for the element readers across ten files. Both passed LLVM 16 and 22 checks. Retain ordinary boolean scanner contracts and successful EOF. Keep G10 available.
 
 **R7 review completed.** [Retain the pilot](r7-pilot.md) in `@edits.incoming` for clarity. Its scratch buffer was released exactly once on both failure paths and success. The replacement copied the bytes before release. Keep essential I/O, process handling and state restoration explicit. Further conversion requires a separate review.
 
-R6 and [read-only bootstrap support](https://github.com/jacogr/xllc/issues/335) require a separate decision. Keep small by-value records unless measurement supports changing their ABI. [G12](https://github.com/jacogr/xllc/issues/110) stays frozen. Revisit after M14b. Track [ownership adoption](https://github.com/jacogr/xllc/issues/336) separately after the MA6 review, retaining the native transfer and nested ownership prerequisites. No pilot automatically authorizes these changes.
+[R6](https://github.com/jacogr/xllc/issues/202) follows [bootstrap reference support](https://github.com/jacogr/xllc/issues/335). Start with `@buffer.view` and `@index.find`. Keep small records by value unless measurement supports changing their ABI. [MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) supersede [G12](https://github.com/jacogr/xllc/issues/110) and the [original ownership pilot](https://github.com/jacogr/xllc/issues/336). Review owning parameters and conditional transfers separately after MS5.
 
 ### Internal review sequence for ownership adoption
 
@@ -199,7 +199,7 @@ Start from the [R7 scratch buffer](r7-pilot.md). Keep a working explicit version
 
 Trace resource identities and order. A leak and a duplicate release can cancel in a total count. For example, the [nested clone fixture](../tests/suite/lifetime/ownership/owned_clone.xlls) expects `54321` when element five fails. The partial producer releases first, then elements four through one. Run `make test TEST=lifetime/ownership` to exercise this case.
 
-Observe the relevant paths in Python-built A and native-built B separately. Bitcode reproduction alone cannot establish that cleanup ran inside A. The frozen G12 proposal omits synthetic destruction in A. Before relying on it, show that omission is harmless for the bounded bootstrap workload or extend bootstrap cleanup first. Keep explicit cleanup where required and never register a second release for an automatic owner.
+Observe the relevant paths in Python-built A and native-built B separately. Bitcode reproduction alone cannot establish that cleanup ran inside A. The bootstrap must emit cleanup for the ownership subset in live compiler sources. Keep explicit cleanup where required and never register a second release for an automatic owner.
 
 These pilots need no general borrow checker. Keep lifetime analysis separate. A destructor registration identifies an operation but cannot establish whether a library retained an escaping view.
 
@@ -226,7 +226,7 @@ These probes used the existing digit traces and allocation counts. Equal payload
 2. [OV2 #425](https://github.com/jacogr/xllc/issues/425) counts allocation and producer attempts on a successful run. Fail each ordinal independently, confirm the injection fired and verify pending values, committed prefixes, source identity and backing storage. Retry successfully after each failure and check final teardown.
 3. [OV3 #426](https://github.com/jacogr/xllc/issues/426) makes the four paths above permanent. Check gaps around loop retries, reinitialization, mixed transfers and generic forwarding. Compare A- and B-generated program traces before and after optimization with the possible exits from `inspect --symbol`.
 
-**Stop after OV3.** Record the tested hosts, versions, traces, discrepancies and remaining assumptions on #403 for review. Executing generated programs does not establish how A would manage automatic owners inside the compiler itself. [OV4 #427](https://github.com/jacogr/xllc/issues/427) remains a deferred, opt-in sanitizer experiment. Confirm instrumentation with isolated negative controls before interpreting a clean run. [Guard optimization #404](https://github.com/jacogr/xllc/issues/404) proceeds alongside [MS4](ownership.md#destruction-hooks-and-ms4).
+[OV4 #427](https://github.com/jacogr/xllc/issues/427) adds opt-in local sanitizer validation after [OV3](https://github.com/jacogr/xllc/issues/403). Confirm instrumentation with isolated negative controls and report unsupported checks. Keep default CI unchanged. Instrumenting generated programs does not establish that the compiler itself is free of memory errors. See the [guard measurements](owner-guards.md) for the separate Level 1 decision.
 
 ### Planned conditional cleanup and inspection
 

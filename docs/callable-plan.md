@@ -39,7 +39,7 @@ define i32 @read(&const i32 ~value) {
 
 The module collector recognizes a constant name. The local parser recognizes a storage binding. A local `&const ~value: i32 = %address` binds existing storage and requires an address. It never creates an immutable copy of an integer literal. Local compile-time constants remain outside scope. Until Y13 migrates compiler views and Y16 retires them, apply the same qualifier to views, opaque pointers, nested pointers and trait parameters. Protect the addressed slot at the marked depth. A pointer read from that slot retains its own permissions.
 
-Keep Python's constant collection intact. [Bootstrap read-only support](https://github.com/jacogr/xllc/issues/335) stays deferred until compiler sources need it. Preserve a clean source build without a previous executable.
+Keep Python's constant collection intact. [Bootstrap read-only support](https://github.com/jacogr/xllc/issues/335) precedes the R6 compiler pilot. Preserve a clean source build without a previous executable.
 
 ## Shared signature
 
@@ -148,4 +148,4 @@ Keep one compiler sequence and one independent audit sequence. S2 can prepare re
 
 ## Deferred
 
-[Future callback work](https://github.com/jacogr/xllc/issues/509) covers generic address specialization, closures and captured environments, automatic adapters, ownership-bearing arguments and results, fallible and optional shorthand, variadic shorthand, alternate conventions, bound trait method values and devirtualization. Revisit each on demonstrated demand. The current plan requires no ownership rollout.
+The [retired callback wishlist](https://github.com/jacogr/xllc/issues/509) covered generic address specialization, closures and captured environments, automatic adapters, ownership-bearing arguments and results, fallible and optional shorthand, variadic shorthand, alternate conventions, bound trait method values and devirtualization. Revisit each on demonstrated demand. The current plan requires no ownership rollout.

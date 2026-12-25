@@ -56,7 +56,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=selfhost` for [native reproduction](tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
 
-The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers across function boundaries remain separate, deferred decisions.
+The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Track [read-only inputs](https://github.com/jacogr/xllc/issues/335) separately from [local moves and owning results](ms5.md). Owning parameters and transfers on success require separate decisions.
 
 ## G11 ordinary lexical cleanup
 
