@@ -142,7 +142,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	; Track staged borrows separately from lexical defers and local moves.
 	tracking: i1, raw_origins: ptr(%RawOrigin), repeating: i1, checks: ptr(%LifetimeUse),
 	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),
-	accepts: ptr(%Transfer), registering: ptr(%Cleanup), replaying: i1, moving: ptr(%Owner), move_site: %Span,
+	accepts: ptr(%Transfer), registering: ptr(%Cleanup), replaying: i1, moving: ptr(%Owner), move_site: %Span, relocating: i1,
 	; Only nested fallible operands of a plain boolean return can reject it.
 	boolean_return: %Span, forwarded: ptr(%BorrowEffect),
 	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),

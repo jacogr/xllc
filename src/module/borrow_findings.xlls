@@ -59,18 +59,25 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	~item/note = &s"view acquired here"
 	~item/secondary = %dep/invalidated
 	~item/help = &s"refresh the view after mutation or copy its contents first"
+	~reason: %Str = &s"mutate"
 	; A call can consume its input while changing the same backing.
 	&if %conflict {
 		~item/code = &s"borrow_conflict"
 		~item/message = &s"input view overlaps an invalidating argument"
 		~item/secondary_note = &s"this argument can invalidate the view"
+	} &elif icmp eq i8 %dep/reason, &Invalidation::Move {
+		~reason = &s"move"
+		~item/code = &s"borrow_transferred"
+		~item/message = &s"use of a view after its source moved"
+		~item/secondary_note = &s"source moved here"
+		~item/help = &s"refresh the view or repair the pointer using the new owner before use"
 	} &else {
 		~item/code = &s"borrow_invalidated"
 		~item/message = &s"use of a view after possible backing mutation"
 		~item/secondary_note = &s"backing guarantee ended here"
 	}
 	@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
-	@diagnostic.string(~item, &s"reason", &s"mutate")
+	@diagnostic.string(~item, &s"reason", ~reason)
 	; The context retains both names before these buffers are released.
 	~value: %Buffer = zeroinitializer
 	~source: %Buffer = zeroinitializer
