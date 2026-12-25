@@ -1,15 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../src/lib/slice.xlls" { %Slice }
+&import "../../../vendor/xllc-lib/lib/slice.xlls" { %Slice, @slice.empty }
 
-%Bytes = &alias %Slice(i8)
-
-; Resolve the same generic operation for record and byte views.
-&generic T
-define i1 @slice.empty(%Slice(T) %items) {
-	&ret icmp eq i64 %items/len, 0
-}
+%AssetBytes = &alias %Slice(i8)
 
 ; This probe accepts only byte views despite their shared LLVM header.
 define i1 @slice.has_zero(%Slice(i8) %bytes) {
@@ -24,6 +18,6 @@ define i1 @slice.has_zero(%Slice(i8) %bytes) {
 }
 
 ; Return an alias so the caller must infer its canonical receiver.
-define %Bytes @bytes(%Slice(i8) %value) {
+define %AssetBytes @bytes(%Slice(i8) %value) {
 	&ret %value
 }

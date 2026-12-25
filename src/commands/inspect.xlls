@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../context.xlls"
 &include "inspect_imports.xlls"
 &include "inspect_calls.xlls"

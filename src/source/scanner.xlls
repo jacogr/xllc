@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/array.xlls"
 &include "../lib/heap.xlls"
@@ -13,7 +14,7 @@
 %Token = &struct { kind: i32, span: %Span, split: i64 }
 %Scanner.Delimiter = &struct { span: %Span, expected: i8 }
 %Scanner = &struct {
-	data: ptr(i8), file: i32, pos: i64, end: i64,
+	data: ptr(&const i8), file: i32, pos: i64, end: i64,
 	diagnostics: ptr(%Diagnostics),
 	stack: ptr(%Scanner.Delimiter), depth: i64, cap: i64
 }

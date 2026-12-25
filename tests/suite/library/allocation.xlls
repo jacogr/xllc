@@ -1,11 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
 &include "../../../src/lib/arena.xlls"
 &include "../../../src/lib/array.xlls"
 &include "../../../src/module/functions.xlls"
 &include "../../../src/module/bindings.xlls"
-&import <stdlib.h> { @free }
+&include "../../../src/lib/heap.xlls"
 
 ; Use the production parameter field and initialize the concrete record at its owner.
 define private i1 @pilot.create(&ref %Type.Parser ~parser, &ref %Parameter ~arg) {
@@ -67,7 +68,7 @@ define private i1 @pilot.arena(&ref %Arena ~arena) {
 }
 
 ; Check pointer and element capacity immediately after each rejected request.
-define private i1 @pilot.same(&ref %Bindings ~bindings, ptr %old, i64 %cap) {
+define private i1 @pilot.same(&ref %Bindings ~bindings, ptr(%Binding) %old, i64 %cap) {
 	; A failed reserve must leave the caller owning the original allocation.
 	&try icmp eq ptr ~bindings/data, %old
 	; Capacity is counted in records even after a byte-count failure.
@@ -81,14 +82,13 @@ define private i1 @pilot.same(&ref %Bindings ~bindings, ptr %old, i64 %cap) {
 define private i1 @pilot.reject(&ref %Bindings ~bindings, i64 %extra) {
 	%old = ~bindings/data
 	%cap = ~bindings/cap
-	&ref ~empty: ptr([0 x i8]) = ptr(ptr([0 x i8])) &addr(~bindings/data)
-	&ref ~wide: ptr(<4 x i32>) = ptr(ptr(<4 x i32>)) &addr(~bindings/data)
+	; Inject invalid layout evidence through the reserve ABI without retyping the owner.
 	; Zero stride must fail before reserve can reuse capacity.
-	&try !@array.reserve(~empty, ~bindings/cap, ~bindings/len, %extra)
+	&try !call i1 @array.reserve(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 ~bindings/len, i64 %extra, i64 &sizeof([0 x i8]), i64 &alignof([0 x i8]))
 	; Do not proceed to the next failure with changed metadata.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; Alignment must be checked even if no realloc would be needed.
-	&try !@array.reserve(~wide, ~bindings/cap, ~bindings/len, %extra)
+	&try !call i1 @array.reserve(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 ~bindings/len, i64 %extra, i64 &sizeof(<4 x i32>), i64 &alignof(<4 x i32>))
 	&ret @pilot.same(&addr(~bindings), %old, %cap)
 }
 
@@ -136,7 +136,7 @@ define i32 @main() {
 	%created = @pilot.arena(&addr(~arena))
 	%grown = @pilot.grow(&addr(~bindings))
 	@arena.destroy(&addr(~arena))
-	@free(~bindings/data)
+	@heap.release(~bindings/data)
 	; Each nonzero exit identifies the failed owner.
 	&if !%created { &ret 1 }
 	; Distinguish array failure from arena failure.

@@ -1,11 +1,11 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "arena.xlls"
 &include "array.xlls"
 &include "heap.xlls"
 &include "index.xlls"
-&import "str.xlls" { %Str }
 &import <string.h> { @memcpy }
 
 ; Store descriptors in first insertion order. IDs survive growth, slot addresses do not.
