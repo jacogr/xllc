@@ -196,7 +196,7 @@ define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 }
 
 ; Lookup owns temporary decoded bytes only until the index returns an ID.
-define internal i64 @module.lookup(&ref %Index ~index, %Str %name) {
+define internal i64 @module.lookup(&const %Index ~index, %Str %name) {
 	~scratch: %Arena = zeroinitializer
 	~key: %Str
 	~id: i64 = -1

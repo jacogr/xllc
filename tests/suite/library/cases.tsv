@@ -54,3 +54,13 @@ buffer-transfer	run	["python3","{bootstrap}","build","{dir}/buffer_transfer.xlls
 buffer-transfer	run	["{lli}","bootstrap.bc"]
 buffer-transfer	run	["{xllc}","build","{dir}/buffer_transfer.xlls","-I","{bindings}","-o","native.bc"]
 buffer-transfer	run	["{lli}","native.bc"]
+
+# Protected descriptors can reach both queries through receiver and direct calls.
+readonly-queries	run	["{xllc}","inspect","{dir}/readonly_queries.xlls","-I","{bindings}","--symbol","@query","--json"]
+readonly-queries	json	stdout	/symbol/calls	[{"kind":"receiver","target":{"name":"@buffer.view","parameters":[{"mode":"&const","abi":"ptr","type":{"name":"%Buffer"}}]}},{"kind":"receiver","target":{"name":"@index.find","parameters":[{"mode":"&const","abi":"ptr","type":{"name":"%Index"}},{"mode":"ordinary","type":{"name":"%Str"}}]}},{"kind":"direct","target":{"name":"@index.find"}},{"kind":"direct","target":{"name":"@buffer.view"}}]
+readonly-queries	run	["python3","{bootstrap}","build","{dir}/readonly_queries.xlls","-I","{bindings}","-o","bootstrap.bc"]
+readonly-queries	run	["{lli}","bootstrap.bc"]
+readonly-queries	exit	42
+readonly-queries	run	["{xllc}","build","{dir}/readonly_queries.xlls","-I","{bindings}","-o","native.bc"]
+readonly-queries	run	["{lli}","native.bc"]
+readonly-queries	exit	42

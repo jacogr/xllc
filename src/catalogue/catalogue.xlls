@@ -11,7 +11,7 @@
 &include "registry.xlls"
 
 ; Lookup returns the original declaration ID without rewriting the LLVM name.
-define internal i64 @catalogue.find(&ref %Catalogue ~cat, %Str %name) {
+define internal i64 @catalogue.find(&const %Catalogue ~cat, %Str %name) {
 	&ret @index.find(~cat/exports, %name)
 }
 
