@@ -56,12 +56,18 @@ define internal i1 @buffer.append_decimal(&ref %Buffer ~buf, i64 ~value) {
 	&ret @buffer.append(~buf, ~text)
 }
 
-; Release owned bytes and restore the reusable zero state.
-&hook destroy
-define internal void @buffer.destroy(&ref %Buffer ~buf) {
+; Free all capacity and leave the borrowed descriptor empty and reusable.
+define internal void @buffer.reset(&ref %Buffer ~buf) {
 	@heap.release(~buf/data)
 	~buf = zeroinitializer
-	ret void
+	&ret
+}
+
+; Release owned bytes and restore the reusable zero state.
+define internal void @buffer.destroy(&owned &ref %Buffer ~buf) {
+	@heap.release(~buf/data)
+	&release ~buf = zeroinitializer
+	&ret
 }
 
 ; Move the allocation into a distinct empty owner slot. The returned view
@@ -76,7 +82,7 @@ define internal %Str @buffer.detach(&ref %Buffer ~buf, &ref ptr(i8) ~owner) {
 ; Both descriptors must be distinct and own independent storage.
 ; Finish copying any bytes borrowed from the destination before replacing it.
 define internal void @buffer.replace(&ref %Buffer ~destination, &ref %Buffer ~source) {
-	@buffer.destroy(~destination)
+	@buffer.reset(~destination)
 	~destination = ~source
 	~source = zeroinitializer
 	&ret

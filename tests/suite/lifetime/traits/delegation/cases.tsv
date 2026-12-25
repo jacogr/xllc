@@ -23,7 +23,7 @@ convention	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","locati
 
 destroy	run	["{xllc}","check","{dir}/destroy.xlls","--json"]
 destroy	exit	1
-destroy	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[397,402]},"related":{"location":{"range":[236,249]}}}]
+destroy	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[427,432]},"related":{"location":{"range":[277,282]}}}]
 
 membership	run	["{xllc}","check","{dir}/membership.xlls","--json"]
 membership	exit	1

@@ -26,8 +26,11 @@ define internal i1 @expect(i32 %expected) {
 	ret i1 %ok
 }
 
-; The physical role can have a quoted name unrelated to the type.
-&hook destroy
+; The ledger is an ordinary operation, independent of ownership.
+%Record = &trait { void @close(&ref Self) }
+&impl %Record for %Resource { close = @"release resource" }
+
+; Preserve the physical name and record the original identity.
 define internal void @"release resource"(&ref %Alias ~object) {
 	%released = @ledger.release(@owners, &(zext i32 ~object/id to i64), null)
 	@record(~object/digit)
@@ -35,11 +38,26 @@ define internal void @"release resource"(&ref %Alias ~object) {
 	&ret
 }
 
+; Consume a concrete resource after recording its release.
+define internal void @resource.destroy(&owned &ref %Resource ~object) {
+	~object.close()
+	&release ~object
+	&ret
+}
+
+; A generic consumer uses the authored operation before ending ownership.
+&generic T: %Record
+define internal void @finish(&owned &ref T ~item) {
+	~item.close()
+	&release ~item
+	&ret
+}
+
 ; A concrete application requires its inferred layout at destruction time.
 &generic T
-&hook destroy
-define internal void @release_box(&ref %Box(T) ~box) {
+define internal void @box.destroy(&owned &ref %Box(T) ~box) {
 	@record(&(trunc i64 &sizeof(T) to i32))
+	&release ~box
 	&ret
 }
 

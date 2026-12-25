@@ -520,11 +520,11 @@ define internal i1 @usage.json(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.unsigned(~out, &s"site_source", &(zext i32 ~dep[]/site/file to i64))
 		; The original proof or acquisition site is navigable.
 		&try @json.range(~out, &s"range", ~dep[]/site)
-		; The provider supplies the implementation or destructor.
+		; The provider supplies the implementation.
 		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~dep[]/provider/file to i64))
 		; Point to the registration rather than a generated adapter.
 		&try @json.range(~out, &s"provider_range", ~dep[]/provider)
-		; Keep implementation evidence separate from destruction evidence.
+		; Report the kind independently of the trait name.
 		&try @json.field.string(~out, &s"kind", ~dep[]/kind)
 		; This label is descriptive and never a proposed selection.
 		&try @json.field.string(~out, &s"name", ~dep[]/name)

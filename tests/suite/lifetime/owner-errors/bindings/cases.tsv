@@ -5,37 +5,37 @@ assigned-ssa	run	["{xllc}","expand","{dir}/assigned-ssa.xlls","--report","report
 assigned-ssa	exit	1
 assigned-ssa	eq	stdout	""
 assigned-ssa	contains	stderr	"help: "
-assigned-ssa	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":11,"column":7,"range":[270,277]},"related":{"location":{"line":7,"column":9,"range":[159,168]}}}]
+assigned-ssa	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":9,"column":7,"range":[228,235]},"related":{"location":{"line":5,"column":9,"range":[117,126]}}}]
 
 conditional-ssa	run	["{xllc}","expand","{dir}/conditional-ssa.xlls","--report","report.json"]
 conditional-ssa	exit	1
 conditional-ssa	eq	stdout	""
 conditional-ssa	contains	stderr	"help: "
-conditional-ssa	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":12,"column":6,"range":[319,321]}}]
+conditional-ssa	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":10,"column":6,"range":[277,279]}}]
 
 copy-argument	run	["{xllc}","expand","{dir}/copy-argument.xlls","--report","report.json"]
 copy-argument	exit	1
 copy-argument	eq	stdout	""
 copy-argument	contains	stderr	"help: "
-copy-argument	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":12,"column":7,"range":[308,310]},"related":{"location":{"line":11,"column":9,"range":[277,279]}}}]
+copy-argument	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":10,"column":7,"range":[266,268]},"related":{"location":{"line":9,"column":9,"range":[235,237]}}}]
 
 copy-local	run	["{xllc}","expand","{dir}/copy-local.xlls","--report","report.json"]
 copy-local	exit	1
 copy-local	eq	stdout	""
 copy-local	contains	stderr	"help: "
-copy-local	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":11,"column":10,"range":[264,266]},"related":{"location":{"line":10,"column":9,"range":[230,232]}}}]
+copy-local	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":9,"column":10,"range":[222,224]},"related":{"location":{"line":8,"column":9,"range":[188,190]}}}]
 
 discarded	run	["{xllc}","expand","{dir}/discarded.xlls","--report","report.json"]
 discarded	exit	1
 discarded	eq	stdout	""
 discarded	contains	stderr	"help: "
-discarded	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":11,"column":2,"range":[267,274]},"related":{"location":{"line":7,"column":9,"range":[159,168]}}}]
+discarded	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":9,"column":2,"range":[225,232]},"related":{"location":{"line":5,"column":9,"range":[117,126]}}}]
 
 nested-call	run	["{xllc}","expand","{dir}/nested-call.xlls","--report","report.json"]
 nested-call	exit	1
 nested-call	eq	stdout	""
 nested-call	contains	stderr	"help: "
-nested-call	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":12,"column":7,"range":[285,292]},"related":{"location":{"line":7,"column":9,"range":[159,168]}}}]
+nested-call	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":10,"column":7,"range":[243,250]},"related":{"location":{"line":5,"column":9,"range":[117,126]}}}]
 
 no-initializer	run	["{xllc}","expand","{dir}/no-initializer.xlls","--report","report.json"]
 no-initializer	exit	1
@@ -47,7 +47,7 @@ plain-type	run	["{xllc}","expand","{dir}/plain-type.xlls","--report","report.jso
 plain-type	exit	1
 plain-type	eq	stdout	""
 plain-type	contains	stderr	"help: "
-plain-type	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[228,232]},"related":{"location":{"range":[198,200]}}}]
+plain-type	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[224,228]},"related":{"location":{"range":[194,196]}}}]
 
 pointer-type	run	["{xllc}","expand","{dir}/pointer-type.xlls","--report","report.json"]
 pointer-type	exit	1
@@ -59,25 +59,25 @@ raw-return	run	["{xllc}","expand","{dir}/raw-return.xlls","--report","report.jso
 raw-return	exit	1
 raw-return	eq	stdout	""
 raw-return	contains	stderr	"help: "
-raw-return	json	report.json	/diagnostics	[{"code":"pending_cleanup","location":{"line":12,"column":2,"range":[289,292]},"related":{"location":{"line":11,"column":2,"range":[271,277]}}}]
+raw-return	json	report.json	/diagnostics	[{"code":"pending_cleanup","location":{"line":11,"column":2,"range":[282,285]},"related":{"location":{"line":10,"column":2,"range":[264,270]}}}]
 
 reassign	run	["{xllc}","expand","{dir}/reassign.xlls","--report","report.json"]
 reassign	exit	1
 reassign	eq	stdout	""
 reassign	contains	stderr	"help: "
-reassign	json	report.json	/diagnostics	[{"code":"live_owner_assignment","location":{"line":11,"column":2,"range":[277,279]},"related":{"location":{"line":10,"column":9,"range":[251,253]}}}]
+reassign	json	report.json	/diagnostics	[{"code":"live_owner_assignment","location":{"line":9,"column":2,"range":[235,237]},"related":{"location":{"line":8,"column":9,"range":[209,211]}}}]
 
 ssa-owner	run	["{xllc}","expand","{dir}/ssa-owner.xlls","--report","report.json"]
 ssa-owner	exit	1
 ssa-owner	eq	stdout	""
 ssa-owner	contains	stderr	"help: "
-ssa-owner	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":11,"column":9,"range":[257,259]}}]
+ssa-owner	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":9,"column":9,"range":[215,217]}}]
 
 typed-no-initializer	run	["{xllc}","expand","{dir}/typed-no-initializer.xlls","--report","report.json"]
 typed-no-initializer	exit	1
 typed-no-initializer	eq	stdout	""
 typed-no-initializer	contains	stderr	"help: "
-typed-no-initializer	json	report.json	/diagnostics	[{"code":"missing_owner_initializer","location":{"line":10,"column":9,"range":[241,243]}}]
+typed-no-initializer	json	report.json	/diagnostics	[{"code":"missing_owner_initializer","location":{"line":8,"column":9,"range":[199,201]}}]
 
 unconstrained	run	["{xllc}","expand","{dir}/unconstrained.xlls","--report","report.json"]
 unconstrained	exit	1

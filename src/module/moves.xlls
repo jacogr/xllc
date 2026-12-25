@@ -26,17 +26,12 @@ define internal i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~own
 	&if icmp eq i64 ~owner[]/state/site/end, 0 { &ret true }
 	; Mixed paths permit neither a read nor unconditional replacement.
 	&if ~owner[]/state/maybe {
-		%prior = select i1 ~owner[]/state/destroyed, &typeof(%Str) &s"destroyed on this path", &typeof(%Str) &s"moved on this path"
-		%note = select i1 ~owner[]/state/released, &typeof(%Str) &s"released on this path", &typeof(%Str) %prior
+		%note = select i1 ~owner[]/state/released, &typeof(%Str) &s"released on this path", &typeof(%Str) &s"moved on this path"
 		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, %note, &s"possibly_moved", &s"owner may be unavailable", &s"restore the owner on every discharged path before the join", %exit, %outcome)
 	}
 	; A reset does not make the stored representation available for reuse.
 	&if ~owner[]/state/released {
 		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, &s"released here", &s"use_after_release", &s"owner was released", &s"acquire a new owned value before using this binding", %exit, %outcome)
-	}
-	; An explicit hook ends the lifetime without transferring the object.
-	&if ~owner[]/state/destroyed {
-		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, &s"destroyed here", &s"use_after_destroy", &s"owner was destroyed", &s"finish all uses before destroying the owner", %exit, %outcome)
 	}
 	&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, &s"moved here", &s"use_after_move", &s"owner was moved", &s"acquire a new owned value before using this binding", %exit, %outcome)
 }
@@ -190,10 +185,6 @@ define internal i1 @move.pending(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 				&if @obligation.consumes(~entry[], ~owner) {
 					&ret @obligation.conflict(~work, ~owner[], ~rhs, ~entry[]/op, &s"transfer scheduled here", &s"deferred_move", &s"pending consumer conflicts with transfer", &s"keep only one consumer of this owner on each path", zeroinitializer, &CleanupWhen::Always)
 				}
-				; Legacy destruction has its own release wording.
-				&if icmp eq ptr ~entry[]/release, ~owner {
-					&ret @obligation.conflict(~work, ~owner[], ~rhs, ~entry[]/op, &s"release scheduled here", &s"deferred_move", &s"pending release conflicts with transfer", &s"schedule cleanup only on paths that retain the owner", zeroinitializer, &CleanupWhen::Always)
-				}
 				&ret @obligation.conflict(~work, ~owner[], ~rhs, ~use[]/site, &s"deferred use here", &s"deferred_move", &s"pending defer requires this owner", &s"move after the deferred call leaves scope", zeroinitializer, &CleanupWhen::Always)
 			}
 			~use = ~use[]/next
@@ -209,7 +200,7 @@ define internal i1 @move.target(&ref %FunctionEmitter ~work, ptr(%Type) %typ, i1
 	&if icmp eq ptr ~work/moving, null { &ret true }
 	; Ordinary stores and unowned results cannot retain the obligation.
 	&if %owned {
-		; Type aliases preserve the original destructor.
+		; Type aliases preserve the original storage type.
 		&if @type.equal(@type.canonical(%typ), @type.canonical(~work/moving[]/object/type[])) { &ret true }
 	}
 	&ret @diagnostics.error(~work/inputs/diagnostics[], ~work/move_site, &s"invalid_move_target", &s"move requires a matching owning destination", &s"initialize a fresh local, restore a moved owner or return an &owned result")
@@ -236,7 +227,6 @@ define internal i1 @move.release(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 	}
 	~owner[]/state/site = %site
 	~owner[]/state/released = @str.equal(%kind, &s"release")
-	~owner[]/state/destroyed = @str.equal(%kind, &s"destroy")
 	&ret true
 }
 
@@ -293,7 +283,6 @@ define internal void @move.merge(ptr(%OwnerJoin) ~node, i1 %reachable, i1 %rewin
 				; Preserve a real move location when the first edge was available.
 				&if icmp eq i64 ~node[]/after/site/end, 0 {
 					~node[]/after/site = ~state/site
-					~node[]/after/destroyed = ~state/destroyed
 					~node[]/after/released = ~state/released
 				}
 				; Report the acquisition on the predecessor still carrying the obligation.

@@ -30,9 +30,9 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. |
-| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits and request `&hook destroy`. Both stages translate `&generic T: &const` for slices. Native checking [enforces element access](language.md#types-fields-and-indexing). |
+| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. Both stages translate `&generic T: &const` for slices. Native checking [enforces element access](language.md#types-fields-and-indexing). |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. Select one explicitly with `%Key::hash(~slot)`. |
-| `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. Named receivers can use a unique reachable method when hook and conventional lookup miss. Explicit overrides may delegate read-only `Self` inputs to a domain’s underlying integer. |
+| `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. Named receivers can use a unique reachable method when conventional lookup misses. Explicit overrides may delegate read-only `Self` inputs to a domain’s underlying integer. |
 | `&ref` | Both | `&ref T ~x` borrows writable storage in a parameter. `&ref ~x: T = %p` binds a local reference. |
 
 See [constants](language.md#compile-time-constants), [types and fields](language.md#types-fields-and-indexing), [borrowing](language.md#annotation-propagation-and-compatibility) and [traits](language.md#traits-and-constrained-calls).
@@ -73,11 +73,10 @@ See [control flow](language.md#structured-control-flow), [fallible and optional 
 
 ## Experimental ownership
 
-The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks and explicitly typed, zero-initialized owning locals that can move into fresh locals or [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Ordinary lexical cleanup can be used independently.
+The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports explicitly typed, zero-initialized owning locals that can move into fresh locals or [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Ordinary lexical cleanup can be used independently.
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. In a native [generic bound](language.md#traits-and-constrained-calls) it requests evidence for that type. Scalars and pointer values supply [trivial evidence](hook-bounds.md#which-elements-need-work). |
 | `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` creates an obligation to account for the local. Schedule cleanup explicitly with `&defer ~r.destroy()`. Both stages infer ownership from a concrete owning result. Both accept concrete `&owned T` by value and `&owned &ref T` through caller storage. A native parameter `&owned(success) %Resource ~r` transfers ownership on success. |
 | `&release` | Both | After manual cleanup or publication, `&release ~r` ends responsibility without generating code. `&release ~r = zeroinitializer` stores first. |
 | `&move` | Both | `~next = &move ~r` transfers a whole owner to a fresh local. Both stages support returning a whole local owner and asserting ownership of a consuming argument. Native also supports reactivation. |

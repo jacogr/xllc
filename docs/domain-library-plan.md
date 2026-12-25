@@ -49,7 +49,7 @@ A guard can use `&try(&DecodeError::InvalidLength) icmp ule i64 ~len, 1024`. Bou
 
 ### Existing bootstrap boundary
 
-Python already supports the following concrete pattern inside a fallible owning producer with a matching hook.
+Python already supports the following concrete pattern inside a fallible owning producer with a matching consumer.
 
 ```llvm
 ~item = &try @acquire()
@@ -59,13 +59,13 @@ Python already supports the following concrete pattern inside a fallible owning 
 
 The existing `&owned !T` ABI returns i1 and receives independent success storage. Acquire once, activate only on success and clean up any active partial owner in the producer on failure. A later failure destroys the acquired local. Moving captures the value and disarms that local before cleanup. Publish only on success. A fresh receiving binding owns the result exactly once. Preserve that order on forwarded and typed paths. Avoid forwarding the caller's output directly through work that may still fail.
 
-Keep the [MS5b trace](../tests/suite/lifetime/hooks/bootstrap/results.xlls) as a cross-stage check. Native optional owners can exercise F1. Python needs no optional owners, typed error ABI, generic owners or direct owning forwarding for this library rollout. Revisit only when compiler sources need them. Keep library-only facilities independent of the source bootstrap.
+Keep the [MS5b trace](../tests/suite/lifetime/bootstrap/results.xlls) as a cross-stage check. Native optional owners can exercise F1. Python needs no optional owners, typed error ABI, generic owners or direct owning forwarding for this library rollout. Revisit only when compiler sources need them. Keep library-only facilities independent of the source bootstrap.
 
 ## Trait dispatch
 
 TR1 permits explicit overrides such as `&impl %Key for %Slot { hash = @i32.hash, equal = @i32.equal }`. Adapt only read-only Self parameters to the immediate underlying scalar by value or read-only borrow. Check callers against the trait with Self bound to the domain. Preserve exact writable parameters and ordinary method discovery. Destruction remains independent.
 
-TR2 keeps hook precedence and existing convention lookup. An incompatible visible conventional function is an error. On a miss for a concrete named owner, select a unique reachable trait operation. Two traits are ambiguous even with identical targets. Neither arguments nor import order break ties. An empty import can bring behaviour, including private implementation targets, without exposing names. Generic receivers use declared bounds alone. A concrete call and a bound call may deliberately select different functions.
+TR2 uses conventional lookup first. An incompatible visible conventional function is an error. On a miss for a concrete named owner, select a unique reachable trait operation. Two traits are ambiguous even with identical targets. Neither arguments nor import order break ties. An empty import can bring behaviour, including private implementation targets, without exposing names. Generic receivers use declared bounds alone. A concrete call and a bound call may deliberately select different functions.
 
 TR3 makes `%Key::hash(~slot)` explicit on both paths. Require a visible trait name and reachable implementation or matching bound. Record trait, implementation and target in inspection and reference reporting. Preserve native SSA syntax. Avoid automatic inheritance, writable delegation and overload resolution.
 

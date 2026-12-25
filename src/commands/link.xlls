@@ -143,7 +143,7 @@ define private i1 @link.invoke(&ref %Context ~ctx) {
 	%closed = @fclose(%stream)
 	%accepted = @clang.outcome(~ctx, ~result)
 	%retained = @workspace.stderr(~ctx, ~tool, @buffer.view(~result/stderr))
-	@buffer.destroy(~result/stderr)
+	@buffer.reset(~result/stderr)
 	%ok = and i1 %accepted, %retained
 	; Keep the original child failure ahead of secondary close errors.
 	&try %ok

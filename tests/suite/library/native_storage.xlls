@@ -127,11 +127,11 @@ define i32 @main() {
 	~arena: %Arena = zeroinitializer
 	~buf: %Buffer = zeroinitializer
 	@arena.destroy(&addr(~arena))
-	@buffer.destroy(&addr(~buf))
+	@buffer.destroy(~buf)
 	%arena_ok = @test.arena(&addr(~arena))
 	%buffer_ok = @test.buffer(&addr(~buf))
 	%overflow_ok = @test.overflow(&addr(~buf))
-	@buffer.destroy(&addr(~buf))
+	@buffer.destroy(~buf)
 	@arena.destroy(&addr(~arena))
 	; Report the failing worker only after releasing its storage.
 	&if !%arena_ok { &ret 1 }
@@ -140,7 +140,7 @@ define i32 @main() {
 	; Distinguish arithmetic failures from ordinary byte mismatches.
 	&if !%overflow_ok { &ret 3 }
 	; Reset containers must be safe to destroy again.
-	@buffer.destroy(&addr(~buf))
+	@buffer.destroy(~buf)
 	@arena.destroy(&addr(~arena))
 	&ret 0
 }

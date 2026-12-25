@@ -10,7 +10,7 @@ define internal i64 @hash(&const U ~key) {
 }
 
 ; The unused second variable forces all pairs to precede either pointer.
-&generic T: &hook destroy + %Key, V
+&generic T: %Bump + %Key, V
 define internal !i64 @probe(&ref T ~a, &const T ~b, &const V ~other, i1 %ready) {
 	; A mismatch exits before the fallible read.
 	&try ~a.equal(&addr(~b))
@@ -18,7 +18,7 @@ define internal !i64 @probe(&ref T ~a, &const T ~b, &const V ~other, i1 %ready) 
 	%h = @hash(&addr(~a))
 	; The explicit override returns the original field.
 	&try icmp eq i64 %v, %h
-	~a.destroy()
+	~a.bump()
 	&ret %v
 }
 

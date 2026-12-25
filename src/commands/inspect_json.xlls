@@ -180,11 +180,6 @@ define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope)
 define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Function ~fn, i1 %scoped) {
 	; Include the declaration-local scope for nested type occurrences.
 	&try @inspect.json.generics(~out, ~fn/signature/generics)
-	; The directive precedes the signature and has a separate byte range.
-	&if icmp ne i64 ~fn/destroy/end, 0 {
-		&try @json.field.string(~out, &s"hook", &s"destroy")
-		&try @json.range(~out, &s"hook_range", ~fn/destroy)
-	}
 	; Functions and global assignments occupy distinct inventory kinds.
 	&try @json.field.string(~out, &s"kind", &s"function")
 	; External linkage alone cannot indicate a declaration.
@@ -483,7 +478,7 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 		&try @json.object(~out)
 		; Exit references use these one-based numbers.
 		&try @json.field.unsigned(~out, &s"id", ~action[]/id)
-		; A provisional snapshot has no local destructor call.
+		; Only an explicit defer has a target.
 		&try @json.field.string(~out, &s"kind", ~action[]/kind)
 		; Owner guards and provisional parameters have no authored defer filter.
 		&if icmp ne i64 ~action[]/filter/len, 0 {
@@ -496,7 +491,7 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 		&try @json.range(~out, &s"scope_range", ~action[]/scope)
 		; Ordinary deferred signatures already live in the calls array.
 		&try @json.field.string(~out, &s"target", ~action[]/target)
-		; A generic destructor identifies its trait slot.
+		; A deferred trait call identifies its trait slot.
 		&if icmp ne i64 ~action[]/slot, -1 {
 			; The target is the declaring trait for a dispatched operation.
 			&try @json.field.unsigned(~out, &s"slot", ~action[]/slot)
@@ -571,15 +566,8 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		&try @json.field.string(~out, &s"use", ~row[]/use)
 		; Deferred argument calls share the registration's execution context.
 		&try @json.field.boolean(~out, &s"deferred", ~row[]/deferred)
-		; The request has a real source range but no source prototype.
-		&if icmp ne i64 ~row[]/hook/end, 0 {
-			&try @json.field.object(~out, &s"target")
-			&try @json.field.unsigned(~out, &s"source", &(zext i32 ~row[]/hook/file to i64))
-			&try @json.field.string(~out, &s"name", &s"&hook destroy")
-			&try @json.range(~out, &s"range", ~row[]/hook)
-			&try @json.field.unsigned(~out, &s"slot", ~row[]/slot)
-			&try @json.end_object(~out)
-		} &elif icmp ne i64 ~row[]/candidate, -1 {
+		; Emit only resolved declaration targets.
+		&if icmp ne i64 ~row[]/candidate, -1 {
 			~target: %Decl
 			~prototype: %Function
 			@outgoing.interface(~files, ~module, ~row[], ~target, ~prototype)

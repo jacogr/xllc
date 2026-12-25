@@ -1,0 +1,166 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/array.xlls"
+&include "../lib/heap.xlls"
+&include "module.xlls"
+
+; Binder identity is local to one signature, even across equal spellings.
+define internal i1 @pattern.mentions(&ref %Type ~typ, ptr(%Generic) %variable) {
+	; A variable is evidence only for its own declaration.
+	&if icmp eq i32 ~typ/kind, &Type::Variable { &ret icmp eq ptr ~typ/variable, %variable }
+	~i: i64 = 0
+	; Named fields cannot infer a missing type argument at a call site.
+	&while icmp ult i64 ~i, ~typ/len {
+		; One occurrence in an applied receiver suffices.
+		&if @pattern.mentions(~typ/children[~i], %variable) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Registration compares two independent sets of variables. Lookup binds only
+; the registered pattern and treats the caller's own variables as fixed types.
+%PatternBinding = &struct { variable: ptr(%Generic), value: ptr(%Type) }
+%PatternMatch = &struct { data: ptr(%PatternBinding), len: i64, overlap: i1 }
+
+; A saved subtree may be the very same node inside a recursive generic call.
+define private ptr(%Type) @pattern.lookup(&ref %PatternMatch ~match, ptr(%Generic) %variable) {
+	~i: i64 = 0
+	; Each binder owns at most one entry, independent of its source spelling.
+	&while icmp ult i64 ~i, ~match/len {
+		; Compare identities across independent generic scopes.
+		&if icmp eq ptr ~match/data[~i]/variable, %variable { &ret ~match/data[~i]/value }
+		~i = add i64 ~i, 1
+	}
+	&ret null
+}
+
+; Follow registration equations. An occurs check keeps each chain finite.
+define private ptr(%Type) @pattern.follow(&ref %PatternMatch ~match, ptr(%Type) ~typ) {
+	; Only a variable can have an assigned replacement.
+	&while icmp eq i32 ~typ[]/kind, &Type::Variable {
+		%next = @pattern.lookup(~match, ~typ[]/variable)
+		; A fresh variable is still available for binding.
+		&if icmp eq ptr %next, null { &break }
+		~typ = %next
+	}
+	&ret ~typ
+}
+
+; A variable cannot stand for a finite type containing itself through a chain.
+define private i1 @pattern.occurs(&ref %PatternMatch ~match, ptr(%Generic) %variable, ptr(%Type) %typ) {
+	%root = @pattern.follow(~match, %typ)
+	; Compare the final binder, not a variable that already has a replacement.
+	&if icmp eq i32 %root[]/kind, &Type::Variable { &ret icmp eq ptr %root[]/variable, %variable }
+	~i: i64 = 0
+	; Only the finite type arguments participate, never nominal fields.
+	&while icmp ult i64 ~i, %root[]/len {
+		; Any recursive occurrence makes this equation unsatisfiable.
+		&if @pattern.occurs(~match, %variable, &addr(%root[]/children[~i])) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Bind a fresh variable after checking whether both roots already agree.
+define private i1 @pattern.bind(&ref %PatternMatch ~match, ptr(%Generic) %variable, ptr(%Type) %typ) {
+	; Only registration can introduce dependencies between the two signatures.
+	&if ~match/overlap {
+		; Equal unbound variables need no new equation.
+		&if icmp eq ptr %variable, %typ[]/variable { &ret true }
+		; Reject a recursive replacement before publishing it.
+		&if @pattern.occurs(~match, %variable, %typ) { &ret false }
+	}
+	~match/data[~match/len]/variable = %variable
+	~match/data[~match/len]/value = %typ
+	~match/len = add i64 ~match/len, 1
+	&ret true
+}
+
+; Structural matching is invariant below the named receiver. During registration
+; both patterns may bind, including complementary concrete and generic positions.
+define private i1 @pattern.match(&ref %PatternMatch ~match, ptr(%Type) ~left, ptr(%Type) ~right) {
+	; Role selection must never match a writable specialization to a protected view.
+	&if icmp ne i1 ~left[]/qualified, ~right[]/qualified {
+		; Only a preserving variable can cover both permissions.
+		%flexible = or i1 &(@type.preserves(~left[])), &(and i1 ~match/overlap, &(@type.preserves(~right[])))
+		&try %flexible
+	}
+	; At a call site only the registered pattern can supply a binding.
+	&if !~match/overlap {
+		; Repeated variables must equal their original rigid caller subtree.
+		&if icmp eq i32 ~left[]/kind, &Type::Variable {
+			%bound = @pattern.lookup(~match, ~left[]/variable)
+			; Never follow or bind a caller variable inside the captured type.
+			&if icmp ne ptr %bound, null { &ret @type.equal(%bound, ~right[]) }
+		}
+	} &else {
+		; Normalize both sides before extending the common substitution.
+		~left = @pattern.follow(~match, ~left)
+		~right = @pattern.follow(~match, ~right)
+		; A right-side registration variable can take any compatible left subtree.
+		&if icmp eq i32 ~right[]/kind, &Type::Variable {
+			&ret @pattern.bind(~match, ~right[]/variable, ~left)
+		}
+	}
+	; A left pattern variable captures a complete argument including permissions.
+	&if icmp eq i32 ~left[]/kind, &Type::Variable {
+		&ret @pattern.bind(~match, ~left[]/variable, ~right)
+	}
+	; Different constructors cannot select the same applied receiver.
+	&try icmp eq i32 ~left[]/kind, ~right[]/kind
+	; Preserve qualifications even though physical pointers share one ABI.
+	&try icmp eq i1 ~left[]/readonly, ~right[]/readonly
+	; Compare identities, normalized counts and arity before indexing children.
+	&try @type.shape(~left[], ~right[])
+	~i: i64 = 0
+	; Earlier bindings constrain all subsequent positions.
+	&while icmp ult i64 ~i, ~left[]/len {
+		; A single disagreeing child makes the receiver patterns disjoint.
+		&try @pattern.match(~match, &addr(~left[]/children[~i]), &addr(~right[]/children[~i]))
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Allocate one transient binding per flexible variable. Allocation failure
+; must abort lookup rather than falling back to an unrelated conventional method.
+define internal i1 @pattern.compare(&ref %Type ~self, ptr(%Generics) ~scope, &ref %Type ~other, ptr(%Generics) ~prior, i1 %overlap, &ref i1 ~found) {
+	~found = false
+	; Native scalar implementations have no nominal identity.
+	&if icmp ne i32 ~self/kind, &Type::Named {
+		~found = @type.equal(~self, ~other)
+		&ret true
+	}
+	; The nominal owner is never a variable.
+	&if icmp ne ptr ~self/identity, ~other/identity { &ret true }
+	~match: %PatternMatch = zeroinitializer
+	~match/overlap = %overlap
+	; A bare receiver also accepts applications of its own header.
+	&if or i1 &(icmp eq i64 ~self/len, 0), &(and i1 ~match/overlap, &(icmp eq i64 ~other/len, 0)) {
+		~found = true
+		&ret true
+	}
+	~count: i64 = 0
+	; Every variable in the pattern belongs to the validated signature.
+	&if icmp ne ptr ~scope, null { ~count = ~scope[]/len }
+	; A caller contributes no flexible variables.
+	&if ~match/overlap {
+		; Concrete prior registrations have no binder list.
+		&if icmp ne ptr ~prior, null {
+			&try @array.add(~count, ~prior[]/len, ~count)
+		}
+	}
+	; Two concrete types need no scratch storage.
+	&if icmp eq i64 ~count, 0 {
+		~found = @type.equal(~self, ~other)
+		&ret true
+	}
+	~match/data = @heap.zero(~count)
+	; Never match against an incomplete equation table.
+	&try icmp ne ptr ~match/data, null
+	~found = @pattern.match(~match, &addr(~self), &addr(~other))
+	@heap.release(~match/data)
+	&ret true
+}

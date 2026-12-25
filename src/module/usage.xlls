@@ -26,7 +26,7 @@
 }
 ; A candidate and optional trait slot survive substitution and worker release.
 %InspectCall = &struct {
-	site: %Span, kind: %Str, use: %Str, deferred: i1, hook: %Span, implementation: %Span, physical: i64, candidate: i64, slot: i64, next: ptr(%InspectCall)
+	site: %Span, kind: %Str, use: %Str, deferred: i1, implementation: %Span, physical: i64, candidate: i64, slot: i64, next: ptr(%InspectCall)
 }
 ; Operation suffixes borrow decoded candidate keys or a static builtin name.
 %InspectOperation = &struct { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, specialized: ptr(%Signature), next: ptr(%InspectOperation) }

@@ -179,7 +179,7 @@ The [R5 evidence](https://github.com/jacogr/xllc/issues/201#issuecomment-7907078
 
 **R7 review completed.** [Retain the pilot](r7-pilot.md) in `@edits.incoming` for clarity. Its scratch buffer was released exactly once on both failure paths and success. The replacement copied the bytes before release. Keep essential I/O, process handling and state restoration explicit. Further conversion requires a separate review.
 
-[MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) supersede [G12](https://github.com/jacogr/xllc/issues/110) and the [original ownership pilot](https://github.com/jacogr/xllc/issues/336). Review owning parameters and conditional transfers separately after MS5.
+[MS4](ownership.md#explicit-cleanup) and [MS5](ms5.md) supersede [G12](https://github.com/jacogr/xllc/issues/110) and the [original ownership pilot](https://github.com/jacogr/xllc/issues/336). Review owning parameters and conditional transfers separately after MS5.
 
 ### R6 read-only input pilot
 

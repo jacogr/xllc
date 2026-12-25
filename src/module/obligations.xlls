@@ -69,8 +69,6 @@ define private ptr(%Cleanup) @obligation.scheduled(&ref %FunctionEmitter ~work, 
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Use the resolved target, never a spelling match on a method name.
 	&while icmp ne ptr ~entry, null {
-		&if icmp eq ptr ~entry[]/release, &addr(~owner) { &ret ~entry }
-		; Consuming arguments also discharge the named obligation.
 		&if @obligation.consumes(~entry[], &addr(~owner)) { &ret ~entry }
 		~entry = ~entry[]/next
 	}
@@ -78,13 +76,12 @@ define private ptr(%Cleanup) @obligation.scheduled(&ref %FunctionEmitter ~work, 
 }
 
 ; Suggest a placement only within the uninterrupted region of a fresh local.
-define private void @obligation.repair(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Str %name, %Str %kind, &ref %Diagnostic ~item) {
+define private void @obligation.repair(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Str %kind, &ref %Diagnostic ~item) {
 	~item/help = &s"transfer or explicitly clean up this owner on the uncovered path"
 	; A join can have both a completed transfer and a live predecessor.
 	&if ~owner/state/maybe {
 		~item/secondary = ~owner/state/site
-		%prior = select i1 ~owner/state/destroyed, &typeof(%Str) &s"destroyed on another path", &typeof(%Str) &s"transferred on another path"
-		~item/secondary_note = select i1 ~owner/state/released, &typeof(%Str) &s"released on another path", &typeof(%Str) %prior
+		~item/secondary_note = select i1 ~owner/state/released, &typeof(%Str) &s"released on another path", &typeof(%Str) &s"transferred on another path"
 		~item/help = &s"handle the still-live branch before the join, leaving the discharged branch unchanged"
 		ret void
 	}
@@ -132,18 +129,6 @@ define private void @obligation.repair(&ref %FunctionEmitter ~work, &ref %Owner 
 	} &else {
 		~item/help = &s"schedule cleanup with &defer immediately after acquisition or transfer the owner"
 	}
-	; Only a resolved concrete hook in this file supplies a direct, visible example.
-	&if icmp eq ptr ~owner/hook, null { ret void }
-	&if icmp ne i32 ~owner/hook[]/destroy/file, ~owner/site/file { ret void }
-	&if icmp ne ptr ~owner/hook[]/signature/generics, null { ret void }
-	%hook = ~work/inputs/module[]/data[~owner/hook[]/decl]/name
-	&if icmp ne i64 &(@str.find_byte(%hook, '"')), -1 { ret void }
-	~work/scratch/len = 0
-	%format = select i1 %rollback, &typeof(%Str) &s"if success returns this owner with &ret &move, place &defer(failure) {}({}) immediately after acquisition", &typeof(%Str) &s"place &defer {}({}) immediately after acquisition"
-	; The ordinary advice remains valid if a longer example cannot be formatted.
-	&if icmp eq i32 &(@fmt.write2(~work/scratch, %format, %hook, %name)), &Fmt::Ok {
-		~item/help = @buffer.view(~work/scratch)
-	}
 	ret void
 }
 
@@ -187,8 +172,7 @@ define internal i1 @obligation.exit(&ref %FunctionEmitter ~work, &ref %Owner ~ow
 		~item/secondary = ~owner/state/site
 		; A reactivated owner has no transfer site.
 		&if icmp ne i64 ~owner/state/site/end, 0 {
-			%prior = select i1 ~owner/state/destroyed, &typeof(%Str) &s"destroyed here", &typeof(%Str) &s"transferred here"
-			~item/secondary_note = select i1 ~owner/state/released, &typeof(%Str) &s"released here", &typeof(%Str) %prior
+			~item/secondary_note = select i1 ~owner/state/released, &typeof(%Str) &s"released here", &typeof(%Str) &s"transferred here"
 		}
 		~reason = &s"changes availability"
 		~item/help = &s"restore the original availability before repeating or exit the loop"
@@ -197,7 +181,7 @@ define internal i1 @obligation.exit(&ref %FunctionEmitter ~work, &ref %Owner ~ow
 		~item/help = &s"bind results to named locals and explicitly destroy or transfer each owner on every path"
 		~item/note = &s"unnamed owning result acquired here"
 	} &else {
-		@obligation.repair(~work, ~owner, %name, %kind, ~item)
+		@obligation.repair(~work, ~owner, %kind, ~item)
 	}
 	%label = select i1 &(icmp eq i64 %name/len, 0), &typeof(%Str) &s"unnamed owning result", &typeof(%Str) %name
 	~item/message = &s"ownership obligation violated at exit"

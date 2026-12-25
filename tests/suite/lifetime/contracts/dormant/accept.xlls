@@ -3,5 +3,5 @@
 
 &import "../../traits/contracts.xlls" { %Buffer }
 
-; Conditional transfer can be declared without a hook.
+; Conditional transfer can be declared without naming a consumer.
 declare !void @accept(&owned(success) %Buffer)

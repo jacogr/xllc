@@ -13,15 +13,3 @@ mapped-bound	json	stdout	/success	true
 
 mapped-leaf	run	["{xllc}","inspect","{dir}/mapped-leaf.xlls","--json"]
 mapped-leaf	json	stdout	/success	true
-
-hook-ok	run	["{xllc}","inspect","{dir}/hook-ok.xlls","--json"]
-hook-ok	json	stdout	/success	true
-hook-ok	run	["{xllc}","expand","{dir}/hook-ok.xlls"]
-hook-ok	absent	stdout	"@.xllc.table."
-hook-ok	absent	stdout	"@.xllc.adapter."
-
-hook-bound	run	["{xllc}","inspect","{dir}/hook-bound.xlls","--json"]
-hook-bound	json	stdout	/success	true
-
-hook-leaf	run	["{xllc}","inspect","{dir}/hook-leaf.xlls","--json"]
-hook-leaf	json	stdout	/success	true

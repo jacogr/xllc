@@ -4,8 +4,7 @@
 %Read = &alias ptr(i32 (&const i32))
 %Compare = &alias ptr(i32 (ptr(&const), ptr(&const)))
 %Resource = &struct { n: i32 }
-&hook destroy
-declare void @drop(&ref %Resource)
+declare void @drop(&owned &ref %Resource)
 
 declare void @accept(%Read)
 declare i32 @write(&ref i32)

@@ -830,7 +830,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~value: %Value
 			; Direct relocation transfers the captured payload without cleanup.
 			&if ~stmt/extract {
-				; Keep the exact destructor type when extracting into a typed slot.
+				; Keep the exact element type when extracting into a typed slot.
 				&try @lifetime.value(~work, ~stmt/rhs, ~target/type, ~value)
 			} &else {
 				; Fixed objects retain the ordinary direct-value checks.

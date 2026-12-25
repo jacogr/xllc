@@ -28,7 +28,7 @@ define private i1 @test.fmt(&ref %Buffer ~out) {
 define i32 @main() {
 	~out: %Buffer = zeroinitializer
 	%ok = @test.fmt(&addr(~out))
-	@buffer.destroy(&addr(~out))
+	@buffer.destroy(~out)
 	; Distinguish an assertion failure from successful formatting.
 	&if !%ok { &ret 1 }
 	&ret 0

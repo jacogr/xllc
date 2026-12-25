@@ -86,7 +86,7 @@ define internal i1 @overlap(ptr(%Resource) %base) {
 }
 
 ; Consume exactly one successfully published object.
-define internal void @finish(ptr(%Resource) %base) {
+define internal void @consume_slot(ptr(%Resource) %base) {
 	~r = &extract %base[]
 	&defer ~r.destroy()
 	&ret
@@ -124,9 +124,9 @@ define internal void @aliases(ptr(%Resource) %base) {
 }
 
 ; The descriptor owns no elements and records only its own cleanup.
-&hook destroy
-define internal void @release_pointers(&ref %Pointers ~p) {
+define internal void @pointers.destroy(&owned &ref %Pointers ~p) {
 	@record(7)
+	&release ~p
 	&ret
 }
 
@@ -175,7 +175,7 @@ define i32 @main() {
 	%ok = call i1 @install(ptr %base, i1 true)
 	; A positive status publishes the producer output exactly once.
 	&if !%ok { &ret 10 }
-	@finish(%base)
+	@consume_slot(%base)
 	; No destructor ran for the abandoned destination bytes.
 	&if !@expect(172) { &ret 11 }
 	@aliases(%base)

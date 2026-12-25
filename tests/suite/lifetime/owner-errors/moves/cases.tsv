@@ -5,142 +5,142 @@ address	run	["{xllc}","expand","{dir}/address.xlls","--report","report.json"]
 address	exit	1
 address	eq	stdout	""
 address	contains	stderr	"help: "
-address	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":14,"column":13,"range":[318,320]},"related":{"location":{"line":13,"column":7,"range":[297,305]}}}]
+address	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":12,"column":13,"range":[276,278]},"related":{"location":{"line":11,"column":7,"range":[255,263]}}}]
 
 assign-local	run	["{xllc}","expand","{dir}/assign-local.xlls","--report","report.json"]
 assign-local	exit	1
 assign-local	eq	stdout	""
 assign-local	contains	stderr	"help: "
-assign-local	json	report.json	/diagnostics	[{"code":"invalid_move_target","location":{"line":13,"column":7,"range":[305,313]}}]
+assign-local	json	report.json	/diagnostics	[{"code":"invalid_move_target","location":{"line":11,"column":7,"range":[263,271]}}]
 
 assign-ssa	run	["{xllc}","expand","{dir}/assign-ssa.xlls","--report","report.json"]
 assign-ssa	exit	1
 assign-ssa	eq	stdout	""
 assign-ssa	contains	stderr	"help: "
-assign-ssa	json	report.json	/diagnostics	[{"code":"invalid_move_target","location":{"line":12,"column":7,"range":[272,280]}}]
+assign-ssa	json	report.json	/diagnostics	[{"code":"invalid_move_target","location":{"line":10,"column":7,"range":[230,238]}}]
 
 call-move	run	["{xllc}","expand","{dir}/call-move.xlls","--report","report.json"]
 call-move	exit	1
 call-move	eq	stdout	""
 call-move	contains	stderr	"help: "
-call-move	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":13,"column":7,"range":[292,300]}}]
+call-move	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":11,"column":7,"range":[250,258]}}]
 
 double-move	run	["{xllc}","expand","{dir}/double-move.xlls","--report","report.json"]
 double-move	exit	1
 double-move	eq	stdout	""
 double-move	contains	stderr	"help: "
-double-move	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":13,"range":[289,291]},"related":{"location":{"line":12,"column":7,"range":[268,276]}}}]
+double-move	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":11,"column":13,"range":[247,249]},"related":{"location":{"line":10,"column":7,"range":[226,234]}}}]
 
 loop-continue	run	["{xllc}","expand","{dir}/loop-continue.xlls","--report","report.json"]
 loop-continue	exit	1
 loop-continue	eq	stdout	""
 loop-continue	contains	stderr	"help: "
-loop-continue	json	report.json	/diagnostics	[{"code":"loop_owner_state","location":{"line":17,"column":3,"range":[440,449]},"related":{"location":{"line":11,"column":2,"range":[278,280]}}}]
+loop-continue	json	report.json	/diagnostics	[{"code":"loop_owner_state","location":{"line":16,"column":3,"range":[433,442]},"related":{"location":{"line":10,"column":2,"range":[271,273]}}}]
 
 move-alias	run	["{xllc}","expand","{dir}/move-alias.xlls","--report","report.json"]
 move-alias	exit	1
 move-alias	eq	stdout	""
 move-alias	contains	stderr	"help: "
-move-alias	json	report.json	/diagnostics	[{"code":"not_owner","location":{"line":13,"column":13,"range":[305,311]}}]
+move-alias	json	report.json	/diagnostics	[{"code":"not_owner","location":{"line":11,"column":13,"range":[263,269]}}]
 
 move-borrow	run	["{xllc}","expand","{dir}/move-borrow.xlls","--report","report.json"]
 move-borrow	exit	1
 move-borrow	eq	stdout	""
 move-borrow	contains	stderr	"help: "
-move-borrow	json	report.json	/diagnostics	[{"code":"not_owner","location":{"line":10,"column":13,"range":[255,262]}}]
+move-borrow	json	report.json	/diagnostics	[{"code":"not_owner","location":{"line":8,"column":13,"range":[213,220]}}]
 
 move-deref	run	["{xllc}","expand","{dir}/move-deref.xlls","--report","report.json"]
 move-deref	exit	1
 move-deref	eq	stdout	""
 move-deref	contains	stderr	"help: "
-move-deref	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":13,"column":7,"range":[298,308]}}]
+move-deref	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":11,"column":7,"range":[256,266]}}]
 
 move-field	run	["{xllc}","expand","{dir}/move-field.xlls","--report","report.json"]
 move-field	exit	1
 move-field	eq	stdout	""
 move-field	contains	stderr	"help: "
-move-field	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":12,"column":7,"range":[274,284]}}]
+move-field	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":10,"column":7,"range":[232,242]}}]
 
 move-index	run	["{xllc}","expand","{dir}/move-index.xlls","--report","report.json"]
 move-index	exit	1
 move-index	eq	stdout	""
 move-index	contains	stderr	"help: "
-move-index	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":12,"column":7,"range":[269,280]}}]
+move-index	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":10,"column":7,"range":[227,238]}}]
 
 read-alias	run	["{xllc}","expand","{dir}/read-alias.xlls","--report","report.json"]
 read-alias	exit	1
 read-alias	eq	stdout	""
 read-alias	contains	stderr	"help: "
-read-alias	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":15,"column":8,"range":[356,362]},"related":{"location":{"line":14,"column":7,"range":[340,348]}}}]
+read-alias	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":8,"range":[314,320]},"related":{"location":{"line":12,"column":7,"range":[298,306]}}}]
 
 read-field	run	["{xllc}","expand","{dir}/read-field.xlls","--report","report.json"]
 read-field	exit	1
 read-field	eq	stdout	""
 read-field	contains	stderr	"help: "
-read-field	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":14,"column":8,"range":[319,321]},"related":{"location":{"line":13,"column":7,"range":[303,311]}}}]
+read-field	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":12,"column":8,"range":[277,279]},"related":{"location":{"line":11,"column":7,"range":[261,269]}}}]
 
 read-group-address	run	["{xllc}","expand","{dir}/read-group-address.xlls","--report","report.json"]
 read-group-address	exit	1
 read-group-address	eq	stdout	""
 read-group-address	contains	stderr	"help: "
-read-group-address	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":15,"column":8,"range":[358,364]},"related":{"location":{"line":14,"column":7,"range":[342,350]}}}]
+read-group-address	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":8,"range":[316,322]},"related":{"location":{"line":12,"column":7,"range":[300,308]}}}]
 
 read-group	run	["{xllc}","expand","{dir}/read-group.xlls","--report","report.json"]
 read-group	exit	1
 read-group	eq	stdout	""
 read-group	contains	stderr	"help: "
-read-group	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":15,"column":8,"range":[341,347]},"related":{"location":{"line":14,"column":7,"range":[325,333]}}}]
+read-group	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":8,"range":[299,305]},"related":{"location":{"line":12,"column":7,"range":[283,291]}}}]
 
 read-path	run	["{xllc}","expand","{dir}/read-path.xlls","--report","report.json"]
 read-path	exit	1
 read-path	eq	stdout	""
 read-path	contains	stderr	"help: "
-read-path	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":15,"column":8,"range":[346,352]},"related":{"location":{"line":14,"column":7,"range":[330,338]}}}]
+read-path	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":8,"range":[304,310]},"related":{"location":{"line":12,"column":7,"range":[288,296]}}}]
 
 read-raw-pointer	run	["{xllc}","expand","{dir}/read-raw-pointer.xlls","--report","report.json"]
 read-raw-pointer	exit	1
 read-raw-pointer	eq	stdout	""
 read-raw-pointer	contains	stderr	"help: "
-read-raw-pointer	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":15,"column":8,"range":[367,369]},"related":{"location":{"line":14,"column":7,"range":[351,359]}}}]
+read-raw-pointer	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":8,"range":[325,327]},"related":{"location":{"line":12,"column":7,"range":[309,317]}}}]
 
 read-typed-pointer	run	["{xllc}","expand","{dir}/read-typed-pointer.xlls","--report","report.json"]
 read-typed-pointer	exit	1
 read-typed-pointer	eq	stdout	""
 read-typed-pointer	contains	stderr	"help: "
-read-typed-pointer	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":15,"column":8,"range":[370,372]},"related":{"location":{"line":14,"column":7,"range":[354,362]}}}]
+read-typed-pointer	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":8,"range":[328,330]},"related":{"location":{"line":12,"column":7,"range":[312,320]}}}]
 
 read-typed	run	["{xllc}","expand","{dir}/read-typed.xlls","--report","report.json"]
 read-typed	exit	1
 read-typed	eq	stdout	""
 read-typed	contains	stderr	"help: "
-read-typed	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":15,"column":8,"range":[351,357]},"related":{"location":{"line":14,"column":7,"range":[335,343]}}}]
+read-typed	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":8,"range":[309,315]},"related":{"location":{"line":12,"column":7,"range":[293,301]}}}]
 
 restore-without-owner	run	["{xllc}","expand","{dir}/restore-without-owner.xlls","--report","report.json"]
 restore-without-owner	exit	1
 restore-without-owner	eq	stdout	""
 restore-without-owner	contains	stderr	"help: "
-restore-without-owner	json	report.json	/diagnostics	[{"code":"missing_acquisition","location":{"line":13,"column":7,"range":[291,306]}}]
+restore-without-owner	json	report.json	/diagnostics	[{"code":"missing_acquisition","location":{"line":11,"column":7,"range":[249,264]}}]
 
 return-else	run	["{xllc}","expand","{dir}/return-else.xlls","--report","report.json"]
 return-else	exit	1
 return-else	eq	stdout	""
 return-else	contains	stderr	"help: "
-return-else	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":22,"column":13,"range":[482,484]},"related":{"location":{"line":19,"column":8,"range":[446,454]}}}]
+return-else	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":21,"column":13,"range":[475,477]},"related":{"location":{"line":18,"column":8,"range":[439,447]}}}]
 
 return-move	run	["{xllc}","expand","{dir}/return-move.xlls","--report","report.json"]
 return-move	exit	1
 return-move	eq	stdout	""
 return-move	contains	stderr	"help: "
-return-move	json	report.json	/diagnostics	[{"code":"invalid_move_target","location":{"line":12,"column":7,"range":[276,284]}}]
+return-move	json	report.json	/diagnostics	[{"code":"invalid_move_target","location":{"line":10,"column":7,"range":[234,242]}}]
 
 self-move	run	["{xllc}","expand","{dir}/self-move.xlls","--report","report.json"]
 self-move	exit	1
 self-move	eq	stdout	""
 self-move	contains	stderr	"help: "
-self-move	json	report.json	/diagnostics	[{"code":"live_owner_assignment","location":{"line":12,"column":2,"range":[280,282]},"related":{"location":{"line":11,"column":2,"range":[266,268]}}}]
+self-move	json	report.json	/diagnostics	[{"code":"live_owner_assignment","location":{"line":10,"column":2,"range":[238,240]},"related":{"location":{"line":9,"column":2,"range":[224,226]}}}]
 
 write-field	run	["{xllc}","expand","{dir}/write-field.xlls","--report","report.json"]
 write-field	exit	1
 write-field	eq	stdout	""
 write-field	contains	stderr	"help: "
-write-field	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":2,"range":[275,277]},"related":{"location":{"line":12,"column":7,"range":[265,273]}}}]
+write-field	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":11,"column":2,"range":[233,235]},"related":{"location":{"line":10,"column":7,"range":[223,231]}}}]

@@ -3,7 +3,7 @@
 
 %Plain = &struct { n: i32 }
 
-; A hook-free record still needs release or transfer.
+; A plain record still needs release or transfer.
 define void @test() {
 	&owned ~x: %Plain = zeroinitializer
 	&ret

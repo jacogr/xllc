@@ -707,7 +707,7 @@ define internal %Type.Parser @type.init(&ref %Sources ~sources, &ref %Diagnostic
 
 ; All published type spellings outlive this scratch allocation.
 define internal void @type.destroy(&ref %Type.Parser ~parser) {
-	@buffer.destroy(~parser/scratch)
+	@buffer.reset(~parser/scratch)
 	ret void
 }
 

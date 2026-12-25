@@ -44,6 +44,6 @@ define internal i1 @invocation.show(i1 %verbose, %Str %stage, ptr(ptr) %argv, i6
 	&if !%verbose { &ret true }
 	~out: %Json = zeroinitializer
 	%ok = @invocation.line(~out, %stage, %argv, %count)
-	@buffer.destroy(~out/buffer)
+	@buffer.reset(~out/buffer)
 	&ret %ok
 }

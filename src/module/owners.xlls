@@ -6,7 +6,6 @@
 &include "../lib/arena.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
-&include "builtins.xlls"
 &include "conditional.xlls"
 &include "emitter.xlls"
 &include "cleanup_inspection.xlls"
@@ -52,11 +51,6 @@ define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %St
 	~owner[]/object = ~object
 	~owner[]/provisional = %provisional
 	~owner[]/site = %site
-	&ref ~typ: %Type = @type.canonical(~object/type[])
-	; Retain an optional hook for inspection and local repair examples only.
-	&if icmp eq i32 ~typ/kind, &Type::Named {
-		&try @builtin.find(~work/inputs/module[], ~typ, ~owner[]/hook)
-	}
 	~entry: ptr(%Cleanup) = @arena.create(~work/arena)
 	; Use the ordinary defer chain and its existing lexical marks.
 	&try icmp ne ptr ~entry, null

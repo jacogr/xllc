@@ -6,8 +6,7 @@
 declare void @"pkg.box.Read"(&const %Alias)
 declare void @pkg.box.set(ptr(%Alias))
 declare void @pkg.box.destroy(&ref %Alias)
-&hook destroy
-declare void @release(&ref %Alias)
+declare void @release(&owned &ref %Alias)
 declare void @unrelated(&ref %Alias)
 declare void @pkg.box.make()
 declare void @pkg.box.other(i32)

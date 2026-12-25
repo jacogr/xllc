@@ -39,9 +39,9 @@ native	run	["{xllc}","build","{dir}/native.xlls","-o","native.bc"]
 native	run	["{lli}","native.bc"]
 native	exit	42
 
-hook	run	["{xllc}","build","{dir}/hook.xlls","-o","hook.bc"]
-hook	run	["{lli}","hook.bc"]
-hook	exit	42
+ordinary	run	["{xllc}","build","{dir}/ordinary.xlls","-o","ordinary.bc"]
+ordinary	run	["{lli}","ordinary.bc"]
+ordinary	exit	42
 
 indexed	run	["{xllc}","build","{dir}/indexed.xlls","-o","indexed.bc"]
 indexed	run	["{lli}","indexed.bc"]

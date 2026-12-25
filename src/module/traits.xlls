@@ -47,61 +47,6 @@ define internal i1 @trait.lookup(&ref %Type.Parser ~parser, &ref %Module ~module
 	&ret @diagnostics.error(~parser/diagnostics[], %site, &s"unknown_trait", &s"unknown trait", &s"declare the named trait in this module")
 }
 
-; Build void @destroy(&ref Self) once, outside the source declaration index.
-define private i1 @trait.destroy_contract(&ref %Arena ~arena, &ref %Module ~module) {
-	; Every hook bound in this module shares the same nominal identity.
-	&if icmp ne ptr ~module/destroy_trait, null { &ret true }
-	~module/destroy_trait = @arena.create(~arena)
-	; The contract and Self must outlive all function workers.
-	&try icmp ne ptr ~module/destroy_trait, null
-	&ref ~trait: %Trait = ~module/destroy_trait[]
-	~trait = zeroinitializer
-	~trait/decl = -1
-	~trait/self/data = @arena.create(~arena)
-	; Self has no authored binder or additional requirements.
-	&try icmp ne ptr ~trait/self/data, null
-	~trait/self/len = 1
-	~trait/self/data[] = zeroinitializer
-	~trait/self/data[]/name = &s"Self"
-	~trait/methods = @arena.create(~arena)
-	; The sole method occupies the ordinary first context slot.
-	&try icmp ne ptr ~trait/methods, null
-	~trait/len = 1
-	~trait/methods[] = zeroinitializer
-	~trait/methods[]/decl = -1
-	~trait/methods[]/name = &s"destroy"
-	~self: %Type = zeroinitializer
-	~self/kind = &Type::Variable
-	~self/has_variables = true
-	~self/variable = ~trait/self/data
-	&ret @trait.destroy_signature(~arena, ~trait/methods[]/signature, ~self, zeroinitializer)
-}
-
-; A statically trivial receiver must satisfy the same void, writable contract
-; as a dispatched receiver even though its call instruction will be omitted.
-define internal i1 @trait.destroy_signature(&ref %Arena ~arena, &ref %Signature ~signature, &ref %Type ~object, %Span %site) {
-	~signature = zeroinitializer
-	~signature/parameters = %site
-	~signature/return_span = %site
-	~signature/result/span = %site
-	~signature/ordinary_abi = true
-	~signature/result/kind = &Type::Native
-	~signature/result/llvm = &s"void"
-	~signature/abi = &s"void"
-	~signature/count = 1
-	~signature/args = @arena.create(~arena)
-	; Construct the writable expectation in its final storage.
-	&try icmp ne ptr ~signature/args, null
-	&ref ~arg: %Parameter = ~signature/args[]
-	~arg = zeroinitializer
-	~arg/mode = &Parameter::Reference
-	~arg/passing = &Passing::Reference
-	~arg/abi = &s"ptr"
-	~arg/typ = ~object
-	~arg/span = %site
-	&ret @parameter.expect(~arena, ~arg, %site)
-}
-
 ; Resolve constraints independently of body use, including forward references.
 define internal i1 @trait.bounds(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Generics ~scope) {
 	~i: i64 = 0
@@ -110,16 +55,10 @@ define internal i1 @trait.bounds(&ref %Type.Parser ~parser, &ref %Module ~module
 		~bound: ptr(%Bound) = ~scope/data[~i]/bounds
 		; Resolve each table identity once before ABI comparison.
 		&while icmp ne ptr ~bound, null {
-			; A hook request never participates in source lookup or imports.
-			&if @str.equal(~bound[]/name, &s"&hook destroy") {
-				&try @trait.destroy_contract(~parser/arena[], ~module)
-				~bound[]/trait = ~module/destroy_trait
-			} &else {
-				~id: i64
-				; The lookup also rejects ordinary named types.
-				&try @trait.lookup(~parser, ~module, ~bound[]/site, ~id)
-				~bound[]/trait = ~module/data[~id]/trait
-			}
+			~id: i64
+			; The lookup also rejects ordinary named types.
+			&try @trait.lookup(~parser, ~module, ~bound[]/site, ~id)
+			~bound[]/trait = ~module/data[~id]/trait
 			~prior: ptr(%Bound) = ~scope/data[~i]/bounds
 			; Check only earlier bounds on the same variable.
 			&while icmp ne ptr ~prior, ~bound {

@@ -84,7 +84,7 @@ define i32 @main() {
 	&if icmp eq i32 %read, &File::Ok {
 		~ok = @test.document(&addr(~json), @buffer.view(&addr(~input)), false)
 	}
-	@buffer.destroy(&addr(~input))
+	@buffer.destroy(~input)
 	; A second finish must not append a second newline.
 	&if ~ok { ~ok = xor i1 &(@json.finish(&addr(~json))), true }
 	; Keep partial results private on every writer failure.

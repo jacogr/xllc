@@ -11,7 +11,6 @@
 &include "../source/span.xlls"
 &include "diagnostics.xlls"
 &include "functions.xlls"
-&include "builtins.xlls"
 &include "globals.xlls"
 &include "header.xlls"
 &include "lexical.xlls"
@@ -23,7 +22,7 @@
 ; Retain only the fixed directive prefix and structural landmarks of one item.
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &struct {
-	generics: ptr(%Generics), destroy: %Span, full: %Span, first: [5 x %Span], byte_string: i64, managed_linkage: %Str, count: i64,
+	generics: ptr(%Generics), full: %Span, first: [5 x %Span], byte_string: i64, managed_linkage: %Str, count: i64,
 	name: %Span, qualified: i1, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
 }
 
@@ -162,7 +161,6 @@ define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %d
 	~fn/local_depth = ~head/facts/local_depth
 	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
 	~fn/signature/generics = ~head/generics
-	~fn/destroy = ~head/destroy
 	~parser/generics = ~head/generics
 	%wasm = @str.equal(~ctx/inputs/target/triple, &"wasm32-unknown-unknown")
 	%ok = @function.collect(~parser, %fn, ~ctx/module/data[%id]/header, ~head/name, %wasm)
@@ -496,7 +494,7 @@ define private i1 @collect.pending(&ref %Context ~ctx, &ref %Head ~head, &ref %S
 define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 	~parts: %Type.Parts
 	~rest: %Span = ~param/span
-	; Each iteration consumes a separator and a trait or hook bound.
+	; Each iteration consumes a separator and a trait bound.
 	&while true {
 		~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
 		%ok = @type.parts(~parser, ~rest, ~parts)
@@ -512,33 +510,18 @@ define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 		~separator: %Span = ~parts/previous
 		~site: %Span = ~parts/last
 		~name: %Str = @span.bytes(~ctx/sources, ~site)
-		~width: i64 = 3
 		; Access preservation is a binder property without a witness table.
 		&if and i1 &(icmp eq i64 ~parts/len, 3), &(@str.equal(~name, &s"&const")) {
-			; Keep this marker distinct from trait and hook lists.
+			; Keep this marker distinct from trait lists.
 			&if icmp ne ptr ~param/bounds, null { &break }
 			&if !@str.equal(@span.bytes(~ctx/sources, ~separator), &s":") { &break }
 			~param/preserves = true
 			~param/span = ~parts/first[0]
 			&ret true
 		}
-		; Both tokens belong to one bound even with intervening whitespace.
-		&if @str.equal(@span.bytes(~ctx/sources, ~parts/previous), &s"&hook") {
-			; The binder and separator must precede the request.
-			&if icmp ult i64 ~parts/len, 4 { &break }
-			; Only destruction has a compiler-owned contract.
-			&if !@str.equal(~name, &s"destroy") {
-				&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"unknown_hook", &s"unknown hook", &s"use &hook destroy")
-			}
-			~site/start = ~parts/previous/start
-			~name = &s"&hook destroy"
-			~separator = ~parts/earlier
-			~width = 4
-		} &else {
-			%local = @lexical.local(~name)
-			; Preserve the full written scope while checking the trait sigil.
-			&if icmp ne i8 %local/data[0], '%' { &break }
-		}
+		%local = @lexical.local(~name)
+		; Preserve the full written scope while checking the trait sigil.
+		&if icmp ne i8 %local/data[0], '%' { &break }
 		%colon = @str.equal(@span.bytes(~ctx/sources, ~separator), &s":")
 		; Earlier entries are introduced by a colon or another plus.
 		&if !%colon {
@@ -556,7 +539,7 @@ define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 		; The colon must follow a single binder name.
 		&if %colon {
 			; Reject extra tokens before the colon.
-			&if icmp ne i64 ~parts/len, ~width { &break }
+			&if icmp ne i64 ~parts/len, 3 { &break }
 			~param/span = ~parts/first[0]
 			&ret true
 		}
@@ -604,11 +587,6 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 ; A directive cannot cross a fragment boundary or skip another item.
 define private i1 @collect.misplaced(&ref %Context ~ctx, &ref %Generics ~scope) {
 	&ret @diagnostics.error(~ctx/diagnostics, ~scope/site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &impl, &struct or &alias")
-}
-
-; A role and its callable must belong to the same uninterrupted fragment.
-define private i1 @collect.missing_hook(&ref %Context ~ctx, %Span %site) {
-	&ret @diagnostics.error(~ctx/diagnostics, %site, &s"misplaced_hook", &s"hook requires a function", &s"put &hook destroy immediately before a declaration or definition")
 }
 
 ; Give both former link directives the same migration path in every source.
@@ -751,7 +729,6 @@ define private i1 @collect.deferred(&ref %Context ~ctx, &ref %Head ~head) {
 define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64 %prefix) {
 	~token: %Token
 	~pending: ptr(%Generics) = null
-	~destroy: %Span = zeroinitializer
 	; Every item starts with fresh header state and local prefix depth.
 	&while true {
 		~head: %Head = zeroinitializer
@@ -840,8 +817,6 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		}
 		; An empty item marks the end of this original source fragment.
 		&if icmp eq i64 ~head/count, 0 {
-			; Neither EOF nor an include can complete a pending role.
-			&if icmp ne i64 ~destroy/end, 0 { &ret @collect.missing_hook(~ctx, ~destroy) }
 			; Never transfer a pending directive to another source fragment.
 			&if icmp ne ptr ~pending, null { &ret @collect.misplaced(~ctx, ~pending[]) }
 			&ret true
@@ -849,36 +824,13 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		; Reject obsolete declarations before consuming pending binders.
 		&try @collect.visibility(~ctx, ~head)
 		%first = @span.bytes(~ctx/sources, ~head/first[0])
-		; Direct registrations use the hook directive.
+		; Retired directives must not pass through as raw LLVM.
 		&if @str.equal(%first, &s"&builtin") {
-			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_builtin", &s"&builtin cannot decorate a function", &s"use &hook destroy before the function declaration or definition")
+			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_builtin", &s"&builtin cannot decorate a function", &s"use an ordinary function")
 		}
-		; A hook can precede or follow the optional generic binder list.
+		; Ownership is expressed on the parameter and discharged in the body.
 		&if @str.equal(%first, &s"&hook") {
-			; Preserve the full directive when its arity is invalid.
-			&if icmp ne i64 ~head/count, 2 {
-				&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_hook", &s"expected one hook name", &s"write &hook destroy")
-			}
-			; No other callable roles are defined yet.
-			&if !@str.equal(@span.bytes(~ctx/sources, ~head/first[1]), &s"destroy") {
-				&ret @diagnostics.error(~ctx/diagnostics, ~head/first[1], &s"unknown_hook", &s"unknown hook", &s"use destroy or remove the directive")
-			}
-			; Stacked registrations must point to both occurrences.
-			&if icmp ne i64 ~destroy/end, 0 {
-				&ret @builtin.duplicate(~ctx/diagnostics, ~head/full, ~destroy)
-			}
-			~destroy = ~head/full
-			&continue
-		}
-		; Only a binder list may intervene before the registered function.
-		&if and i1 &(icmp ne i64 ~destroy/end, 0), &(xor i1 &(@str.equal(%first, &s"&generic")), true) {
-			; Reject globals, types and unrelated directives at the role itself.
-			&if !@str.equal(%first, &s"declare") {
-				; Definitions also supply a callable signature.
-				&if !@str.equal(%first, &s"define") { &ret @collect.missing_hook(~ctx, ~destroy) }
-			}
-			~head/destroy = ~destroy
-			~destroy = zeroinitializer
+			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_hook", &s"&hook is no longer supported", &s"use a consuming function with &owned &ref and &release")
 		}
 		; A pending scope belongs to exactly one supported declaration.
 		&if icmp ne ptr ~pending, null {
@@ -942,12 +894,9 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			&if ~head/global/assignment { @global.classify(~storage, ~head/global) }
 			; Only prototypes and classified external storage may be deferred.
 			&if or i1 %external, &(icmp eq i32 ~storage/status, &GlobalStatus::Declaration) {
-				; Keep explicit destroy registrations available to ordinary resolution.
-				&if icmp eq i64 ~head/destroy/end, 0 {
-					; Resolve this prototype against the shared type inventory later.
-					&try @collect.deferred(~ctx, ~head)
-					&continue
-				}
+				; Resolve this prototype against the shared type inventory later.
+				&try @collect.deferred(~ctx, ~head)
+				&continue
 			}
 			~ctx/imports/keep = true
 		}

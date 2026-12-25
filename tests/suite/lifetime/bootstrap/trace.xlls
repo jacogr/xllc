@@ -1,0 +1,64 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { digit: i32 }
+%Alias = &alias %Cell
+%Other = &struct { digit: i32 }
+declare i32 @putchar(i32)
+
+; Print one digit per cleanup so ordering and extra calls are visible.
+define internal void @mark(i32 %digit) {
+	%ignored = call i32 @putchar(i32 &(add i32 %digit, 48))
+	&ret
+}
+
+; Each arm captures its own slot. The ordinary local must stay silent.
+define internal i1 @visit(i1 %skip, i1 %first, i1 %ready) {
+	~plain: %Cell = zeroinitializer
+	~plain/digit = 9
+	&defer @mark(1)
+	; An early return precedes both acquisitions.
+	&if %skip { &ret false }
+	; A failed guard unwinds both scopes. Fallthrough leaves just this arm.
+	&if %first {
+		&owned ~item: %Cell = zeroinitializer
+		&defer @finish(~item)
+		&defer @mark(3)
+		~item/digit = 2
+		&try %ready
+	} &else {
+		; An identical layout and local spelling still select another consumer.
+		&owned ~item: %Other = zeroinitializer
+		&defer @release(~item)
+		~item/digit = 2
+	}
+	@mark(4)
+	&ret true
+}
+
+; Resolve a forward consumer through an alias and read the final slot value.
+define internal void @finish(&owned &ref %Alias ~cell) {
+	@mark(~cell/digit)
+	&release ~cell
+	&ret
+}
+
+; Distinguish the second receiver even with the same stored digit.
+define internal void @release(&owned &ref %Other ~other) {
+	@mark(&(add i32 ~other/digit, 3))
+	&release ~other
+	&ret
+}
+
+; Check the saved status as well as the four traces.
+define i32 @main() {
+	; No owner has been reached.
+	&if @visit(true, true, true) { &ret 1 }
+	; Failure follows acquisition.
+	&if @visit(false, true, false) { &ret 2 }
+	; Success continues after leaving the first arm.
+	&if !@visit(false, true, true) { &ret 3 }
+	; The sibling arm must own only its own cleanup.
+	&if !@visit(false, false, true) { &ret 4 }
+	&ret 42
+}

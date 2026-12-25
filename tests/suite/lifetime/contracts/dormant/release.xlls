@@ -3,6 +3,5 @@
 
 &import "../../traits/contracts.xlls" { %Buffer }
 
-; Supply destruction without exposing any callable name to the client.
-&hook destroy
-declare void @release(&ref %Buffer)
+; Expose a callable consumer through an explicit import.
+declare void @release(&owned &ref %Buffer)

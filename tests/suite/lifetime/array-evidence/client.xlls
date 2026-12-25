@@ -7,16 +7,25 @@
 
 ; Use a fixture buffer so each byte allocation goes through the same ledger.
 %Buffer = &struct { data: ptr(i8), len: i64, cap: i64 }
+%Number = &struct { value: i32 }
+%View = &struct { data: ptr(%Buffer) }
+
+; Plain values and borrowed pointers have explicit no-op implementations.
+&impl %Retire for %Number
+&impl %Retire for %View
+define internal void @number.retire(&ref %Number ~number) { &ret }
+define internal void @view.retire(&ref %View ~view) { &ret }
+
 %Length = &trait { i64 @length(&const Self) }
 &generic T
 &impl %Length for %Array(T)
 
-&generic T: &hook destroy
+&generic T: %Retire
 declare void @provider(&ref %Array(T))
 
 ; Identify each allocation by address. All blocks are live before cleanup
 ; begins, and the scenario never allocates again before checking the ledger.
-define void @retire(ptr %data) {
+define void @retire_block(ptr %data) {
 	&ref ~book: %Ledger = @blocks
 	~id: i64 = 1
 	; An unknown address reaches the ledger with an invalid ID.
@@ -31,9 +40,9 @@ define void @retire(ptr %data) {
 }
 
 ; Buffer and array releases share one ordered list of allocation identities.
-&hook destroy
+&impl %Retire for %Buffer { retire = @buffer.release }
 define internal void @buffer.release(&ref %Buffer ~buffer) {
-	@retire(~buffer/data)
+	@retire_block(~buffer/data)
 	&ret
 }
 
@@ -44,40 +53,40 @@ define internal i64 @array.length(&const %Array(T) ~items) {
 }
 
 ; Read through the first table and destroy through the second.
-&generic A: %Length + &hook destroy
+&generic A: %Length + %Retire
 define internal i64 @mixed(&ref A ~items) {
 	%n = ~items.length()
-	~items.destroy()
+	~items.retire()
 	&ret %n
 }
 
 ; These public entry points expose concrete evidence and a runtime length.
-define void @integers(&ref %Array(i32) ~items) {
-	~items.destroy()
+define void @integers(&ref %Array(%Number) ~items) {
+	~items.retire()
 	&ret
 }
 
 ; The leaf table points at the registered buffer adapter.
 define void @buffers(&ref %Array(%Buffer) ~items) {
-	~items.destroy()
+	~items.retire()
 	&ret
 }
 
-; The outer table captures a non-null array adapter with a null leaf.
-define void @nested(&ref %Array(%Array(i32)) ~items) {
-	~items.destroy()
+; The outer table captures an array adapter with a no-op leaf.
+define void @nested(&ref %Array(%Array(%Number)) ~items) {
+	~items.retire()
 	&ret
 }
 
 ; An exported generic consumer must also handle unknown callers.
-&generic T: &hook destroy
+&generic T: %Retire
 define void @forward(&ref %Array(T) ~items) {
-	~items.destroy()
+	~items.retire()
 	&ret
 }
 
 ; Pass an invocation-local array context through the mixed bounds.
-&generic T: &hook destroy
+&generic T: %Retire
 define i64 @context(&ref %Array(T) ~items) {
 	&ret @mixed(&addr(~items))
 }
@@ -103,11 +112,11 @@ define internal i1 @released(i64 %count) {
 }
 
 ; Populate every integer array with the same three initialized values.
-define internal i1 @fill(&ref %Array(i32) ~items) {
+define internal i1 @fill(&ref %Array(%Number) ~items) {
 	&try @allocate(&addr(~items))
-	~items/data[0] = 11
-	~items/data[1] = 22
-	~items/data[2] = 33
+	~items/data[0]/value = 11
+	~items/data[1]/value = 22
+	~items/data[2]/value = 33
 	~items/len = 3
 	&ret true
 }
@@ -123,9 +132,9 @@ define internal i1 @bytes(&ref %Buffer ~buffer, i8 %value) {
 }
 
 ; Forward the same evidence locally, through a separate module or through two slots.
-&generic T: &hook destroy
+&generic T: %Retire
 define internal i1 @route(&ref %Array(T) ~items, i32 %mode) {
-	; The public generic function can receive either a null or a real table.
+	; The public generic function can receive any matching table.
 	&if icmp eq i32 %mode, 1 {
 		@forward(&addr(~items))
 	} &elif icmp eq i32 %mode, 2 {
@@ -142,7 +151,7 @@ define internal i1 @route(&ref %Array(T) ~items, i32 %mode) {
 ; The integer leaf contributes no releases.
 define internal i1 @check.integers(i32 %mode) {
 	@ledger.start(@blocks)
-	~items: %Array(i32) = zeroinitializer
+	~items: %Array(%Number) = zeroinitializer
 	&try @fill(&addr(~items))
 	; Mode zero keeps the concrete argument visible at the call site.
 	&if icmp eq i32 %mode, 0 {
@@ -163,7 +172,7 @@ define internal i1 @check.buffers(i32 %mode) {
 		&try @bytes(&addr(~items/data[~items/len]), &(trunc i64 ~items/len to i8))
 		~items/len = add i64 ~items/len, 1
 	}
-	; Compare the known buffer hook with the forwarded cases.
+	; Compare the known buffer method with the forwarded cases.
 	&if icmp eq i32 %mode, 0 {
 		@buffers(&addr(~items))
 	} &else {
@@ -172,12 +181,12 @@ define internal i1 @check.buffers(i32 %mode) {
 	&ret @released(4)
 }
 
-; Each inner array carries an integer layout and null element table.
+; Each inner array carries an integer layout and a no-op element method.
 define internal i1 @check.nested(i32 %mode) {
 	@ledger.start(@blocks)
-	~items: %Array(%Array(i32)) = zeroinitializer
+	~items: %Array(%Array(%Number)) = zeroinitializer
 	&try @allocate(&addr(~items))
-	; Keep all three inner allocations live until the outer hook starts.
+	; Keep all three inner allocations live until the outer method starts.
 	&while icmp ult i64 ~items/len, 3 {
 		~items/data[~items/len] = zeroinitializer
 		&try @fill(&addr(~items/data[~items/len]))
@@ -197,23 +206,23 @@ define internal i1 @check.pointers(i32 %mode) {
 	@ledger.start(@blocks)
 	~buffer: %Buffer
 	&try @bytes(&addr(~buffer), 42)
-	~items: %Array(ptr(%Buffer)) = zeroinitializer
+	~items: %Array(%View) = zeroinitializer
 	&try @allocate(&addr(~items))
 	; Aliased pointer values must survive as independent trivial elements.
 	&while icmp ult i64 ~items/len, 3 {
-		~items/data[~items/len] = &addr(~buffer)
+		~items/data[~items/len]/data = &addr(~buffer)
 		~items/len = add i64 ~items/len, 1
 	}
 	; Direct and forwarded table selection must agree for pointer values.
 	&if icmp eq i32 %mode, 0 {
-		~items.destroy()
+		~items.retire()
 	} &else {
 		&try @route(&addr(~items), %mode)
 	}
 	; Confirm the original identity is live before reading the backing byte.
 	&try @ledger.check(@blocks, 2, 2, 1)
 	&try icmp eq i8 ~buffer/data[0], 42
-	~buffer.destroy()
+	~buffer.retire()
 	&ret @released(2)
 }
 
