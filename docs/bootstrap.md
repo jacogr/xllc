@@ -56,7 +56,15 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=selfhost` for [native reproduction](tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
 
-The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Track [read-only inputs](https://github.com/jacogr/xllc/issues/335) separately from [local moves and owning results](ms5.md). Owning parameters and transfers on success require separate decisions.
+The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Owning parameters and transfers on success require separate decisions.
+
+## Read-only inputs
+
+Python lowers `&const T ~value` parameters and local borrows such as `&const ~item = ~array[0]` and `&const ~byte: i8 = %address` through the same address path as `&ref`. Both modes support automatic borrowing and receiver calls. Only writable `&ref` can register a [destroy hook](#ms4a-local-cleanup). Neither borrow can receive a [move or owning result](ms5.md).
+
+An opaque `ptr(&const)` needs an explicit type for a local borrow. A typed `ptr(&const T)` retains its element for inference. Python erases the permission at each pointer layer while retaining the depth, array extents and resolved types. In the [shared fixture](../tests/suite/lifetime/borrowing/bootstrap/views.xlls), a borrow of a pointer slot follows its replacement while a borrow of the original pointee keeps the earlier address. The generic function returns a typed pointer because returning an erased `T` directly remains unsupported.
+
+Use the native compiler to check [shallow access](ownership.md#access-through-a-binding). A protected record can still contain a writable pointer. The bootstrap assumes valid uses and adds no lifetime checks, ownership, LLVM `readonly` or `noalias` attributes. Module-level `&const` still declares a literal.
 
 ## G11 ordinary lexical cleanup
 
@@ -130,7 +138,7 @@ Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable ou
 | Area | Bootstrap source can rely on |
 |---|---|
 | Structure | One UTF-8 `.xlls` root with module-level includes and explicit file or header imports, balanced logical statements and predictable headers. Use managed multiline lists and trailing commas according to the spec |
-| Types and signatures | Named `&struct` fields, annotated pointers, fixed arrays, SSA and mutable parameters, and `&ref` |
+| Types and signatures | Named `&struct` fields, annotated pointers, fixed arrays, SSA and mutable parameters, `&ref` and [`&const`](#read-only-inputs) |
 | Storage | Explicit declarations, assignments, snapshots, `&addr(path)`, indexing, dereferencing and member access. Use `~obj/field` for storage and `%obj/field` for typed SSA values. Use checked pointer snapshots and explicit `ptr(T)` operands for pointer values. Give native instruction results an explicit annotation when needed. Use `[]` before selecting a pointee field |
 | Computation | Ordinary value-producing LLVM instructions, extended operands and nested materialization. No need for arithmetic opcode tables |
 | Control flow | Structured arms and loops, negation, break, continue, [`&try`](language.md#boolean-propagation) in `i1` functions, `&ret`, native `ret` and `unreachable`. Avoid hand-written branches, phi nodes, switches or exceptional control flow mixed with generated blocks |

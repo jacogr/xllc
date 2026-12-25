@@ -26,7 +26,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. For read-only access, use `&const T ~x` or `ptr(&const T)` in native code. |
+| `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. |

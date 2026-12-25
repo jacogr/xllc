@@ -1,0 +1,68 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Expected = 42
+%Box = &struct { data: ptr(i32) }
+%Alias = &alias %Box
+@text = private constant [7 x i8] c"&const\00"
+
+; A shallow borrow protects the pointer slot but allows writing through its value.
+define internal void @box.set(&const %Alias ~box) {
+	~box/data[] = &Expected
+	&ret
+}
+
+; Recover the same pointer with its inferred element type.
+&generic T
+define internal ptr(&const T) @view(ptr(&const T) %p) {
+	&ret %p
+}
+
+; Infer the full array layout across an automatic borrow.
+&generic T
+define internal i64 @width(&const T ~value) {
+	&ret &sizeof(T)
+}
+
+; The outer address can install a new value without writing the protected element.
+define internal void @install(ptr(ptr(&const i32)) %slot, ptr(&const i32) %next) {
+	%slot[] = %next
+	&ret
+}
+
+; A pointer to a protected pointer slot still has two levels.
+define internal i32 @read(ptr(&const ptr(&const i32)) %slot) {
+	&ret %slot[][]
+}
+
+; An opaque protected address requires an explicit element interpretation.
+define internal i32 @opaque(ptr(&const) %address) {
+	&const ~value: i32 = %address
+	&ret ~value
+}
+
+; Capture the original address before replacing the slot with another protected pointer.
+define i32 @main() {
+	~items: [2 x i32]
+	~items[0] = 1
+	~items[1] = 2
+	~box: %Alias
+	~box/data = &addr(~items[0])
+	&const ~borrow = ~box
+	&const ~array: [2 x i32] = ~items
+	; The generic argument includes both elements.
+	&if icmp ne i64 &(@width(~array)), 8 { &ret 1 }
+	~slot = @view(&addr(~array[0]))
+	&const ~cursor = ~slot
+	&const ~first = ~slot[]
+	~borrow.set()
+	; The receiver changed the original object through its writable pointer.
+	&if icmp ne i32 &(@read(&addr(~slot))), &Expected { &ret 2 }
+	@install(&addr(~slot), &addr(~array[1]))
+	; The borrowed slot follows the replacement, while ~first keeps its old address.
+	&if icmp ne i32 &(@opaque(~cursor)), 2 { &ret 3 }
+	; Quoted &const and this comment must survive module constant processing.
+	%byte = load i8, ptr @text
+	&if icmp ne i8 %byte, 38 { &ret 4 }
+	&ret ~first
+}
