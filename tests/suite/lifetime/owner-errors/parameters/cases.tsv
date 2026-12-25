@@ -32,10 +32,7 @@ missing-transfer	contains	stderr	"help: "
 missing-transfer	json	report.json	/diagnostics	[{"code":"missing_transfer","location":{"line":11,"column":7,"range":[269,284]}}]
 
 own-pointer	run	["{xllc}","expand","{dir}/own-pointer.xlls","--report","report.json"]
-own-pointer	exit	1
-own-pointer	eq	stdout	""
-own-pointer	contains	stderr	"help: "
-own-pointer	json	report.json	/diagnostics	[{"code":"invalid_transfer_type","location":{"line":5,"column":19,"range":[163,173]}}]
+own-pointer	contains	stdout	"declare void @consume(ptr)"
 
 ssa-owner	run	["{xllc}","expand","{dir}/ssa-owner.xlls","--report","report.json"]
 ssa-owner	exit	1

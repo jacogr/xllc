@@ -43,7 +43,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &struct {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	initialize: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
+	initialize: i1, release: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -719,9 +719,9 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	&if and i1 ~stmt/extract, &(xor i1 &(or i1 ~declare, ~stmt/initialize), true) {
 		&ret @lifetime.invalid(~work, ~stmt/rhs)
 	}
-	; An uninitialized object cannot safely run a destructor.
+	; An owner must start with an initialized value.
 	&if and i1 ~stmt/owned, &(icmp eq i64 ~stmt/equal/end, 0) {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/first, &s"missing_owner_initializer", &s"owned binding requires an initializer", &s"initialize a fresh owner with a value valid for destruction")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/first, &s"missing_owner_initializer", &s"owned binding requires an initializer", &s"initialize a fresh owner with a valid value")
 	}
 	; An empty initializer has no valid source span of its own.
 	&if and i1 &(icmp ne i64 ~stmt/equal/end, 0), &(icmp eq i64 ~stmt/rhs/end, 0) {
@@ -758,7 +758,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		~lhs: %Span = ~stmt/first
 		~lhs/end = select i1 ~stmt/initialize, i64 ~stmt/second/end, i64 ~stmt/equal/start
 		; Only a direct write to the declaring name may restore a moved slot.
-		&if icmp eq i64 ~stmt/second/start, ~stmt/equal/start {
+		&if and i1 &(xor i1 ~stmt/release, true), &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
 			~restore = @move.binding(~work, %name)
 		}
 		; A definitely moved destination needs no read of its old contents.
@@ -786,9 +786,9 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		~owner: ptr(%Owner) = @owner.find(~work, ~target/address)
 		; Whole stores through aliases cannot replace the original owner.
 		&if icmp ne ptr ~owner, null {
-			; Only inactive registrations admit replacement.
-			&if icmp eq i64 ~owner[]/state/site/end, 0 {
-				&ret @flow.error(~work, ~stmt/first, ~owner[]/call/site, &s"owner established here", &s"live_owner_assignment", &s"cannot overwrite a live owner", &s"initialize a fresh binding or update individual fields")
+			; A release may perform one final checked store to its own live slot.
+			&if and i1 &(xor i1 ~stmt/release, true), &(icmp eq i64 ~owner[]/state/site/end, 0) {
+				&ret @flow.error(~work, ~stmt/first, ~owner[]/state/acquired, &s"owner established here", &s"live_owner_assignment", &s"cannot overwrite a live owner", &s"initialize a fresh binding or update individual fields")
 			}
 		}
 		; Reject protected stores before either concrete or erased assignment.
@@ -881,8 +881,48 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	&ret true
 }
 
+; Acknowledgement is terminal even when the optional store writes a valid empty value.
+define private i1 @scalar.release(&ref %FunctionEmitter ~work, &ref %Statement ~stmt) {
+	~lhs: %Span = ~stmt/span
+	; Only the destination precedes a requested reset.
+	&if icmp ne i64 ~stmt/equal/end, 0 { ~lhs/end = ~stmt/equal/start }
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	~parts: %Type.Parts
+	&try @type.parts(~parser, ~lhs, ~parts)
+	; Reject paths, annotations and other partial destinations before evaluating the RHS.
+	%name = @span.bytes(~parser/sources[], ~parts/last)
+	&if or i1 &(icmp ne i64 ~parts/len, 2), &(icmp ne i8 %name/data[0], '~') {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/span, &s"invalid_release", &s"release requires one whole owner", &s"name the original owning binding")
+	}
+	~owner: ptr(%Owner) = @move.binding(~work, %name)
+	; A borrow cannot acknowledge another binding's responsibility.
+	&if icmp eq ptr ~owner, null {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"not_owner", &s"release target is not an owner", &s"name the original owning binding")
+	}
+	&try @move.available(~work, ~owner, ~parts/last, zeroinitializer, &CleanupWhen::Always)
+	; Failure would return this resource to the caller.
+	&if ~owner[]/provisional {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"provisional_release", &s"cannot release a provisional owner", &s"move it into an owning local after fallible preparation")
+	}
+	&try @move.pending(~work, ~owner, ~stmt/span, false)
+	; Ordinary assignment validates the value and keeps the address borrowed through evaluation.
+	&if icmp ne i64 ~stmt/equal/end, 0 {
+		~stmt/first = ~parts/last
+		~stmt/second = ~stmt/equal
+		; An empty RHS is diagnosed by the ordinary assignment path.
+		&if icmp ne i64 ~stmt/rhs/end, 0 {
+			&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract, false)
+		}
+		&try @scalar.assign(~work, ~stmt, %name, false)
+	}
+	@region.enter(~work, ~stmt/span)
+	&ret @move.release(~work, ~owner, ~stmt/span, &s"release")
+}
+
 ; Scalar snapshots supply annotations even without an explicit destination type.
 define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Scanner ~scan) {
+	; A bare acknowledgement emits no load, store or call.
+	&if ~stmt/release { &ret @scalar.release(~work, ~stmt) }
 	; Strip the assertion only after validating the full destination shape.
 	&if ~stmt/initialize {
 		; An explicit initialization always needs a complete source.
@@ -1315,8 +1355,9 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; Local ownership uses the same declaration parser as ordinary storage.
 			~stmt/owned = @str.equal(~previous, &s"&owned")
 			~stmt/initialize = @str.equal(~previous, &s"&init")
+			~stmt/release = @str.equal(~previous, &s"&release")
 			; Even invalid lifetime directives need a located diagnostic.
-			&if or i1 ~stmt/owned, ~stmt/initialize { ~stmt/extended = true }
+			&if or i1 ~stmt/release, &(or i1 ~stmt/owned, ~stmt/initialize) { ~stmt/extended = true }
 			; The two borrow modes share the local binding grammar.
 			&if or i1 ~stmt/readonly, &(@str.equal(~previous, &s"&ref")) {
 				~stmt/reference = true

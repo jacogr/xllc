@@ -1,7 +1,7 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Direct and aliased hook registrations must check the inner leaf without materializing unused witnesses.
+# Unused owning signatures require no direct or nested destruction witness.
 mapped-ok	run	["{xllc}","inspect","{dir}/mapped-ok.xlls","--json"]
 mapped-ok	json	stdout	/success	true
 mapped-ok	run	["{xllc}","expand","{dir}/mapped-ok.xlls"]
@@ -9,12 +9,10 @@ mapped-ok	absent	stdout	"@.xllc.table."
 mapped-ok	absent	stdout	"@.xllc.adapter."
 
 mapped-bound	run	["{xllc}","inspect","{dir}/mapped-bound.xlls","--json"]
-mapped-bound	exit	1
-mapped-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":8,"column":9,"range":[175,195]},"related":{"location":{"line":9,"column":13,"range":[240,253]}}}]
+mapped-bound	json	stdout	/success	true
 
 mapped-leaf	run	["{xllc}","inspect","{dir}/mapped-leaf.xlls","--json"]
-mapped-leaf	exit	1
-mapped-leaf	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":7,"column":9,"range":[160,186]},"related":{"location":{"line":9,"column":13,"range":[240,253]}}}]
+mapped-leaf	json	stdout	/success	true
 
 hook-ok	run	["{xllc}","inspect","{dir}/hook-ok.xlls","--json"]
 hook-ok	json	stdout	/success	true
@@ -23,10 +21,7 @@ hook-ok	absent	stdout	"@.xllc.table."
 hook-ok	absent	stdout	"@.xllc.adapter."
 
 hook-bound	run	["{xllc}","inspect","{dir}/hook-bound.xlls","--json"]
-hook-bound	exit	1
-hook-bound	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":8,"column":9,"range":[173,193]},"related":{"location":{"line":7,"column":13,"range":[185,198]}}}]
-hook-bound	contains	stdout	"forward the requirement with V: &hook destroy"
+hook-bound	json	stdout	/success	true
 
 hook-leaf	run	["{xllc}","inspect","{dir}/hook-leaf.xlls","--json"]
-hook-leaf	exit	1
-hook-leaf	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"line":7,"column":9,"range":[158,184]},"related":{"location":{"line":7,"column":13,"range":[185,198]}}}]
+hook-leaf	json	stdout	/success	true

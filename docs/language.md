@@ -799,9 +799,15 @@ Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable val
 &ret
 ```
 
-A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &owned ~r = @lookup()` to adopt it explicitly. Destroy or transfer the owner on every path leaving that body, including break, continue and fallthrough. Failure and absence create no obligation.
+A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &owned ~r = @lookup()` to adopt it explicitly. Account for the owner on every path leaving that body, including break, continue and fallthrough. Failure and absence create no obligation.
 
-A concrete owner needs a registered `&hook destroy` function. A bare generic owner needs a corresponding bound such as `T: &hook destroy`. The compiler checks every owning result and every `&owned` or `&owned(success)` parameter in its declaring file, even for unused prototypes. A conditional implementation requires proof of its declared bounds after substitution. Importing a constructor brings its reachable cleanup implementation, which can remain private. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call its resolved hook on the whole owner, directly or via an ordinary defer, or transfer ownership. A method name alone cannot discharge it. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+Ownership requires no destructor. Integer handles, pointers and unconstrained generic values can carry an obligation. An ordinary generic forwarder needs no destruction bound or extra witness argument. A call to a hook still requires the corresponding operation and its evidence.
+
+After manual cleanup or publication, write `&release ~resource` to acknowledge that responsibility has ended. The compiler trusts the external operation. The acknowledgement emits no instruction. Use `&release ~resource = zeroinitializer` or another suitable final value to request an ordinary checked store before release. If the expression fails, the failure path still owes cleanup. The compiler cannot prove that the stored value is inert.
+
+Release only a live whole owner. A borrow, a field, a provisional parameter and an owner needed by a pending defer cannot be released. Even after a reset, reading the binding is invalid. A fresh acquisition can reuse the mutable slot.
+
+Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call its resolved hook on the whole owner, directly or via an ordinary defer, or transfer ownership. A method name alone cannot discharge it. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
 

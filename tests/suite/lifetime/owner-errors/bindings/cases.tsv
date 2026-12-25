@@ -47,13 +47,13 @@ plain-type	run	["{xllc}","expand","{dir}/plain-type.xlls","--report","report.jso
 plain-type	exit	1
 plain-type	eq	stdout	""
 plain-type	contains	stderr	"help: "
-plain-type	json	report.json	/diagnostics	[{"code":"missing_destroy","location":{"line":8,"column":9,"range":[200,202]}}]
+plain-type	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[228,232]},"related":{"location":{"range":[198,200]}}}]
 
 pointer-type	run	["{xllc}","expand","{dir}/pointer-type.xlls","--report","report.json"]
 pointer-type	exit	1
 pointer-type	eq	stdout	""
 pointer-type	contains	stderr	"help: "
-pointer-type	json	report.json	/diagnostics	[{"code":"missing_destroy","location":{"line":6,"column":9,"range":[159,161]}}]
+pointer-type	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[175,179]},"related":{"location":{"range":[159,161]}}}]
 
 raw-return	run	["{xllc}","expand","{dir}/raw-return.xlls","--report","report.json"]
 raw-return	exit	1
@@ -83,4 +83,4 @@ unconstrained	run	["{xllc}","expand","{dir}/unconstrained.xlls","--report","repo
 unconstrained	exit	1
 unconstrained	eq	stdout	""
 unconstrained	contains	stderr	"help: "
-unconstrained	json	report.json	/diagnostics	[{"code":"missing_constraint","location":{"line":7,"column":9,"range":[205,207]}}]
+unconstrained	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[211,215]},"related":{"location":{"range":[200,202]}}}]

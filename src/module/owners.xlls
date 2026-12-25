@@ -7,14 +7,9 @@
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "builtins.xlls"
-&include "calls.xlls"
 &include "conditional.xlls"
-&include "dispatch.xlls"
 &include "emitter.xlls"
 &include "cleanup_inspection.xlls"
-&include "evidence.xlls"
-&include "implementations.xlls"
-&include "regions.xlls"
 &include "type.xlls"
 
 ; Match whole owner slots only. Field addresses and borrowed operands remain usable.
@@ -39,62 +34,7 @@ define internal i1 @owner.copy(&ref %FunctionEmitter ~work, %Str %address, %Span
 	&if icmp eq ptr ~owner, null { &ret true }
 	; Move normalization admitted exactly this binding.
 	&if icmp eq ptr ~owner, ~work/moving { &ret true }
-	&ret @flow.error(~work, %site, ~owner[]/call/site, &s"owner established here", &s"owned_copy", &s"cannot copy a live owner", &s"borrow its address with &const or &ref or construct an independent value")
-}
-
-; Check the actual receiver and infer the physical destructor's layout operands.
-define private i1 @owner.prepare(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
-	~call/name = ~work/inputs/module[]/data[~call/fn[]/decl]/name
-	~call/env/scope = ~call/fn[]/signature/generics
-	; Only a generic implementation needs hidden layout and constraint operands.
-	&if icmp ne ptr ~call/env/scope, null {
-		; Allocate the same substitution slots as an ordinary inferred call.
-		&try @call.environment(~work, ~call/env, ~call/site)
-		%actual = @type.address(~work/arena, ~typ, ~call/site, false)
-		; Match the synthetic writable borrow against the sole parameter.
-		&try icmp ne ptr %actual, null
-		; A matched generic pattern must also permit this writable borrow.
-		&if !@type.accept(~call/fn[]/signature/args[]/expected[], %actual, ~call/env/scope, ~call/env/args, ~call/site, false) {
-			&ret @resolve.conflict(~work/inputs/diagnostics[], ~call/site, ~call/fn[]/signature/args[]/span, &s"invalid_reference_argument", &s"incompatible destroy receiver", &s"preserve the applied receiver type in the implementation")
-		}
-		&ret @evidence.complete(~work, ~call/env)
-	}
-	; An unparameterized target must preserve nested access like its adapter.
-	&ret @dispatch.access(~work, @type.canonical(~call/fn[]/signature/args[]/typ), ~typ, ~call/site, ~call/fn[]/signature/args[]/span)
-}
-
-; Resolve a concrete role without treating an unrelated method name as ownership.
-define private i1 @owner.concrete(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %ResolvedCall ~call) {
-	&ref ~module: %Module = &addr(~work/inputs/module[])
-	; Pointer annotations never grant responsibility for the pointee.
-	&if icmp eq i32 ~typ/kind, &Type::Named {
-		; Direct hooks work even without a trait declaration.
-		&try @builtin.find(~module, ~typ, ~call/fn)
-		; A hook declares its constraints directly on the target.
-		&if icmp ne ptr ~call/fn, null {
-			; A hook is its own registration, independent of method visibility.
-			&try @dispatch.reachable(~work, ~call/site, ~call/fn[]/destroy, &s"destruction", ~module/data[~call/fn[]/decl]/name, true)
-			; Infer the actual receiver arguments before proving target bounds.
-			&try @owner.prepare(~work, ~typ, ~call)
-			; A fixed target has no additional witness requirements.
-			&if icmp eq ptr ~call/env/scope, null { &ret true }
-			&ret @dispatch.bounds(~work, ~call/env/scope[], ~call/env/args, false)
-		}
-	}
-	; Neither conventional names nor trait implementations establish ownership.
-	&ret @diagnostics.error(~work/inputs/diagnostics[], ~call/site, &s"missing_destroy", &s"ownership requires a destroy operation", &s"register &hook destroy on a function for this type")
-}
-
-; Select cleanup for a signature or a live object without registering an action.
-define internal i1 @owner.capability(&ref %FunctionEmitter ~work, &ref %Type ~object, %Span %site, &ref %ResolvedCall ~call) {
-	~call/site = %site
-	&ref ~typ: %Type = @type.canonical(~object)
-	; A rigid variable needs its own declared destroy capability.
-	&if icmp eq i32 ~typ/kind, &Type::Variable {
-		~call/receiver/operation = %site
-		&ret @dispatch.method(~work, ~typ, ~call, &s"destroy", true)
-	}
-	&ret @owner.concrete(~work, ~typ, ~call)
+	&ret @flow.error(~work, %site, ~owner[]/state/acquired, &s"owner established here", &s"owned_copy", &s"cannot copy a live owner", &s"borrow its address with &const or &ref or construct an independent value")
 }
 
 ; Only successful initialization establishes an obligation.
@@ -111,9 +51,12 @@ define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %St
 	~owner[]/state/acquired = %site
 	~owner[]/object = ~object
 	~owner[]/provisional = %provisional
-	&ref ~call: %ResolvedCall = ~owner[]/call
-	; Reuse the contract proof, retaining hook identity for explicit calls.
-	&try @owner.capability(~work, ~object/type[], %site, ~call)
+	~owner[]/site = %site
+	&ref ~typ: %Type = @type.canonical(~object/type[])
+	; Retain an optional hook for inspection and local repair examples only.
+	&if icmp eq i32 ~typ/kind, &Type::Named {
+		&try @builtin.find(~work/inputs/module[], ~typ, ~owner[]/hook)
+	}
 	~entry: ptr(%Cleanup) = @arena.create(~work/arena)
 	; Use the ordinary defer chain and its existing lexical marks.
 	&try icmp ne ptr ~entry, null

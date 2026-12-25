@@ -1,0 +1,95 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+handles	run	["{xllc}","expand","{dir}/handles.xlls"]
+handles	count	stdout	4	"store i32 "
+handles	count	stdout	1	"store i32 -1, ptr %xllc.2"
+handles	count	stdout	1	"load i32"
+handles	absent	stdout	"call "
+handles	run	["{xllc}","inspect","{dir}/handles.xlls","--symbol","@main","--json"]
+handles	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","target":""},{"id":2,"kind":"owner","target":""},{"id":3,"kind":"owner","target":""}]
+handles	json	stdout	/symbol/cleanup/events	[{"kind":"move","action":1},{"kind":"release","range":[223,242],"action":2},{"kind":"release","range":[282,297],"action":3},{"kind":"return","steps":[]}]
+handles	run	["{xllc}","inspect","{dir}/handles.xlls","--symbol","@main"]
+handles	contains	stdout	"static release #2"
+handles	contains	stdout	"static release #3"
+handles	run	["python3","{bootstrap}","build","{dir}/handles.xlls","-o","handles.bc"]
+handles	run	["{lli}","handles.bc"]
+handles	exit	42
+
+pointers	run	["{xllc}","build","{dir}/pointers.xlls","-o","native.bc"]
+pointers	run	["{lli}","native.bc"]
+pointers	exit	42
+pointers	run	["python3","{bootstrap}","build","{dir}/pointers.xlls","-o","bootstrap.bc"]
+pointers	run	["{lli}","bootstrap.bc"]
+pointers	exit	42
+
+loads	run	["{xllc}","check","{dir}/loads.xlls","--json"]
+loads	json	stdout	/success	true
+
+manual	run	["{xllc}","expand","{dir}/manual.xlls"]
+manual	count	stdout	1	"call void @close(ptr %raw)"
+manual	count	stdout	1	"\tcall "
+manual	count	stdout	1	"store ptr"
+
+forward	run	["{xllc}","expand","{dir}/forward.xlls"]
+forward	contains	stdout	"define void @forward(ptr %xllc.out.0, ptr %xllc.arg.0, i64 %xllc.size.0, i64 %xllc.align.0)"
+forward	absent	stdout	"@.xllc.table"
+forward	run	["{xllc}","build","{dir}/forward.xlls","-o","forward.bc"]
+forward	run	["{lli}","forward.bc"]
+forward	exit	42
+
+fresh	run	["{xllc}","build","{dir}/fresh.xlls","-o","fresh.bc"]
+fresh	run	["{lli}","fresh.bc"]
+fresh	exit	42
+
+again	run	["{xllc}","check","{dir}/again.xlls","--json"]
+again	exit	1
+again	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"line":8},"related":{"location":{"line":7}}}]
+
+read	run	["{xllc}","check","{dir}/read.xlls","--json"]
+read	exit	1
+read	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"line":8},"related":{"location":{"line":7}}}]
+
+borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
+borrow	exit	1
+borrow	json	stdout	/diagnostics	[{"code":"not_owner","location":{"line":6}}]
+
+alias	run	["{xllc}","check","{dir}/alias.xlls","--json"]
+alias	exit	1
+alias	json	stdout	/diagnostics	[{"code":"not_owner","location":{"line":8}}]
+
+field	run	["{xllc}","check","{dir}/field.xlls","--json"]
+field	exit	1
+field	json	stdout	/diagnostics	[{"code":"invalid_release","location":{"line":9}}]
+
+provisional	run	["{xllc}","check","{dir}/provisional.xlls","--json"]
+provisional	exit	1
+provisional	json	stdout	/diagnostics	[{"code":"provisional_release","location":{"line":6}}]
+
+stale	run	["{xllc}","check","{dir}/stale.xlls","--json"]
+stale	exit	1
+stale	json	stdout	/diagnostics	[{"code":"use_after_move","related":{"location":{"line":7}}}]
+
+pending	run	["{xllc}","check","{dir}/pending.xlls","--json"]
+pending	exit	1
+pending	json	stdout	/diagnostics	[{"code":"deferred_move","related":{"location":{"line":9}}}]
+
+scheduled	run	["{xllc}","check","{dir}/scheduled.xlls","--json"]
+scheduled	exit	1
+scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","related":{"location":{"line":12}}}]
+
+clash	run	["{xllc}","check","{dir}/clash.xlls","--json"]
+clash	exit	1
+clash	json	stdout	/diagnostics	[{"code":"borrowed_move","related":{"location":{"line":9,"column":11}}}]
+
+wrong	run	["{xllc}","check","{dir}/wrong.xlls","--json"]
+wrong	exit	1
+wrong	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"line":7}}]
+
+join	run	["{xllc}","check","{dir}/join.xlls","--json"]
+join	exit	1
+join	json	stdout	/diagnostics	[{"code":"possibly_moved","related":{"location":{"line":7}}}]
+
+reset	run	["{xllc}","check","{dir}/reset.xlls","--json"]
+reset	exit	1
+reset	json	stdout	/diagnostics	[{"code":"unreleased_owner","data":{"exit":"try_failure","owner":"~fd"},"related":{"location":{"line":7}}}]

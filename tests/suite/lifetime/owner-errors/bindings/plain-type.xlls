@@ -3,7 +3,7 @@
 
 %Plain = &struct { n: i32 }
 
-; A record with no destroy association cannot be owned.
+; A hook-free record still needs release or transfer.
 define void @test() {
 	&owned ~x: %Plain = zeroinitializer
 	&ret
