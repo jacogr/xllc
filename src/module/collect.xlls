@@ -533,9 +533,10 @@ define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 			~name = &s"&hook destroy"
 			~separator = ~parts/earlier
 			~width = 4
-		} &elif icmp ne i8 ~name/data[0], '%' {
-			; Ordinary bounds use a local trait name.
-			&break
+		} &else {
+			%local = @lexical.local(~name)
+			; Preserve the full written scope while checking the trait sigil.
+			&if icmp ne i8 %local/data[0], '%' { &break }
 		}
 		%colon = @str.equal(@span.bytes(~ctx/sources, ~separator), &s":")
 		; Earlier entries are introduced by a colon or another plus.

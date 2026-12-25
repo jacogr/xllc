@@ -183,7 +183,8 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 		}
 		~scan/pos = add i64 ~scan/pos, 1
 	}
-	~symbolic: i1 = icmp eq i8 %first, '&'
+	; Enum members and trait operations belong to the local spelling.
+	~symbolic: i1 = or i1 &(icmp eq i8 %first, '&'), &(icmp eq i8 %first, '%')
 	; A namespace prefixes a complete local name, including an enum member.
 	&while icmp ult i64 ~scan/pos, ~scan/end {
 		; Avoid looking past a single colon on a label or annotation.
@@ -193,18 +194,18 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 		&if icmp eq i64 %width, 0 { &break }
 		%split = ~scan/pos
 		~scan/pos = add i64 %split, %width
-		; An enum separator belongs to the local spelling, never a second prefix.
+		; A local separator never introduces a second namespace.
 		&if !~symbolic {
 			~token/split = %split
 			; Preserve a missing sigil for the qualified-name diagnostic.
 			&if icmp ult i64 ~scan/pos, ~scan/end {
 				%local = ~scan/data[~scan/pos]
-				~symbolic = icmp eq i8 %local, '&'
+				~symbolic = or i1 &(icmp eq i8 %local, '&'), &(icmp eq i8 %local, '%')
 				; The sigil belongs to the suffix even for quoted LLVM names.
 				&if icmp ne i64 &(@str.find_byte(&s"@%&", %local)), -1 {
 					~scan/pos = add i64 ~scan/pos, 1
 					; Only globals and named types can have a quoted suffix.
-					&if and i1 &(xor i1 ~symbolic, true), &(icmp ult i64 ~scan/pos, ~scan/end) {
+					&if and i1 &(icmp ne i8 %local, '&'), &(icmp ult i64 ~scan/pos, ~scan/end) {
 						; Retain the namespace split and hide punctuation inside quotes.
 						&if icmp eq i8 ~scan/data[~scan/pos], '"' {
 							~scan/pos = add i64 ~scan/pos, 1
@@ -220,7 +221,7 @@ define private i1 @scanner.name(&ref %Scanner ~scan, &ref %Token ~token, i8 %fir
 			&if !@scanner.word(~scan/data[~scan/pos]) { &break }
 			~scan/pos = add i64 ~scan/pos, 1
 		}
-		; Repeated enum separators stay in the same malformed reference.
+		; Repeated separators stay in the same malformed reference.
 		&if !~symbolic { &ret true }
 	}
 	; Never look beyond the range to attach a quoted suffix.

@@ -202,3 +202,25 @@ define internal %Str @lexical.local(%Str %word) {
 	&if !@lexical.storage_name(@str.slice(%word, 0, %split)) { &ret %word }
 	&ret @str.slice(%word, %start, %word/len)
 }
+
+; Return the local trait separator offset in the full name, including any
+; namespace. Colons inside quoted SSA names never denote operations.
+define internal i64 @lexical.method(%Str %word) {
+	%local = @lexical.local(%word)
+	; A trait and method each need at least one byte.
+	&if icmp ult i64 %local/len, 5 { &ret -1 }
+	; Other sigils include enum members and ordinary qualified functions.
+	&if icmp ne i8 %local/data[0], '%' { &ret -1 }
+	; Preserve complete quoted LLVM names, including embedded separators.
+	&if icmp eq i8 %local/data[1], '"' { &ret -1 }
+	%colon = @str.find_byte(%local, ':')
+	; Bound the entire separator and its suffix before inspecting either.
+	&if icmp ugt i64 %colon, &(sub i64 %local/len, 3) { &ret -1 }
+	; A bare sigil cannot identify a trait.
+	&if icmp ult i64 %colon, 2 { &ret -1 }
+	; A single colon introduces an SSA annotation.
+	&if icmp ne i8 %local/data[&(add i64 %colon, 1)], ':' { &ret -1 }
+	; Only a simple operation can follow a local trait.
+	&if !@lexical.storage_name(@str.slice(%local, &(add i64 %colon, 2), %local/len)) { &ret -1 }
+	&ret add i64 &(sub i64 %word/len, %local/len), %colon
+}

@@ -637,9 +637,20 @@ define i1 @same(&const K ~a, &const K ~b) {
 }
 ```
 
-If neither a hook nor a visible conventional function supplies an operation on a named receiver, native XLLC searches reachable implementations for that receiver. For example, [`~box.read()`](../tests/suite/lifetime/traits/concrete/client.xlls) uses the single matching `%Read` implementation. An empty import can supply the implementation while its target stays private. The compiler checks the public method with the receiver substituted for every `Self` before adapting arguments. Two matching traits are ambiguous even when they use the same target. Use a helper constrained by one trait to select it.
+If neither a hook nor a visible conventional function supplies an operation on a named receiver, native XLLC searches reachable implementations for that receiver. For example, [`~box.read()`](../tests/suite/lifetime/traits/concrete/client.xlls) uses the single matching `%Read` implementation. An empty import can supply the implementation while its target stays private. The compiler checks the public method with the receiver substituted for every `Self` before adapting arguments. Two matching traits are ambiguous even when they use the same target. Write `%Read::read(~box)` to select the trait explicitly.
 
 A receiver whose type is a generic variable uses only its declared bounds. Thus `~box.hash()` can select a visible `@box.hash` while the same value passed to a [generic helper](../tests/suite/lifetime/traits/concrete/shadow.xlls) uses the override in `%Key`.
+
+**Qualified trait calls.** Write `%Key::hash(~slot)` or `%Key::equal(~slot, ~other)` to select a method of a visible trait. The first argument supplies `Self` through addressable storage or a typed pointer. The compiler evaluates it once and checks the public signature, including access permissions, before applying the adapter. A concrete receiver needs a reachable implementation. A generic variable needs that exact bound. A method of the same name in another trait cannot satisfy it.
+
+| Call | How the compiler selects the operation |
+|---|---|
+| `~slot.hash()` on a named type | Registered hook when applicable, then a visible conventional function, then a unique reachable trait method |
+| `~slot.hash()` on a generic variable | Unique method among the declared bounds |
+| `%Key::hash(~slot)` | Only the named trait, even when a hook or conventional function has the same operation |
+| `@slot.hash(~slot)` | Direct call to the visible function |
+
+See the [qualified example](../tests/suite/lifetime/traits/qualified/client.xlls) for two traits and a conventional function sharing one method name. An empty import supplies behaviour only. To name the trait, include it, select it explicitly or use a namespace such as `api::%Key::hash(~slot)`. Qualification grants no direct access to private targets.
 
 For a distinct integer or typed enum, an explicit override may delegate each `&const Self` input to the immediate underlying integer. For example, with `%Slot = &alias(distinct) i32`, write `&impl %Key for %Slot { hash = @i32.hash, equal = @i32.equal }`. The target can take `i32` by value or borrow `&const i32`. The [delegation fixture](../tests/suite/lifetime/traits/delegation/keys.xlls) mixes these choices in one equality method.
 

@@ -490,10 +490,10 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	; Only globally absent names are certain misses before publication.
 	&while icmp ne ptr ~early, null {
 		%key = ~early[]/key
-		; Named types are indexed during collection.
+		; Named types and traits share the collected percent-name index.
 		&if icmp eq i8 %key/data[0], '%' {
 			; An empty public table is conclusive only for absent names.
-			&if icmp eq ptr &(@module.find_type(~ctx/module, %key)), null { &ret @imports.lookup(~ctx, ~early[]) }
+			&if icmp eq i64 &(@module.find(~ctx/module, %key)), -1 { &ret @imports.lookup(~ctx, ~early[]) }
 		} &elif icmp eq i8 %key/data[0], '&' {
 			; Member keys are distinct from their containing enum.
 			&if icmp eq i64 &(@module.find_literal(~ctx/module, @str.slice(%key, 1, %key/len))), -1 { &ret @imports.lookup(~ctx, ~early[]) }

@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../concrete/model.xlls"
+
+%Change = &trait { void @set(&ref Self) }
+&impl %Change for %Box { set = @assign }
+
+; Only mutable receivers permit this assignment.
+define private void @assign(&ref %Box ~box) {
+	~box/n = 42
+	&ret
+}
+
+; Qualification preserves read-only protection.
+define void @test(&const %Box ~box) {
+	%Change::set(~box)
+	&ret
+}

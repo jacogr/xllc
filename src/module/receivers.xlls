@@ -30,7 +30,7 @@ define internal i1 @receiver.syntax(&ref %FunctionEmitter ~work, &ref %Type.Part
 	&if icmp ult i64 ~parts/len, 2 { &ret false }
 	%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
 	; Native instructions, direct calls and address markers have other owners.
-	&if icmp eq i64 &(@str.find_byte(&s"~%", %first/data[0])), -1 { &ret false }
+	&if icmp eq i64 &(@str.find_byte(&s"~%", @module.sigil(~work/inputs/module[], ~parts/first[0], %first/data[0]))), -1 { &ret false }
 	%last = @span.bytes(~work/inputs/sources[], ~parts/last)
 	&ret icmp eq i8 %last/data[0], '('
 }
