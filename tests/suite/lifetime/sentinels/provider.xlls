@@ -43,3 +43,12 @@ define void @failed() {
 	@putchar(70)
 	&ret
 }
+
+@next = internal global i1 false
+
+; Reject the first request and return a live bit on the second.
+define i1 @bit() {
+	%result = load i1, ptr @next
+	store i1 true, ptr @next
+	&ret %result
+}

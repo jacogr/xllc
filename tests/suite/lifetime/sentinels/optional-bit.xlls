@@ -1,0 +1,23 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = 0) i1 @bit()
+
+; Absence returns a status without publishing a handle into the output.
+define &owned ?i1 @run() {
+	~b = &try @bit()
+	&ret &move ~b
+}
+
+; Read both ABI channels independently on each edge.
+define i32 @main() {
+	~out: i1 = true
+	%absent = call i1 @run(ptr &addr(~out))
+	&if %absent { &ret 1 }
+	&if !~out { &ret 2 }
+	~out = false
+	%present = call i1 @run(ptr &addr(~out))
+	&if !%present { &ret 3 }
+	&if !~out { &ret 4 }
+	&ret 0
+}

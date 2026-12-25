@@ -719,11 +719,11 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 	} &elif !@signature.same_error(~signature, ~work/fn[]/signature) {
 		&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"try_error_mismatch", &s"propagation requires the same error domain", &s"handle the call with &if and map the failure explicitly")
 	}
-	; Only a matching producer can forward absence, even in a nested argument.
-	; In an ordinary boolean function, failed acquisition rejects the guard.
+	; Returning false from an unconditional owning function would publish a handle.
 	%ordinary = icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Ordinary
+	%predicate = and i1 &(xor i1 ~work/fn[]/signature/owned, true), &(@type.boolean(~work/fn[]/signature/result))
 	%direct = icmp ne i64 ~signature/sentinel/len, 0
-	%guarded = and i1 &(and i1 %ordinary, %direct), &(@type.boolean(~work/fn[]/signature/result))
+	%guarded = and i1 &(and i1 %ordinary, %direct), %predicate
 	%matching = icmp eq i32 ~signature/outcome, ~work/fn[]/signature/outcome
 	%mismatch = xor i1 &(or i1 %matching, &(or i1 %coded, %guarded)), true
 	&if and i1 %mismatch, &(icmp eq i32 ~signature/outcome, &Outcome::Optional) {

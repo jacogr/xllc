@@ -794,7 +794,7 @@ define i32 @status(i32 %n) {
 
 Bind a fresh owner with `&if` or `&while` to handle rejection locally. Only the successful arm or iteration owns the result and accepts any `&owned(success)` arguments. Rejection leaves those arguments with the caller. A discarded or unchecked shorthand call is invalid. No cleanup or errno read is implicit.
 
-For `%fd = &try @acquire(%n)`, absence propagates as `&none` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard applies specifically to external sentinels. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&fail` on rejection. The bootstrap supports [mutable acquisition](bootstrap.md#external-failure-sentinels) with bare `&try`.
+For `%fd = &try @acquire(%n)`, absence propagates as `&none` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard requires an unowned predicate. An unconditional `&owned i1` would publish a handle even on rejection. Native `&owned ?i1` can propagate absence through its separate status bit. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&fail` on rejection. The bootstrap supports [mutable acquisition](bootstrap.md#external-failure-sentinels) with bare `&try`.
 
 ### Local SSA owners
 

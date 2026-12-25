@@ -121,3 +121,14 @@ bootstrap-errors	contains	stderr	"conflicting result ownership"
 identity	run	["{xllc}","build","{dir}/direct.xlls","-O0","-o","direct.bc"]
 identity	run	["{xllc}","build","{dir}/explicit.xlls","-O0","-o","explicit.bc"]
 identity	same	direct.bc	explicit.bc
+
+owned-bit	run	["{xllc}","check","{dir}/owned-bit.xlls","--json"]
+owned-bit	exit	1
+owned-bit	json	stdout	/diagnostics	[{"code":"try_optional","location":{"range":[263,267]}}]
+owned-bit	run	["python3","{bootstrap}","build","{dir}/owned-bit.xlls","-o","out.bc"]
+owned-bit	exit	1
+owned-bit	contains	stderr	"sentinel acquisition requires &try in an unowned i1 or optional function"
+
+optional-bit	run	["{xllc}","build","{dir}/provider.xlls","-o","provider.bc"]
+optional-bit	run	["{xllc}","build","{dir}/optional-bit.xlls","-o","optional.bc"]
+optional-bit	run	["{lli}","--extra-module=provider.bc","optional.bc"]

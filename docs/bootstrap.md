@@ -110,7 +110,7 @@ A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&own
 
 ## External failure sentinels
 
-The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in a plain `i1` or optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. The native compiler checks ownership and provisional transfers. Use native compilation for SSA owners, local ownership conditions and typed rejection. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
+The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in an unowned `i1` or non-owning optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. The native compiler checks ownership and provisional transfers. Use native compilation for SSA owners, local ownership conditions and typed rejection. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
 
 ## MS5b concrete owning results
 

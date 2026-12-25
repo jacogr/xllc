@@ -1509,9 +1509,10 @@ class Function:
 		sentinel = signature["sentinel"]
 		if sentinel:
 			# A fresh mutable binding is published only on the present edge.
-			predicate = not self.outcome and self.result.llvm == b"i1"
+			# An owned i1 is a handle and cannot signal rejection.
+			predicate = not self.owned and not self.outcome and self.result.llvm == b"i1"
 			if not propagate or not (predicate or self.outcome == b"?"):
-				raise ValueError("sentinel acquisition requires &try in an i1 or optional function")
+				raise ValueError("sentinel acquisition requires &try in an unowned i1 or optional function")
 		elif outcome:
 			# Binding handles absence locally. Propagation must preserve the channel.
 			expected_outcome = b"?" if bind else self.outcome
