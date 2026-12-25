@@ -1,0 +1,8 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+unreleased	run	["{xllc}","build","{dir}/unreleased.xlls","-I","{bindings}","-o","control.bc"]
+unreleased	run	["{lli}","control.bc"]
+unreleased	exit	86
+unreleased	contains	stderr	"ERROR: LeakSanitizer: detected memory leaks"
+unreleased	contains	stderr	"Direct leak of 32 byte(s)"

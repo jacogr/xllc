@@ -147,5 +147,18 @@ test: $(if $(SELECT_ONLY),,build/xllc)
 		-D clang="$(CLANG)" -D lli="$(tool_bin)lli" -D opt="$(tool_bin)opt" -D dis="$(tool_bin)llvm-dis" \
 		--filter "$(TEST)" $(if $(LIST),--list) $(if $(filter 1,$(PLAN)),--plan) $(if $(filter 1,$(KEEP)),--keep)
 
+# Opt in explicitly. The normal suite neither discovers nor runs the failing controls.
+.PHONY: test-asan test-asan-leaks
+asan_suite = ASAN_LEAKS=$(if $(filter test-asan-leaks,$@),1,0) python3 -B tests/run.py $(1) \
+	--artifacts build/tests --jobs "$(JOBS)" $(if $(filter 1,$(KEEP)),--keep) \
+	-D xllc="$(call test_path,$(COMPILER))" -D bindings="$(call test_path,$(BINDINGS_DIR))" \
+	-D opt="$(tool_bin)opt" -D lli="$(CURDIR)/tools/run-asan.sh"
+
+# Require the selected runtime to diagnose each known error before accepting traces.
+test-asan test-asan-leaks: build/xllc
+	@$(call asan_suite,tests/sanitizers/controls)
+	@$(if $(filter test-asan-leaks,$@),$(call asan_suite,tests/sanitizers/leaks))
+	@$(call asan_suite,tests/suite/lifetime/ownership)
+
 clean:
 	rm -rf build

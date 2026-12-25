@@ -226,7 +226,7 @@ These probes used the existing digit traces and allocation counts. Equal payload
 2. [OV2 #425](https://github.com/jacogr/xllc/issues/425) counts allocation and producer attempts on a successful run. Fail each ordinal independently, confirm the injection fired and verify pending values, committed prefixes, source identity and backing storage. Retry successfully after each failure and check final teardown.
 3. [OV3 #426](https://github.com/jacogr/xllc/issues/426) makes the four paths above permanent. Check gaps around loop retries, reinitialization, mixed transfers and generic forwarding. Compare A- and B-generated program traces before and after optimization with the possible exits from `inspect --symbol`.
 
-[OV4 #427](https://github.com/jacogr/xllc/issues/427) adds opt-in local sanitizer validation after [OV3](https://github.com/jacogr/xllc/issues/403). Confirm instrumentation with isolated negative controls and report unsupported checks. Keep default CI unchanged. Instrumenting generated programs does not establish that the compiler itself is free of memory errors. See the [guard measurements](owner-guards.md) for the separate Level 1 decision.
+[OV4 #427](https://github.com/jacogr/xllc/issues/427) adds [opt-in local sanitizer validation](tooling.md#local-ownership-sanitizers) after [OV3](https://github.com/jacogr/xllc/issues/403). Confirm instrumentation with isolated negative controls and report unsupported checks. Keep default CI unchanged. Instrumenting generated programs does not establish that the compiler itself is free of memory errors. See the [guard measurements](owner-guards.md) for the separate Level 1 decision.
 
 ### Planned conditional cleanup and inspection
 

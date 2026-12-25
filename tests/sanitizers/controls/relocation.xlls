@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../suite/lifetime/ownership/owner_relocation.xlls"
+&import <stdlib.h> { @malloc, @free }
+
+; Slide a full allocation one byte to the right using the fixture's generic mover.
+define i32 @main() {
+	~data: ptr(i8) = @malloc(8)
+	%ok = @memory.relocate(&addr(~data[1]), ~data, 8)
+	@free(~data)
+	&ret 0
+}
