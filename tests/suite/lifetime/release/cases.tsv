@@ -16,6 +16,13 @@ handles	run	["python3","{bootstrap}","build","{dir}/handles.xlls","-o","handles.
 handles	run	["{lli}","handles.bc"]
 handles	exit	42
 
+pointers	run	["{xllc}","build","{dir}/pointers.xlls","-o","native.bc"]
+pointers	run	["{lli}","native.bc"]
+pointers	exit	42
+pointers	run	["python3","{bootstrap}","build","{dir}/pointers.xlls","-o","bootstrap.bc"]
+pointers	run	["{lli}","bootstrap.bc"]
+pointers	exit	42
+
 loads	run	["{xllc}","check","{dir}/loads.xlls","--json"]
 loads	json	stdout	/success	true
 

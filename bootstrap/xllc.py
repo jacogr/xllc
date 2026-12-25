@@ -2058,9 +2058,9 @@ class Function:
 			if len(words) >= 4 and words[1].startswith(b"~") and words[-1].startswith(b"(") and b"=" in words:
 				self.body.append(self.statement(text, parts[1:], explicit=True))
 				return
-			# Explicit adoption still requires a fresh, explicitly typed zero state.
-			if (len(words) != 6 or not re.fullmatch(rb"~\w+", words[1]) or words[2] != b":" or
-					words[4:] != [b"=", b"zeroinitializer"]):
+			# Leave the entire annotation, including grouped pointer elements, to statement().
+			if (len(words) < 6 or not re.fullmatch(rb"~\w+", words[1]) or words[2] != b":" or
+					words[-2:] != [b"=", b"zeroinitializer"] or b"=" in words[3:-2]):
 				raise ValueError("expected &owned ~name: %Type = zeroinitializer")
 			name = words[1]
 			if name in self.storage:
