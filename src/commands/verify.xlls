@@ -118,8 +118,8 @@ define private i1 @clang.emit(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, i1
 	&if !@clang.environment(~ctx) {
 		&ret @stage.error(~ctx/diagnostics, &"tool_environment_failed", &"cannot clear Darwin SDK or deployment settings", &"check the compiler process environment")
 	}
-	; Never record a partially constructed invocation.
-	&if !@clang.select(~ctx/report/plan) {
+	; Finish selecting the driver and its SDK before recording an invocation.
+	&if !@clang.select(~ctx) {
 		&ret @stage.error(~ctx/diagnostics, &"tool_arguments_failed", &"cannot select Clang", &"check available memory")
 	}
 	&if !@clang.arguments(~ctx, ~tool, %check) {

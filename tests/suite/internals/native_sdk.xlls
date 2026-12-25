@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/commands/clang.xlls"
+&include "../../../src/commands/machine.xlls"
+&include "../../../src/context.xlls"
+&include "../../../src/lib/arena.xlls"
+&include "../../../src/lib/str.xlls"
+
+; Exercise Darwin argument construction on any host without invoking a linker.
+define private i1 @test.sdk(&ref %Context ~ctx) {
+	~tool: %Invocation = zeroinitializer
+	~tool/argv = &addr(~tool/local[0])
+	~path: [4 x i8] = zeroinitializer
+	&try @clang.sdk(~ctx, null)
+	&try @clang.sdk(~ctx, &addr(~path[0]))
+	&try @clang.platform(~ctx, ~tool, false)
+	&try icmp eq i64 ~tool/count, 0
+
+	; Simulate the next getenv overwriting the original path.
+	~path[0] = 65
+	~path[1] = 32
+	~path[2] = 66
+	&try @clang.sdk(~ctx, &addr(~path[0]))
+	~path[0] = 0
+	&try @clang.platform(~ctx, ~tool, false)
+	&try icmp eq i64 ~tool/count, 2
+	&try @str.equal(@machine.string(~tool/argv[0]), &"-isysroot")
+	&try @str.equal(@machine.string(~tool/argv[1]), &"A B")
+
+	; Linking reuses the saved path and adds one joined argument.
+	~tool/count = 0
+	&try @clang.platform(~ctx, ~tool, true)
+	&try icmp eq i64 ~tool/count, 3
+	&try @str.equal(@machine.string(~tool/argv[1]), &"A B")
+	&ret @str.equal(@machine.string(~tool/argv[2]), &"--sysroot=A B")
+}
+
+; Release the argument storage on both success and failure.
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	&defer @arena.destroy(~ctx/arena)
+	; A changed argument or split path fails the probe.
+	&if !@test.sdk(~ctx) { &ret 1 }
+	&ret 0
+}
