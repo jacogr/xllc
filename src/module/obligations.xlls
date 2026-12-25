@@ -90,18 +90,18 @@ define private void @obligation.repair(&ref %FunctionEmitter ~work, &ref %Owner 
 		}
 		ret void
 	}
+	; The current reservation takes precedence over an earlier rejected transfer.
+	&if icmp ne i64 ~owner/reserved/end, 0 {
+		~item/secondary = ~owner/reserved
+		~item/secondary_note = &s"transfer pending here"
+		~item/help = &s"prepare fallible arguments first and clean up this owner if preparation fails"
+		ret void
+	}
 	; A conditional argument stays with its caller until the operation succeeds.
 	&if icmp ne i64 ~owner/state/conditional/end, 0 {
 		~item/secondary = ~owner/state/conditional
 		~item/secondary_note = &s"this argument transfers only on success"
 		~item/help = &s"handle rejection with &else and retry, transfer or clean up the retained owner there"
-		ret void
-	}
-	; A reserved source remains with the caller if a later operand fails.
-	&if icmp ne i64 ~owner/reserved/end, 0 {
-		~item/secondary = ~owner/reserved
-		~item/secondary_note = &s"transfer pending here"
-		~item/help = &s"prepare fallible arguments first and clean up this owner if preparation fails"
 		ret void
 	}
 	; Sibling arms, intervening registrations and replacement bindings need local judgment.

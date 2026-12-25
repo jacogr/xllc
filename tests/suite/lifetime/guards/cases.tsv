@@ -92,3 +92,10 @@ filtered	contains	stdout	"check the filter on ~item.destroy()"
 repaired	run	["{xllc}","build","{dir}/repaired.xlls","-o","repair.bc"]
 repaired	run	["{lli}","repair.bc"]
 repaired	exit	42
+
+# Failure preparing a retry belongs to the pending move, after the handled rejection.
+retry-pending	run	["{xllc}","check","{dir}/retry.xlls","--json"]
+retry-pending	exit	1
+retry-pending	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[528,541]},"related":{"location":{"range":[401,406]}},"secondary":{"message":"transfer pending here","location":{"range":[515,526]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
+retry-pending	contains	stdout	"prepare fallible arguments first and clean up this owner if preparation fails"
+retry-pending	absent	stdout	"handle rejection with &else"
