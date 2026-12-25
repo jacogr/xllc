@@ -1,0 +1,59 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { a: i32, b: i32 }
+%Box = &struct { pair: %Pair, tag: i32 }
+
+define i32 @sibling() {
+	~p: %Pair
+	~p/a = 3
+	&ret ~p/a
+}
+
+define i32 @direct() {
+	~box: %Box
+	~box/pair/a = 4
+	&ret ~box/pair/b
+}
+
+define %Box @nested() {
+	~box: %Box
+	~box/pair/a = 1
+	&ret ~box
+}
+
+define %Pair @subtree() {
+	~box: %Box
+	~box/pair/b = 2
+	&ret ~box/pair
+}
+
+define %Box @complete() {
+	~box: %Box
+	~box/pair/a = 1
+	~box/pair/b = 2
+	~box/tag = 3
+	&ret ~box
+}
+
+define %Box @untouched() {
+	~box: %Box
+	&ret ~box
+}
+
+&generic T
+%Wrapper = &struct { inner: %Pair, data: ptr(T) }
+
+define %Wrapper(i32) @generic() {
+	~w: %Wrapper(i32)
+	~w/inner/b = 4
+	~w/data = null
+	&ret ~w
+}
+
+define %Box @reset_child(i1 %flag) {
+	~box: %Box
+	&if %flag { ~box/pair/a = 3 }
+	~box/pair = zeroinitializer
+	&ret ~box
+}

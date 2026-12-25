@@ -1,0 +1,61 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Row = &struct { cells: [2 x i32], tag: i32 }
+
+define %Row @complete() {
+	~row: %Row
+	~values: [2 x i32] = [1, 2]
+	~row/cells = ~values
+	~row/tag = 7
+	&ret ~row
+}
+
+define %Row @missing() {
+	~row: %Row
+	~row/cells[0] = 4
+	&ret ~row
+}
+
+define %Row @unknown(i64 %i) {
+	~row: %Row
+	~row/cells[%i] = 4
+	~row/tag = 7
+	&ret ~row
+}
+
+define [2 x i32] @whole() {
+	~array: [2 x i32]
+	~array = zeroinitializer
+	&ret ~array
+}
+
+define i32 @element(i64 %i) {
+	~array: [2 x i32]
+	~array[%i] = 4
+	&ret ~array[%i]
+}
+
+declare void @put(ptr)
+
+define [2 x i32] @escaped() {
+	~array: [2 x i32]
+	@put(&addr(~array[0]))
+	&ret ~array
+}
+
+define i32 @read(i64 %i) {
+	~array: [2 x i32]
+	&ret ~array[%i]
+}
+
+define [2 x i32] @address() {
+	~array: [2 x i32]
+	%p = &addr(~array[0])
+	&ret ~array
+}
+
+define i32 @initialized(i64 %i) {
+	~array: [2 x i32] = [1, 2]
+	&ret ~array[%i]
+}
