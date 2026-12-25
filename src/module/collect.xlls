@@ -282,7 +282,8 @@ define private i1 @collect.visibility(&ref %Context ~ctx, &ref %Head ~head) {
 		&if @str.equal(%keyword, &s"&type") {
 			&ret @diagnostics.error(~ctx/diagnostics, ~head/first[~slot], &s"removed_record_type", &s"use &struct for managed record declarations", &s"write %Name = &struct { fields }")
 		}
-		%layout = or i1 &(@str.equal(%keyword, &s"&struct")), &(@str.equal(%keyword, &s"&alias"))
+		%domain = @str.equal(%keyword, &s"&enum")
+		%layout = or i1 %domain, &(or i1 &(@str.equal(%keyword, &s"&struct")), &(@str.equal(%keyword, &s"&alias")))
 		; Raw LLVM types do not acquire a visibility field.
 		&if !%layout {
 			; Trait methods share their contract's visibility.
@@ -394,8 +395,18 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		}
 		&ret true
 	}
-	; An alias owns its written target but introduces no LLVM definition.
-	&if @str.equal(%keyword, &s"&alias") {
+	%enum = @str.equal(%keyword, &s"&enum")
+	; A typed enum shares the distinct alias representation.
+	&if or i1 %enum, &(@str.equal(%keyword, &s"&alias")) {
+		; A typed group needs a name, equals, directive, width and member list.
+		&if %enum {
+			%prefix = @str.slice(%first, 1, %first/len)
+			%body = and i1 &(icmp eq i64 ~head/count, 5), &(icmp eq i64 ~head/body/end, ~head/full/end)
+			; Validate the owner before registering a type or any member.
+			&if !&(and i1 %equals, &(and i1 %body, &(@literal.name(%prefix, false)))) {
+				&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_enum_body", &s"invalid typed enum", &s"write %Opcode = &enum i8 { Trap }")
+			}
+		}
 		; Require a complete right side before taking its first token.
 		&if or i1 &(xor i1 %equals, true), &(icmp ult i64 ~head/count, 4) {
 			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_alias", &s"missing alias target or separator", &s"write %Name = &alias Type")
@@ -407,17 +418,18 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		~alias/rhs = ~head/full
 		~alias/rhs/start = ~head/first[3]/start
 		; Only a literal integer may introduce a new module-level domain.
-		&if @str.equal(@span.bytes(~ctx/sources, ~head/first[3]), &s"(") {
+		&if or i1 %enum, &(@str.equal(@span.bytes(~ctx/sources, ~head/first[3]), &s"(")) {
 			~syntax: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
 			~parts: %Type.Parts
-			; The balanced modifier must precede exactly one type token.
+			; Both forms have one integer token and one balanced group.
 			&try @type.parts(~syntax, ~alias/rhs, ~parts)
 			%option = @span.bytes(~ctx/sources, ~parts/first[0])
+			%modifier = or i1 %enum, &(@str.equal(%option, &s"(distinct)"))
 			; Reject templates, wrappers and aliases of an existing domain.
-			&if or i1 &(icmp ne i64 ~parts/len, 2), &(or i1 &(icmp ne ptr ~head/generics, null), &(xor i1 &(@str.equal(%option, &s"(distinct)")), true)) {
+			&if or i1 &(icmp ne i64 ~parts/len, 2), &(or i1 &(icmp ne ptr ~head/generics, null), &(xor i1 %modifier, true)) {
 				&ret @diagnostics.error(~ctx/diagnostics, ~alias/rhs, &s"invalid_alias", &s"invalid distinct alias", &s"write %Slot = &alias(distinct) i32")
 			}
-			~alias/rhs = ~parts/last
+			~alias/rhs = select i1 %enum, %Span ~parts/first[0], %Span ~parts/last
 			%width = @span.bytes(~ctx/sources, ~alias/rhs)
 			; Validate the token before reading its width digits.
 			~valid: i1 = @type.integer(%width)
@@ -425,7 +437,8 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 			&if ~valid { ~valid = icmp ne i8 %width/data[1], '0' }
 			; An invalid target must never enter nominal matching.
 			&if !~valid {
-				&ret @diagnostics.error(~ctx/diagnostics, ~alias/rhs, &s"invalid_alias", &s"expected an integer width", &s"use a literal integer type such as i32")
+				%code = select i1 %enum, %Str &s"invalid_enum_type", %Str &s"invalid_alias"
+				&ret @diagnostics.error(~ctx/diagnostics, ~alias/rhs, %code, &s"expected an integer width", &s"use a literal integer type such as i32")
 			}
 			~alias/domain = ~ctx/module/data[%id]/name
 		}
@@ -437,6 +450,8 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		~reader/generics = ~head/generics
 		%parsed = @type.parse(~reader, ~alias/rhs, ~alias/target[])
 		@type.destroy(~reader)
+		; Only a typed enum also supplies individually selectable members.
+		&if and i1 %parsed, %enum { &ret @literal.typed(~ctx, ~ctx/module/data[%id], ~head/body) }
 		&ret %parsed
 	}
 	; Other raw LLVM text remains outside the managed field parser.

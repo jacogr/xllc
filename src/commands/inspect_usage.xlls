@@ -198,7 +198,7 @@ define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %D
 	&if icmp eq i32 %provenance, &UsageSource::Selective { &ret &s"selective" }
 	%source = trunc i64 ~key/source to i32
 	; Type contracts are resolved before registration indexes are populated.
-	&if icmp eq i32 ~item/kind, &Decl::Type {
+	&if and i1 &(icmp eq i32 ~item/kind, &Decl::Type), &(icmp eq i64 ~key/symbol, -1) {
 		; Classify the original written constructor after selection freezes.
 		&if icmp eq i64 &(@module.selected(~ctx/module, %source, ~item/name)), ~key/candidate { &ret &s"selective" }
 	}
@@ -245,7 +245,7 @@ define private void @usage.describe(&ref %Context ~ctx, &ref %UsageRow ~row, &re
 		~detail/name = @span.bytes(~ctx/sources, ~row/site)
 		~detail/target = ~ctx/module/symbols/data[~key/symbol]/name_span
 		; Expose the member ordinal rather than a flattened symbol bit.
-		&if icmp eq i32 ~item/kind, &Decl::Enum {
+		&if @module.enum(~item) {
 			~detail/member = sub i64 ~key/symbol, ~item/literal[]/first
 		}
 	}

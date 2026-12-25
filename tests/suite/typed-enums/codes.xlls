@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Opcode = &enum i8 {
+	Trap, Load = 10, Store, Copy = 10, First = -128, Next, Last = 255
+}
+%Code = &alias %Opcode
+
+; A transparent receiver alias keeps the original domain.
+define i32 @opcode.read(%Code %code) {
+	&ret zext i8 %code to i32
+}

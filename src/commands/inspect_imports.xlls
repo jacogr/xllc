@@ -57,7 +57,7 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 		~item[]/exposed = ~row/provider[]/names[%id]
 		~item[]/target = ~target[]/name_span
 		; A member's own span is the destination of a literal reference.
-		&if icmp ne ptr ~decl/literal, null {
+		&if icmp eq i8 ~ref/key/data[0], '&' {
 			~item[]/physical = ~ref/key
 			~item[]/target = ~decl/name_span
 		}

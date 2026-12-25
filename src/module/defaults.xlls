@@ -124,7 +124,20 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	&if icmp eq i8 %word/data[0], '&' {
 		%id = @module.find_literal(~work/inputs/module[], @str.slice(%word, 1, %word/len))
 		; Inline literals and embed directives have no named declaration.
-		&if icmp ne i64 %id, -1 { &try @access.literal(~work/inputs/module[], ~work/inputs/diagnostics[], %site, %id) }
+		&if icmp ne i64 %id, -1 {
+			; Access belongs to this member, independently of the type name.
+			&try @access.literal(~work/inputs/module[], ~work/inputs/diagnostics[], %site, %id)
+			%owner = ~work/inputs/module[]/symbols/data[%id]/decl
+			~actual = ~work/inputs/module[]/data[%owner]/literal[]/domain
+			; A declared domain is stronger than any contextual integer width.
+			&if icmp ne ptr ~actual, null {
+				; Preserve a qualified member's provider without mutating its siblings.
+				&if icmp ne i64 &(@module.selection(~work/inputs/module[], %site)), -1 {
+					&ret @type.provenance(~work/arena, %site, ~actual)
+				}
+				&ret true
+			}
+		}
 	}
 	%number = or i1 &(icmp eq i32 %kind, &Default::Integer), &(icmp eq i32 %kind, &Default::Character)
 	; A known compatible scalar fixes the width without any conversion.

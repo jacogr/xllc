@@ -22,7 +22,7 @@
 ; Named bytes borrow an input snapshot or decoded arena storage for inline data.
 %ByteLiteral = &struct { data: %Str, site: %Span, input: i64, slot: i64, terminated: i1 }
 ; A constant owns one symbol. Enum members occupy a contiguous ordered range.
-%Literal = &struct { length: %Span, bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
+%Literal = &struct { domain: ptr(%Type), length: %Span, bytes: ptr(%ByteLiteral), character: i1, decl: i64, first: i64, count: i64 }
 ; Project a trait slot into caller-owned storage for consumers of declaration
 ; metadata. The shared parameter array remains in the trait's permanent arena.
 define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn) {
@@ -257,11 +257,34 @@ define internal i64 @module.find_literal(&ref %Module ~module, %Str %key) {
 	&if icmp eq i64 %id, -1 { &ret -1 }
 	%decl = ~module/symbols/data[%id]/decl
 	; An enum member is written with :: even when its owner shares a constant prefix.
-	&if icmp eq i32 ~module/data[%decl]/kind, &Decl::Enum {
+	&if icmp ne i32 ~module/data[%decl]/kind, &Decl::Constant {
 		; Hide the declaration-only spelling from all source consumers.
 		&if icmp ne i64 &(@str.find_byte(%key, '.')), -1 { &ret -1 }
 	}
 	&ret %id
+}
+
+; Both standalone and typed enums publish individual member symbols.
+define internal i1 @module.enum(&ref %Decl ~item) {
+	&ret and i1 &(icmp ne ptr ~item/literal, null), &(icmp ne i32 ~item/kind, &Decl::Constant)
+}
+
+; Member references use the unsigiled owner even for a named type.
+define internal %Str @module.enum_prefix(&ref %Decl ~item) {
+	; Legacy groups already have the exact prefix.
+	&if icmp eq ptr ~item/type_def, null { &ret ~item/name }
+	&ret @str.slice(~item/name, 1, ~item/name/len)
+}
+
+; Attach an independent symbol range to a constant, enum or integer domain.
+define internal i1 @module.literals(&ref %Arena ~arena, &ref %Decl ~item, i64 %decl, i64 %first) {
+	~item/literal = @arena.alloc(~arena, 1, &sizeof(%Literal))
+	; Empty enums still own a valid range.
+	&try icmp ne ptr ~item/literal, null
+	~item/literal[] = zeroinitializer
+	~item/literal[]/decl = %decl
+	~item/literal[]/first = %first
+	&ret true
 }
 
 ; Append one source occurrence. Only this routine establishes payload pointers.
@@ -301,13 +324,8 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 		~item/global[] = zeroinitializer
 		~item/global[]/decl = ~module/len
 	} &elif or i1 &(icmp eq i32 %kind, &Decl::Constant), &(icmp eq i32 %kind, &Decl::Enum) {
-		; Only constant and enum declarations own a symbol range.
-		~item/literal = @arena.alloc(~arena, 1, &sizeof(%Literal))
-		; The range starts at the next ordered symbol, even for an empty enum.
-		&try icmp ne ptr ~item/literal, null
-		~item/literal[] = zeroinitializer
-		~item/literal[]/decl = ~module/len
-		~item/literal[]/first = ~module/symbols/len
+		; Plain constants and enums publish only literal symbols.
+		&try @module.literals(~arena, ~item, ~module/len, ~module/symbols/len)
 	}
 	~item/candidate = ~module/len
 	; The index borrows stable decoded bytes while the record keeps the source.

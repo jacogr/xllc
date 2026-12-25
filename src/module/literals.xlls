@@ -423,6 +423,13 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 				&try @literal.next(~ctx/arena, ~previous, ~entry/value)
 			}
 		}
+		; Check implicit successors too, even when nobody uses the member.
+		&if icmp ne ptr %owner[]/domain, null {
+			; Negative values use the same signed limit as ordinary operands.
+			&if !@literal.fits(~ctx/arena, ~entry/value, %owner[]/domain[]/llvm) {
+				&ret @diagnostics.error(~ctx/diagnostics, ~entry/span, &s"integer_literal_overflow", &s"enum value does not fit its type", &s"choose a wider integer type or assign a value that fits")
+			}
+		}
 		~previous = ~entry/value
 		; Keep the dotted key for inspection and collisions with standalone constants.
 		&try @literal.qualify(~ctx/arena, %prefix, &s".", ~entry/name, ~entry/key)
@@ -437,6 +444,23 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 		&try @index.insert(~ctx/module/symbols/keys, ~alias, %id, ~prior)
 	}
 	unreachable
+}
+
+; Keep one immutable nominal descriptor for all members of this declaration.
+define internal i1 @literal.typed(&ref %Context ~ctx, &ref %Decl ~item, %Span %body) {
+	&ref ~def: %TypeDef = &addr(~item/type_def[])
+	; Member IDs share the ordinary literal index independently of the type ID.
+	&try @module.literals(~ctx/arena, ~item, ~def/decl, ~ctx/module/symbols/len)
+	~domain: ptr(%Type) = @arena.alloc(~ctx/arena, 1, &sizeof(%Type))
+	; An incomplete descriptor cannot supply generic evidence.
+	&try icmp ne ptr ~domain, null
+	~domain[] = zeroinitializer
+	~domain[]/kind = &Type::Named
+	~domain[]/identity = ~item/type_def
+	~domain[]/span = ~item/name_span
+	~domain[]/llvm = ~def/target[]/llvm
+	~item/literal[]/domain = ~domain
+	&ret @literal.enumeration(~ctx, ~item/literal, @module.enum_prefix(~item), %body)
 }
 
 ; Bound the member cursor inside the braces and clean up on both outcomes.

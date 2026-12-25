@@ -70,9 +70,9 @@ define private i1 @providers.literals(&ref %Context ~ctx, &ref %Module ~items, &
 		&ref ~symbol: %Symbol = ~ctx/module/symbols/data[&(add i64 ~item/literal[]/first, ~i)]
 		~name: %Str = ~symbol/name
 		; The dotted collision key is not a public enum spelling.
-		&if icmp eq i32 ~item/kind, &Decl::Enum {
+		&if @module.enum(~item) {
 			; Compose the original owner and exact member name.
-			&try @literal.qualify(~ctx/arena, ~item/name, &s"::", ~symbol/name, ~name)
+			&try @literal.qualify(~ctx/arena, @module.enum_prefix(~item), &s"::", ~symbol/name, ~name)
 		}
 		~key: %Str
 		; Retain the sigil in the common provider lookup table.
@@ -99,7 +99,9 @@ define private i1 @providers.publish(&ref %Context ~ctx, &ref %Catalogue ~cat) {
 		&if icmp ne ptr ~item/literal, null {
 			; Preserve symbol-level selection and inspection.
 			&try @providers.literals(~ctx, ~cat/module, ~item)
-		} &else {
+		}
+		; A typed enum also exports its independent type name.
+		&if or i1 &(icmp eq ptr ~item/literal, null), &(icmp ne ptr ~item/type_def, null) {
 			; Numbered slots and empty names have no stable public spelling.
 			&if icmp eq i8 ~item/key/data[0], 1 { &continue }
 			; LLVM's empty quoted name also allocates a slot.

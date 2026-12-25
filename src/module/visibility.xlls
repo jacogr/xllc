@@ -79,7 +79,7 @@ define internal i1 @visibility.init(&ref %Visibility ~out, &ref %Arena ~arena, &
 	&while icmp ult i64 ~id, ~view/literal_offset {
 		&ref ~item: %Decl = @candidate.origin(~module, ~id)
 		; Literal names have their own bits, and unnamed fragments have none.
-		&if and i1 &(icmp eq ptr ~item/literal, null), &(icmp ne i64 ~item/name/len, 0) {
+		&if and i1 &(or i1 &(icmp eq ptr ~item/literal, null), &(icmp ne ptr ~item/type_def, null)), &(icmp ne i64 ~item/name/len, 0) {
 			; Only a named ordinary occurrence needs its own candidate bit.
 			&try @visibility.project(~view, ~item, ~id)
 		}
@@ -135,7 +135,7 @@ define internal i1 @visibility.select_candidate(&ref %Visibility ~view, &ref %Mo
 	&try icmp ult i64 %id, ~view/literal_offset
 	&ref ~item: %Decl = @candidate.origin(~module, %id)
 	; An enum owner is not a shorthand for selecting its members.
-	&try icmp eq ptr ~item/literal, null
+	&try or i1 &(icmp eq ptr ~item/literal, null), &(icmp ne ptr ~item/type_def, null)
 	; Raw unnamed fragments have no selectable spelling.
 	&try icmp ne i64 ~item/name/len, 0
 	&ret @visibility.grant(~view, ~item, %requester, %provider, %id)

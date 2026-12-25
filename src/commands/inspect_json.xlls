@@ -349,6 +349,10 @@ define private i1 @inspect.json.literal(&ref %Json ~out, &ref %Symbols ~symbols,
 	}
 	; The owning enum supplies the qualifier for each member.
 	&try @json.field.string(~out, &s"kind", &s"enum")
+	; A typed group exposes its integer ABI independently of its members.
+	&if icmp ne ptr ~literal/domain, null {
+		&try @json.field.string(~out, &s"llvm", ~literal/domain[]/llvm)
+	}
 	; Retain an empty enum even when it introduces no symbols.
 	&try @json.field.array(~out, &s"members")
 	~i: i64 = 0
@@ -602,7 +606,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 	; Nested ranges inherit this source index.
 	&try @json.field.unsigned(~out, &s"source", &(zext i32 ~item/full/file to i64))
 	; Member queries keep the owner and only the selected source ranges.
-	&if and i1 ~module/focus/symbol_only, &(icmp eq i32 ~item/kind, &Decl::Enum) {
+	&if and i1 ~module/focus/symbol_only, &(@module.enum(~item)) {
 		; An owner query still uses the normal enum renderer.
 		&if icmp ne i64 ~module/focus/member, -1 {
 			&ref ~member: %Symbol = ~module/symbols/data[~module/focus/member]
@@ -612,6 +616,10 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 			&try @json.field.string(~out, &s"kind", &s"enum_member")
 			; The owner supplies the qualification.
 			&try @json.field.string(~out, &s"owner", ~item/name)
+			; Typed members have the same representation as their domain.
+			&if icmp ne ptr ~item/type_def, null {
+				&try @json.field.string(~out, &s"llvm", ~item/literal[]/domain[]/llvm)
+			}
 			; The owner shares this source.
 			&try @json.range(~out, &s"owner_range", ~item/name_span)
 			; Visibility is inherited from the enum declaration.
@@ -670,8 +678,13 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 			&try @inspect.json.cleanup(~out, ~module/focus/cleanup)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
-		; The layout owns either fields or a native RHS.
-		&try @inspect.json.layout(~out, ~files, ~module, ~item/type_def[])
+		; A typed enum combines literal inventory with receiver operations.
+		&if icmp ne ptr ~item/literal, null {
+			&try @inspect.json.literal(~out, ~module/symbols, ~item)
+		} &else {
+			; Ordinary types keep their own layout or alias target.
+			&try @inspect.json.layout(~out, ~files, ~module, ~item/type_def[])
+		}
 		; Leave ordinary declaration and usage reports unchanged.
 		&if ~module/focus/symbol_only {
 			; Receiver-shaped declarations follow candidate order.
