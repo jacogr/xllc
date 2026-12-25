@@ -20,7 +20,7 @@
 
 ; A direct operand can lack a source annotation. Storage always has one.
 ; A known address retains the authored declaration through operand prefixes.
-%Value = &struct { evidence: ptr(&const %PathState), address_of: i1, captured: ptr(%StoragePath), type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner), selection: %StorageSelection }
+%Value = &struct { evidence: ptr(&const %PathState), address_of: i1, captured: %StorageSelection, type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner), selection: %StorageSelection }
 
 &include "path.xlls"
 &include "moves.xlls"
@@ -157,15 +157,16 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	&if !%address {
 		; Both extracted and loaded values can read incoming storage.
 		~out/selection = ~object/selection
-		@managed.read(~work, ~object/selection/path, ~site)
+		@managed.selection(~work, ~object/selection/path, ~site, ~object/selection/kind)
 		; Storage paths still need their final load.
 		&if icmp ne ptr ~out/type, null { &ret true }
 	}
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
 	~out/address_of = %address
-	; Named descriptor addresses can pass through an immutable SSA alias.
-	&if and i1 %address, &(icmp eq i32 ~object/selection/kind, &StorageSelection::Named) {
-		~out/captured = ~object/selection/path
+	; Preserve the inline array prefix through SSA aliases. A pointer
+	; step into external backing cannot identify a local slot.
+	&if and i1 %address, &(icmp ne i32 ~object/selection/kind, &StorageSelection::Backing) {
+		~out/captured = ~object/selection
 	}
 	~out/origin = ~object/origin
 	~out/selection = ~object/selection
@@ -273,7 +274,7 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	&try @value.materialize(~work, ~site, null, zeroinitializer, ~value)
 	; Only a writable native instruction can change the addressed slot.
 	&if and i1 %address, ~edits/writable {
-		@initialization.escape(~work, ~value/captured, ~edits/escapes)
+		@initialization.escape(~work, ~value/captured/path, ~edits/escapes)
 	}
 	&ret @edits.replace(~edits, ~site, ~value/value)
 }

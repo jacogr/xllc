@@ -3,10 +3,11 @@
 
 # Check stays silent. The report retains the first use and both witnesses.
 # Writable output slots in @array.reserve (two) and @heap.zero (one) add DI gaps.
+# @buffer.append_decimal adds one indexed write gap for its digits array.
 report	run	["{xllc}","check","{dir}/client.xlls","-I","{bindings}","--report","check.json"]
 report	eq	stdout	""
 report	eq	stderr	""
-report	json	check.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":6,"unknowns":3,"dropped":0}}}
+report	json	check.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":6,"unknowns":4,"dropped":0}}}
 report	json	check.json	/findings/0	{"code":"borrow_invalidated","location":{"line":11},"related":{"location":{"line":9}},"secondary":{"location":{"line":10}},"data":{"function":"@stale","source":"~buf","value":"%view","reason":"mutate"}}
 report	json	check.json	/findings/1	{"code":"borrow_conflict","location":{"line":29},"related":{"location":{"line":27}},"data":{"function":"@overlap","value":"%copy"}}
 report	json	check.json	/findings/2	{"code":"borrow_invalidated","location":{"line":45},"data":{"function":"@alias","source":"~buf"}}

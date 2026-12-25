@@ -6,6 +6,8 @@
 &include "../lib/arena.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
+&include "literals.xlls"
+&include "initialization_fields.xlls"
 &include "emitter.xlls"
 &include "path_state.xlls"
 &include "storage_paths.xlls"
@@ -13,7 +15,7 @@
 
 ; Share the immutable dependency slice across initialization changes. A
 ; failed snapshot loses coverage without affecting ordinary emission.
-define private void @initialization.set(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i32 %status, i1 %replaced) {
+define internal void @initialization.set(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i32 %status, i1 %replaced) {
 	%state = @arena.create<%PathState>(~work/arena)
 	; Publish only a complete change, including the previous borrow evidence.
 	&if icmp ne ptr %state, null {
@@ -35,8 +37,10 @@ define internal void @initialization.declare(&ref %FunctionEmitter ~work, &ref %
 	; References and owners have separate lifetime rules.
 	&if or i1 %initialized, ~binding/reference { &ret }
 	%type = @type.canonical(~binding/storage/type[])
-	; Leave aggregate and indexed coverage to their own producers.
-	&if icmp ne i32 %type[]/kind, &Type::Pointer {
+	; Named records and whole fixed arrays share the scalar default.
+	%array = icmp eq i32 %type[]/kind, &Type::Array
+	%record = icmp ne ptr &(@initialization.record(%type[])), null
+	&if !&(or i1 %array, &(or i1 %record, &(icmp eq i32 %type[]/kind, &Type::Pointer))) {
 		; Only native scalar leaves and address-space pointers qualify.
 		&if icmp ne i32 %type[]/kind, &Type::Native { &ret }
 		&if !@type.native_pointer(%type[]) {
@@ -52,6 +56,7 @@ define internal void @initialization.declare(&ref %FunctionEmitter ~work, &ref %
 		&ret
 	}
 	%path[]/di_tracked = true
+	@initialization.layout(%path, %type[])
 	@initialization.set(~work, %path, &Initialization::Uninitialized, true)
 	&ret
 }
@@ -67,6 +72,8 @@ define private i1 @initialization.tracked(&ref %StorageSelection ~selection) {
 define internal void @initialization.write(&ref %FunctionEmitter ~work, &ref %StorageSelection ~selection) {
 	; Only tracked direct destinations need a snapshot.
 	&if !@initialization.tracked(~selection) { &ret }
+	; An enclosing write replaces every descendant override in this arm.
+	@initialization.reset(~work, ~selection/path)
 	; A definite write also repairs unknown state after an escape.
 	&if icmp ne i32 &(@path_state.initialization(~selection/path)), &Initialization::Initialized {
 		@initialization.set(~work, ~selection/path, &Initialization::Initialized, true)
@@ -85,8 +92,8 @@ define internal void @initialization.escape(&ref %FunctionEmitter ~work, ptr(%St
 	&if !%path[]/di_tracked { &ret }
 	; A cached cleanup can execute with different evidence at its exit.
 	&if icmp eq ptr ~work/registering, null {
-		; An immediate operation cannot lose an already supplied value.
-		&if icmp ne i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized { &ret }
+		; A fully supplied value has no remaining obligation.
+		&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Initialized { &ret }
 	}
 	%entry = @arena.create<%InitializationEscape>(~work/arena)
 	; An unavailable queue loses evidence without affecting the instruction.
@@ -103,11 +110,21 @@ define internal void @initialization.escape(&ref %FunctionEmitter ~work, ptr(%St
 ; A writable escape can supply a value but proves no assignment.
 ; Preserve this gap independently of inherited defaults at later joins.
 define internal void @initialization.apply(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
-	; A nested call, earlier cleanup or repeated address can supply new evidence.
-	&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized {
-		~work/path_gaps = add i64 ~work/path_gaps, 1
-		@initialization.set(~work, %path, &Initialization::Unknown, false)
+	; An untouched output needs only a default. Avoid interning a missing
+	; field just to discard its identity after the escape.
+	&if icmp eq ptr %path[]/children, null {
+		; A nested call or prior cleanup may already have supplied the value.
+		&if icmp ne i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized { &ret }
+		; Empty records have no pending leaf.
+		&if icmp ne ptr %path[]/di_layout, null {
+			&if icmp eq i64 %path[]/di_layout[]/count, 0 { &ret }
+		}
+	} &elif icmp eq ptr &(@initialization.missing(~work, %path)), null {
+		; A fully constructed record has no missing assignment.
+		&ret
 	}
+	~work/path_gaps = add i64 ~work/path_gaps, 1
+	@initialization.obscure(~work, %path)
 	&ret
 }
 
@@ -129,7 +146,7 @@ define internal void @initialization.commit(&ref %FunctionEmitter ~work, ptr(%In
 
 ; Deduplicate by declaration identity across repeated operands, replay and
 ; loop validation. Only the report and selected inspection retain details.
-define private void @initialization.report(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site) {
+define private void @initialization.report(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site, i1 %whole) {
 	; Internal emitters may have no reporting context.
 	&if icmp eq ptr ~work/inputs/context, null { &ret }
 	; A later use of the same declaration adds no new evidence.
@@ -139,11 +156,16 @@ define private void @initialization.report(&ref %FunctionEmitter ~work, ptr(%Sto
 	~item/code = &s"init_uninitialized"
 	~item/primary = %site
 	~item/message = &s"local may be read before initialization"
-	~item/related = %path[]/site
+	%root = @initialization.root(%path)
+	~item/related = %root[]/site
 	~item/note = &s"declared without an initializer"
 	~item/help = &s"assign a value on every path before this read"
 	@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
-	@diagnostic.string(~item, &s"value", %path[]/name)
+	@diagnostic.string(~item, &s"value", %root[]/name)
+	; The field spelling and the primary use describe the same witness.
+	&if icmp ne ptr %root, %path {
+		@initialization.describe(~work, ~item, %path, %whole)
+	}
 	@diagnostic.string(~item, &s"operation", &s"read")
 	@context.finding(~work/inputs/context[], ~item)
 	&ret
@@ -154,9 +176,10 @@ define internal void @initialization.read(&ref %FunctionEmitter ~work, ptr(%Stor
 	; A missing or untracked root supplies no evidence.
 	&if icmp eq ptr %path, null { &ret }
 	&if !%path[]/di_tracked { &ret }
-	; Unknown state after a writable escape is a coverage gap.
-	&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized {
-		@initialization.report(~work, %path, %site)
+	; Choose one known missing field in declaration order.
+	%missing = @initialization.missing(~work, %path)
+	&if icmp ne ptr %missing, null {
+		@initialization.report(~work, %missing, %site, &(icmp ne ptr %missing, %path))
 	}
 	&ret
 }
@@ -165,7 +188,7 @@ define internal void @initialization.read(&ref %FunctionEmitter ~work, ptr(%Stor
 define internal void @initialization.loop(&ref %FunctionEmitter ~work, &ref %LoopUse ~use) {
 	; Only explicit uninitialized evidence can produce a finding.
 	&if and i1 ~use/uninitialized, ~use/path[]/di_tracked {
-		@initialization.report(~work, ~use/path, ~use/site)
+		@initialization.report(~work, ~use/path, ~use/site, false)
 	}
 	&ret
 }

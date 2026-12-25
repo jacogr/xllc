@@ -1,0 +1,172 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "initialization.xlls"
+&include "substitution.xlls"
+
+; Follow only embedded managed records. A pointer is a leaf even when its
+; pointee has fields, and native layouts have no named field inventory.
+define internal ptr(%TypeDef) @initialization.record(&ref %Type ~typ) {
+	%type = @type.canonical(~typ)
+	; An alias can resolve to a non-record type.
+	&if icmp ne i32 %type[]/kind, &Type::Named { &ret null }
+	%def = %type[]/identity
+	; Anonymous or native types have no managed field table.
+	&if icmp eq ptr %def, null { &ret null }
+	&if %def[]/native { &ret null }
+	&ret %def
+}
+
+; Retain the declaration table independently of temporary substitutions.
+define internal void @initialization.layout(ptr(%StoragePath) %path, &ref %Type ~typ) {
+	; Missing pilot storage never interrupts emission.
+	&if icmp eq ptr %path, null { &ret }
+	&if %path[]/di_tracked { %path[]/di_layout = @initialization.record(~typ) }
+	&ret
+}
+
+; An element read is covered by a complete array. It neither writes
+; nor hides a known missing whole value on a subsequent read.
+define internal void @initialization.element(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	; A selection outside a tracked local supplies no obligation.
+	&if icmp eq ptr %path, null { &ret }
+	&if !%path[]/di_tracked { &ret }
+	; Earlier element writes or escapes already recorded a gap.
+	&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized {
+		~work/path_gaps = add i64 ~work/path_gaps, 1
+	}
+	&ret
+}
+
+; An indexed write cannot complete the enclosing array.
+define internal void @initialization.index(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	; Only a pending inline array needs a coverage gap.
+	&if icmp eq ptr %path, null { &ret }
+	&if %path[]/di_tracked { @initialization.apply(~work, %path) }
+	&ret
+}
+
+; Restore inheritance through the shared reversible history. A sibling
+; branch can still recover every old override and borrow dependency.
+define internal void @initialization.reset(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	~child: ptr(%StoragePath) = %path[]/children
+	; Unselected descendants already inherit the new whole value.
+	&while icmp ne ptr ~child, null {
+		%state = ~child[]/state
+		; Only explicit overrides need a log entry.
+		&if icmp ne ptr %state, null {
+			&if icmp ne i32 %state[]/initialization, &Initialization::Inherit {
+				@initialization.set(~work, ~child, &Initialization::Inherit, true)
+			}
+		}
+		@initialization.reset(~work, ~child)
+		~child = ~child[]/next
+	}
+	&ret
+}
+
+; Keep completed siblings and clear known missing evidence only inside
+; the escaped subtree. Descendants without overrides inherit this change.
+define internal void @initialization.obscure(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	; The selected object may inherit a missing value from its parent.
+	&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized {
+		@initialization.set(~work, %path, &Initialization::Unknown, false)
+	}
+	~child: ptr(%StoragePath) = %path[]/children
+	; An explicit uninitialized child can survive a previous join.
+	&while icmp ne ptr ~child, null {
+		@initialization.obscure(~work, ~child)
+		~child = ~child[]/next
+	}
+	&ret
+}
+
+; Find the first missing leaf. Walk declared ordinals, since projection
+; order is unrelated to declaration order and a field may never be selected.
+define internal ptr(%StoragePath) @initialization.missing(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	~remaining: i64 = &Substitution.MaxNodes
+	&ret @initialization.visit(~work, %path, 0, ~remaining)
+}
+
+; Bound the entire walk as well as its depth. Repeated embedded empty
+; types can otherwise expand a small declaration into a large tree.
+define private ptr(%StoragePath) @initialization.visit(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i64 %depth, &ref i64 ~remaining) {
+	%status = @path_state.initialization(%path)
+	; Whole writes have removed stale descendant overrides.
+	&if icmp eq i32 %status, &Initialization::Initialized { &ret null }
+	%layout = %path[]/di_layout
+	; A scalar or a whole array has one effective state.
+	&if icmp eq ptr %layout, null {
+		&ret select i1 &(icmp eq i32 %status, &Initialization::Uninitialized), ptr %path, ptr null
+	}
+	; Keep recursive pilot work bounded even for invalid by-value cycles.
+	&if icmp uge i64 %depth, &Substitution.MaxDepth {
+		~work/path_gaps = add i64 ~work/path_gaps, 1
+		&ret null
+	}
+	~i: i64 = 0
+	; Unknown siblings never hide a later missing assignment.
+	&while icmp ult i64 ~i, %layout[]/count {
+		; An exhausted budget is a coverage gap, never an emission error.
+		&if icmp eq i64 ~remaining, 0 {
+			~work/path_gaps = add i64 ~work/path_gaps, 1
+			&ret null
+		}
+		~remaining = sub i64 ~remaining, 1
+		&ref ~field: %Field = %layout[]/fields[~i]
+		~child: ptr(%StoragePath) = %path[]/children
+		; Reuse any resolved generic layout on an existing projection.
+		&while icmp ne ptr ~child, null {
+			&if icmp eq i64 ~child[]/ordinal, ~i { &break }
+			~child = ~child[]/next
+		}
+		~i = add i64 ~i, 1
+		; Intern only missing witnesses, leaving unknown defaults sparse.
+		&if icmp eq ptr ~child, null {
+			&if icmp ne i32 %status, &Initialization::Uninitialized { &continue }
+			~child = @storage_path.child(~work/arena, %path, ~field/ordinal, ~field/name, ~field/name_span)
+			; Never substitute the parent for a missing identity.
+			&if icmp eq ptr ~child, null {
+				~work/path_gaps = add i64 ~work/path_gaps, 1
+				&continue
+			}
+			@initialization.layout(~child, ~field/typ)
+		}
+		%missing = @initialization.visit(~work, ~child, &(add i64 %depth, 1), ~remaining)
+		; One whole read produces at most one witness.
+		&if icmp ne ptr %missing, null { &ret %missing }
+	}
+	&ret null
+}
+
+; Report the local declaration independently of the field's type definition.
+define internal ptr(%StoragePath) @initialization.root(ptr(%StoragePath) ~path) {
+	; The root retains the original mutable spelling.
+	&while icmp ne ptr ~path[]/parent, null { ~path = ~path[]/parent }
+	&ret ~path
+}
+
+; Build the source spelling only when retaining a field finding.
+define internal void @initialization.describe(&ref %FunctionEmitter ~work, &ref %Diagnostic ~item, ptr(%StoragePath) ~path, i1 %whole) {
+	~item/secondary = ~path[]/site
+	~item/secondary_note = &s"field declared here"
+	; A partial record is distinct from a direct scalar use.
+	&if %whole { ~item/code = &s"init_incomplete" }
+	~name: %Str = ~path[]/name
+	; Prepend each ancestor including the original binding.
+	&while icmp ne ptr ~path[]/parent, null {
+		~path = ~path[]/parent
+		; Keep the original diagnostic even on a failed text allocation.
+		&if !@literal.qualify(~work/arena, ~path[]/name, &s"/", ~name, ~name) { &ret }
+	}
+	@diagnostic.string(~item, &s"field", ~name)
+	~message: %Str
+	; Share the full spelling between text and structured output.
+	&if @literal.qualify(~work/arena, &s"field", &s" ", ~name, ~message) {
+		&if @literal.qualify(~work/arena, ~message, &s" ", &s"may be read before initialization", ~message) {
+			~item/message = ~message
+		}
+	}
+	&ret
+}

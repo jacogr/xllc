@@ -41,7 +41,7 @@
 ; fills in possible next-iteration evidence after the last backedge.
 %LoopUse = &struct {
 	path: ptr(%StoragePath), children: ptr(%StoragePath), site: %Span, next: ptr(%LoopUse),
-	stale: ptr(&const %Dependency), uninitialized: i1, di_unknown: i1, changed_source: i1
+	stale: ptr(&const %Dependency), uninitialized: i1, di_checked: i1, changed_source: i1
 }
 %PathLoop = &struct {
 	parent: ptr(%PathLoop), uses: ptr(%LoopUse), back: %PathJoin, exits: %PathJoin
@@ -56,7 +56,7 @@
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
 	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
-	participating: i1, views_below: i1, di_tracked: i1, di_reported: i1, destination: ptr(%StoragePath),
+	participating: i1, views_below: i1, di_tracked: i1, di_reported: i1, di_layout: ptr(%TypeDef), destination: ptr(%StoragePath),
 	children: ptr(%StoragePath), next: ptr(%StoragePath), state: ptr(&const %PathState)
 }
 
@@ -103,6 +103,7 @@ define internal ptr(%StoragePath) @storage_path.child(&ref %Arena ~arena, ptr(%S
 	&if icmp eq ptr ~child, null { &ret null }
 	~child[] = zeroinitializer
 	~child[]/parent = %parent
+	~child[]/di_tracked = %parent[]/di_tracked
 	~child[]/ordinal = %ordinal
 	~child[]/name = %name
 	~child[]/site = %site

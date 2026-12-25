@@ -1,0 +1,66 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { first: i32, second: i32 }
+declare void @put(&ref i32 ~slot)
+declare void @fill(&ref %Pair ~out)
+declare void @consume(%Pair)
+
+define %Pair @sibling() {
+	~p: %Pair
+	@put(~p/first)
+	&ret ~p
+}
+
+define %Pair @unknown() {
+	~p: %Pair
+	@put(~p/first)
+	~p/second = 2
+	&ret ~p
+}
+
+define %Pair @escaped() {
+	~p: %Pair
+	~p/first = 1
+	@fill(~p)
+	&ret ~p
+}
+
+define void @late() {
+	~p: %Pair
+	&defer @consume(~p)
+	~p/first = 1
+	&ret
+}
+
+define void @loop(i1 %run) {
+	~p: %Pair
+	~p/first = 1
+	~p/second = 2
+	&while %run { @consume(~p) }
+	&ret
+}
+
+define void @single(i1 %run) {
+	~p: %Pair
+	%addr = &addr(~p/second)
+	&while %run { @consume(~p) }
+	&ret
+}
+
+define %Pair @ordered() {
+	~p: %Pair
+	%a = &addr(~p/first)
+	%b = &addr(~p/second)
+	&ret ~p
+}
+
+; The partial sibling exits before the read. Only the writer reaches it.
+define i32 @immediate(i1 %flag) {
+	~p: %Pair
+	&if %flag {
+		~p/first = 1
+		&ret 0
+	} &else { @fill(~p) }
+	&ret ~p/second
+}

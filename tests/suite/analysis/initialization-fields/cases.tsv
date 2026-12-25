@@ -1,0 +1,49 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check only the selected subtree. Missing fields need not have been projected.
+records	run	["{xllc}","check","{dir}/records.xlls","--report","records.json","--json"]
+records	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+records	eq	stderr	""
+records	json	records.json	/stats/analysis	{"findings":6,"unknowns":0}
+records	json	records.json	/findings	[{"code":"init_uninitialized","data":{"function":"@direct","field":"~box/pair/b"},"location":{"range":[279,290]}},{"code":"init_incomplete","data":{"function":"@nested","field":"~box/pair/b"}},{"code":"init_incomplete","data":{"function":"@subtree","field":"~box/pair/a"}},{"code":"init_incomplete","data":{"function":"@untouched","field":"~box/pair/a"}},{"code":"init_incomplete","data":{"function":"@generic","field":"~w/inner/a"}},{"code":"init_incomplete","data":{"function":"@reset_child","field":"~box/tag"}}]
+
+# The primary read, declaring local and missing leaf have separate source ranges.
+focus	run	["{xllc}","inspect","{dir}/records.xlls","--symbol","@nested","--json"]
+focus	json	stdout	/symbol/findings	[{"code":"init_incomplete","message":"field ~box/pair/b may be read before initialization","location":{"range":[353,357]},"related":{"location":{"range":[319,323]}},"secondary":{"location":{"range":[111,112]}},"data":{"function":"@nested","value":"~box","field":"~box/pair/b","operation":"read"}}]
+focus	run	["{xllc}","inspect","{dir}/records.xlls","--symbol","@nested"]
+focus	count	stdout	1	"finding[init_incomplete]: field ~box/pair/b may be read before initialization"
+focus	contains	stdout	"note: field declared here"
+focus	run	["{xllc}","inspect","{dir}/records.xlls","--symbol","@sibling","--json"]
+focus	absent	stdout	"\"findings\""
+
+# Both orders of whole versus field writes preserve complete construction.
+# The stale partial override must disappear after an enclosing assignment.
+arms	run	["{xllc}","check","{dir}/arms.xlls","--report","arms.json"]
+arms	json	arms.json	/findings	[{"code":"init_incomplete","data":{"function":"@partial","field":"~p/b"}},{"code":"init_uninitialized","data":{"function":"@lost","field":"~p/b"}},{"code":"init_incomplete","data":{"function":"@partial_reverse","field":"~p/b"}}]
+
+# A partial array is unknown. A later missing field remains a witness.
+arrays	run	["{xllc}","check","{dir}/arrays.xlls","--report","arrays.json"]
+arrays	json	arrays.json	/stats/analysis	{"unknowns":6,"findings":2}
+arrays	json	arrays.json	/findings	[{"code":"init_incomplete","data":{"function":"@missing","field":"~row/tag"}},{"code":"init_uninitialized","data":{"function":"@address","value":"~array"}}]
+arrays	run	["{xllc}","inspect","{dir}/arrays.xlls","--symbol","@initialized","--report","list.json","--json"]
+arrays	json	list.json	/stats/analysis	{"findings":0,"unknowns":0}
+
+# Skip unknown siblings. A deferred or repeated whole read reports only the first missing leaf.
+escape	run	["{xllc}","check","{dir}/escape.xlls","--report","escape.json"]
+escape	json	escape.json	/stats/analysis	{"unknowns":4,"findings":4}
+escape	json	escape.json	/findings	[{"code":"init_incomplete","data":{"function":"@sibling","field":"~p/second"}},{"code":"init_incomplete","data":{"function":"@late","field":"~p/second"}},{"code":"init_incomplete","data":{"function":"@single","field":"~p/first"}},{"code":"init_incomplete","data":{"function":"@ordered","field":"~p/first"}}]
+
+# Read-only elements count at execution. A saved address has the same effect as a direct one.
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@reference","--report","reference.json","--json"]
+indexed	json	reference.json	/stats/analysis	{"findings":0,"unknowns":1}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@both","--report","both.json","--json"]
+indexed	json	both.json	/stats/analysis	{"findings":0,"unknowns":2}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@ready","--report","ready.json","--json"]
+indexed	json	ready.json	/stats/analysis	{"findings":0,"unknowns":0}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@saved","--report","saved.json","--json"]
+indexed	json	saved.json	/stats/analysis	{"findings":0,"unknowns":1}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@deref","--report","deref.json","--json"]
+indexed	json	deref.json	/stats/analysis	{"findings":0,"unknowns":1}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@only","--report","only.json","--json"]
+indexed	json	only.json	/stats/analysis	{"findings":0,"unknowns":0}

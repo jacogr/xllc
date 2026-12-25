@@ -228,7 +228,7 @@ define internal i1 @path.ordinal(&ref %FunctionEmitter ~work, &ref %Storage ~obj
 
 ; The SSA root already holds a pointer. Subsequent objects, including selected
 ; pointer elements and reference parameters, are storage at a known address.
-define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, ptr(%StoragePath) %captured, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query, ptr(%Path.Context) %context) {
+define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, %StorageSelection %captured, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query, ptr(%Path.Context) %context) {
 	&ref ~typ: %Type = &addr(~object/type[])
 	%pointer = icmp eq i32 ~typ/kind, &Type::Pointer
 	%array = icmp eq i32 ~typ/kind, &Type::Array
@@ -239,6 +239,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 			&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"invalid_index_base", &s"cannot index this value", &s"use an annotated pointer or fixed array storage")
 		}
 	}
+	%selection = ~object/selection/kind
 	; Only a pointer step selects an independent backing slot. Array
 	; indexing alone cannot assert a new element lifetime.
 	~object/external = %pointer
@@ -313,7 +314,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	}
 	; Dereferencing reads the pointer even when taking a pointee address.
 	&if %pointer {
-		@managed.read(~work, ~object/selection/path, %site)
+		@managed.selection(~work, ~object/selection/path, %site, %selection)
 	}
 	; Capture a stored pointer before evaluating any effects in the index.
 	&if and i1 %pointer, &(xor i1 %ssa, true) {
@@ -326,11 +327,10 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	~index: %Str
 	; All prerequisites for this index precede the next path step.
 	&try @path.index(~work, %group, %pointer, ~element[], ~width, ~index, false)
-	; An immediate dereference selects the captured descriptor. Use the
-	; resolved zero index so trivia inside empty brackets has no effect.
-	&if and i1 &(icmp ne ptr %captured, null), &(@str.equal(~index, &s"0")) {
-		~object/selection/path = %captured
-		~object/selection/kind = &StorageSelection::Named
+	; A zero offset recovers the original selection, including an inline
+	; element whose named prefix identifies only the enclosing array.
+	&if and i1 &(icmp ne ptr %captured/path, null), &(@str.equal(~index, &s"0")) {
+		~object/selection = %captured
 	}
 	~object/type = ~element
 	~base: %Str = ~object/type[]/llvm
@@ -461,6 +461,10 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	}
 	; Discovery and emission use the same instantiated field annotation.
 	&try @type.field(~work, ~typ, ~field[], ~group, ~object/type)
+	; An instantiated field can itself have a managed layout.
+	&if icmp eq i32 ~object/selection/kind, &StorageSelection::Named {
+		@initialization.layout(~object/selection/path, ~object/type[])
+	}
 	; Only emitting SSA runs collect ordinals. Discovery needs just the type.
 	&if icmp ne ptr %indices, null {
 		; Each index follows the root or the previous ordinal.
@@ -582,7 +586,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			&if icmp ne i32 ~root/kind, &Token::Comment { &break }
 		}
 	}
-	~captured: ptr(%StoragePath) = null
+	~captured: %StorageSelection = zeroinitializer
 	~ssa: i1 = icmp eq i8 ~scan/data[~root/span/start], '%'
 	~aggregate: %Str = zeroinitializer
 	~ordinals: ptr(%Buffer) = null
@@ -650,7 +654,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		&if icmp eq i8 ~scan/data[~group/start], '[' {
 			; The selected pointee is storage for all subsequent steps.
 			&try @path.step(~work, ~object, ~captured, ~ssa, ~group, ~target, ~site, %emit, %query, &(select i1 %last, ptr &addr(~context), ptr null))
-			~captured = null
+			~captured = zeroinitializer
 			~ssa = false
 			~ordinals = null
 			&continue

@@ -469,7 +469,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					%def = @definitions.find(%work[]/definitions, ~key)
 					; Native values without a captured slot have no DI identity.
 					&if icmp ne ptr %def, null {
-						@initialization.escape(%work[], %def[]/captured, ~edits/escapes)
+						@initialization.escape(%work[], %def[]/captured/path, ~edits/escapes)
 					}
 				}
 			}
