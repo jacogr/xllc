@@ -38,3 +38,16 @@ gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","--symbol","@un
 gaps	json	unknown.json	/stats/analysis	{"findings":0,"unknowns":1}
 gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","--symbol","@switch","--json","--report","changed.json"]
 gaps	json	changed.json	/stats/analysis	{"findings":0,"unknowns":1}
+
+# Cached and regenerated exits observe only selected actions in execution order.
+edges	run	["{xllc}","check","{dir}/edges.xlls","-I","{bindings}","--report","edges.json"]
+edges	eq	stdout	""
+edges	eq	stderr	""
+edges	json	edges.json	/stats/analysis	{"findings":7,"dropped":0}
+edges	json	edges.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@mutate_first"},"location":{"line":29},"secondary":{"location":{"line":30}}}
+edges	json	edges.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@filtered"},"location":{"line":38},"secondary":{"location":{"line":39}}}
+edges	json	edges.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@optional","value":"%v"},"related":{"location":{"line":56}}}
+edges	json	edges.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@local","value":"~v"},"related":{"location":{"line":66}}}
+edges	json	edges.json	/findings/4	{"code":"borrow_invalidated","data":{"function":"@bound_loop"},"location":{"line":78},"related":{"location":{"line":76}}}
+edges	json	edges.json	/findings/5	{"code":"borrow_invalidated","data":{"function":"@pointer_read","value":"~v"},"location":{"line":88}}
+edges	json	edges.json	/findings/6	{"code":"borrow_conflict","data":{"function":"@late_input","source":"~b"},"location":{"line":96},"related":{"location":{"line":97}}}

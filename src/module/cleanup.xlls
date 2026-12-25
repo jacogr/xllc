@@ -180,6 +180,8 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 		; Separate a compact scope or a completed return copy from its cleanup.
 		&try @section.synthetic(~work/body, &s"\0A\09")
 		&if icmp ne i64 ~entry[]/first/len, 0 {
+			; Run cached observations only on the first selected exit.
+			@borrow.cached(~work, ~entry[]/events)
 			; Consume the validated expansion once to keep SSA names unique.
 			; Rebase the saved mappings onto this exit.
 			&try @section.append(~work/body, ~entry[]/first)

@@ -4,8 +4,39 @@
 &include "path_loop.xlls"
 &include "storage.xlls"
 
-; A captured argument survives evaluation of its later siblings.
-%BorrowActual = &struct { path: ptr(%StoragePath), state: ptr(&const %PathState), site: %Span }
+; Argument records and paths are arena-owned, even after lexical lookup ends.
+define internal void @borrow.stage(&ref %FunctionEmitter ~work, i32 %kind, ptr(%StoragePath) %path, %Span %site, ptr(%BorrowActual) %arg) {
+	%entry = ~work/registering
+	%event = @arena.create<%BorrowEvent>(~work/arena)
+	; Missing analysis evidence cannot suppress the cleanup itself.
+	&if icmp eq ptr %event, null { &ret }
+	%event[]/kind = %kind
+	%event[]/path = %path
+	%event[]/site = %site
+	%event[]/arg = %arg
+	%event[]/next = null
+	; Each cleanup has its own forward sequence within the LIFO chain.
+	&if icmp eq ptr %entry[]/events, null {
+		%entry[]/events = %event
+	} &else {
+		%entry[]/last_event[]/next = %event
+	}
+	%entry[]/last_event = %event
+	&ret
+}
+
+; Charge coverage to execution, including a cached first expansion.
+define internal void @borrow.count(&ref %FunctionEmitter ~work, i32 %kind) {
+	; A filtered cleanup might never execute.
+	&if icmp ne ptr ~work/registering, null {
+		@borrow.stage(~work, %kind, null, zeroinitializer, null)
+	} &elif icmp eq i32 %kind, &BorrowAction::Acquire {
+		~work/scans/acquisitions = add i64 ~work/scans/acquisitions, 1
+	} &else {
+		~work/path_gaps = add i64 ~work/path_gaps, 1
+	}
+	&ret
+}
 
 ; A descriptor address survives backing mutation. A value copy retains
 ; the immutable dependencies it had at the point of evaluation.
@@ -57,6 +88,12 @@ define internal void @borrow.assign(&ref %FunctionEmitter ~work, ptr(%StoragePat
 ; Managed reads share loop registration. A field projection can consume
 ; a view stored as a whole, even if the field has no state of its own.
 define internal void @managed.read(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~path, %Span %site) {
+	; Cached operands are evaluated only at a selected exit.
+	&if icmp ne ptr ~work/registering, null {
+		; An operand without an identity cannot supply a managed read.
+		&if icmp ne ptr ~path, null { @borrow.stage(~work, &BorrowAction::Read, ~path, %site, null) }
+		&ret
+	}
 	; Registration is independent of evidence on the first iteration.
 	&if icmp ne ptr ~work/path_loop, null { @path_loop.read(~work, ~path, %site) }
 	; Most functions have no tracked destinations.
@@ -92,6 +129,11 @@ define internal void @managed.read(&ref %FunctionEmitter ~work, ptr(%StoragePath
 ; Scan only participating destinations. Invalidation records a change
 ; only when a live dependency loses its backing guarantee.
 define internal void @borrow.mutate(&ref %FunctionEmitter ~work, ptr(%StoragePath) %source, %Span %site) {
+	; Only the selected exit mutates its live destinations.
+	&if icmp ne ptr ~work/registering, null {
+		@borrow.stage(~work, &BorrowAction::Mutate, %source, %site, null)
+		&ret
+	}
 	~path: ptr(%StoragePath) = ~work/destinations
 	~count: i64 = 0
 	~work/scans/scans = add i64 ~work/scans/scans, 1
@@ -137,6 +179,11 @@ define internal void @borrow.apply(&ref %FunctionEmitter ~work, ptr(%BorrowEffec
 
 ; A known input backed by the mutating receiver overlaps the same call.
 define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowActual ~arg, ptr(%StoragePath) %source, %Span %site) {
+	; The cached argument will be captured before the conflict check.
+	&if icmp ne ptr ~work/registering, null {
+		@borrow.stage(~work, &BorrowAction::Conflict, %source, %site, &addr(~arg))
+		&ret
+	}
 	%state = ~arg/state
 	; Unrelated actuals need no dependency scan.
 	&if icmp eq ptr %state, null { &ret }
@@ -154,6 +201,29 @@ define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowA
 			&ret
 		}
 		~i = add i64 ~i, 1
+	}
+	&ret
+}
+
+; Later exits regenerate the call and run the same hooks directly.
+define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEvent) ~event) {
+	; Resolve each argument at its own position in the cached sequence.
+	&while icmp ne ptr ~event, null {
+		%kind = ~event[]/kind
+		; Reads consult the destination after all preceding cleanups.
+		&if icmp eq i32 %kind, &BorrowAction::Read {
+			@managed.read(~work, ~event[]/path, ~event[]/site)
+		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
+			~event[]/arg[]/state = ~event[]/path[]/state
+		} &elif icmp eq i32 %kind, &BorrowAction::Conflict {
+			@borrow.conflict(~work, ~event[]/arg[], ~event[]/path, ~event[]/site)
+		} &elif icmp eq i32 %kind, &BorrowAction::Mutate {
+			@borrow.mutate(~work, ~event[]/path, ~event[]/site)
+		} &else {
+			; The remaining events record acquisitions or coverage gaps.
+			@borrow.count(~work, %kind)
+		}
+		~event = ~event[]/next
 	}
 	&ret
 }

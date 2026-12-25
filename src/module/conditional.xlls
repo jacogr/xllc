@@ -122,9 +122,10 @@ define internal i1 @control.test(&ref %FunctionEmitter ~work, %Span %op, %Span %
 	~ok: i1
 	; A binding takes no payload type evidence from the boolean branch.
 	&if icmp ne i64 ~test/name/end, 0 {
-		~status: %Value
+		~status: %Value = zeroinitializer
 		; Reserve storage and emit exactly one call in the current block.
 		~ok = @outcome.call(~work, ~test, ~status)
+		~test/evidence = ~status/evidence
 		; Only a completed call supplies a physical status operand.
 		&if ~ok { ~ok = @block.branch(~work, %op, ~test/call, ~status/value, %yes, %no) }
 	} &else {

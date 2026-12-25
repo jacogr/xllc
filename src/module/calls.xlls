@@ -321,7 +321,7 @@ define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall
 		; A computed pointer need not identify any single local descriptor.
 		&if icmp ne i32 %effect, &InvalidateWhen::None {
 			&if icmp eq ptr %source, null {
-				~work/path_gaps = add i64 ~work/path_gaps, 1
+				@borrow.count(~work, &BorrowAction::Unknown)
 			} &else {
 				~j: i64 = 0
 				; The mutating actual cannot conflict with itself.
@@ -347,7 +347,7 @@ define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall
 		%path = %args[~source[]/ordinal]/path
 		; Keep partial evidence from other named arguments.
 		&if icmp eq ptr %path, null {
-			~work/path_gaps = add i64 ~work/path_gaps, 1
+			@borrow.count(~work, &BorrowAction::Unknown)
 			~known = false
 		} &else {
 			~items[~len] = zeroinitializer
@@ -360,7 +360,7 @@ define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall
 	}
 	; A fully unknown result contributes no active scan entry.
 	&if icmp ne i64 ~len, 0 {
-		~work/scans/acquisitions = add i64 ~work/scans/acquisitions, 1
+		@borrow.count(~work, &BorrowAction::Acquire)
 		~out/evidence = @path_state.freeze(~work/arena, ~items, ~len, &Initialization::Inherit, ~known)
 	}
 	&ret
@@ -426,6 +426,14 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; The input descriptor itself may carry an overlapping view.
 			&if %input { %args[~i]/state = ~value/captured[]/state }
 			%args[~i]/site = ~arg
+			; A deferred value is captured when the cleanup runs. Preserve
+			; anonymous nested results, which carry their own evidence.
+			&if and i1 &(icmp ne ptr ~work/registering, null), &(icmp ne ptr %args[~i]/path, null) {
+				; Passing the address of a slot does not consume its contents.
+				&if or i1 %input, &(xor i1 ~value/address_of, true) {
+					@borrow.stage(~work, &BorrowAction::Capture, %args[~i]/path, ~arg, &addr(%args[~i]))
+				}
+			}
 		}
 		; Ordinary references contribute no effect to the focused call.
 		&if and i1 &(icmp ne ptr ~call/observed, null), &(icmp ne i32 ~param/invalidation, &InvalidateWhen::None) {
@@ -1414,7 +1422,9 @@ define private i1 @call.boolean_return(&ref %FunctionEmitter ~work, %Span %site,
 	~join: ptr(%OwnerJoin)
 	; Remember the incoming obligations before either outcome runs.
 	&try @move.snapshot(~work, ~join)
+	%paths = ~work/path_changes
 	&try @call.boolean_exit(~work, %site, true)
+	@path_state.rewind(~work, %paths)
 	@move.merge(~join, false, true)
 	@block.close(~work, %site)
 	; The statement emitter closes the final block after this return.

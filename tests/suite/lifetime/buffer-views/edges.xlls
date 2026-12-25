@@ -1,0 +1,106 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../../../../src/lib/buffer.xlls"
+
+declare void @mut(&ref(invalidate) %Buffer ~b)
+declare void @read(&const %Str ~v)
+declare &borrowed(~b) ?%Str @grab(&const %Buffer ~b)
+
+; A return operand precedes its deferred mutation.
+define i64 @before(&ref %Buffer ~b) {
+	%v = ~b.view()
+	&defer @mut(~b)
+	&ret %v/len
+}
+
+; Last in, first out. The deferred read precedes mutation.
+define void @read_first(&ref %Buffer ~b) {
+	~v = ~b.view()
+	&defer @mut(~b)
+	&defer @read(~v)
+	&ret
+}
+
+; The opposite order must report even on the first cached exit.
+define void @mutate_first(&ref %Buffer ~b) {
+	~v = ~b.view()
+	&defer @read(~v)
+	&defer @mut(~b)
+	&ret
+}
+
+; The successful exit reads a fresh view. The regenerated failure exit
+; runs the filtered mutation before reading the same captured descriptor.
+define i1 @filtered(&ref %Buffer ~b, i1 %ok) {
+	~v = ~b.view()
+	&defer @read(~v)
+	&defer(failure) @mut(~b)
+	; The two exits require separate expansions of the read.
+	&if %ok { &ret true }
+	&ret false
+}
+
+; A dynamic return must restore the incoming state between outcomes.
+define i1 @separate(&ref %Buffer ~b, i1 %ok) {
+	~v = ~b.view()
+	&defer(failure) @read(~v)
+	&defer(success) @mut(~b)
+	&ret %ok
+}
+
+; Only the success arm materializes the SSA payload.
+define i64 @optional(&ref %Buffer ~b) {
+	; The view is live until mutation.
+	&if %v = @grab(~b) {
+		@mut(~b)
+		&ret %v/len
+	}
+	&ret 0
+}
+
+; Mutable payloads have the same source as SSA payloads.
+define i64 @local(&ref %Buffer ~b) {
+	; Each successful binding names its own destination.
+	&if ~v = @grab(~b) {
+		@mut(~b)
+		&ret ~v/len
+	}
+	&ret 0
+}
+
+; The loop opens a fresh payload only when the call succeeds.
+define void @bound_loop(&ref %Buffer ~b) {
+	; The body consumes the current iteration's view.
+	&while ~v = @grab(~b) {
+		@mut(~b)
+		@read(~v)
+	}
+	&ret
+}
+
+; The descriptor address remains valid, its borrowed contents can expire.
+define i64 @pointer_read(&ref %Buffer ~b) {
+	~v = ~b.view()
+	%p = &addr(~v)
+	@mut(~b)
+	&ret %p[]/len
+}
+
+declare void @consume(&const %Str ~v, &ref(invalidate) %Buffer ~b)
+
+; A cached input reads the replacement, not the value present at registration.
+define void @late_input(&ref %Buffer ~b, &ref %Buffer ~other) {
+	~v = ~other.view()
+	&defer @consume(~v, ~b)
+	~v = ~b.view()
+	&ret
+}
+
+; An unselected mutation never conflicts or changes the live view.
+define i1 @skipped(&ref %Buffer ~b) {
+	~v = ~b.view()
+	&defer(failure) @consume(~v, ~b)
+	&ret true
+}
