@@ -162,6 +162,7 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 	; Only explicit implementations can have a source override list.
 	&if icmp ne i64 ~body/end, 0 {
 		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~body))
+		&defer @scanner.destroy(~scan)
 		; Failure cannot fall through to convention.
 		&try @impl.overrides(~parser, ~ctx, ~impl, ~scan)
 	}

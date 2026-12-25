@@ -168,7 +168,7 @@ Run `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --
 
 - Group by referencing source, authored target and usage kind. Retain the first original half-open byte range and optional enum member ordinal. Counts can wait. Avoid double counting discovery and replay.
 - Identify direct includes, transitive includes, selective and namespace uses and inaccessible candidates. Preserve the target's originating declaration even when the physical owner differs. Direct edges suffice for reconstructing paths. Do not serialize closure matrices.
-- Record explicit references, including resolved ordinary receiver operations. Keep inferred types, layout lookups, generated adapters and forwarded tables out of named import suggestions. M16b reports actual implementation and automatic destruction dependencies separately.
+- Record explicit references, including resolved ordinary receiver operations. Keep inferred types, layout lookups, generated adapters and forwarded tables out of named import suggestions. M16b reports actual implementation and destruction evidence dependencies separately.
 - Group suggested public selections deterministically by legal provider with relative paths and exposed names. Retain namespace intent. For incompatible views suggest separate namespaces. Offer include guidance for internal access and no illegal selection for private access. Avoid fabricating a fix when provenance is uncertain.
 - Report absent explicit uses as such. Imports can supply behaviour and includes may intentionally re-export names. Never promise that an edge can be deleted. Ambiguous native identifiers and opaque strings limit coverage.
 

@@ -94,6 +94,8 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 	&if icmp eq ptr ~loop, null {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
 	}
+	; Both transfers leave this iteration but retain the outer registrations.
+	&try @cleanup.exit(~work, ~loop[]/cleanup, ~site, &(select i1 %exit, &typeof(%Str) &s"break", &typeof(%Str) &s"continue"), &CleanupWhen::Success)
 	; Break contributes to the exit while continue repeats the header.
 	&if %exit {
 		@move.merge(~loop[]/join, true, false)
@@ -102,8 +104,6 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 		; Validate before the enclosing arm restores its snapshot.
 		&try @move.backedge(~work, ~loop[]/join, ~site)
 	}
-	; Both transfers leave this iteration but retain the outer registrations.
-	&try @cleanup.exit(~work, ~loop[]/cleanup, ~site, &(select i1 %exit, &typeof(%Str) &s"break", &typeof(%Str) &s"continue"), &CleanupWhen::Success)
 	; Only break bypasses the next condition evaluation.
 	&if %exit { &ret @block.jump(~work, ~loop[]/exit, ~site) }
 	&ret @block.jump(~work, ~loop[]/header, ~site)
@@ -223,9 +223,10 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&try @block.label(~work, ~failure, ~op)
 	%region = ~work/flow/region
 	~join: ptr(%OwnerJoin) = null
+	; Deferred releases and replacement moves belong only to the failure edge.
+	&try @move.snapshot(~work, ~join)
 	; A replacement runs only here. Its moves cannot reach the successful edge.
 	&if icmp ne i64 ~rejection/end, 0 {
-		&try @move.snapshot(~work, ~join)
 		&try @call.failure_code(~work, ~rejection)
 		&try @transfer.exit(~work, ~op, false)
 	} &elif icmp ne ptr ~work/fn[]/signature/error_type, null {
@@ -236,11 +237,9 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	}
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(~work, null, %site, &s"try_failure", &CleanupWhen::Failure)
-	; A move inside the code changes only the terminating edge.
-	&if icmp ne i64 ~rejection/end, 0 {
-		@move.merge(~join, false, true)
-		~work/flow/region = %region
-	}
+	; Resume with the untouched success state.
+	@move.merge(~join, false, true)
+	~work/flow/region = %region
 	; A failed condition always returns the same boolean value.
 	&try @section.generated(~work/body, &s"ret i1 false", %site)
 	@block.close(~work, %site)
@@ -301,6 +300,7 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 		~ok = @control.lexical(~work, %site, %op, %loop)
 	} &else {
 		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %site)
+		&defer @scanner.destroy(~scan)
 		; Only a loop introduces new transfer targets.
 		&if @str.equal(%word, &s"&while") {
 			~ok = @loop.expand(~work, ~scan, %site, %op)

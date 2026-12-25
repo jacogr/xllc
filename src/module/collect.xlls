@@ -668,6 +668,7 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 	~tail/start = ~scan/pos
 	~tail/end = ~scan/end
 	~look = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~tail)
+	&defer @scanner.destroy(~look)
 	~literal: %Span = zeroinitializer
 	~triple: i1
 	&try @header.target(~ctx, ~look, ~site, ~triple, ~literal)
@@ -928,6 +929,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			~names: %Span = ~head/full
 			~names/start = ~head/first[0]/end
 			~list = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~names)
+			&defer @scanner.destroy(~list)
 			; Limit the binder scan to this declaration.
 			&try @collect.binders(~ctx, ~list, ~pending[])
 			&continue
@@ -962,6 +964,7 @@ define private i1 @collect.parts(&ref %Context ~ctx, i64 ~i, i64 %prefix) {
 	; Includes split files only between complete module constructs.
 	&while icmp ult i64 ~i, ~ctx/fragments/len {
 		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~ctx/fragments/data[~i])
+		&defer @scanner.destroy(~scan)
 		~lastOmitted: ptr(%Omission) = ~ctx/imports/end
 		~ctx/imports/keep = false
 		; Finish scanning before committing fragment omissions.

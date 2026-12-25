@@ -499,6 +499,7 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	~edits/staged = &addr(~work/replacements)
 	~edits/result = icmp ne i64 %dest/len, 0
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
+	&defer @scanner.destroy(~scan)
 	~ok: i1 = @emit.tokens(~work/inputs, ~edits, ~scan, &addr(~work), &addr(~work), null)
 	; An operand failure must never replay a partial instruction.
 	&if ~ok { ~ok = @operand.replay(~work, %range, %origin, %dest, %mark) }
@@ -515,6 +516,7 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 	~edits/files = ~ctx/sources
 	~edits/out = &addr(~out)
 	~scan = @scanner.init(~ctx/sources[], ~ctx/diagnostics[], ~span)
+	&defer @scanner.destroy(~scan)
 	~omit: i1 = false
 	; Gaps and function bodies have no structural interface edits.
 	&if icmp ne ptr ~interface, null {
@@ -591,6 +593,7 @@ define private i1 @emit.trivia(&ref %Edits ~edits, &ref %Scanner ~scan) {
 ; Without a label LLVM must still allocate its implicit entry slot.
 define private i1 @emit.entry(&ref %FunctionEmitter ~work, &ref %Span ~rest) {
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~rest)
+	&defer @scanner.destroy(~scan)
 	~token: %Token
 	~label: i1 = false
 	; Comments and blank lines can surround the entry label.

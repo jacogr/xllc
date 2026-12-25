@@ -210,7 +210,7 @@ define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site,
 		; The owning signature identifies the requester even for nested evidence.
 		&ret @usage.behavior(~work/inputs/module[]/usage, ~work/fn[]/signature/return_span/file, %site, %provider, %kind, %name)
 	}
-	; Receiver calls, automatic cleanup and bound proofs can all request a hook.
+	; Receiver calls, ownership checks and bound proofs can all request a hook.
 	&if %destroy {
 		&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %provider, &s"unreachable_implementation", &s"destroy hook is not reachable from this file", &s"add an empty import of the hook provider with &import \22provider.xlls\22 {}")
 	}

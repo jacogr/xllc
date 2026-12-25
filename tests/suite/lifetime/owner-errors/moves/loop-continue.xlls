@@ -12,6 +12,7 @@ define void @test(i1 %c) {
 	; Enter with a live owner on the first iteration.
 	&while %c {
 		~b = &move ~a
+		@drop(~b)
 		; The next iteration would start with a moved owner.
 		&continue
 	}

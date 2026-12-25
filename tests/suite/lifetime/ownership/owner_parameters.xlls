@@ -5,6 +5,7 @@
 
 ; Entry transfers are unconditional even on immediate rejection.
 define internal !void @consume(&owned %Resource ~r, i32 %value, i1 %ok) {
+	&defer ~r.destroy()
 	@record(%value)
 	; The callee destroys on both exits.
 	&try %ok
@@ -14,17 +15,29 @@ define internal !void @consume(&owned %Resource ~r, i32 %value, i1 %ok) {
 ; The caller should only destroy a source when preparation failed before entry.
 define internal !void @prepare(i1 %ready, i1 %ok) {
 	~a = @create(1)
-	&defer @record(2)
-	; The second argument may fail after staging the first.
-	&try @consume(&move ~a, &try @digit(%ready), %ok)
+	; Finish fallible preparation before committing the owner.
+	&if %value = @digit(%ready) {
+		&defer @record(2)
+		&try @consume(&move ~a, %value, %ok)
+	} &else {
+		@record(2)
+		~a.destroy()
+		&fail
+	}
 	&ret
 }
 
 ; A previously produced temporary needs cleanup on an argument failure.
 define internal !void @fresh(i1 %ready) {
 	&defer @record(3)
-	; Only a successful second argument can enter the consumer.
-	&try @consume(@create(4), &try @digit(%ready), true)
+	~pending = @create(4)
+	; A named local can be released when the next operand fails.
+	&if %value = @digit(%ready) {
+		&try @consume(&move ~pending, %value, true)
+	} &else {
+		~pending.destroy()
+		&fail
+	}
 	&ret
 }
 
@@ -34,7 +47,9 @@ define internal !void @pair(&owned(success) %Resource ~first, &owned(success) %R
 	; Failure leaves both caller registrations active.
 	&try %ok
 	~a = &move ~first
+	&defer ~a.destroy()
 	~b = &move ~second
+	&defer ~b.destroy()
 	&ret
 }
 
@@ -49,14 +64,20 @@ define internal !void @forward(&owned(success) %Resource ~a, &owned(success) %Re
 define internal !void @retry(i1 %primary, i1 %backup) {
 	~a = @create(1)
 	~b = @create(2)
-	&defer @record(3)
-	; The success edge is terminal and cannot poison the retry.
+	; Only the rejection arm may retry both sources.
 	&if @forward(&move ~a, &move ~b, %primary) {
-		&ret
+		&defer @record(3)
 	} &else {
 		@record(4)
-		; The final rejection leaves both owners here for cleanup.
-		&try @pair(&move ~a, &move ~b, %backup)
+		; The second rejection leaves both values in the caller.
+		&if @pair(&move ~a, &move ~b, %backup) {
+			&defer @record(3)
+		} &else {
+			&defer ~a.destroy()
+			&defer ~b.destroy()
+			&defer @record(3)
+			&fail
+		}
 	}
 	&ret
 }
@@ -64,6 +85,7 @@ define internal !void @retry(i1 %primary, i1 %backup) {
 ; A generic consumer receives its own snapshot with the destruction witness.
 &generic T: &hook destroy
 define internal void @generic(&owned T ~r) {
+	&defer ~r.destroy()
 	&defer @record(6)
 	&ret
 }
@@ -94,11 +116,13 @@ define internal void @receive(i1 %ok) {
 
 ; Count actual invocations separately from preparation attempts.
 define internal !void @queue.push(&ref %Queue ~q, &owned %Resource ~a, &owned(success) %Resource ~b, i32 %value, i1 %ok) {
+	&defer ~a.destroy()
 	~q/calls = add i32 ~q/calls, 1
 	@record(%value)
 	; Reject the second resource while retaining the first.
 	&if !%ok { &fail }
 	~accepted = &move ~b
+	&defer ~accepted.destroy()
 	&ret
 }
 
@@ -107,18 +131,35 @@ define internal !void @mixed(i1 %ready, i1 %ok) {
 	~q: %Queue = zeroinitializer
 	~a = @create(1)
 	~b = @create(2)
-	&defer @record(3)
-	&defer @record(~q/calls)
-	&defer @record(9)
-	; Record entry independently of which side destroys each argument.
-	&try ~q.push(&move ~a, &move ~b, &try @digit(%ready), %ok)
-	&ret
+	; Preparation failure leaves both owners here. Entry consumes only a.
+	&if %value = @digit(%ready) {
+		; A rejected call retains b alone.
+		&if ~q.push(&move ~a, &move ~b, %value, %ok) {
+			@record(9)
+			@record(~q/calls)
+			@record(3)
+			&ret
+		} &else {
+			@record(9)
+			@record(~q/calls)
+			@record(3)
+			~b.destroy()
+			&fail
+		}
+	} &else {
+		@record(9)
+		@record(~q/calls)
+		@record(3)
+		~b.destroy()
+		~a.destroy()
+		&fail
+	}
 }
 
 ; A rigid caller forwards the erased payload through another private snapshot.
 &generic T: &hook destroy
 define internal !void @relay(&owned(success) T ~r, i1 %ok) {
-	; A negative edge must leave the caller's bytes and flag untouched.
+	; A negative edge must leave the caller's bytes and ownership intact.
 	&try %ok
 	@generic(&move ~r)
 	&ret
@@ -127,15 +168,24 @@ define internal !void @relay(&owned(success) T ~r, i1 %ok) {
 ; Exercise payload propagation without a local condition binding.
 define internal !void @propagate(i1 %ok) {
 	~a = @create(4)
-	&defer @record(3)
-	~b = &try @returning(&move ~a, %ok)
-	; Only a successful result is forwarded.
-	&try @relay(&move ~b, true)
-	&ret
+	; A rejected return retains the original acquisition.
+	&if ~b = @returning(&move ~a, %ok) {
+		&defer @record(3)
+		; A rejected relay leaves the returned generation live.
+		&if @relay(&move ~b, true) { &ret } &else {
+			~b.destroy()
+			&fail
+		}
+	} &else {
+		&defer ~a.destroy()
+		&defer @record(3)
+		&fail
+	}
 }
 
 ; Read the independent argument before destroying its private copy.
 define internal i32 @eat(&owned %Resource ~r) {
+	&defer ~r.destroy()
 	&ret ~r/digit
 }
 
@@ -152,6 +202,7 @@ define internal void @assignment() {
 	~slots[@index()] = @eat(@create(5))
 	~a/digit = @eat(@create(8))
 	~b = &move ~a
+	&defer ~b.destroy()
 	&defer @record(7)
 	&ret
 }
@@ -159,19 +210,23 @@ define internal void @assignment() {
 ; A later independent outcome selects defers after the transfer paths rejoin.
 define internal !void @joined(i1 %accept, i1 %later) {
 	~a = @create(1)
-	&defer(success) @record(3)
 	~b = @create(2)
-	&defer(failure) @record(4)
-	&defer @record(5)
-	; The accepting consumer destroys both before the branch marker.
+	; Both arms must discharge before leaving, even on a later failure.
 	&if @forward(&move ~a, &move ~b, %accept) {
+		&defer(success) @record(3)
+		&defer(failure) @record(4)
+		&defer @record(5)
 		@record(6)
+		&try %later
 	} &else {
-		; Both caller registrations survive until the later exit.
+		&defer ~a.destroy()
+		&defer(success) @record(3)
+		&defer ~b.destroy()
+		&defer(failure) @record(4)
+		&defer @record(5)
 		@record(7)
+		&try %later
 	}
-	; Both guards must reflect the transfer, independently of this outcome.
-	&try %later
 	&ret
 }
 
@@ -199,26 +254,30 @@ define internal i1 @joined_case(i1 %accept, i1 %later, i32 %trace) {
 define internal !void @loop_retry(i1 %accept) {
 	~a = @create(1)
 	~b = @create(2)
-	&defer @record(3)
 	~second: i1 = false
-	; Only a rejection can reach the next iteration.
+	; Rejection preserves both values across the backedge.
 	&while true {
-		; Success consumes both and leaves the loop immediately.
+		; Success consumes both sources.
 		&if @forward(&move ~a, &move ~b, &(and i1 ~second, %accept)) {
+			@record(3)
 			&ret
 		} &else {
-			; A second rejection leaves both registrations active on failure.
-			&if ~second { &fail }
+			; The second rejection ends the retry loop.
+			&if ~second { &break }
 			~second = true
 			@record(4)
 		}
 	}
+	@record(3)
+	~b.destroy()
+	~a.destroy()
 	&fail
 }
 
 ; An entry owner must unwind even when the generic relay rejects its peer.
 &generic T: &hook destroy
 define internal !void @bridge(&owned T ~a, &owned(success) T ~b, i32 %marker, i1 %ok) {
+	&defer ~a.destroy()
 	@record(%marker)
 	; Only a successful relay consumes the provisional argument.
 	&try @relay(&move ~b, %ok)
@@ -229,10 +288,23 @@ define internal !void @bridge(&owned T ~a, &owned(success) T ~b, i32 %marker, i1
 define internal !void @mixed_relay(i1 %ready, i1 %ok) {
 	~a = @create(1)
 	~b = @create(2)
-	&defer @record(3)
-	; A failing last argument leaves both staged owners in the caller.
-	&try @bridge(&move ~a, &move ~b, &try @digit(%ready), %ok)
-	&ret
+	; Preparation failure leaves both owners here. Entry consumes only a.
+	&if %value = @digit(%ready) {
+		; A rejected call retains b alone.
+		&if @bridge(&move ~a, &move ~b, %value, %ok) {
+			@record(3)
+			&ret
+		} &else {
+			@record(3)
+			~b.destroy()
+			&fail
+		}
+	} &else {
+		@record(3)
+		~b.destroy()
+		~a.destroy()
+		&fail
+	}
 }
 
 ; Each digit trace distinguishes caller cleanup from callee cleanup.

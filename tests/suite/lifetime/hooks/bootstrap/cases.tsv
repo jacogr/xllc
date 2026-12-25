@@ -93,10 +93,18 @@ restore	run	["{xllc}","check","{dir}/restore.xlls"]
 
 # Sentinel (123), producer rejection (112354), caller rejection (1126354), success (1121276354).
 result	run	["python3","{bootstrap}","build","{dir}/results.xlls","-o","bootstrap.bc"]
+# One rollback in the producer and 1 + 2 + 2 + 3 caller releases across four exits.
+result	run	["{dis}","bootstrap.bc","-o","-"]
+result	absent	stdout	"alloca i1"
+result	count	stdout	9	"call void @release("
 result	run	["{lli}","bootstrap.bc"]
 result	exit	42
 result	eq	stdout	"12311235411263541121276354"
 result	run	["{xllc}","build","{dir}/results.xlls","-o","native.bc"]
+# One rollback in the producer and 1 + 2 + 2 + 3 caller releases across four exits.
+result	run	["{dis}","native.bc","-o","-"]
+result	absent	stdout	"alloca i1"
+result	count	stdout	9	"call void @release("
 result	run	["{lli}","native.bc"]
 result	exit	42
 result	eq	stdout	"12311235411263541121276354"

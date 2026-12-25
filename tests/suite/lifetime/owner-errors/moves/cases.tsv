@@ -35,7 +35,7 @@ loop-continue	run	["{xllc}","expand","{dir}/loop-continue.xlls","--report","repo
 loop-continue	exit	1
 loop-continue	eq	stdout	""
 loop-continue	contains	stderr	"help: "
-loop-continue	json	report.json	/diagnostics	[{"code":"loop_owner_state","location":{"line":16,"column":3,"range":[428,437]},"related":{"location":{"line":11,"column":2,"range":[278,280]}}}]
+loop-continue	json	report.json	/diagnostics	[{"code":"loop_owner_state","location":{"line":17,"column":3,"range":[440,449]},"related":{"location":{"line":11,"column":2,"range":[278,280]}}}]
 
 move-alias	run	["{xllc}","expand","{dir}/move-alias.xlls","--report","report.json"]
 move-alias	exit	1
@@ -125,7 +125,7 @@ return-else	run	["{xllc}","expand","{dir}/return-else.xlls","--report","report.j
 return-else	exit	1
 return-else	eq	stdout	""
 return-else	contains	stderr	"help: "
-return-else	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":20,"column":13,"range":[458,460]},"related":{"location":{"line":18,"column":8,"range":[434,442]}}}]
+return-else	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":22,"column":13,"range":[482,484]},"related":{"location":{"line":19,"column":8,"range":[446,454]}}}]
 
 return-move	run	["{xllc}","expand","{dir}/return-move.xlls","--report","report.json"]
 return-move	exit	1

@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../ownership/owner_library.xlls"
+declare void @resource.finish(&ref %Resource)
+
+; A conventional method has no destruction role.
+define !void @test(i1 %ok) {
+	~a = @create(1)
+	@resource.finish(~a)
+	&ret
+}

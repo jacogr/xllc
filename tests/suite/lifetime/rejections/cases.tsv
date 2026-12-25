@@ -4,7 +4,7 @@
 # Check both the illegal use and its origin where identical owner names recur.
 branch-move	run	["{xllc}","check","{dir}/branch-move.xlls","--json"]
 branch-move	exit	1
-branch-move	json	stdout	/diagnostics/0	{"code":"possibly_moved","location":{"line":14},"related":{"location":{"line":13}}}
+branch-move	json	stdout	/diagnostics/0	{"code":"possibly_moved","location":{"line":17},"related":{"location":{"line":14}}}
 
 deferred-move	run	["{xllc}","check","{dir}/deferred-move.xlls","--json"]
 deferred-move	exit	1
@@ -32,7 +32,7 @@ borrowed-slot	json	stdout	/diagnostics/0/code	"managed_lifetime"
 
 loop-slot	run	["{xllc}","check","{dir}/loop-slot.xlls","--json"]
 loop-slot	exit	1
-loop-slot	json	stdout	/diagnostics/0	{"code":"managed_lifetime","location":{"line":14},"related":{"location":{"line":16}}}
+loop-slot	json	stdout	/diagnostics/0	{"code":"managed_lifetime","location":{"line":14},"related":{"location":{"line":17}}}
 
 readonly-alias	run	["{xllc}","check","{dir}/readonly-alias.xlls","--json"]
 readonly-alias	exit	1

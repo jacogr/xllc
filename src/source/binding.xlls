@@ -112,6 +112,7 @@ define internal i1 @binding.probe(&ref %Sources ~files, &ref %Diagnostics ~items
 	~range/file = %id
 	~range/end = ~src/bytes/len
 	~scan = @scanner.init(~files, ~items, ~range)
+	&defer @scanner.destroy(~scan)
 	~site: %Span = ~range
 	~site/start = ~range/end
 	~token: %Token

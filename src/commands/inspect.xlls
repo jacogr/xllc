@@ -271,11 +271,6 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 			; Slots follow declaration order.
 			&try @buffer.append_decimal(~out, ~action[]/slot)
 		}
-		; Owner sites test the same flag across all exits.
-		&if icmp ne i64 ~action[]/flag/len, 0 {
-			; The guard remains even after a known transfer.
-			&try icmp eq i32 &(@fmt.write1(~out, &s" if live {}", ~action[]/flag)), &Fmt::Ok
-		}
 		; Show the lexical body independently of the exit site.
 		&try @inspect.scope(~out, ~action[]/scope)
 		; Finish the action before any replay rows.

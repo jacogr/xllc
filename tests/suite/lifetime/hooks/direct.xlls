@@ -13,12 +13,13 @@ define internal void @finish(&ref %Alias ~cell) {
 	&ret
 }
 
-; Only the explicitly owned object contributes to automatic cleanup.
+; Schedule only the owned object for cleanup.
 define internal void @scope() {
 	~plain: %Cell = zeroinitializer
 	~plain/n = 10
 	&owned ~owned: %Cell = zeroinitializer
 	~owned/n = 1
+	&defer ~owned.destroy()
 	&ret
 }
 

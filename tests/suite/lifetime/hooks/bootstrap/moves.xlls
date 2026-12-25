@@ -22,18 +22,23 @@ define internal void @release(&ref %Cell ~cell) {
 define internal i1 @visit(i1 %move, i1 %ready) {
 	&owned ~first: %Cell = zeroinitializer
 	~first/digit = 1
-	&defer @mark(2)
 	; The destination leaves scope before the common exit.
 	&if %move {
-		~next = &move ~first
-		&defer @mark(3)
-		~last: %Alias = &move ~next
-		&try %ready
+		&defer @mark(2)
+		&scope {
+			~next = &move ~first
+			&defer @mark(3)
+			~last: %Alias = &move ~next
+			&defer @release(~last)
+			&try %ready
+		}
+		@mark(4)
 	} &else {
 		; Only this path still needs the original slot.
+		@mark(2)
+		@release(~first)
 		&ret false
 	}
-	@mark(4)
 	&ret true
 }
 
@@ -43,13 +48,16 @@ define internal void @repeat() {
 	; The first and last iterations transfer an all-zero object.
 	&while true {
 		&owned ~item: %Cell = zeroinitializer
-		&defer @mark(5)
 		~i = add i32 ~i, 1
 		; Fallthrough destroys the original after the marker.
 		&if icmp eq i32 ~i, 2 {
 			~item/digit = 6
+			&defer @release(~item)
+			&defer @mark(5)
 		} &else {
 			~out = &move ~item
+			&defer @mark(5)
+			&defer @release(~out)
 			; Both loop edges unwind the destination before the marker.
 			&if icmp eq i32 ~i, 1 { &continue }
 			&break

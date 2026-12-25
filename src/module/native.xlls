@@ -161,5 +161,6 @@ define private i1 @native.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 ; Release the delimiter stack on either a diagnostic or successful validation.
 define internal i1 @native.body(&ref %FunctionEmitter ~work, %Span %body) {
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
+	&defer @scanner.destroy(~scan)
 	&ret @native.scan(~work, ~scan)
 }

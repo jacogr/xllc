@@ -516,6 +516,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		; Exclude the one permitted final binding from the attribute region.
 		&if icmp ne i64 ~arg/name/len, 0 { ~attrs/end = ~arg/name_span/start }
 		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], ~attrs)
+		&defer @scanner.destroy(~scan)
 		; Never publish a signature that silently dropped another binding.
 		&try @function.attributes(~scan)
 	}
@@ -570,6 +571,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function ~fn) {
 	%range = @type.interior(~fn/signature/parameters)
 	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], %range)
+	&defer @scanner.destroy(~scan)
 	&ret @function.fixed(~parser, ~fn, ~scan, %range)
 }
 

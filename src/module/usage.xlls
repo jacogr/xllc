@@ -32,7 +32,7 @@
 %InspectOperation = &struct { candidate: i64, suffix: %Str, eligible: i1, reason: %Str, specialized: ptr(%Signature), next: ptr(%InspectOperation) }
 ; One declaration survives the worker. Per-exit rows refer only to its ID.
 %InspectAction = &struct {
-	id: i64, site: %Span, scope: %Span, kind: %Str, filter: %Str, target: %Str, slot: i64, flag: %Str, next: ptr(%InspectAction)
+	id: i64, site: %Span, scope: %Span, kind: %Str, filter: %Str, target: %Str, slot: i64, next: ptr(%InspectAction)
 }
 ; State is a static fact at one exit, independent of the emitted live test.
 %InspectStep = &struct { id: i64, state: %Str, next: ptr(%InspectStep) }

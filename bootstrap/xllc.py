@@ -994,8 +994,8 @@ class Function:
 		self.counter = 0
 		self.ssa = {}
 		self.storage = {}
-		# Map lexical owner names to runtime flags, including moved slots.
-		self.active = {}
+		# Native checking proves availability. Python only needs lexical owner names.
+		self.owners = set()
 		self.needs_memmove = False
 		self.allocations = []
 		self.initializers = []
@@ -1716,7 +1716,7 @@ class Function:
 			# Consume the complete initializer before ordinary value inference.
 			self.move_local(text, parts, equal)
 			return b""
-		if name in self.active and (equal == 1 or text[parts[1]] == b":"):
+		if name in self.owners and (equal == 1 or text[parts[1]] == b":"):
 			# Field writes are ordinary updates, but a whole slot cannot be replaced.
 			raise ValueError("cannot replace an owning local")
 		info = None
@@ -1823,16 +1823,13 @@ class Function:
 		self.terminate(b"\n\tbr label %" + label)
 
 	def acquire(self, name):
-		"""Activate a newly initialized slot at its own lexical cleanup position."""
+		"""Require a registered role without scheduling a call."""
 		receiver = self.storage[name][0].source
 		target = self.types.destructors.get(receiver)
 		if not target:
 			# An ordinary function name alone confers no cleanup role.
 			raise ValueError(f"missing destroy hook for {receiver!r}")
-		active = self.allocate(self.types.get(b"i1"))
-		self.active[name] = active
-		self.body.append(b"\n\t" + self.store(active, b"true"))
-		self.defer((target, b"(" + name + b")", None), active=active)
+		self.owners.add(name)
 
 	def owner_destination(self, text, parts, equal, info, origin):
 		"""Accept an inferred or matching typed fresh local for a transfer."""
@@ -1856,34 +1853,28 @@ class Function:
 	def move_local(self, text, parts, equal):
 		"""Transfer a whole concrete owner without requiring an inert representation."""
 		source = text[parts[-1]]
-		if len(parts) != equal + 3 or source not in self.active:
+		if len(parts) != equal + 3 or source not in self.owners:
 			# A reference to the same object does not own its cleanup.
 			raise ValueError("&move requires a whole owning local")
 		info = self.storage[source][0]
 		self.owner_destination(text, parts, equal, info, "&move")
-		self.bind_owner(text[parts[0]], info, self.take_owner(source))
+		self.bind_owner(text[parts[0]], info, self.load(self.storage[source]))
 
 	def return_owner(self, text, parts):
 		"""Permit only a whole local move into the declared result type."""
 		source = text[parts[-1]]
-		if (len(parts) != 3 or text[parts[1]] != b"&move" or source not in self.active or
+		if (len(parts) != 3 or text[parts[1]] != b"&move" or source not in self.owners or
 				self.storage[source][0].source != self.result.source):
 			# Neither a copy nor a different hook can satisfy the result contract.
 			raise ValueError("owning return requires &move of a matching owner")
-		return self.take_owner(source)
+		return self.load(self.storage[source])
 
-	def take_owner(self, source):
-		"""Capture the payload before deactivation and any older cleanup."""
-		value = self.load(self.storage[source])
-		self.body.append(self.store(self.active[source], b"false") + b"\n\t")
-		return value
-
-	def defer(self, site, when=None, *, active=None):
+	def defer(self, site, when=None):
 		"""Capture the current slots and SSA types for a reached cleanup."""
 		if self.native_edge:
 			# A preceding branch could skip the registration.
 			raise ValueError("native branch across &defer")
-		self.deferred.append((when, site, self.storage.copy(), self.ssa.copy(), active))
+		self.deferred.append((when, site, self.storage.copy(), self.ssa.copy()))
 
 	def cleanup(self, mark=0, outcome=b"success"):
 		"""Replay a suffix without consuming registrations needed by sibling paths."""
@@ -1891,7 +1882,7 @@ class Function:
 			# Most exits have no cleanup work.
 			return
 		storage, ssa = self.storage, self.ssa
-		for when, site, bindings, types, active in reversed(self.deferred[mark:]):
+		for when, site, bindings, types in reversed(self.deferred[mark:]):
 			# Skip the entire call, including any receiver and argument effects.
 			if when and when != outcome:
 				# Sibling exits can still select this registration.
@@ -1899,20 +1890,8 @@ class Function:
 			# Restore addresses and annotations, leaving loads and index effects until now.
 			self.storage, self.ssa = bindings, types.copy()
 			self.body.append(b"\n\t")
-			if active:
-				# The executed path decides whether this slot still owns its value.
-				destroy, resume = self.label(), self.label()
-				live = self.load(active)
-				self.terminate(b"br i1 " + live + b", label %" + destroy + b", label %" + resume)
-				self.begin(destroy)
 			self.call(site, standalone=True)
-			if active:
-				# Both paths continue with the same older registrations.
-				self.branch(resume)
-				self.begin(resume)
-			else:
-				# Ordinary deferred calls remain straight-line instructions.
-				self.body.append(b"\n\t")
+			self.body.append(b"\n\t")
 		self.storage, self.ssa = storage, ssa
 
 	def boolean_return(self, value):
@@ -1992,7 +1971,7 @@ class Function:
 		while len(self.storage) > mark:
 			# Active names are unique, so later insertions belong to this scope.
 			name, _ = self.storage.popitem()
-			self.active.pop(name, None)
+			self.owners.discard(name)
 
 	def conditional(self, text, parts):
 		"""Route falling arms to one end, keeping pending false edges separate."""

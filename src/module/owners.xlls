@@ -4,7 +4,6 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
-&include "../lib/fmt.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "builtins.xlls"
@@ -16,8 +15,6 @@
 &include "evidence.xlls"
 &include "implementations.xlls"
 &include "regions.xlls"
-&include "section.xlls"
-&include "slots.xlls"
 &include "type.xlls"
 
 ; Match whole owner slots only. Field addresses and borrowed operands remain usable.
@@ -27,7 +24,7 @@ define internal ptr(%Owner) @owner.find(&ref %FunctionEmitter ~work, %Str %addre
 	&while icmp ne ptr ~entry, null {
 		; An explicit defer carries no ownership obligation.
 		&if icmp ne ptr ~entry[]/owner, null {
-			; Entry allocas have distinct generated names.
+			; Storage addresses and pending SSA results have unique names.
 			&if @str.equal(~entry[]/owner[]/object/address, %address) { &ret ~entry[]/owner }
 		}
 		~entry = ~entry[]/next
@@ -100,7 +97,7 @@ define internal i1 @owner.capability(&ref %FunctionEmitter ~work, &ref %Type ~ob
 	&ret @owner.concrete(~work, ~typ, ~call)
 }
 
-; Only successful initialization publishes a registration or sets the active bit.
+; Only successful initialization establishes an obligation.
 define internal i1 @owner.activate(&ref %FunctionEmitter ~work, %Span %site, %Storage ~object) {
 	&ret @owner.register(~work, %site, ~object, false)
 }
@@ -114,7 +111,7 @@ define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %St
 	~owner[]/object = ~object
 	~owner[]/provisional = %provisional
 	&ref ~call: %ResolvedCall = ~owner[]/call
-	; Reuse the contract proof, retaining the selected call for cleanup.
+	; Reuse the contract proof, retaining hook identity for explicit calls.
 	&try @owner.capability(~work, ~object/type[], %site, ~call)
 	~entry: ptr(%Cleanup) = @arena.create(~work/arena)
 	; Use the ordinary defer chain and its existing lexical marks.
@@ -123,16 +120,9 @@ define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %St
 	~entry[]/owner = ~owner
 	~entry[]/op = %site
 	~entry[]/next = ~work/cleanup
-	; Provisional snapshots have no competing runtime cleanup flag.
-	&if !%provisional {
-		; Hoist the flag, leaving activation on the actual acquisition edge.
-		&try @slot.active(~work, %site, ~owner[]/active)
-		; Publish the new entry only after the activating store.
-		&try @owner.reactivate(~work, ~owner, %site)
-	}
-	; Register the existing live guard only after acquisition succeeds.
+	; Inspection tracks the acquisition separately from authored actions.
 	&if icmp ne ptr ~work/inspection, null {
-		; Provisional parameters retain an identity without a runtime guard.
+		; Both parameter modes and locals have stable identities.
 		&try @observation.register(~work, ~entry[])
 	}
 	~work/cleanup = ~entry
@@ -141,65 +131,11 @@ define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %St
 
 ; Reactivation leaves the original lexical registration in place.
 define internal i1 @owner.reactivate(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
-	; Reactivation reuses the first lexical action and its live flag.
+	; Restoration keeps the original declaration identity.
 	&if icmp ne ptr ~work/inspection, null {
 		; The initial activation has no action ID yet.
 		&try @observation.change(~work, ~owner[], %site, &s"reactivate")
 	}
 	~owner[]/state = zeroinitializer
-	~work/scratch/len = 0
-	; Each successful iteration activates its own newly initialized payload.
-	&try icmp eq i32 &(@fmt.write1(~work/scratch, &s"\0A\09store i1 true, ptr {}\0A\09", ~owner[]/active)), &Fmt::Ok
-	; No failure path before this store sees the new entry.
-	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 	&ret true
-}
-
-; Use the state at this exit without changing the facts for sibling paths.
-define internal i1 @owner.destroy(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
-	; Rejection leaves the original resource in the caller.
-	&if ~owner/provisional { &ret true }
-	~active: %Str
-	; Reserve the existing SSA position so later inspected flags keep their names.
-	&try @name.temp(~work, ~active)
-	; A mixed join needs its runtime bit even when it retains a move site.
-	&if !~owner/state/maybe {
-		; Every reaching edge has already transferred this object.
-		&if icmp ne i64 ~owner/state/site/end, 0 { &ret true }
-		; Every reaching edge still owns this acquisition.
-		&ret @owner.drop(~work, ~owner)
-	}
-	%site = ~owner/call/site
-	~drop: %Str
-	~next: %Str
-	; Only the active edge borrows the object.
-	&try @name.label(~work, ~drop)
-	; Both edges continue through the remaining suffix.
-	&try @name.label(~work, ~next)
-	~work/scratch/len = 0
-	; Read the flag at the actual exit, including break and continue.
-	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = load i1, ptr {}\0A\09", ~active, ~owner/active)), &Fmt::Ok
-	; Map the test to the owner rather than the enclosing exit.
-	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
-	; Skip inactive owners independently of surrounding ordinary defers.
-	&try @block.branch(~work, %site, %site, ~active, ~drop, ~next)
-	; The active block exclusively consumes this acquisition.
-	&try @block.label(~work, ~drop, %site)
-	; Reset only on the active edge before rejoining older actions.
-	&try @owner.drop(~work, ~owner)
-	; A destructor returns void and cannot propagate failure.
-	&try @block.jump(~work, ~next, %site)
-	&ret @block.label(~work, ~next, %site)
-}
-
-; Direct and conditional cleanup perform the same flag update and call.
-define private i1 @owner.drop(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
-	%site = ~owner/call/site
-	~work/scratch/len = 0
-	; Reset the entry before reuse on the next iteration.
-	&try icmp eq i32 &(@fmt.write1(~work/scratch, &s"store i1 false, ptr {}\0A\09", ~owner/active)), &Fmt::Ok
-	; No caller-visible flag is passed to the destructor.
-	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
-	; Share layout, method-slot and context emission with explicit calls.
-	&ret @call.destructor(~work, ~owner)
 }

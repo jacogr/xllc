@@ -14,12 +14,14 @@ explicit	count	stdout	1	"icmp ne ptr"
 explicit	contains	stdout	"icmp ne ptr %xllc.impl.1, null\n\tbr i1 %xllc.6, label %xllc.if.1, label %xllc.if.2\nxllc.if.1:\n\t%xllc.7 = getelementptr ptr, ptr %xllc.impl.1, i64 0"
 explicit	contains	stdout	"getelementptr ptr, ptr %xllc.impl.0, i64 0"
 
-# Keep the move guard independent. Neither a moved nor a provisional owner invokes a hook.
+# Only the nullable table needs a runtime guard. Neither a moved nor a provisional owner invokes a hook.
 automatic	run	["{xllc}","expand","{dir}/boundary.xlls","--function","@automatic"]
-automatic	count	stdout	1	"load i1, ptr"
+automatic	absent	stdout	"load i1, ptr"
 automatic	count	stdout	1	"icmp ne ptr %xllc.impl.0, null"
 automatic	run	["{xllc}","inspect","{dir}/boundary.xlls","--symbol","@automatic","--json"]
-automatic	json	stdout	/symbol/cleanup/events/4	{"kind":"return","steps":[{"action":3,"state":"possibly_moved"},{"action":2,"state":"direct"},{"action":1,"state":"moved"}]}
+automatic	json	stdout	/symbol/cleanup/events/3	{"kind":"fallthrough","steps":[{"action":4,"state":"direct"}]}
+automatic	json	stdout	/symbol/cleanup/events/4	{"kind":"join_moved","action":3}
+automatic	json	stdout	/symbol/cleanup/events/5	{"kind":"return","steps":[{"action":2,"state":"direct"}]}
 automatic	run	["{xllc}","expand","{dir}/boundary.xlls","--function","@consume"]
 automatic	absent	stdout	"load i1, ptr"
 automatic	contains	stdout	"icmp ne ptr %xllc.impl.0, null"

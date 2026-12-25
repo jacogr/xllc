@@ -6,6 +6,6 @@
 declare void @drop(&ref %R)
 declare !void @adopt(&owned(success) %R)
 define void @test(&owned %R ~r) {
-	&if @adopt(&move ~r) { } &else { }
+	&if @adopt(&move ~r) { } &else { @drop(~r) }
 	&ret
 }

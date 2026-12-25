@@ -586,7 +586,7 @@ define void @close(&ref %Box(i32) ~box) {
 }
 ```
 
-A matching registration takes precedence over `@box.destroy`. The calling file must reach the registration through its own dependencies. An empty import such as `&import "provider.xlls" {}` suffices even for a private hook. An unreachable registration is an error. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional name alone does not register a hook. Direct calls such as `@box.destroy(&addr(~box))` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. Ordinary bindings need explicit cleanup. [Owned bindings](#owned-bindings) schedule destruction automatically.
+A matching registration takes precedence over `@box.destroy`. The calling file must reach the registration through its own dependencies. An empty import such as `&import "provider.xlls" {}` suffices even for a private hook. An unreachable registration is an error. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional name alone does not register a hook. Direct calls such as `@box.destroy(&addr(~box))` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. For [owned bindings](#owned-bindings), native XLLC checks that each path transfers the owner or explicitly invokes the resolved hook, immediately or through `&defer`. Ordinary bindings have no such check.
 
 When no named or generic receiver exists, `~item.destroy()` on writable scalar or pointer storage checks the zero-argument call and evaluates the receiver once, then omits the call instruction. For example, `~items[@index()].destroy()` still calls `@index()`. A bare SSA scalar cannot supply writable storage. Normal receiver selection takes precedence, including an immediate named pointee. A failed operation lookup, unreachable hook or invalid borrow remains an error.
 
@@ -662,11 +662,11 @@ In native code, `&generic T: &hook destroy` requires destruction evidence for ea
 
 For scalar integers, floating-point values and pointers, the compiler passes `ptr null` as proof of trivial destruction. Transparent aliases follow their canonical targets. This rule applies to the element value alone. For example, `T = ptr(%Buffer)` leaves the buffer intact. A direct receiver call on a pointer can instead select the named pointee under the [receiver rules](#functions-and-direct-calls). Trivial evidence grants no new permission to use `&owned` on a bare pointer or scalar. Arrays, vectors, aggregates and opaque objects do not gain evidence from their representation.
 
-No trait import is required. A user-defined `%Destroy` is an ordinary trait. If another bound also supplies `destroy`, an explicit `~item.destroy()` is ambiguous. Automatic cleanup always selects the hook.
+No trait import is required. A user-defined `%Destroy` is an ordinary trait. If another bound also supplies `destroy`, an explicit `~item.destroy()` is ambiguous. Forward to a helper with just the hook bound to request that operation.
 
 Write bounds in source order, for example `&generic T: &hook destroy + %Key, V`. After the source operands and both layout pairs, pass one implementation pointer for each bound, first for `&hook destroy` and then for `%Key`. A constrained caller can pass its own matching table. For a concrete implementation, calls share an immutable table for that trait and type. Each indirect call loads its slot in declaration order and passes that same table as the final `ptr` context. Output and status use the ordinary calling convention. Direct generic destroy calls remain available independently of trait dispatch.
 
-**Separately compiled destruction hooks.** The native compiler accepts a null table only for the `&hook destroy` bound. An explicit receiver call still evaluates the receiver. Both explicit calls and automatic cleanup test the table before accessing its first slot. Null skips that one operation and cleanup continues. Forwarding and nested contexts preserve the original pointer. Ordinary trait tables remain mandatory.
+**Separately compiled destruction hooks.** The native compiler accepts a null table only for the `&hook destroy` bound. A call through this bound evaluates its receiver and tests the table before accessing the first slot. A null table skips the operation. For a deferred call the test happens when the defer runs, and older selected defers still run. Forwarding and nested contexts preserve the original pointer. Ordinary trait tables remain mandatory.
 
 The physical argument list is unchanged. Rebuild older consumers before passing null across a module boundary because they load the slot unconditionally. See the [table protocol](hook-bounds.md#passing-the-table).
 
@@ -777,7 +777,7 @@ Use `&defer` with one ordinary direct, callback or receiver call. Reaching the s
 &ret ~n
 ```
 
-In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Ordinary defers and owner destruction keep their positions in the same reverse order. Only selected calls evaluate their arguments, including borrowed indices and explicit addresses. Bind a local reference before registration to capture an address early. All registrations still require valid bindings and prevent moves of values they borrow.
+In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Run selected calls in reverse registration order, including explicitly deferred hooks. Only selected calls evaluate their arguments, including borrowed indices and explicit addresses. Bind a local reference before registration to capture an address early. Each registration requires valid bindings. A pending borrow prevents moving its owner except when a successful terminal [owning return](#owned-bindings) excludes the failure-only defer that holds the borrow.
 
 A normal scope end selects success for that scope. Each loop iteration starts fresh. `&break` and `&continue` select success through the nearest loop body, leaving outer registrations active. A plain `i1` return evaluates its operand once before cleanup. The saved bit selects success for `true` and failure for `false`, even if cleanup changes the source. In fallible and optional functions, `&ret` selects success even for a `false` payload. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, select failure for all scopes being left without publishing a result. Handling a rejection locally leaves the outer scope active. A later failure cannot replay cleanup from a completed scope.
 
@@ -785,44 +785,49 @@ Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Defe
 
 ### Owned bindings
 
-**Experimental native support.** The next three sections cover automatic destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks, explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves) and [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Prefer [explicit cleanup](#lexical-cleanup) for ordinary programs. See the [ownership design](ownership.md) for validation limits.
+**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks, explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves) and [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](ownership.md) for validation limits.
 
-Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding then acquires the successful result automatically. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
+Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding infers ownership from the successful result. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
 ```llvm
 ; A failed acquisition runs only the earlier defer.
 &defer @record(1)
 ~resource = &try @acquire()
+&defer ~resource.destroy()
 &defer @record(2)
 ; Success records 2, destroys the resource and records 1.
 &ret
 ```
 
-A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &owned ~r = @lookup()` to adopt it explicitly. Every successful iteration acquires and destroys one object. Failure and absence never activate cleanup. All structured exits follow the same reverse order as explicit defers.
+A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &owned ~r = @lookup()` to adopt it explicitly. Destroy or transfer the owner on every path leaving that body, including break, continue and fallthrough. Failure and absence create no obligation.
 
-A concrete owner needs a registered `&hook destroy` function. A bare generic owner needs a corresponding bound such as `T: &hook destroy`. The compiler checks every owning result and every `&owned` or `&owned(success)` parameter in its declaring file, even for unused prototypes. A conditional implementation requires proof of its declared bounds after substitution. Importing a constructor brings its reachable cleanup implementation, which can remain private. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy, replace or explicitly destroy a live owner. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+A concrete owner needs a registered `&hook destroy` function. A bare generic owner needs a corresponding bound such as `T: &hook destroy`. The compiler checks every owning result and every `&owned` or `&owned(success)` parameter in its declaring file, even for unused prototypes. A conditional implementation requires proof of its declared bounds after substitution. Importing a constructor brings its reachable cleanup implementation, which can remain private. Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call its resolved hook on the whole owner, directly or via an ordinary defer, or transfer ownership. A method name alone cannot discharge it. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
-Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move. Borrowed bindings, individual fields, indexed slots, dereferences and ordinary call arguments cannot transfer ownership.
+Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
+
+Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move, except for a failure-only defer on a terminal successful owning return. Borrowed bindings, individual fields, indexed slots, dereferences and ordinary call arguments cannot transfer ownership.
 
 ```llvm
 ~first = @create(1)
 ~second = &move ~first
+&defer(failure) ~second.destroy()
 ~first = &try @acquire(%ok, 2)
+~first.destroy()
 &ret &move ~second
 ```
 
-A moved binding can receive another owned result or move. Successful reinitialization restores the original cleanup position. On failure the source remains inactive and the destination still owns the transferred value. In this example failure destroys only `~second`, while success returns it and destroys the new `~first`.
+A moved binding can receive another owned result or move. Successful reinitialization creates a fresh obligation. Here failure destroys only `~second`. Success destroys the new `~first` and transfers `~second` to the caller.
 
 After a conditional, only arms reaching the continuation contribute to availability. A missing else contributes the unchanged state. If only some paths moved a binding, restore it on those paths before the join. A loop must preserve the availability of outer owners on every continue and fallthrough edge. Breaks contribute to the exit along with possible condition failure.
 
 ### Transferring arguments
 
-A native call prepares arguments from left to right. Pass a whole owner with `&move ~name`. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. An assignment also borrows its destination owner until the store completes, including while evaluating indices and nested calls. If preparation fails before entry, the caller retains all named owners and cleans up any fresh arguments it has already acquired.
+A native call prepares arguments from left to right. Pass a whole owner with `&move ~name`. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. An assignment also borrows its destination owner until the store completes, including while evaluating indices and nested calls. If preparation fails before entry, the caller remains responsible for named owners. If a later argument could fail and strand a fresh result, bind that result to a named local and handle failure explicitly before passing it on.
 
 | Parameter | At entry | On failure | On success |
 |---|---|---|---|
 | `&owned %Resource ~r` | Callee owns the value | Callee accounts for it | Callee accounts for it |
-| `&owned(success) %Resource ~r` | Caller retains ownership | Caller can retry | Caller releases all accepted arguments together |
+| `&owned(success) %Resource ~r` | Caller retains ownership | Caller can retry | All accepted transfers commit together |
 
 Only parameters of fallible functions accept the `(success)` qualifier. Locals, condition bindings and results always use the unqualified form. No other ownership filter is valid.
 
@@ -834,6 +839,7 @@ define internal !void @accept(&owned(success) %Resource ~r, i1 %ready) {
 	; Complete fallible work before consuming the provisional parameter.
 	&try %ready
 	~accepted = &move ~r
+	~accepted.destroy()
 	&ret
 }
 ```
@@ -849,6 +855,7 @@ Use `&init` to start the lifetime of a writable backing slot and `&extract` to r
 &init %first[] = &move ~resource
 &init %second[] = &extract %first[]
 ~removed = &extract %second[]
+~removed.destroy()
 ```
 
 Initialization evaluates the destination once before the source and never destroys the previous bytes. Ordinary values can initialize a slot. A fallible producer writes to an independent result slot and publishes only on success. Extraction can initialize a fresh mutable owner, supply an owning return or relocate directly into another slot. A return captures the value before running deferred cleanup.

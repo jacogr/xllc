@@ -161,6 +161,7 @@ define private ptr(%InspectCall) @outgoing.sort(ptr(%InspectCall) ~head, i64 %co
 define internal i1 @outgoing.collect(&ref %Context ~ctx) {
 	&ref ~focus: %InspectTarget = ~ctx/module/focus
 	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~focus/body)
+	&defer @scanner.destroy(~scan)
 	; A partial scan cannot produce a complete call list.
 	&try @outgoing.scan(~ctx, ~scan)
 	~focus/calls = @outgoing.sort(~focus/calls, ~focus/count)

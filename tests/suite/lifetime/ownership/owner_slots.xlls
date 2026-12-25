@@ -7,6 +7,7 @@
 
 ; Preparation of a destination index has its own independent transfer.
 define internal i64 @consume(&owned %Resource ~r) {
+	&defer ~r.destroy()
 	&ret 0
 }
 
@@ -16,6 +17,7 @@ define internal void @single(ptr(%Resource) %base) {
 	&init %base[@consume(@create(9))] = &move ~r
 	&init %base[@index(1, 1)] = &extract %base[@index(2, 0)]
 	~last: %Alias = &extract %base[1]
+	&defer ~last.destroy()
 	&defer @record(4)
 	&ret
 }
@@ -26,6 +28,7 @@ define internal void @direct(ptr(%Resource) %base) {
 	~plain/digit = 5
 	&init %base[] = ~plain
 	~r = @remove(%base)
+	&defer ~r.destroy()
 	&ret
 }
 
@@ -38,14 +41,22 @@ define internal void @generic(ptr(%Resource) %base, i1 %ok) {
 	&if ~slots.install(&move ~r, %ok) {
 		@roundtrip(&addr(%base[2]), &addr(%base[0]))
 		&init %base[0] = &extract %base[2]
+		; The successful install transfers through the optional removal.
+		&if ~out = ~slots.remove(%ok) {
+			&defer ~out.destroy()
+			&defer @record(2)
+		} &else {
+			@record(3)
+		}
 	} &else {
+		&defer ~r.destroy()
 		@record(1)
-	}
-	; The absent arm never inspects the rejected slot.
-	&if ~out = ~slots.remove(%ok) {
-		&defer @record(2)
-	} &else {
-		@record(3)
+		; A rejected install must not publish a second owner.
+		&if ~unexpected = ~slots.remove(%ok) {
+			~unexpected.destroy()
+		} &else {
+			@record(3)
+		}
 	}
 	&ret
 }
@@ -64,16 +75,20 @@ define internal i1 @overlap(ptr(%Resource) %base) {
 	~slot = %base
 	&init (ptr(%Resource) ~slot)[] = @create(3)
 	~removed = &extract (ptr(%Resource) ~slot)[]
+	&defer ~removed.destroy()
 	; Fill the hole without destroying the stale tail.
 	&try @memory.relocate(%base, &addr(%base[1]), 2)
 	~a = &extract (ptr(%Resource) %raw)[0]
+	&defer ~a.destroy()
 	~b = &extract %base[1]
+	&defer ~b.destroy()
 	&ret true
 }
 
 ; Consume exactly one successfully published object.
 define internal void @finish(ptr(%Resource) %base) {
 	~r = &extract %base[]
+	&defer ~r.destroy()
 	&ret
 }
 
@@ -82,6 +97,7 @@ define internal void @finish(ptr(%Resource) %base) {
 ; The borrowed field must not contaminate an independent backing pointer.
 define internal void @aliases(ptr(%Resource) %base) {
 	~r = @create(3)
+	&defer ~r.destroy()
 	~h: %Pointers = zeroinitializer
 	~h/local = &addr(~r)
 	~h/external = %base
@@ -91,6 +107,7 @@ define internal void @aliases(ptr(%Resource) %base) {
 	&while icmp ult i32 ~i, 2 {
 		&init ~p[][] = @create(1)
 		~removed = &extract ~h/external[]
+		&defer ~removed.destroy()
 		~i = add i32 ~i, 1
 		; Both continue and fallthrough release the extracted element.
 		&if icmp eq i32 ~i, 1 { &continue }
@@ -99,6 +116,7 @@ define internal void @aliases(ptr(%Resource) %base) {
 	&while true {
 		&init ~h/external[] = @create(2)
 		~last = &extract ~p[][]
+		&defer ~last.destroy()
 		~h/external = &addr(~r)
 		&break
 	}
@@ -118,9 +136,12 @@ define internal void @restore(ptr(%Resource) %base) {
 	~src/external = %base
 	&owned ~dest: %Pointers = zeroinitializer
 	~prev = &move ~dest
+	&defer ~prev.destroy()
 	~dest = &move ~src
+	&defer ~dest.destroy()
 	&init ~dest/external[] = @create(4)
 	~x = &extract ~dest/external[]
+	&defer ~x.destroy()
 	&ret
 }
 

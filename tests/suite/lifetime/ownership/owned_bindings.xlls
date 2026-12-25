@@ -9,10 +9,13 @@ define internal i32 @local() {
 	~ordinary/digit = 9
 	&defer @record(1)
 	&owned ~first: %Alias = zeroinitializer
+	&defer ~first.destroy()
 	~first/digit = 2
 	&defer @record(3)
 	&owned ~box: %Box(i32) = zeroinitializer
+	&defer ~box.destroy()
 	~second = @create(5)
+	&defer ~second.destroy()
 	; The return read precedes destruction, which clears the field.
 	&ret ~second/digit
 }
@@ -20,8 +23,10 @@ define internal i32 @local() {
 ; Failed initialization leaves earlier obligations intact.
 define internal !void @sequence(i1 %ok, i1 %finish) {
 	~first: %Resource = @create(1)
+	&defer ~first.destroy()
 	&defer @record(2)
 	~later = &try @acquire(%ok, 3)
+	&defer ~later.destroy()
 	&defer @record(4)
 	; An early failure after acquisition runs both destructors.
 	&try %finish
@@ -33,6 +38,7 @@ define internal void @branch(i1 %ok) {
 	&defer @record(1)
 	; Both sibling exits run the outer defer.
 	&if ~r = @acquire(%ok, 2) {
+		&defer ~r.destroy()
 		&defer @record(3)
 		&ret
 	} &else {
@@ -48,6 +54,7 @@ define internal void @loop(i32 %limit, i1 %stop) {
 	&defer @record(9)
 	; Register only on the present edge of the iterator.
 	&while ~item = @next(&addr(~i), %limit) {
+		&defer ~item.destroy()
 		&defer @record(7)
 		; The second iteration leaves through the nearest loop header.
 		&if icmp eq i32 ~item/digit, 2 { &continue }
@@ -62,13 +69,16 @@ define internal void @loop(i32 %limit, i1 %stop) {
 &generic T: &hook destroy
 define internal void @generic(T ~object) {
 	&owned ~item = ~object
+	&defer ~item.destroy()
 	&ret
 }
 
 ; Failed nested preparation skips the outer acquisition and keeps the first owner.
 define internal !void @prepare(i1 %ok) {
 	~first = @create(1)
+	&defer ~first.destroy()
 	~second = &try @acquire(true, &try @digit(%ok))
+	&defer ~second.destroy()
 	&ret
 }
 
@@ -76,6 +86,7 @@ define internal !void @prepare(i1 %ok) {
 define internal void @adopt(i1 %present) {
 	; A skipped body never acquires the optional payload.
 	&if &owned ~r = @plain(%present) {
+		&defer ~r.destroy()
 		&defer @record(7)
 	}
 	&ret

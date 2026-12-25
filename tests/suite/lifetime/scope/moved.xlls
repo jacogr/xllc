@@ -6,6 +6,9 @@
 ; The destination has already been destroyed at the close.
 define i32 @main() {
 	&owned ~outer: %Cell = zeroinitializer
-	&scope { ~inner = &move ~outer }
+	&scope {
+		~inner = &move ~outer
+		@release(~inner)
+	}
 	&ret ~outer/digit
 }

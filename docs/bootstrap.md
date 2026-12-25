@@ -89,33 +89,37 @@ Compare observable call order and argument values for Python-built and native-bu
 
 Python `build` accepts `&hook destroy` immediately before an ordinary, non-generic `void` declaration or definition with one writable `&ref` parameter of a concrete named type. The translator collects hooks before expanding bodies. Aliases resolve to the same receiver, so a second registration conflicts even under another spelling.
 
-The only explicit adoption form is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. The ordinary initializer runs first. The translator then registers a direct call with the same captured slot as an explicit `&defer @finish(~name)`. An early return before the declaration owes no cleanup. A failed `&try` after it runs the hook in reverse order with other reached defers. Ordinary storage of the same type stays unowned.
+The only explicit adoption form is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. Write `&defer @finish(~name)` after initialization to run the hook in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the hook by its declared function name. Python looks up receiver calls by convention.
 
 The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
 
 ## MS5a local moves
 
-Move a whole concrete owner into a fresh mutable local. An annotation must resolve to the source type, including through an alias. The move itself registers cleanup at the destination.
+Move a whole concrete owner into a fresh mutable local. An annotation must resolve to the source type, including through an alias. The destination takes responsibility for the value.
 
 ```llvm
 &owned ~first: %Cell = zeroinitializer
 ~second = &move ~first
 ~last: %Cell = &move ~second
+&defer @release(~last)
 ```
 
-Each owning slot has a runtime activity bit. Initialization sets it on every acquisition, including each loop iteration. A move loads the object before clearing the source bit, stores the value and activates the destination. An inactive slot skips only its automatic destructor. Ordinary defers retain their lexical positions. The [move trace](../tests/suite/lifetime/hooks/bootstrap/moves.xlls) uses a meaningful zero value to detect extra destruction.
+Python tracks lexical names and emits the load and store for a move. Neither stage generates an activity bit or an implicit destructor. The [move trace](../tests/suite/lifetime/hooks/bootstrap/moves.xlls) uses a meaningful zero value to detect extra destruction.
 
 Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, moves into arguments, owning parameters, generic hooks and trait lookup outside this subset.
 
 ## MS5b concrete owning results
 
-A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` when the resolved concrete type has a destruction hook. Return a matching whole owner with `&ret &move ~item`. This captures the value and deactivates the local before older cleanups run. A direct result uses the ordinary by-value ABI. A fallible producer writes its hidden output only on success. Failure destroys any active partial result.
+A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` when the resolved concrete type has a destruction hook. Return a matching whole owner with `&ret &move ~item`. This captures the value before older defers run. A direct result uses the ordinary by-value ABI. A fallible producer writes its hidden output only on success. Use `&defer(failure) @release(~item)` to destroy a partial result on rejection.
 
 ```llvm
-; Inside a fallible caller, each binding registers one automatic cleanup.
+; Schedule each release after successful acquisition.
 ~first: %Cell = @one(4)
+&defer @release(~first)
 &owned ~second: %Alias = &try @two(%ready)
+&defer @release(~second)
 ~third = &try @two(true)
+&defer @release(~third)
 ```
 
 The resolved result signature establishes ownership. A fresh mutable binding may infer the type or name a matching type. An explicit `&owned` marker on the binding is redundant. A failed `&try` leaves the destination unregistered. The caller destroys earlier acquisitions on that path.

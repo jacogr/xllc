@@ -73,11 +73,11 @@ include-join	run	["{xllc}","build","{dir}/include_join.xlls","-I","{bindings}","
 include-join	run	["{lli}","native.bc"]
 include-join	exit	42
 include-join	run	["{xllc}","inspect","{dir}/include_join.xlls","-I","{bindings}","--symbol","@include.join","--json"]
-include-join	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","target":"@buffer.destroy"}]
-include-join	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":1,"state":"available"}]},{"kind":"try_failure","steps":[{"action":1,"state":"available"}]},{"kind":"try_failure","steps":[{"action":1,"state":"available"}]},{"kind":"move","action":1},{"kind":"return","steps":[{"action":1,"state":"moved"}]}]
+include-join	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","target":"@buffer.destroy"},{"id":2,"kind":"defer","target":"@buffer.destroy"}]
+include-join	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":2,"state":"direct"}]},{"kind":"try_failure","steps":[{"action":2,"state":"direct"}]},{"kind":"try_failure","steps":[{"action":2,"state":"direct"}]},{"kind":"move","action":1},{"kind":"return","steps":[]}]
 include-join	run	["{xllc}","inspect","{dir}/include_join.xlls","-I","{bindings}","--symbol","@check_join","--json"]
-include-join	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","target":"@buffer.destroy"}]
-include-join	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":1,"state":"available"}]},{"kind":"try_failure","steps":[{"action":1,"state":"available"}]},{"kind":"return","steps":[{"action":1,"state":"available"}]}]
+include-join	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","target":"@buffer.destroy"},{"id":2,"kind":"defer","target":"@buffer.destroy"}]
+include-join	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":2,"state":"direct"}]},{"kind":"try_failure","steps":[{"action":2,"state":"direct"}]},{"kind":"return","steps":[{"action":2,"state":"direct"}]}]
 
 arena-record	run	["python3","{bootstrap}","build","{dir}/arena_record.xlls","-I","{bindings}","-o","bootstrap.bc"]
 arena-record	run	["{lli}","bootstrap.bc"]

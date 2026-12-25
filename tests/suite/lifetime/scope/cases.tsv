@@ -26,9 +26,9 @@ trace	exit	42
 trace	eq	stdout	"57341534298980"
 
 inspect	run	["{xllc}","inspect","{dir}/trace.xlls","--symbol","@visit","--json"]
-inspect	json	stdout	/symbol/locals/1	{"name":"~inner","scope_range":[381,589]}
-inspect	json	stdout	/symbol/cleanup/actions/5	{"id":6,"filter":"success","scope_range":[474,533]}
-inspect	json	stdout	/symbol/cleanup/events/1	{"kind":"fallthrough","range":[533,534],"outcome":"success","steps":[{"action":6,"state":"direct"}]}
+inspect	json	stdout	/symbol/locals/1	{"name":"~inner","scope_range":[381,615]}
+inspect	json	stdout	/symbol/cleanup/actions/6	{"id":7,"filter":"success","scope_range":[500,559]}
+inspect	json	stdout	/symbol/cleanup/events/1	{"kind":"fallthrough","range":[559,560],"outcome":"success","steps":[{"action":7,"state":"direct"}]}
 
 missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
 missing	exit	1
@@ -72,7 +72,7 @@ expired	json	stdout	/diagnostics	[{"code":"unknown_binding","location":{"line":7
 
 moved	run	["{xllc}","check","{dir}/moved.xlls","--json"]
 moved	exit	1
-moved	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"line":10,"column":7}}]
+moved	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"line":13,"column":7}}]
 
 enter	run	["{xllc}","check","{dir}/enter.xlls","--json"]
 enter	exit	1

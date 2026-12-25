@@ -69,7 +69,7 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	; Apply access restrictions after allocation initializes the storage.
 	~storage/readonly = or i1 %take, &(icmp eq i32 ~arg/mode, &Parameter::Input)
 	%index = ~work/bindings/len
-	; The binding precedes its synthetic cleanup in source order.
+	; The binding precedes its ownership record in source order.
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], ~arg/name, ~storage, ~arg/name_span)
 	~work/bindings/data[%index]/reference = icmp eq i32 ~arg/passing, &Passing::Reference
 	; Provisional parameters are readable but never destroyed on rejection.

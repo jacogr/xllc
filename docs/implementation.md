@@ -158,7 +158,7 @@ Follow the [G11 bootstrap contract](bootstrap.md#g11-ordinary-lexical-cleanup). 
 |---|---|---|
 | [G11](https://github.com/jacogr/xllc/issues/109) after [M2a](https://github.com/jacogr/xllc/issues/306) | Emit ordinary direct and receiver `&defer` calls at structured exits | [R7](r7-pilot.md) verified observable cleanup inside A and B. |
 | [Read-only bootstrap support](https://github.com/jacogr/xllc/issues/335) | Preserve reference passing and pointer shapes | Pilot existing read-only inputs in [R6](https://github.com/jacogr/xllc/issues/202). |
-| [MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) | Preserve automatic cleanup for supported locals and test whole-owner moves separately | Compare destruction traces as well as stage 2 and final bitcode. |
+| [MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) | Schedule explicit cleanup for supported locals and test whole-owner moves separately | Compare destruction traces as well as stage 2 and final bitcode. |
 
 ### 3. Evaluate separately and complete native semantics
 

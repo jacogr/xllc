@@ -4,7 +4,6 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
-&include "../lib/fmt.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
@@ -13,12 +12,11 @@
 &include "lexical.xlls"
 &include "owners.xlls"
 &include "regions.xlls"
-&include "section.xlls"
 &include "type.xlls"
 &include "typed.xlls"
 
 ; A missing move site means available. A mixed join retains one offending site.
-define private i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
+define internal i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site) {
 	; A later argument cannot observe or consume a reserved source.
 	&if icmp ne i64 ~owner[]/reserved/end, 0 {
 		&ret @flow.error(~work, %site, ~owner[]/reserved, &s"pending transfer here", &s"reserved_owner", &s"owner reserved by an earlier argument", &s"finish all uses before preparing the move")
@@ -28,6 +26,10 @@ define private i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~owne
 	; Mixed paths permit neither a read nor unconditional replacement.
 	&if ~owner[]/state/maybe {
 		&ret @flow.error(~work, %site, ~owner[]/state/site, &s"moved on this path", &s"possibly_moved", &s"owner may have been moved", &s"restore the owner on every moved path before the join")
+	}
+	; An explicit hook ends the lifetime without transferring the object.
+	&if ~owner[]/state/destroyed {
+		&ret @flow.error(~work, %site, ~owner[]/state/site, &s"destroyed here", &s"use_after_destroy", &s"owner was destroyed", &s"finish all uses before destroying the owner")
 	}
 	&ret @flow.error(~work, %site, ~owner[]/state/site, &s"moved here", &s"use_after_move", &s"owner was moved", &s"acquire a new owned value before using this binding")
 }
@@ -123,7 +125,7 @@ define internal ptr(%Owner) @move.binding(&ref %FunctionEmitter ~work, %Str %nam
 }
 
 ; Normalize only a complete move so ordinary evidence and loading see the name.
-define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~rhs) {
+define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~rhs, i1 %returning) {
 	%name = @span.bytes(~work/inputs/sources[], ~parts/last)
 	%bare = and i1 &(icmp eq i64 ~parts/len, 2), &(icmp eq i8 %name/data[0], '~')
 	; Field, index and dereference paths cannot transfer a whole obligation.
@@ -149,6 +151,11 @@ define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Completed scopes are absent from this chain.
 	&while icmp ne ptr ~entry, null {
+		; A terminal owning return cannot take a failure-only cleanup edge.
+		&if and i1 %returning, &(icmp eq i32 ~entry[]/when, &CleanupWhen::Failure) {
+			~entry = ~entry[]/next
+			&continue
+		}
 		~use: ptr(%DeferredUse) = ~entry[]/uses
 		; An ordinary defer may reference multiple owners.
 		&while icmp ne ptr ~use, null {
@@ -198,13 +205,7 @@ define internal i1 @move.release(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 		&try @observation.change(~work, ~owner[], %site, %kind)
 	}
 	~owner[]/state/site = %site
-	; A provisional snapshot has only a compile-time obligation.
-	&if ~owner[]/provisional { &ret true }
-	~work/scratch/len = 0
-	; The former owner remains registered but inactive.
-	&try icmp eq i32 &(@fmt.write1(~work/scratch, &s"\0A\09store i1 false, ptr {}\0A\09", ~owner[]/active)), &Fmt::Ok
-	; Attribute the transfer to its entire directive.
-	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
+	~owner[]/state/destroyed = @str.equal(%kind, &s"destroy")
 	&ret true
 }
 
@@ -285,7 +286,7 @@ define internal i1 @move.finish(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~no
 				&if icmp ne ptr ~work/inspection, null {
 					%state = select i1 &(icmp eq i64 ~node[]/after/site/end, 0), &typeof(%Str) &s"join_available", &typeof(%Str) &s"join_moved"
 					%kind = select i1 ~node[]/after/maybe, &typeof(%Str) &s"join_possibly_moved", &typeof(%Str) %state
-					; A mixed join retains the runtime guard.
+					; A mixed join cannot prove the obligation discharged.
 					&try @observation.change(~work, ~node[]/owner[], %site, %kind)
 				}
 			}

@@ -269,6 +269,7 @@ define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &r
 		} &elif ~module/focus/symbol_only {
 			; Preserve the full semantic type alongside the written target.
 			&owned ~scratch: %Buffer = zeroinitializer
+			&defer @buffer.destroy(~scratch)
 			; Describe the entire target before publishing its spelling.
 			&try @type.describe(~scratch, ~files, ~def/target[], true)
 			; Copy the canonical bytes before leaving this arm.
@@ -412,6 +413,7 @@ define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, pt
 ; Preserve authored descriptors alongside the canonical receiver projection.
 define private i1 @inspect.json.specialized(&ref %Json ~out, &ref %Sources ~files, &ref %InspectOperation ~row) {
 	&owned ~scratch: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~scratch)
 	; The return contract keeps its original outcome and ownership flags.
 	&try @json.field.object(~out, &s"specialized")
 	; A projected type may combine spans from several files.
@@ -498,11 +500,6 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 		&if icmp ne i64 ~action[]/slot, -1 {
 			; The target is the declaring trait for a dispatched operation.
 			&try @json.field.unsigned(~out, &s"slot", ~action[]/slot)
-		}
-		; Only real owner cleanups have generated runtime guards.
-		&if icmp ne i64 ~action[]/flag/len, 0 {
-			; Preserve the actual SSA spelling including the sigil.
-			&try @json.field.string(~out, &s"live_flag", ~action[]/flag)
 		}
 		; Finish the registration before collecting its sibling.
 		&try @json.end_object(~out)

@@ -41,6 +41,7 @@ define internal ?i32 @scan(&ref i32 ~cursor, i32 %limit) {
 ; Only a present result registers the fresh local's destructor.
 define internal ?i32 @take(&ref i32 ~cursor) {
 	~item = &try @next(&addr(~cursor), 1)
+	&defer ~item.destroy()
 	&ret ~item/digit
 }
 

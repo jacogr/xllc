@@ -9,7 +9,7 @@
 %Box = &struct { p: ptr(T) }
 @trace = internal global i32 0
 
-; Decimal digits record the exact interleaving of ordinary and automatic cleanup.
+; Decimal digits record the exact interleaving of ordinary defers and explicit releases.
 define internal void @record(i32 %digit) {
 	%old = load i32, ptr @trace
 	%v = mul i32 %old, 10

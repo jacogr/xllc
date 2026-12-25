@@ -25,6 +25,7 @@ define internal void @drop(&ref T ~item) {
 ; The direct owner proof must not require a separate scalar hook.
 define internal void @run(&ref i32 ~n) {
 	&owned ~owned: %Box(i32) = zeroinitializer
+	&defer ~owned.destroy()
 	~owned/child = &addr(~n)
 	~plain: %Box(i32) = zeroinitializer
 	~plain/child = &addr(~n)

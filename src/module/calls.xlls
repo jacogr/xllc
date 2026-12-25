@@ -299,7 +299,7 @@ define private i1 @call.guard_destroy(&ref %FunctionEmitter ~work, %Str %table, 
 	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = icmp ne ptr {}, null\0A\09", ~present, %table)), &Fmt::Ok
 	; Finish the comparison before branching on its result.
 	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
-	; Leave ordinary trait calls and the owner's active flag independent.
+	; Ordinary trait calls have no nullable destroy witness.
 	&try @block.branch(~work, %site, %site, ~present, ~invoke, ~resume)
 	&ret @block.label(~work, ~invoke, %site)
 }
@@ -566,6 +566,7 @@ define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 	; Only calls that discovered nested decisions need to rescan their lists.
 	&if icmp ne i64 ~call/group/end, 0 {
 		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~call/group))
+		&defer @scanner.destroy(~scan)
 		; Preserve the innermost failure without emitting the parent.
 		&try @call.children(~work, ~call, ~scan)
 	}
@@ -589,7 +590,7 @@ define internal i1 @call.syntax(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 }
 
 ; Strip a whole RHS marker before discovery while keeping its call range exact.
-define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &ref i1 ~extract) {
+define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &ref i1 ~extract, i1 %returning) {
 	%bytes = @span.bytes(~work/inputs/sources[], ~rhs)
 	; Ordinary operands require no extra scan.
 	&if icmp ult i64 %bytes/len, 4 { &ret true }
@@ -613,7 +614,7 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &r
 		&ret @lifetime.path(~work, ~parts, ~rhs)
 	}
 	; A move consumes a binding directly without propagation.
-	&if @str.equal(@span.bytes(~parser/sources[], %op), &s"&move") { &ret @move.source(~work, ~parts, ~rhs) }
+	&if @str.equal(@span.bytes(~parser/sources[], %op), &s"&move") { &ret @move.source(~work, ~parts, ~rhs, %returning) }
 	; All other directives retain their original operand boundaries.
 	&if !@str.equal(@span.bytes(~parser/sources[], %op), &s"&try") { &ret true }
 	; Top-level assignments and returns already supply a dedicated operand range.
@@ -740,19 +741,6 @@ define internal i1 @call.environment(&ref %FunctionEmitter ~work, &ref %Substitu
 	&ret true
 }
 
-; Emit an already validated destroy call using the captured slot as its only argument.
-define internal i1 @call.destructor(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
-	%mark = ~work/replacements/len
-	~edits: %Edits = zeroinitializer
-	~edits/staged = &addr(~work/replacements)
-	; An enclosing call can have earlier arguments pending on its failure edge.
-	&try @edits.replace(~edits, ~owner/call/site, ~owner/object/address)
-	~ignored: %Value
-	%ok = @call.emit(~work, ~owner/call, %mark, zeroinitializer, true, ~ignored, null)
-	~work/replacements/len = %mark
-	&ret %ok
-}
-
 ; Preserve the authored decision before generic projection or cleanup replay.
 define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %head, i64 %candidate) {
 	~row: %InspectCall = zeroinitializer
@@ -824,6 +812,7 @@ define private i1 @call.qualified(&ref %FunctionEmitter ~work, %Span ~head, i64 
 	; Name visibility and implementation reachability are independent.
 	&try @trait.lookup(~parser, ~module, ~head, ~id)
 	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~group))
+	&defer @scanner.destroy(~scan)
 	~site: %Span
 	; A receiver is mandatory even for a method without further parameters.
 	&try @scanner.element(~scan, ~site)
@@ -1032,6 +1021,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		&if %explicit {
 			~env/site = ~parts/previous
 			~types = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~env/site))
+			&defer @scanner.destroy(~types)
 			; Resolve the explicit arguments before inferring the others.
 			&try @call.explicit(~work, ~env, ~types)
 		}
@@ -1050,6 +1040,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	&scope {
 		%arguments = ~parts/last
 		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%arguments))
+		&defer @scanner.destroy(~scan)
 		%before = ~work/calls
 		; Never publish a failed discovery.
 		&try @call.prepare(~work, ~call, ~scan, %site)
@@ -1090,7 +1081,7 @@ define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	&ret @call.error(~work, ~call/site, ~signature/return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &owned function")
 }
 
-; Reject an explicit second destruction of a still tracked object.
+; Only a resolved destruction role on the whole storage discharges its owner.
 define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark) {
 	&ref ~signature: %Signature = @call.signature(~call)
 	; Neither a callback nor a trivial value selects a registered destructor.
@@ -1108,11 +1099,16 @@ define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	} &else {
 		~destroy = or i1 &(icmp eq ptr ~owner[]/call/fn, ~call/fn), &(icmp ne i64 ~call/fn[]/destroy/end, 0)
 	}
-	; Both forms must leave destruction to automatic cleanup.
-	&if ~destroy {
-		&ret @flow.error(~work, ~call/site, ~owner[]/call/site, &s"owner established here", &s"duplicate_destroy", &s"owned binding already has automatic cleanup", &s"remove the explicit destroy call")
+	; Registration captures the target. Replay is accounted for at the selected exit.
+	&if or i1 ~work/replaying, &(xor i1 ~destroy, true) { &ret true }
+	&if icmp ne ptr ~work/registering, null {
+		~work/registering[]/release = ~owner
+		&ret true
 	}
-	&ret true
+	; A direct call ends availability before any later statement or native edge.
+	&try @move.available(~work, ~owner, ~call/site)
+	@region.enter(~work, ~call/site)
+	&ret @move.release(~work, ~owner, ~call/site, &s"destroy")
 }
 
 ; Materialize the chosen call once, unwinding the replacement stack on failure.
@@ -1133,6 +1129,7 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	}
 	%mark = ~work/replacements/len
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~parts/last))
+	&defer @scanner.destroy(~scan)
 	~ok: i1 = true
 	; Generic arity was checked when the decision was made.
 	&if icmp eq ptr ~call/env/scope, null {
@@ -1248,8 +1245,12 @@ define private i1 @call.boolean_return(&ref %FunctionEmitter ~work, %Span %site,
 	&try @block.branch(~work, %site, %rhs, %value, ~yes, ~no)
 	; Each arm terminates independently without a join or another operand read.
 	&try @block.label(~work, ~yes, %site)
-	; A successful return keeps failure-only actions for the sibling edge.
+	; A deferred release on the true edge cannot affect its sibling.
+	~join: ptr(%OwnerJoin)
+	; Remember the incoming obligations before either outcome runs.
+	&try @move.snapshot(~work, ~join)
 	&try @call.boolean_exit(~work, %site, true)
+	@move.merge(~join, false, true)
 	@block.close(~work, %site)
 	; The statement emitter closes the final block after this return.
 	&try @block.label(~work, ~no, %site)
@@ -1265,7 +1266,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	&if icmp ne i64 ~rhs/end, 0 {
 		~rhs/end = ~site/end
 		; Leave ordinary return operands untouched.
-		&try @call.unwrap(~work, ~rhs, ~extract)
+		&try @call.unwrap(~work, ~rhs, ~extract, ~work/fn[]/signature/owned)
 		; A regular return cannot discharge an extracted obligation.
 		&if and i1 ~extract, &(xor i1 ~work/fn[]/signature/owned, true) { &ret @lifetime.invalid(~work, ~rhs) }
 		; A moved return must preserve ownership in its signature.
@@ -1284,8 +1285,6 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 			&try @type.parts(~parser, ~rhs, ~parts)
 			; A forwarded value cannot be discarded by a void result.
 			&try @call.expand(~work, ~parts, ~rhs, null, zeroinitializer, true, ~ignored, null)
-			; Successful return commits the complete provisional group.
-			&try @transfer.exit(~work, ~site, true)
 			; Forwarded failure already cleaned up on its own edge.
 			&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
 			&ret @section.generated(~work/body, &s"ret i1 true", ~site)
@@ -1294,8 +1293,6 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&if icmp ne i64 ~rhs/end, 0 {
 			&ret @call.error(~work, ~site, ~result/span, &s"unexpected_return_value", &s"void function cannot return a value", &s"use &ret alone")
 		}
-		; Successful return commits the complete provisional group.
-		&try @transfer.exit(~work, ~site, true)
 		; Both void conventions finish cleanup before returning.
 		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
 		; Void success leaves any error output untouched.
@@ -1324,8 +1321,6 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @erased.copy(~work, ~target, ~source, ~rhs, ~site)
 		; Release the source before exit cleanup.
 		&try @move.commit(~work)
-		; Successful return commits the complete provisional group.
-		&try @transfer.exit(~work, ~site, true)
 		; Preserve the erased bytes before cleanup can mutate their source.
 		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
 		; The output is now complete for either return convention.
@@ -1354,16 +1349,12 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @storage.store(~work, ~target, ~value/value, ~rhs)
 		; Release the source before exit cleanup.
 		&try @move.commit(~work)
-		; Successful return commits the complete provisional group.
-		&try @transfer.exit(~work, ~site, true)
 		; The hidden output now owns the captured payload.
 		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
 		&ret @section.generated(~work/body, &s"\0A\09ret i1 true", ~site)
 	}
 	; Release the source before exit cleanup.
 	&try @move.commit(~work)
-	; Successful return commits the complete provisional group.
-	&try @transfer.exit(~work, ~site, true)
 	~outcome: i32 = &CleanupWhen::Success
 	; Only plain boolean returns with pending actions need an outcome.
 	&if and i1 %boolean, &(icmp ne ptr ~work/cleanup, null) {

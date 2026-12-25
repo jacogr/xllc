@@ -7,6 +7,7 @@
 
 ; Consume the owner only while constructing a failure.
 define %Error @consume(&owned %Resource ~item) {
+	&defer ~item.destroy()
 	@record(2)
 	&ret &Error::Bad
 }
@@ -20,6 +21,7 @@ define !(%Error)void @run(i1 %ok) {
 	&defer(failure) @record(3)
 	&try(@consume(&move ~item)) @ready(%ok)
 	@record(~item/digit)
+	~item.destroy()
 	&ret
 }
 

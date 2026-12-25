@@ -42,30 +42,53 @@ define internal i1 @ledger.controls() {
 	&ret ~test/invalid
 }
 
+; Check both live identities without acquiring another owner.
+define private i1 @identity.pair(&const %Resource ~moved, &const %Resource ~clone) {
+	&try icmp eq i32 ~moved/id, 1
+	&try icmp eq i32 ~moved/digit, ~clone/digit
+	&try icmp eq i32 ~clone/id, 2
+	&ret @ledger.check(@owners, 2, 6, 0)
+}
+
 ; All four equal payloads must retain distinct identities through relocation and reuse.
 define internal !void @identity.exercise() {
 	&owned ~row: %Row = zeroinitializer
+	&defer ~row.destroy()
 	~first = @create(7)
 	~moved = &move ~first
 	; A move changes the binding but does not acquire a second resource.
-	&try icmp eq i32 ~moved/id, 1
-	; Clone the same value into a new lifetime.
-	~clone = &try @clone_resource(&addr(~moved), 0)
-	; Payload equality cannot substitute for a fresh acquisition.
-	&try icmp eq i32 ~moved/digit, ~clone/digit
-	; The second live identity must belong to the clone.
-	&try icmp eq i32 ~clone/id, 2
-	; Both owners are still in caller storage.
-	&try @ledger.check(@owners, 2, 6, 0)
-	; Commit the original first.
-	&try ~row.append(&move ~moved)
-	; Fill the initial backing block with the clone.
-	&try ~row.append(&move ~clone)
-	; The first allocation must still be live.
+	; Preserve both generations until their respective appends commit.
+	&if ~clone = @clone_resource(&addr(~moved), 0) {
+		; Compare identity and equal payloads before either owner is transferred.
+		%identity = @identity.pair(&addr(~moved), &addr(~clone))
+		; A bad identity leaves both acquisitions here.
+		&if !%identity {
+			~clone.destroy()
+			~moved.destroy()
+			&fail
+		}
+		; A failed first append keeps both values in this scope.
+		&if ~row.append(&move ~moved) { } &else {
+			~clone.destroy()
+			~moved.destroy()
+			&fail
+		}
+		; The row now owns only the original.
+		&if ~row.append(&move ~clone) { } &else {
+			~clone.destroy()
+			&fail
+		}
+	} &else {
+		~moved.destroy()
+		&fail
+	}
 	&try @ledger.check(@blocks, 1, 2, 0)
 	~third = @create(7)
 	; Force growth and retirement of the first allocation.
-	&try ~row.append(&move ~third)
+	&if ~row.append(&move ~third) { } &else {
+		~third.destroy()
+		&fail
+	}
 	; No logical resource should die during relocation.
 	&try @ledger.check(@owners, 3, 14, 0)
 	; Only the replacement block should survive growth.
@@ -76,6 +99,7 @@ define internal !void @identity.exercise() {
 	&try icmp eq i32 ~row/data[1]/id, 2
 	; Extraction transfers the third ID until the arm ends.
 	&if ~taken = ~row.pop() {
+		&defer ~taken.destroy()
 		; A returned owner remains live.
 		&try icmp eq i32 ~taken/id, 3
 		; None of the three identities may have been destroyed yet.
@@ -88,11 +112,15 @@ define internal !void @identity.exercise() {
 	&try @ledger.check(@owners, 3, 6, 1)
 	~fourth = @create(7)
 	; Reuse the same slot with a fresh ID without growing the block.
-	&try ~row.append(&move ~fourth)
+	&if ~row.append(&move ~fourth) { } &else {
+		~fourth.destroy()
+		&fail
+	}
 	; Stale bytes in the dead slot cannot stand in for the new lifetime.
 	&try icmp eq i32 ~row/data[2]/id, 4
 	; Remove the original and shift the remaining equal-valued pair.
 	&if ~original = ~row.remove(0) {
+		&defer ~original.destroy()
 		; Extraction preserves the first ID.
 		&try icmp eq i32 ~original/id, 1
 	} &else {

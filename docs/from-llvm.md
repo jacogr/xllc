@@ -112,5 +112,5 @@ define i32 @main() {
 |---|---|
 | Native compiler | The [language reference](language.md) covers ordinary LLVM, storage, structured control flow, calls, generics, traits, imports and explicit lexical cleanup. Use [check](tooling.md#native-verification) for LLVM verification. |
 | Compiler sources | Follow the smaller [Python bootstrap contract](bootstrap.md). Ordinary direct and receiver defers run during bootstrapping. |
-| Experimental | Automatic ownership transfers and destruction remain under [validation](native-plan.md#ownership-validation). Use explicit cleanup in new code. Read-only access through one path gives no general lifetime guarantee. |
+| Experimental | Checked transfers and explicit destruction remain under [validation](native-plan.md#ownership-validation). Use explicit cleanup in new code. Read-only access through one path gives no general lifetime guarantee. |
 | Planned | [Delivery plans](README.md#scope) record proposed changes. Check the installed compiler's `--help` for its available commands. |

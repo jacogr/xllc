@@ -9,7 +9,6 @@
 &include "functions.xlls"
 &include "module.xlls"
 &include "usage.xlls"
-&import <string.h> { @memcpy }
 
 ; Use the same stable vocabulary for registration filters and exit outcomes.
 define private %Str @observation.when(i32 %when) {
@@ -52,15 +51,6 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 		} &else {
 			~row[]/target = ~work/inputs/module[]/data[~owner/call/fn[]/decl]/name
 		}
-		; Provisional snapshots have no local runtime destruction.
-		&if !~owner/provisional {
-			%bytes = @arena.alloc<i8>(~work/inputs/permanent[], ~owner/active/len)
-			; The generated flag name lives only in the worker arena.
-			&try icmp ne ptr %bytes, null
-			@memcpy(%bytes, ~owner/active/data, ~owner/active/len)
-			~row[]/flag/data = %bytes
-			~row[]/flag/len = ~owner/active/len
-		}
 	}
 	; Stable one-based IDs follow lexical registration order.
 	&if icmp eq ptr ~log/last, null { ~log/first = ~row } &else { ~log/last[]/next = ~row }
@@ -101,31 +91,18 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 	&try icmp ne ptr %row, null
 	%row[]/outcome = @observation.when(%outcome)
 	~last: ptr(%InspectStep) = null
-	; Match newest-first cleanup, excluding caller-owned provisional snapshots.
+	; Match newest-first cleanup, excluding compile-time ownership records.
 	&while icmp ne ptr ~entry, %mark {
 		; Leave skipped entries intact for sibling exits with another outcome.
-		&if !@cleanup.selected(~entry[], %outcome) {
+		&if or i1 &(icmp ne ptr ~entry[]/owner, null), &(xor i1 &(@cleanup.selected(~entry[], %outcome)), true) {
 			~entry = ~entry[]/next
 			&continue
-		}
-		~state: %Str = &s"direct"
-		; Runtime flag tests remain present even for a known moved source.
-		&if icmp ne ptr ~entry[]/owner, null {
-			&ref ~owner: %Owner = &addr(~entry[]/owner[])
-			; A rejected transfer leaves the obligation with the caller.
-			&if ~owner/provisional {
-				~entry = ~entry[]/next
-				&continue
-			}
-			~state = select i1 &(icmp eq i64 ~owner/state/site/end, 0), &typeof(%Str) &s"available", &typeof(%Str) &s"moved"
-			; A join can retain both live and released predecessors.
-			&if ~owner/state/maybe { ~state = &s"possibly_moved" }
 		}
 		~step: ptr(%InspectStep) = @arena.create(~work/inputs/permanent[])
 		; Never silently omit a reference after an allocation failure.
 		&try icmp ne ptr ~step, null
 		~step[]/id = ~entry[]/action
-		~step[]/state = ~state
+		~step[]/state = &s"direct"
 		~step[]/next = null
 		; Append rather than reversing the replay order.
 		&if icmp eq ptr ~last, null { %row[]/steps = ~step } &else { ~last[]/next = ~step }

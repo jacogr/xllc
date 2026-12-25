@@ -195,6 +195,7 @@ define private i1 @operand.single(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 	&try @path.group(~scan, ~group)
 	~site/end = ~group/end
 	~inner = @scanner.init(~work/inputs/sources[], ~scan/diagnostics[], @type.interior(~group))
+	&defer @scanner.destroy(~inner)
 	; Preserve lexical errors before diagnosing an empty group.
 	&try @scanner.element(~inner, ~expr)
 	; A top-level separator ends the first element, even at the last byte.

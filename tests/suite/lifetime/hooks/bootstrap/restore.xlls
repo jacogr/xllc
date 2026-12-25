@@ -10,5 +10,6 @@ define void @bad() {
 	&owned ~cell: %Cell = zeroinitializer
 	~out = &move ~cell
 	~cell = &move ~out
+	@release(~cell)
 	&ret
 }

@@ -22,12 +22,14 @@ define internal i1 @visit(i1 %skip, i1 %first, i1 %ready) {
 	; A failed guard unwinds both scopes. Fallthrough leaves just this arm.
 	&if %first {
 		&owned ~item: %Cell = zeroinitializer
+		&defer @finish(~item)
 		&defer @mark(3)
 		~item/digit = 2
 		&try %ready
 	} &else {
 		; An identical layout and local spelling still select another hook.
 		&owned ~item: %Other = zeroinitializer
+		&defer @release(~item)
 		~item/digit = 2
 	}
 	@mark(4)

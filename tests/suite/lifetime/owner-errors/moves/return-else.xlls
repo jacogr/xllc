@@ -12,10 +12,12 @@ define void @test(i1 %c) {
 	~a = @make()
 	&if %c {
 		; This path exits before the later use.
+		@drop(~a)
 		&ret
 	} &else {
 		; The continuing path consumes the owner.
 		~b = &move ~a
+		@drop(~b)
 	}
 	@see(&addr(~a))
 	&ret

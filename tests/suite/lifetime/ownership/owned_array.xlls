@@ -14,28 +14,45 @@ define internal i1 @balanced(i32 %digits) {
 ; Distinguish a caller cleanup from collection cleanup by a deferred marker.
 define internal !void @early(i1 %reject) {
 	&owned ~items: %OwnedArray(%Resource) = zeroinitializer
+	&defer ~items.destroy()
 	&defer @record(9)
 	~a = @create(1)
 	store i1 %reject, ptr @reject_growth
 	; Rejection unwinds the still-live caller before the marker.
-	&try ~items.append(&move ~a)
+	&if ~items.append(&move ~a) { } &else {
+		~a.destroy()
+		&fail
+	}
 	~b = @create(2)
 	; Both accepted elements belong to the collection after this call.
-	&try ~items.append(&move ~b)
+	&if ~items.append(&move ~b) { } &else {
+		~b.destroy()
+		&fail
+	}
 	&fail
 }
 
 ; Reject growth with a full prefix, retry the same owner, then shift an overlapping tail.
 define internal !void @exercise() {
 	&owned ~items: %OwnedArray(%Resource) = zeroinitializer
+	&defer ~items.destroy()
 	; An empty pop must leave the null descriptor untouched.
-	&if ~empty = ~items.pop() { &fail }
+	&if ~empty = ~items.pop() {
+		~empty.destroy()
+		&fail
+	}
 	~a = @create(1)
 	; The first append acquires the initial block.
-	&try ~items.append(&move ~a)
+	&if ~items.append(&move ~a) { } &else {
+		~a.destroy()
+		&fail
+	}
 	~b = @create(2)
 	; Fill the final spare slot before injecting failure.
-	&try ~items.append(&move ~b)
+	&if ~items.append(&move ~b) { } &else {
+		~b.destroy()
+		&fail
+	}
 	%old = ptrtoint ptr ~items/data to i64
 	~c = @create(3)
 	store i1 true, ptr @reject_growth
@@ -43,22 +60,29 @@ define internal !void @exercise() {
 	&if ~items.append(&move ~c) {
 		&fail
 	} &else {
-		; The original block must still be installed.
-		&try icmp eq i64 &(ptrtoint ptr ~items/data to i64), %old
-		; Failure publishes no new capacity.
-		&try icmp eq i64 ~items/cap, 2
-		; Failure publishes no new element.
-		&try icmp eq i64 ~items/len, 2
-		; Both live slots must retain their values.
-		&try icmp eq i32 ~items/data[0]/digit, 1
-		; The second slot is still the last live element.
-		&try icmp eq i32 ~items/data[1]/digit, 2
-		; The rejected owner remains readable.
-		&try icmp eq i32 ~c/digit, 3
-		; Neither rejection nor the first two appends destroy anything.
-		&try @expect(0)
+		; Retire the rejected owner only if checking the unchanged table fails.
+		&scope {
+			&defer(failure) ~c.destroy()
+			; The original block must still be installed.
+			&try icmp eq i64 &(ptrtoint ptr ~items/data to i64), %old
+			; Failure publishes no new capacity.
+			&try icmp eq i64 ~items/cap, 2
+			; Failure publishes no new element.
+			&try icmp eq i64 ~items/len, 2
+			; Both live slots must retain their values.
+			&try icmp eq i32 ~items/data[0]/digit, 1
+			; The second slot is still the last live element.
+			&try icmp eq i32 ~items/data[1]/digit, 2
+			; The rejected owner remains readable.
+			&try icmp eq i32 ~c/digit, 3
+			; Neither rejection nor the first two appends destroy anything.
+			&try @expect(0)
+		}
 		; Retry without recreating the rejected resource.
-		&try ~items.append(&move ~c)
+		&if ~items.append(&move ~c) { } &else {
+			~c.destroy()
+			&fail
+		}
 	}
 	; The successful allocation must relocate the live prefix.
 	&try icmp ne i64 &(ptrtoint ptr ~items/data to i64), %old
@@ -66,13 +90,20 @@ define internal !void @exercise() {
 	&try icmp eq i64 ~items/cap, 4
 	~d = @create(4)
 	; Create a two-element tail for overlapping removal.
-	&try ~items.append(&move ~d)
+	&if ~items.append(&move ~d) { } &else {
+		~d.destroy()
+		&fail
+	}
 	; The first out-of-range index cannot yield an owner.
-	&if ~invalid = ~items.remove(~items/len) { &fail }
+	&if ~invalid = ~items.remove(~items/len) {
+		~invalid.destroy()
+		&fail
+	}
 	; No element may have been destroyed by growth or invalid removal.
 	&try @expect(0)
 	; The removed owner must survive the overlapping shift.
 	&if ~middle = ~items.remove(1) {
+		&defer ~middle.destroy()
 		; The returned value is the former second element.
 		&try icmp eq i32 ~middle/digit, 2
 	} &else {
@@ -87,6 +118,7 @@ define internal !void @exercise() {
 	&try icmp eq i32 ~items/data[1]/digit, 3
 	; Pop must transfer the shifted final owner.
 	&if ~last = ~items.pop() {
+		&defer ~last.destroy()
 		; The former fourth element is still last.
 		&try icmp eq i32 ~last/digit, 4
 	} &else {
@@ -95,9 +127,13 @@ define internal !void @exercise() {
 	}
 	~e = @create(5)
 	; Reuse the dead slot without destroying its stale representation.
-	&try ~items.append(&move ~e)
+	&if ~items.append(&move ~e) { } &else {
+		~e.destroy()
+		&fail
+	}
 	; Removing the last slot skips the empty tail.
 	&if ~end = ~items.remove(2) {
+		&defer ~end.destroy()
 		; Confirm the newly installed owner survived reuse.
 		&try icmp eq i32 ~end/digit, 5
 		&ret

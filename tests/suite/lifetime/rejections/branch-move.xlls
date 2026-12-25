@@ -10,7 +10,10 @@ declare void @read(i32)
 ; One live predecessor has already transferred the owner.
 define void @test(i1 %c) {
 	~a = @make()
-	&if %c { ~b = &move ~a }
+	&if %c {
+		~b = &move ~a
+		@drop(~b)
+	}
 	@read(~a/n)
 	&ret
 }

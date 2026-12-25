@@ -15,6 +15,7 @@ define internal !i1 @mixed(i1 %ok) {
 	&defer @record(2)
 	&defer(success) @record(@read(~n))
 	&owned ~resource: %Resource = zeroinitializer
+	&defer ~resource.destroy()
 	~resource/digit = 4
 	&defer(failure) @record(@read(5))
 	&defer @record(6)

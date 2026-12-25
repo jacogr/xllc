@@ -8,6 +8,7 @@
 ; Mirror the three appends from include.input's path builder in a fallible producer.
 define private &owned !%Buffer @include.join(%Str %directory, %Str %path) {
 	&owned ~name: %Buffer = zeroinitializer
+	&defer(failure) @buffer.destroy(~name)
 	&try ~name.append(%directory)
 	&try ~name.append(%path)
 	&try ~name.append_byte(0)
@@ -17,6 +18,7 @@ define private &owned !%Buffer @include.join(%Str %directory, %Str %path) {
 ; Mark acquisition only after checking every byte, including the terminator.
 define internal !void @check_join(%Str %path, i1 %finish, &ref i32 ~visits) {
 	~name = &try @include.join(&s"dir/", %path)
+	&defer @buffer.destroy(~name)
 	&try @str.equal(@buffer.view(~name), &s"dir/file\00")
 	~visits = add i32 ~visits, 1
 	&try %finish

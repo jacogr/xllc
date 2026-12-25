@@ -1,22 +1,21 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# The second argument can fail before entry. Neither exit after entry owns the source.
+# Finish fallible work before entry. Neither exit after entry owns the source.
 prepare	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@prepare"]
-prepare	count	stdout	1	"store i1 true, ptr"
-prepare	count	stdout	2	"store i1 false, ptr"
+prepare	absent	stdout	"store i1 "
 prepare	absent	stdout	"load i1,"
 prepare	count	stdout	1	"call void @\"release resource\""
 prepare	count	stdout	3	"call void @record(i32 2)"
 
-# A pending temporary must survive until argument preparation succeeds.
+# A named pending result is released only if preparation fails.
 fresh	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@fresh"]
 fresh	count	stdout	1	"call void @\"release resource\""
 fresh	absent	stdout	"load i1,"
 
 # The two provisional parameters never acquire local flags. Only accepted locals die.
 provisional	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@pair"]
-provisional	count	stdout	2	"store i1 true, ptr"
+provisional	absent	stdout	"store i1 "
 provisional	count	stdout	2	"call void @\"release resource\""
 provisional	absent	stdout	"load i1,"
 
@@ -27,5 +26,33 @@ retry	absent	stdout	"load i1,"
 
 # Two owners can each reach either of two exits after conditional acceptance.
 joined	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@joined"]
-joined	count	stdout	4	"load i1, ptr"
+joined	absent	stdout	"load i1, ptr"
 joined	count	stdout	4	"call void @\"release resource\""
+
+missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":11},"related":{"location":{"line":9}}}]
+
+partial	run	["{xllc}","check","{dir}/partial.xlls","--json"]
+partial	exit	1
+partial	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":11},"related":{"location":{"line":8}}}]
+
+iteration	run	["{xllc}","check","{dir}/iteration.xlls","--json"]
+iteration	exit	1
+iteration	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":10},"related":{"location":{"line":9}}}]
+
+failure	run	["{xllc}","check","{dir}/failure.xlls","--json"]
+failure	exit	1
+failure	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":9},"related":{"location":{"line":8}}}]
+
+pending	run	["{xllc}","check","{dir}/pending.xlls","--json"]
+pending	exit	1
+pending	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":9},"related":{"location":{"line":9}},"help":"bind results to named locals and explicitly destroy or transfer each owner on every path"}]
+
+released	run	["{xllc}","check","{dir}/released.xlls","--json"]
+released	exit	1
+released	json	stdout	/diagnostics	[{"code":"use_after_destroy","location":{"line":10},"related":{"location":{"line":9}}}]
+
+late-read	run	["{xllc}","check","{dir}/late-read.xlls","--json"]
+late-read	exit	1
+late-read	json	stdout	/diagnostics	[{"code":"use_after_destroy","location":{"line":9},"related":{"location":{"line":10}}}]

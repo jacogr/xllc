@@ -12,6 +12,7 @@ define void @test(ptr(%R) %p) {
 	~a = %p
 	&while true {
 		~x = &extract ~a[]
+		@drop(~x)
 		~a = &addr(~r)
 		&continue
 	}

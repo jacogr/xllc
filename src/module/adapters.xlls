@@ -185,6 +185,7 @@ define internal i1 @adapter.emit(&ref %Section ~out, &ref %Module ~module) {
 		; Unused implementations have already passed interface checks.
 		&if ~entry[]/used {
 			&owned ~text: %Buffer = zeroinitializer
+			&defer @buffer.destroy(~text)
 			; Finish every wrapper before publishing this implementation.
 			&try @adapter.table(~text, ~module, ~entry[])
 			; Keep the table and all its wrappers at the association site.
