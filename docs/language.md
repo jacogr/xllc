@@ -239,7 +239,7 @@ A `&struct` definition emits an ordinary unpacked named LLVM struct in field ord
 
 Declare a fixed generic header with `&generic T` before a named `&struct`. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
 
-Native XLLC can preserve element access on a generic header, alias or function. Mark each participating binder with `&generic T: &const`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
+Native XLLC preserves element access on a marked generic header, alias or function. The [bootstrap subset](bootstrap.md#read-only-inputs) translates slice uses without checking access. Mark each participating binder with `&generic T: &const`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
 
 ```llvm
 &generic T: &const

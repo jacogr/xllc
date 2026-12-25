@@ -234,6 +234,17 @@ class Types:
 			self.cache[text] = self.parse(text)
 		return self.cache[text]
 
+	def type_argument(self, text):
+		"""Keep the element layout while native checking enforces its access."""
+		if not text.startswith(b"&const"):
+			# Ordinary arguments retain their cached spelling.
+			return self.get(text)
+		parts = pieces(text, 0, len(text))
+		if text[parts[0]] != b"&const" or len(parts) == 1 or text[parts[1]] == b"&const":
+			# Unlike ptr(&const), a qualified argument requires one element type.
+			raise ValueError("expected type after &const")
+		return self.get(text[parts[1].start:])
+
 	def pointer(self, child):
 		"""Create an address annotation directly from the selected storage type."""
 		text = b"ptr(" + child.source + b")"
@@ -321,7 +332,7 @@ class Types:
 		if base in self.constructors and applied:
 			# Only registered managed constructors consume an argument group.
 			group = parts[1]
-			args = tuple(self.get(text[a]) for a in spans(text, group.start + 1, group.stop - 1, b","))
+			args = tuple(self.type_argument(text[a]) for a in spans(text, group.start + 1, group.stop - 1, b","))
 			if not args or len(args) != len(self.constructors[base]):
 				# A bare base omits the entire group, never individual arguments.
 				raise ValueError(f"wrong type argument count for {base!r}")
@@ -569,8 +580,12 @@ def collect(source, types):
 			header = item["header"]
 			item["lowered"] = b""
 			for span in spans(source, header.start + len(b"&generic"), header.stop, b","):
-				# Reject collisions before they can change the number of hidden arguments.
+				# Recognize only the access marker, leaving other bounds unsupported.
 				name = source[span]
+				parts = pieces(name, 0, len(name))
+				if [name[p] for p in parts[1:]] == [b":", b"&const"]:
+					# Access preservation uses the ordinary size and alignment pair.
+					name = name[parts[0]]
 				if not re.fullmatch(rb"[A-Z]\w*", name) or name in layouts:
 					# Type variables have a declaration-local uppercase namespace.
 					raise ValueError(f"invalid or duplicate generic variable {name!r}")
@@ -1408,7 +1423,7 @@ class Function:
 				raise ValueError(f"wrong type argument count for {name!r}")
 			for variable, span in zip(bindings, type_args):
 				# Interpret the entire supplied type in the caller's context.
-				bindings[variable] = self.types.get(explicit[span])
+				bindings[variable] = self.types.type_argument(explicit[span])
 		elif bindings:
 			# Discover independent evidence before completing nested calls.
 			defaults = []

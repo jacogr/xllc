@@ -30,7 +30,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. |
-| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits and request `&hook destroy`. Use `&generic T: &const` to [preserve element access](language.md#types-fields-and-indexing). |
+| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits and request `&hook destroy`. Both stages translate `&generic T: &const` for slices. Native checking [enforces element access](language.md#types-fields-and-indexing). |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. Select one explicitly with `%Key::hash(~slot)`. |
 | `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. Named receivers can use a unique reachable method when hook and conventional lookup miss. Explicit overrides may delegate read-only `Self` inputs to a domain’s underlying integer. |
 | `&ref` | Both | `&ref T ~x` borrows writable storage in a parameter. `&ref ~x: T = %p` binds a local reference. |

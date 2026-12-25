@@ -1,7 +1,24 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+# The byte header and both layout operands survive bootstrap access erasure.
+bytes	run	["python3","{bootstrap}","build","{dir}/bytes.xlls","-o","first.bc"]
+bytes	run	["{dis}","first.bc","-o","-"]
+bytes	contains	stdout	"%Slice = type { ptr, i64 }"
+bytes	contains	stdout	"@slice.from(ptr %p, i64 1, i64 %xllc.size.U, i64 %xllc.align.U)"
+bytes	run	["{lli}","first.bc"]
+bytes	exit	42
+bytes	run	["{xllc}","build","{dir}/bytes.xlls","-o","native.bc"]
+bytes	run	["{lli}","native.bc"]
+bytes	exit	42
+bytes	run	["{xllc}","inspect","{dir}/bytes.xlls","--symbol","@main","--json"]
+bytes	json	stdout	/symbol/locals/1/type	"%Slice(&const i8)"
+bytes	json	stdout	/symbol/locals/2/type	"%Slice(&const i8)"
+
 # Inference, projection, receiver forwarding and explicit protection share one ABI.
+use	run	["python3","{bootstrap}","build","{dir}/use.xlls","-o","first.bc"]
+use	run	["{lli}","first.bc"]
+use	exit	42
 use	run	["{xllc}","build","{dir}/use.xlls","-o","views.bc"]
 use	run	["{lli}","views.bc"]
 use	exit	42
