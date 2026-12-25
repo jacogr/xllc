@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&binding c <stdio.h>
+%FILE = type opaque
+declare &owned(failure = null) ptr(%FILE) @stream(ptr(&const i8), ptr(&const i8))
+declare i32 @finish(&owned ptr(%FILE))
+declare i64 @read_bytes(ptr, i64, i64, ptr(%FILE))
+declare i64 @write_bytes(ptr(&const), i64, i64, ptr(%FILE))
+declare i32 @failed(ptr(%FILE))
+&export @stream as @fopen
+&export @finish as @fclose
+&export @read_bytes as @fread
+&export @write_bytes as @fwrite
+&export @failed as @ferror

@@ -157,9 +157,8 @@ define internal i1 @pattern.compare(&ref %Type ~self, ptr(%Generics) ~scope, &re
 		~found = @type.equal(~self, ~other)
 		&ret true
 	}
-	~match/data = @heap.zero(~count)
 	; Never match against an incomplete equation table.
-	&try icmp ne ptr ~match/data, null
+	&try @heap.zero(~match/data, ~count)
 	~found = @pattern.match(~match, &addr(~self), &addr(~other))
 	@heap.release(~match/data)
 	&ret true

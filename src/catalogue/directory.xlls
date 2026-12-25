@@ -87,64 +87,67 @@ define internal i8 @directory.kind(%Str %path) {
 	; The root directory has no parent entry.
 	&if icmp eq i64 %path/len, 1 { &ret &DT_DIR }
 	%prefix = @file.directory(%path)
-	; Only opendir needs the terminated copy of the parent path.
-	&scope {
-		~parent: %Buffer = zeroinitializer
-		&defer @buffer.destroy(~parent)
-		; Keep the canonical spelling intact for diagnostics.
-		&if !@buffer.append(~parent, %prefix) { &ret &DT_UNKNOWN }
-		; opendir requires a C string.
-		&if !@buffer.append_byte(~parent, 0) { &ret &DT_UNKNOWN }
-		%dir = @opendir(~parent/data)
+	~parent: %Buffer = zeroinitializer
+	; Release the temporary path on every preparation failure.
+	&if !@buffer.append(~parent, %prefix) {
+		@buffer.destroy(~parent)
+		&ret &DT_UNKNOWN
 	}
-	; A missing parent cannot establish a safe file kind.
-	&if icmp eq ptr %dir, null { &ret &DT_UNKNOWN }
-	&defer @closedir(%dir)
-	; Match the actual leaf without opening a socket, FIFO or device.
-	&while true {
-		~entry: ptr(i8) = @readdir(%dir)
-		; A vanished entry and a read failure both prevent classification.
-		&if icmp eq ptr ~entry, null { &ret &DT_UNKNOWN }
-		; realpath and readdir both supply terminated names.
-		&if icmp eq i32 &(@strcmp(&addr(~entry[&DirentNameOffset]), &addr(%path/data[%prefix/len]))), 0 {
-			&ret ~entry[&DirentTypeOffset]
+	; Only opendir needs the terminated copy.
+	&if @buffer.append_byte(~parent, 0) {
+		; Free the temporary path before scanning entries.
+		&if %dir = @opendir(~parent/data) {
+			@buffer.destroy(~parent)
+			&defer @closedir(%dir)
+			; Match the actual leaf without opening a socket, FIFO or device.
+			&while true {
+				~entry: ptr(i8) = @readdir(%dir)
+				; A vanished entry and a read failure both prevent classification.
+				&if icmp eq ptr ~entry, null { &ret &DT_UNKNOWN }
+				; realpath and readdir both supply terminated names.
+				&if icmp eq i32 &(@strcmp(&addr(~entry[&DirentNameOffset]), &addr(%path/data[%prefix/len]))), 0 {
+					&ret ~entry[&DirentTypeOffset]
+				}
+			}
+			&ret &DT_UNKNOWN
 		}
 	}
+	@buffer.destroy(~parent)
 	&ret &DT_UNKNOWN
 }
 
 ; Enqueue one directory at a time so depth never consumes open streams or stack frames.
 define internal i1 @directory.children(&ref %DirectoryWalk ~walk, %Str %parent) {
-	%dir = @opendir(%parent/data)
 	; An unreadable directory cannot silently lose providers.
-	&try icmp ne ptr %dir, null
-	&defer @closedir(%dir)
-	~slot: ptr(i32) = @errno_location()
-	; Directory enumeration order must not affect discovery order.
-	&while true {
-		~slot[] = 0
-		~entry: ptr(i8) = @readdir(%dir)
-		; Distinguish an exhausted stream from an incomplete traversal.
-		&if icmp eq ptr ~entry, null { &ret icmp eq i32 ~slot[], 0 }
-		~name: %Str
-		~name/data = &addr(~entry[&DirentNameOffset])
-		; Dot entries include both traversal links and hidden subtrees.
-		&if icmp eq i8 ~name/data[0], '.' { &continue }
-		~name/len = @strlen(~name/data)
-		%kind = ~entry[&DirentTypeOffset]
-		; An unknown type could be a directory even without a suffix.
-		&try icmp ne i8 %kind, &DT_UNKNOWN
-		; Real subdirectories participate regardless of their names.
-		&if icmp ne i8 %kind, &DT_DIR {
-			; Only ordinary files and file aliases can supply a binding.
-			&if and i1 &(icmp ne i8 %kind, &DT_REG), &(icmp ne i8 %kind, &DT_LNK) { &continue }
-			; A candidate needs a nonempty stem before its literal suffix.
-			&if icmp ule i64 ~name/len, 5 { &continue }
-			; Never resolve unrelated links, including broken ones.
-			&if !@str.equal(@str.slice(~name, &(sub i64 ~name/len, 5), ~name/len), &s".xlls") { &continue }
+	&if %dir = @opendir(%parent/data) {
+		&defer @closedir(%dir)
+		~slot: ptr(i32) = @errno_location()
+		; Directory enumeration order must not affect discovery order.
+		&while true {
+			~slot[] = 0
+			~entry: ptr(i8) = @readdir(%dir)
+			; Distinguish an exhausted stream from an incomplete traversal.
+			&if icmp eq ptr ~entry, null { &ret icmp eq i32 ~slot[], 0 }
+			~name: %Str
+			~name/data = &addr(~entry[&DirentNameOffset])
+			; Dot entries include both traversal links and hidden subtrees.
+			&if icmp eq i8 ~name/data[0], '.' { &continue }
+			~name/len = @strlen(~name/data)
+			%kind = ~entry[&DirentTypeOffset]
+			; An unknown type could be a directory even without a suffix.
+			&try icmp ne i8 %kind, &DT_UNKNOWN
+			; Real subdirectories participate regardless of their names.
+			&if icmp ne i8 %kind, &DT_DIR {
+				; Only ordinary files and file aliases can supply a binding.
+				&if and i1 &(icmp ne i8 %kind, &DT_REG), &(icmp ne i8 %kind, &DT_LNK) { &continue }
+				; A candidate needs a nonempty stem before its literal suffix.
+				&if icmp ule i64 ~name/len, 5 { &continue }
+				; Never resolve unrelated links, including broken ones.
+				&if !@str.equal(@str.slice(~name, &(sub i64 ~name/len, 5), ~name/len), &s".xlls") { &continue }
+			}
+			; Copy the name before advancing the stream.
+			&try @directory.push(~walk, %parent, ~name, %kind)
 		}
-		; Copy the name before advancing the stream.
-		&try @directory.push(~walk, %parent, ~name, %kind)
 	}
 	&ret false
 }

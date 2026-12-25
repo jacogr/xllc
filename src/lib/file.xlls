@@ -31,16 +31,17 @@ define internal i32 @file.read_stream(ptr(%FILE) %stream, &ref %Buffer ~out) {
 
 ; Borrow a NUL-terminated path while appending binary contents. Close on every opened path.
 define internal i32 @file.read(ptr(&const i8) %path, &ref %Buffer ~out) {
-	%stream = @fopen(%path, &z"rb")
 	; A missing or inaccessible path has no stream to release.
-	&if icmp eq ptr %stream, null { &ret &File::OpenError }
-	%status = @file.read_stream(%stream, ~out)
-	%closed = @fclose(%stream)
-	; Preserve the original read error when closing also fails.
-	&if icmp ne i32 %status, &File::Ok { &ret %status }
-	; A close error prevents publication of a successful result.
-	&if icmp ne i32 %closed, 0 { &ret &File::CloseError }
-	&ret &File::Ok
+	&if %stream = @fopen(%path, &z"rb") {
+		%status = @file.read_stream(%stream, ~out)
+		%closed = @fclose(%stream)
+		; Preserve the original read error when closing also fails.
+		&if icmp ne i32 %status, &File::Ok { &ret %status }
+		; A close error prevents publication of a successful result.
+		&if icmp ne i32 %closed, 0 { &ret &File::CloseError }
+		&ret &File::Ok
+	}
+	&ret &File::OpenError
 }
 
 ; Write a complete borrowed slice, resuming after each short write.
@@ -58,18 +59,19 @@ define internal i1 @file.write_all(i32 %fd, %Str %text) {
 
 ; Borrow the output path only after the caller has staged the full byte sequence.
 define internal i32 @file.write(ptr(&const i8) %path, %Str %text) {
-	%stream = @fopen(%path, &z"wb")
 	; An inaccessible destination owns no stream.
-	&if icmp eq ptr %stream, null { &ret &File::OpenError }
-	~written: i64 = 0
-	; Empty output still creates or truncates the file without passing null to libc.
-	&if icmp ne i64 %text/len, 0 { ~written = @fwrite(%text/data, 1, %text/len, %stream) }
-	%closed = @fclose(%stream)
-	; A short byte count signals a stream error even if close succeeds.
-	&if icmp ne i64 ~written, %text/len { &ret &File::WriteError }
-	; Buffered writes may fail only on the final flush.
-	&if icmp ne i32 %closed, 0 { &ret &File::CloseError }
-	&ret &File::Ok
+	&if %stream = @fopen(%path, &z"wb") {
+		~written: i64 = 0
+		; Empty output still creates or truncates the file without passing null to libc.
+		&if icmp ne i64 %text/len, 0 { ~written = @fwrite(%text/data, 1, %text/len, %stream) }
+		%closed = @fclose(%stream)
+		; A short byte count signals a stream error even if close succeeds.
+		&if icmp ne i64 ~written, %text/len { &ret &File::WriteError }
+		; Buffered writes may fail only on the final flush.
+		&if icmp ne i32 %closed, 0 { &ret &File::CloseError }
+		&ret &File::Ok
+	}
+	&ret &File::OpenError
 }
 
 ; Borrow the directory prefix including the last slash or empty for a basename.

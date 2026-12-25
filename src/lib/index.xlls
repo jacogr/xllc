@@ -50,9 +50,9 @@ define internal i1 @index.reserve(&ref %Index ~table, i64 %count) {
 	}
 	; Keep the current allocation when its load limit suffices.
 	&if icmp eq i64 ~cap, ~table/cap { &ret true }
-	~data: ptr(%Index.Entry) = @heap.zero(~cap)
+	~data: ptr(%Index.Entry) = null
 	; The original allocation remains authoritative until rehash completes.
-	&try icmp ne ptr ~data, null
+	&try @heap.zero(~data, ~cap)
 	~i: i64 = 0
 	; Reuse cached hashes under the new mask without touching key ownership.
 	&while icmp ult i64 ~i, ~table/cap {

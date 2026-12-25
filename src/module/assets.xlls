@@ -16,8 +16,7 @@ define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files)
 	&if and i1 &(icmp eq i64 ~files/embeds/len, 0), &(icmp eq i64 %inline, 0) { &ret true }
 	; The combined slot count must fit before allocating the backing table.
 	&try @array.add(~files/len, %inline, ~out/asset_count)
-	~out/assets = @heap.zero(~out/asset_count)
-	&ret icmp ne ptr ~out/assets, null
+	&ret @heap.zero(~out/assets, ~out/asset_count)
 }
 
 ; All representations and workers derive the same collision-free symbol.

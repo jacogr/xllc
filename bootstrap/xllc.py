@@ -1497,21 +1497,22 @@ class Function:
 		result = self.types.substitute(signature["result"], bindings)
 		return signature, args, bindings, result, None
 
-	def call(self, site, dest=None, standalone=False, expected=None, *, guard=False, bind=False, propagate=False, returning=False, acquiring=False):
+	def call(self, site, dest=None, standalone=False, expected=None, *, guard=False, bind=None, propagate=False, returning=False, acquiring=False):
 		"""Materialize ordinary arguments once in source order, then forward layouts."""
 		signature, args, bindings, info, _ = self.call_info(site, expected)
 		name = signature["name"]
-		if signature["owned"] and not acquiring:
-			# Nested, discarded and SSA results have no slot to register.
+		sentinel = signature["sentinel"]
+		direct = sentinel and bind and bind.startswith(b"%")
+		if signature["owned"] and not (acquiring or direct):
+			# Outside a guarded register, acquisition needs a fresh mutable slot.
 			raise ValueError("owning result requires a fresh mutable local")
 		values = []
 		outcome = signature["outcome"]
-		sentinel = signature["sentinel"]
 		if sentinel:
 			# A fresh mutable binding is published only on the present edge.
 			# An owned i1 is a handle and cannot signal rejection.
 			predicate = not self.owned and not self.outcome and self.result.llvm == b"i1"
-			if not propagate or not (predicate or self.outcome == b"?"):
+			if not direct and (not propagate or not (predicate or self.outcome == b"?")):
 				raise ValueError("sentinel acquisition requires &try in an unowned i1 or optional function")
 		elif outcome:
 			# Binding handles absence locally. Propagation must preserve the channel.
@@ -1556,9 +1557,15 @@ class Function:
 			result = signature["extensions"][0] + b" " + result
 		line = b"call " + result + b" " + name + b"(" + b", ".join(values) + b")"
 		if sentinel:
-			# Keep the call direct and reuse the normal rejection cleanup.
-			value = self.emit(line)
+			# A local guard compares the same register that the success arm consumes.
+			value = self.emit(line, bind, info)
+			if direct:
+				# Explicit destinations normally end a statement.
+				self.body.append(b"\n\t")
 			status = self.emit(b"icmp ne " + info.llvm + b" " + value + b", " + sentinel)
+			if direct:
+				# The surrounding conditional owns both edges. There is no payload slot.
+				return status, None
 			resume, failure = self.label(), self.label()
 			self.terminate(b"br i1 " + status + b", label %" + resume + b", label %" + failure)
 			self.continue_try(resume, failure)
@@ -1962,7 +1969,7 @@ class Function:
 				site = bare_call(text[parts[2].start:])
 				if not site:
 					raise ValueError("expected an optional call")
-				status, slot = self.call(site, bind=True)
+				status, slot = self.call(site, bind=text[parts[0]])
 				self.terminate(b"br i1 " + status + b", label %" + yes + b", label %" + no)
 				return text[parts[0]], slot
 		site = bare_call(text) if guard else None
@@ -1982,7 +1989,10 @@ class Function:
 		if binding:
 			# Publish only inside the present arm, after taking the lexical mark.
 			name, slot = binding
-			if name.startswith(b"%"):
+			if slot is None:
+				# Only the present arm can discharge the direct handle.
+				self.owners.add(name)
+			elif name.startswith(b"%"):
 				# An SSA binding snapshots the payload exactly once.
 				self.load(slot, name)
 				self.body.append(b"\n\t")
@@ -2006,6 +2016,9 @@ class Function:
 			# Explicit exits have already unwound through their destination.
 			self.cleanup(pending)
 		del self.deferred[pending:]
+		if binding and binding[1] is None:
+			# A register has no storage entry to pop below.
+			self.owners.discard(binding[0])
 		while len(self.storage) > mark:
 			# Active names are unique, so later insertions belong to this scope.
 			name, _ = self.storage.popitem()

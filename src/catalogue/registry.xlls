@@ -114,14 +114,16 @@ define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record) {
 define private i1 @registry.scan(&ref %Context ~ctx, %Str %path, i1 %required) {
 	~record: %BindingFile = zeroinitializer
 	~record/path = %path
-	%stream = @fopen(~record/path/data, &z"rb")
-	; No source exists for a failed open.
-	&if icmp eq ptr %stream, null { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
 	~marked: i1
-	%ok = @discovery.scan(%stream, ~ctx/imports/files/marker, ~record/identity, ~marked)
-	%closed = @fclose(%stream)
-	; Preserve the path on stream failures without consulting an unresolved span.
-	&if or i1 &(xor i1 %ok, true), &(icmp ne i32 %closed, 0) { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	; No source exists for a failed open.
+	&if %stream = @fopen(~record/path/data, &z"rb") {
+		%ok = @discovery.scan(%stream, ~ctx/imports/files/marker, ~record/identity, ~marked)
+		%closed = @fclose(%stream)
+		; Preserve the path on stream failures without consulting an unresolved span.
+		&if or i1 &(xor i1 %ok, true), &(icmp ne i32 %closed, 0) { &ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path) }
+	} &else {
+		&ret @include.unreadable(&addr(~ctx/diagnostics), zeroinitializer, %path)
+	}
 	; An optional helper can omit the marker but cannot declare an invalid one.
 	&if xor i1 &(or i1 %required, ~marked), true { &ret true }
 	; Missing or malformed declarations require the normal full-source diagnostic.

@@ -107,9 +107,8 @@ define private i1 @constant.fixed(&ref %FunctionEmitter ~work, &ref %Type ~typ) 
 		&if ~typ/identity[]/native { &ret true }
 		; Visit each named record once even when many fields share the same type.
 		&if icmp eq ptr ~work/layout_state, null {
-			~work/layout_state = @heap.zero(~work/inputs/module[]/len)
 			; The declaration index addresses one zero-initialized state byte.
-			&try icmp ne ptr ~work/layout_state, null
+			&try @heap.zero(~work/layout_state, ~work/inputs/module[]/len)
 		}
 		%id = ~typ/identity[]/decl
 		; A completed record is reusable. An active record is a by-value cycle.

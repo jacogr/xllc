@@ -5,14 +5,18 @@
 
 ; Empty or unrepresentable layouts must never produce an owner.
 define private i1 @rejected() {
-	~zero: ptr(%Record) = @heap.zero(0)
-	~empty: ptr([0 x i8]) = @heap.zero(1)
-	~wide: ptr(<4 x i32>) = @heap.zero(1)
-	~overflow: ptr(%Record) = @heap.zero(&Array.Max)
-	&try icmp eq ptr ~zero, null
+	~items: ptr(%Record) = null
+	~empty: ptr([0 x i8]) = null
+	~wide: ptr(<4 x i32>) = null
+	; Reject zero count, zero stride, excessive alignment and byte overflow.
+	&try !@heap.zero(~items, 0)
+	&try !@heap.zero(~empty, 1)
+	&try !@heap.zero(~wide, 1)
+	&try !@heap.zero(~items, &Array.Max)
+	; Failed requests leave the output slots untouched.
+	&try icmp eq ptr ~items, null
 	&try icmp eq ptr ~empty, null
-	&try icmp eq ptr ~wide, null
-	&ret icmp eq ptr ~overflow, null
+	&ret icmp eq ptr ~wide, null
 }
 
 ; Populate the last zeroed record with two stack borrows and release only the array.
@@ -20,9 +24,9 @@ define i32 @main() {
 	&if !@rejected() { &ret 1 }
 	~a: i32 = 17
 	~b: i32 = 25
-	~items: ptr(%Record) = @heap.zero(2)
+	~items: ptr(%Record) = null
 	; Read the initial contents before publishing either borrow.
-	&if icmp eq ptr ~items, null { &ret 2 }
+	&if !@heap.zero(~items, 2) { &ret 2 }
 	&if icmp ne ptr ~items[0]/first, null { &ret 3 }
 	&if icmp ne ptr ~items[1]/rest/data, null { &ret 4 }
 	&if icmp ne i64 ~items[1]/rest/len, 0 { &ret 5 }
