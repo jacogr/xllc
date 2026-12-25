@@ -210,8 +210,8 @@ define internal i1 @include.relative(%Str ~path) {
 ; Borrow only the stable owners shared across recursive visits.
 %Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1, standalone_end: ptr(i64) }
 
-; Record the attempted path even when canonicalization failed before opening.
-define internal i1 @include.unreadable(ptr %items, %Span ~site, %Str %path) {
+; Keep the diagnostics owner typed while recording a failed path lookup.
+define internal i1 @include.unreadable(ptr(%Diagnostics) %items, %Span ~site, %Str %path) {
 	~item: %Diagnostic = zeroinitializer
 	~item/code = &s"unreadable_source"
 	@diagnostic.string(~item, &s"path", %path)

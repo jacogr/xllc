@@ -467,12 +467,12 @@ Git source archives omit submodule contents. Extract the
 [xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/e8a3bdc3a8422ebd0e42c6b87b19106ea5cb19a3.tar.gz)
 into `vendor/xllc-lib` so `vendor/xllc-lib/lib/bytes.xlls` exists. The compiler
 imports byte equality, search and hashing directly from that source.
-Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6.tar.gz)
+Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/e84086026a4c83c35ecd6882149f9f58cc345851.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
-export BINDINGS_DIR="$PWD/../xllc-bindings-libc-9de636f9b8f2a03bf2c328a868c3b6a34c040ba6/bindings"
+export BINDINGS_DIR="$PWD/../xllc-bindings-libc-e84086026a4c83c35ecd6882149f9f58cc345851/bindings"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build
 make verify
@@ -491,7 +491,7 @@ For a clean build with an external catalogue, use the rehearsal below.
 
 From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script exports the compiler with the pinned xllc-lib sources, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations.
 
-For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6/docs/migration.md) owns the string audit, measurements and ABI probes.
+For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/e84086026a4c83c35ecd6882149f9f58cc345851/docs/migration.md) owns the string audit, measurements and ABI probes.
 
 ```sh
 export BINDINGS_DIR="$PWD/build/rehearsal/external headers"
