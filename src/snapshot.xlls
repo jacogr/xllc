@@ -39,7 +39,12 @@
 	function_literals: i64, temporaries: i64, labels: i64, largest: i64,
 	peak_used: i64, peak_reserved: i64, peak_scratch: i64
 }
+; Definition visits include discarded workers. Counters do not retain worker state.
+%AnalysisStats = &struct {
+	bodies: i64, findings: i64, unknowns: i64, dropped: i64, record_bytes: i64, text: %ArenaStats
+}
 %Snapshot = &struct {
+	analysis: %AnalysisStats,
 	files: i64, bytes: i64, lines: i64, fragments: i64, diagnostics: i64,
 	candidates: i64, registrations: i64, loads: i64,
 	declarations: i64, kinds: [&Decl::Count x i64], definitions: i64, parameters: i64, symbols: i64,

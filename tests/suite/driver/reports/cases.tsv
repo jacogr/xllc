@@ -55,3 +55,32 @@ existing	exit	1
 existing	json	stdout		{"success":true,"diagnostics":[]}
 existing	contains	stderr	"error[report_write_failed]"
 existing	same	report.json	saved.json
+
+# No findings means no retained records, empty array or additional check output.
+analysis	run	["{xllc}","check","{dir}/../answer.v1.xlls","--stats","--json","--report","check.json"]
+analysis	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+analysis	contains	stderr	"analysis: bodies=2 findings=0 unknowns=0 dropped=0 record_bytes=0 text_reserved=0"
+analysis	json	check.json	/stats/analysis	{"bodies":2,"findings":0,"unknowns":0,"dropped":0,"record_bytes":0,"text":{"blocks":0,"used":0,"reserved":0}}
+analysis	absent	check.json	"\"findings\":["
+
+# Shallow inspection visits no bodies. Focus never follows a call to another body.
+focus	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--json","--report","inventory.json"]
+focus	absent	stdout	"\"findings\""
+focus	absent	inventory.json	"\"analysis\""
+focus	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--symbol","@main","--json","--report","focus.json"]
+focus	json	stdout	/symbol	{"name":"@main","calls":[{"spelling":"@increment"}]}
+focus	absent	stdout	"\"findings\""
+focus	json	focus.json	/stats/analysis	{"bodies":1,"findings":0,"record_bytes":0}
+focus	json	focus.json	/functions	[{"name":"@main"}]
+focus	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--symbol","@main","--stats"]
+focus	absent	stdout	"finding["
+focus	contains	stderr	"analysis: bodies=1 findings=0"
+
+# A failed worker was visited even though no definition was committed.
+rejected	run	["{xllc}","check","{dir}/../failures/type.xlls","--json","--report","failure.json"]
+rejected	exit	1
+rejected	eq	stderr	""
+rejected	json	stdout		{"success":false,"diagnostics":[{"code":"storage_type_mismatch"}]}
+rejected	absent	stdout	"\"findings\""
+rejected	json	failure.json		{"success":false,"failed_stage":"expand","diagnostics":[{"code":"storage_type_mismatch"}],"functions":[],"stats":{"diagnostics":1,"analysis":{"bodies":1,"findings":0}}}
+rejected	absent	failure.json	"\"findings\":["

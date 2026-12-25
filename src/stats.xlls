@@ -71,6 +71,9 @@ define internal void @stats.counts(&ref %Snapshot ~stats) {
 	&ref ~em: %EmissionStats = ~stats/emission
 	; Omit expansion data entirely when the invocation never reached emission.
 	&if !~em/present { &ret }
+	; Include retained record and arena capacity without printing individual findings.
+	&ref ~a: %AnalysisStats = &addr(~stats/analysis)
+	%analysis = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  analysis: bodies=%llu findings=%llu unknowns=%llu dropped=%llu record_bytes=%llu text_reserved=%llu\0A", i64 ~a/bodies, i64 ~a/findings, i64 ~a/unknowns, i64 ~a/dropped, i64 ~a/record_bytes, i64 ~a/text/reserved)
 	%peaks = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  function_peaks: arena_used=%llu arena_reserved=%llu scratch_capacity=%llu\0A", i64 ~em/peak_used, i64 ~em/peak_reserved, i64 ~em/peak_scratch)
 	%commits = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  committed: functions=%llu temporaries=%llu labels=%llu largest_function_bytes=%llu\0A", i64 ~em/functions, i64 ~em/temporaries, i64 ~em/labels, i64 ~em/largest)
 	%sections = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  function_bytes: header=%llu allocations=%llu prologue=%llu body=%llu literals=%llu\0A", i64 ~em/header, i64 ~em/allocations, i64 ~em/prologue, i64 ~em/body, i64 ~em/function_literals)

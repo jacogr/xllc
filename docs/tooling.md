@@ -123,6 +123,8 @@ When a Make recipe tracks a separate stamp, use native `build/xllc build src/xll
 
 Use [`--report PATH`](driver.md#version-2-command-reports) on any native source command to write a separate JSON file with input fingerprints, diagnostics, statistics, committed functions and tool attempts. Slice the expanded IR as bytes with each function’s `output_range` pair (start inclusive, end exclusive). Use `location.range` for the name in the original source. The command still writes its usual output, including independent `--json` documents on inspect and check.
 
+During the storage analysis pilot, only `inspect --symbol` on a definition can display findings in ordinary command output. Text lists them as `finding[code]` after cleanup observations. JSON includes `symbol.findings` only when records exist. The selected body is visited once and callees are outside the query. A separate [command report](driver.md#version-2-command-reports) can include findings from all visited bodies. Findings leave check JSON, diagnostics and the command status unchanged.
+
 Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate source, memory and emission counts on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.
 
 ## Native executables

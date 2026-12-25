@@ -785,7 +785,11 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 	; Global initializers share staging machinery but are not function definitions.
 	&if icmp ne ptr %snapshot, null {
 		; The commit result precedes recovery, which can turn failure into continuation.
-		&if !%global { @emit.snapshot(%snapshot[]/emission, ~parent, ~item, ~work, ~ok) }
+		&if !%global {
+			; A rejected definition still contributed to the bodies visited.
+			%snapshot[]/analysis/bodies = add i64 %snapshot[]/analysis/bodies, 1
+			@emit.snapshot(%snapshot[]/emission, ~parent, ~item, ~work, ~ok)
+		}
 	}
 	@emitter.release(~work)
 	; A recorded source error permits recovery at the next indexed item.

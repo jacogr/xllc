@@ -615,7 +615,9 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 }
 
 ; Render one authored interface, including provider-only declarations.
-define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
+define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %Decl ~item) {
+	&ref ~files: %Sources = &addr(~ctx/sources)
+	&ref ~module: %Module = &addr(~ctx/module)
 	; Common navigation precedes the kind-specific payload.
 	&try @json.object(~out)
 	; Nested ranges inherit this source index.
@@ -691,6 +693,8 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 			&try @inspect.json.calls(~out, ~files, ~module)
 			; Only the selected worker owns these static cleanup facts.
 			&try @inspect.json.cleanup(~out, ~module/focus/cleanup)
+			; The focused command visits only this body, never its callees.
+			&try @findings.json(~out, ~files, ~ctx/findings)
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; A typed enum combines literal inventory with receiver operations.
@@ -720,7 +724,8 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Sources ~files, &ref 
 }
 
 ; Visit each resolved occurrence in include-expanded order without exposing IDs.
-define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
+define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Context ~ctx) {
+	&ref ~module: %Module = &addr(~ctx/module)
 	; An empty module has a valid empty inventory.
 	&try @json.field.array(~out, &s"declarations")
 	~i: i64 = 0
@@ -731,7 +736,7 @@ define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Sources ~fil
 		; Raw fragments carry no source interface.
 		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
 		; Keep the same fields as a single symbol.
-		&try @inspect.json.row(~out, ~files, ~module, ~item)
+		&try @inspect.json.row(~out, ~ctx, ~item)
 	}
 	&ret @json.end_array(~out)
 }
@@ -896,11 +901,11 @@ define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	&if ~ctx/module/focus/symbol_only {
 		; The authored candidate may not have an active declaration slot.
 		&try @json.key(~out, &s"symbol")
-		&ret @inspect.json.row(~out, ~ctx/sources, ~ctx/module, @candidate.origin(~ctx/module, ~ctx/module/focus/candidate))
+		&ret @inspect.json.row(~out, ~ctx, @candidate.origin(~ctx/module, ~ctx/module/focus/candidate))
 	}
 	; Report direct dependencies even when no declarations were selected.
 	&try @inspect.json.edges(~out, ~ctx/sources)
 	; Render the same resolved declarations as the text command.
-	&try @inspect.json.declarations(~out, ~ctx/sources, ~ctx/module)
+	&try @inspect.json.declarations(~out, ~ctx)
 	&ret @inspect.json.imports(~out, ~ctx)
 }

@@ -115,9 +115,21 @@ define internal i1 @diagnostics.json(&ref %Json ~out, &ref %Sources ~files, &ref
 	; A worker can fail even if recording a diagnostic failed.
 	&try @json.field.boolean(~out, &s"success", %success)
 	; Successful commands still expose an empty diagnostic list.
-	&try @json.field.array(~out, &s"diagnostics")
+	&ret @diagnostics.array(~out, ~files, ~items, &s"diagnostics")
+}
+
+; Omit the optional pilot array when no findings were retained.
+define internal i1 @findings.json(&ref %Json ~out, &ref %Sources ~files, &ref %Diagnostics ~items) {
+	; An empty list must not change the ordinary inspection contract.
+	&if icmp eq i64 ~items/len, 0 { &ret true }
+	&ret @diagnostics.array(~out, ~files, ~items, &s"findings")
+}
+
+; Errors and findings share facts, locations and record order only.
+define private i1 @diagnostics.array(&ref %Json ~out, &ref %Sources ~files, &ref %Diagnostics ~items, %Str %key) {
+	&try @json.field.array(~out, %key)
 	~i: i64 = 0
-	; Preserve the order in which the command recorded errors.
+	; Preserve the order in which the command recorded observations.
 	&while icmp ult i64 ~i, ~items/len {
 		; Discard the whole document if any record fails to render.
 		&try @diagnostic.json(~out, ~files, ~items/data[~i])
