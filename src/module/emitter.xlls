@@ -103,8 +103,11 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 ; Either describes a shared dynamic return with no filter to distinguish its paths.
 &enum CleanupWhen { Always, Success, Failure, Either }
 
+; Each embedded input keeps its own identity and immutable dependencies.
+%BorrowField = &struct { path: ptr(%StoragePath), state: ptr(&const %PathState), next: ptr(%BorrowField) }
+
 ; A captured argument survives evaluation of its later siblings.
-%BorrowActual = &struct { path: ptr(%StoragePath), pending: ptr(%StoragePath), state: ptr(&const %PathState), site: %Span }
+%BorrowActual = &struct { path: ptr(%StoragePath), pending: ptr(%StoragePath), state: ptr(&const %PathState), fields: ptr(%BorrowField), site: %Span }
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.

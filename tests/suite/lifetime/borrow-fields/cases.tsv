@@ -46,3 +46,17 @@ publication	run	["{xllc}","build","{dir}/publication.xlls","-I","{bindings}","-o
 publication	run	["{lli}","publication.bc"]
 publication	eq	stdout	""
 publication	eq	stderr	""
+
+# Same-call overlap uses each embedded input at its evaluation point.
+conflict	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@conflict","--json"]
+conflict	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~e/item/message","source":"~b"},"location":{"line":192,"column":11},"related":{"location":{"line":191}},"secondary":{"location":{"line":192,"column":20}}}]
+conflict-ref	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@conflict_ref","--json"]
+conflict-ref	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~e/item/message","source":"~b"},"location":{"line":200,"column":15},"related":{"location":{"line":199}},"secondary":{"location":{"line":200,"column":24}}}]
+isolated	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@isolated","--json"]
+isolated	absent	stdout	"\"findings\":["
+deferred	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@deferred","--json"]
+deferred	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~e/item/message","source":"~b"},"location":{"line":218,"column":18},"related":{"location":{"line":219}},"secondary":{"location":{"line":218,"column":27}}}]
+cleared	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@cleared","--json"]
+cleared	absent	stdout	"\"findings\":["
+replayed	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@replayed","--json"]
+replayed	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~e/item/message","source":"~b"},"location":{"line":235,"column":22},"related":{"location":{"line":238}},"secondary":{"location":{"line":235,"column":31}}}]

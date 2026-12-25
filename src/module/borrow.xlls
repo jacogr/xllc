@@ -290,6 +290,34 @@ define internal void @borrow.apply(&ref %FunctionEmitter ~work, ptr(%BorrowEffec
 	&ret
 }
 
+; Freeze embedded inputs at this argument's evaluation point, before
+; another argument or the first invalidating parameter changes a path.
+define internal void @borrow.capture_fields(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, &ref ptr(%BorrowField) ~head) {
+	; Most arguments have no embedded views.
+	&if !%path[]/views_below { &ret }
+	~child: ptr(%StoragePath) = %path[]/children
+	; Restrict capture to the selected record, never its siblings.
+	&while icmp ne ptr ~child, null {
+		%state = ~child[]/state
+		; An independent overwrite can leave a dormant scan entry.
+		&if and i1 ~child[]/participating, &(icmp ne ptr %state, null) {
+			%field = @arena.create<%BorrowField>(~work/arena)
+			; Retain the remaining evidence on allocation failure.
+			&if icmp eq ptr %field, null {
+				@borrow.count(~work, &BorrowAction::Unknown)
+			} &else {
+				%field[]/path = ~child
+				%field[]/state = %state
+				%field[]/next = ~head
+				~head = %field
+			}
+		}
+		@borrow.capture_fields(~work, ~child, ~head)
+		~child = ~child[]/next
+	}
+	&ret
+}
+
 ; A known input backed by the mutating receiver overlaps the same call.
 define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowActual ~arg, ptr(%StoragePath) %source, %Span %site) {
 	; The cached argument will be captured before the conflict check.
@@ -297,7 +325,18 @@ define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowA
 		@borrow.stage(~work, &BorrowAction::Conflict, %source, %site, &addr(~arg))
 		&ret
 	}
-	%state = ~arg/state
+	@borrow.overlap(~work, ~arg/path, ~arg/state, ~arg/site, %source, %site)
+	~field: ptr(%BorrowField) = ~arg/fields
+	; Different embedded views can overlap the same mutation.
+	&while icmp ne ptr ~field, null {
+		@borrow.overlap(~work, ~field[]/path, ~field[]/state, ~arg/site, %source, %site)
+		~field = ~field[]/next
+	}
+	&ret
+}
+
+; Direct and embedded views share the same first-conflict rule.
+define private void @borrow.overlap(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(&const %PathState) %state, %Span %input, ptr(%StoragePath) %source, %Span %site) {
 	; Unrelated actuals need no dependency scan.
 	&if icmp eq ptr %state, null { &ret }
 	~i: i64 = 0
@@ -309,7 +348,7 @@ define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowA
 			; Only a still-live input can lose its guarantee at this call.
 			&if icmp eq i8 ~dep/reason, &Invalidation::None {
 				~dep/invalidated = %site
-				@borrow.finding(~work, ~arg/path, ~arg/site, ~dep, true)
+				@borrow.finding(~work, %path, %input, ~dep, true)
 			}
 			&ret
 		}
@@ -331,6 +370,7 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 			@initialization.apply(~work, ~event[]/path)
 		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
 			~event[]/arg[]/state = ~event[]/path[]/state
+			@borrow.capture_fields(~work, ~event[]/path, ~event[]/arg[]/fields)
 		} &elif icmp eq i32 %kind, &BorrowAction::Conflict {
 			@borrow.conflict(~work, ~event[]/arg[], ~event[]/path, ~event[]/site)
 		} &elif icmp eq i32 %kind, &BorrowAction::Mutate {

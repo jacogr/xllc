@@ -180,3 +180,61 @@ define i1 @ssa_sibling(&ref %Buffer ~b) {
 	@publish(%copy/sibling)
 	&ret icmp eq i64 %copy/item/help/len, 0
 }
+
+declare void @consume(%Diagnostic, &ref(invalidate) %Buffer ~b)
+declare void @consume_ref(&const %Diagnostic ~d, &ref(invalidate) %Buffer ~b)
+declare void @address(ptr(%Diagnostic), &ref(invalidate) %Buffer ~b)
+
+; A by-value input carries its fields through the same-call conflict check.
+define void @conflict(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	@consume(~e/item, ~b)
+	&ret
+}
+
+; A read-only reference consumes the selected record.
+define void @conflict_ref(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	@consume_ref(~e/item, ~b)
+	&ret
+}
+
+; The selected sibling and a saved descriptor address are independent.
+define void @isolated(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	@consume(~e/sibling, ~b)
+	~e/item/message = ~b.view()
+	%slot = &addr(~e/item)
+	@address(%slot, ~b)
+	&ret
+}
+
+; Registration precedes the field assignment on the cached exit.
+define void @deferred(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	&defer @consume(~e/item, ~b)
+	~e/item/message = ~b.view()
+	&ret
+}
+
+; Clearing a deferred input before cleanup removes the overlap.
+define void @cleared(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	&defer @consume_ref(~e/item, ~b)
+	~e/item = zeroinitializer
+	&ret
+}
+
+; Only the regenerated exit consumes an overlapping record.
+define void @replayed(&ref %Buffer ~b, i1 %skip) {
+	~e: %Envelope = zeroinitializer
+	&defer @consume_ref(~e/item, ~b)
+	; The cached exit still sees an empty message.
+	&if %skip { &ret }
+	~e/item/message = ~b.view()
+	&ret
+}

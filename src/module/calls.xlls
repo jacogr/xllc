@@ -514,12 +514,16 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&if icmp ult i64 &(add i64 ~i, 1), ~signature/count {
 				@call.capture(~work, %args[~i], ~signature/borrowed, ~i)
 			}
-			; A deferred value is captured when the cleanup runs. Preserve
-			; anonymous nested results, which carry their own evidence.
-			&if and i1 &(icmp ne ptr ~work/registering, null), &(icmp ne ptr %args[~i]/path, null) {
-				; Passing the address of a slot does not consume its contents.
-				&if or i1 %input, &(xor i1 ~value/address_of, true) {
+			%args[~i]/fields = null
+			; Capture only a consumed value or a read-only reference. A
+			; pointer to a descriptor does not consume its embedded views.
+			%plain = and i1 &(icmp eq ptr ~value/captured, null), &(xor i1 ~value/address_of, true)
+			&if and i1 &(or i1 %input, %plain), &(icmp ne ptr %args[~i]/path, null) {
+				; The selected exit supplies a deferred input's final fields.
+				&if icmp ne ptr ~work/registering, null {
 					@borrow.stage(~work, &BorrowAction::Capture, %args[~i]/path, ~arg, &addr(%args[~i]))
+				} &else {
+					@borrow.capture_fields(~work, %args[~i]/path, %args[~i]/fields)
 				}
 			}
 		}
