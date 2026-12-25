@@ -1,0 +1,21 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &struct { data: ptr }
+
+; The receiver is source zero even with an explicit argument.
+define &borrowed(~self) ptr @box.view(&const %Box ~self, i32 %unused) {
+	&ret ~self/data
+}
+
+; Receiver selection passes the same object as a direct call.
+define ptr @read(&const %Box ~box) {
+	&ret ~box.view(1)
+}
+
+; A hidden optional output must never displace the second source.
+define &borrowed(%value) ?ptr @optional(i1 %ok, ptr %value) {
+	; Failure produces no borrowed payload.
+	&if !%ok { &none }
+	&ret %value
+}

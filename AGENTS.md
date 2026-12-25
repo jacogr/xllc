@@ -12,6 +12,12 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 ## Use inspect first
 
+For [borrowed result contracts](docs/language.md#borrowed-results), inspect
+`borrowed_sources` on the function signature. Count the receiver as source
+zero and exclude hidden operands. Run `make test TEST=lifetime/borrowed`
+for selector validation and direct sentinel ABI coverage. This pilot checks
+signatures only and makes no lifetime guarantee about a body.
+
 Start with the [local compiler](docs/tooling.md) for questions about XLLC source. Run `git submodule update --init --recursive` for the pinned libc catalogue and [xllc-lib](https://github.com/jacogr/xllc-lib) sources. Update shared helpers upstream first, pin a merged revision under `vendor/xllc-lib` and verify the compiler from source, then `make build`. Maintain headers and ABI tests in [xllc-bindings-libc](https://github.com/jacogr/xllc-bindings-libc). Update the gitlink only after verifying the library revision. For a separate catalogue, export `BINDINGS_DIR` before building and keep it for tests, inspection and benchmarks. Use explicit brace imports in the compiler. Run `make verify` for bitcode identity, `make test TEST=selfhost` for expansion and Clang reproduction, and `sh tools/rehearse-bindings.sh build/rehearsal 3` in a fresh destination for the [external rehearsal](docs/tooling.md#external-binding-rehearsal) at HEAD. Reproduce release archives with `make package STATS=1 FINAL_FLAGS=-O3`.
 
 - Follow the [tool requirements](docs/tooling.md#tool-requirements). Use upstream Clang 21+ or Apple build `clang-2100.4.1.1` for check and build. For the full suite, select matching `lli`, `opt` and `llvm-dis` through `LLVM_BIN` or `PATH`. Keep functional tests in CI Test. `CI / Build / Verify` runs the three generations and `make verify` on pull requests and master.

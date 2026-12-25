@@ -30,11 +30,13 @@ define internal i1 @parameter.transfers(i32 %mode) {
 
 ; Only ordinary results can use a direct LLVM return for the payload.
 &enum Outcome { Ordinary, Fallible, Optional }
+; Resolve each written source once. Ordinals exclude all hidden ABI operands.
+%BorrowSource = &struct { site: %Span, ordinal: i64, next: ptr(%BorrowSource) }
 ; The source contract owns stable binders and a fixed parameter array. A shallow
 ; copy shares both until substitution creates new parameters in their final arena.
 %Signature = &struct {
 	result: %Type, error_type: ptr(%Type), return_span: %Span, parameters: %Span, sentinel: %Str, abi: %Str, extension: %Str,
-	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
+	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32, borrowed: ptr(%BorrowSource),
 	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
 }
 ; A trait owns ordered signatures. Implementations retain exact physical targets.
@@ -180,6 +182,15 @@ define private i1 @function.prior_status(&ref %Sources ~files, &ref %Type.Parts 
 	&ret or i1 &(@str.equal(%prior, &s"!")), &(@str.equal(%prior, &s"?"))
 }
 
+; Both result qualifiers use the same literal grammar and defer range checking.
+define private i1 @function.failure(&ref %Sources ~files, &ref %Type.Parts ~filter, &ref %Str ~word) {
+	&try icmp eq i64 ~filter/len, 3
+	&try @str.equal(@span.bytes(~files, ~filter/first[0]), &s"failure")
+	&try @str.equal(@span.bytes(~files, ~filter/previous), &s"=")
+	~word = @span.bytes(~files, ~filter/last)
+	&ret true
+}
+
 ; Only a balanced group immediately after &owned can select a sentinel.
 define private i1 @function.sentinel(&ref %Type.Parser ~parser, &ref %Type.Parts ~parts, &ref i64 ~index, &ref %Str ~word) {
 	; The caller diagnoses a missing payload with or without a selector.
@@ -190,18 +201,111 @@ define private i1 @function.sentinel(&ref %Type.Parser ~parser, &ref %Type.Parts
 	&if icmp ne i8 %selector/data[0], '(' { &ret true }
 	~filter: %Type.Parts
 	&try @type.parts(~parser, @type.interior(%group), ~filter)
-	; Require exactly one literal and defer range checking until type resolution.
-	&if icmp eq i64 ~filter/len, 3 {
-		%key = @span.bytes(~parser/sources[], ~filter/first[0])
-		%equal = @span.bytes(~parser/sources[], ~filter/previous)
-		; Keep the exact token for signature comparison and LLVM emission.
-		&if and i1 &(@str.equal(%key, &s"failure")), &(@str.equal(%equal, &s"=")) {
-			~word = @span.bytes(~parser/sources[], ~filter/last)
-			~index = add i64 ~index, 1
-			&ret true
-		}
+	; The owned selector contains only a failure assignment.
+	&if @function.failure(~parser/sources[], ~filter, ~word) {
+		~index = add i64 ~index, 1
+		&ret true
 	}
 	&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_owned_result", &s"expected one failure sentinel", &s"write &owned(failure = null) or &owned(failure = -1)")
+}
+
+; A bare qualifier denotes parameter zero, even on an unnamed declaration.
+define private i1 @function.borrowed(&ref %Type.Parser ~parser, &ref %Signature ~sig, %Span %prefix, &ref %Type.Parts ~parts, &ref i64 ~index) {
+	; A missing payload is diagnosed by the enclosing result parser.
+	&if icmp uge i64 ~index, ~parts/len { &ret true }
+	%group = ~parts/first[~index]
+	%text = @span.bytes(~parser/sources[], %group)
+	; Preserve the qualifier site for a missing first parameter.
+	&if icmp ne i8 %text/data[0], '(' {
+		~sig/borrowed = @arena.create(~parser/arena[])
+		&try icmp ne ptr ~sig/borrowed, null
+		~sig/borrowed[] = zeroinitializer
+		~sig/borrowed[]/site = %prefix
+		&ret true
+	}
+	~index = add i64 ~index, 1
+	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(%group))
+	&defer @scanner.destroy(~scan)
+	~tail: ptr(ptr(%BorrowSource)) = &addr(~sig/borrowed)
+	~site: %Span
+	; Split only at top-level commas and reserve the last slot for a sentinel.
+	&while true {
+		&try @scanner.element(~scan, ~site)
+		; An explicit list must identify at least one source.
+		&if icmp eq i64 ~site/start, ~site/end { &break }
+		~entry: %Type.Parts
+		&try @type.parts(~parser, ~site, ~entry)
+		%key = @span.bytes(~parser/sources[], ~entry/first[0])
+		; Keep the exact external sentinel for EO8 validation and emission.
+		&if @str.equal(%key, &s"failure") {
+			; Never replace an earlier failure selector.
+			&if icmp eq i64 ~sig/sentinel/len, 0 {
+				; Any subsequent source or selector is invalid.
+				&if @function.failure(~parser/sources[], ~entry, ~sig/sentinel) { &continue }
+			}
+			&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"invalid_borrowed_result", &s"invalid failure selector", &s"write one trailing failure = value")
+		}
+		; Field projections are outside the whole-parameter contract.
+		%named = or i1 &(icmp eq i8 %key/data[0], '%'), &(icmp eq i8 %key/data[0], '~')
+		%whole = and i1 %named, &(icmp eq i64 ~entry/len, 1)
+		&if or i1 &(xor i1 %whole, true), &(icmp ne i64 ~sig/sentinel/len, 0) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"invalid_borrowed_result", &s"expected a source parameter", &s"list parameter names before the failure selector")
+		}
+		~tail[] = @arena.create(~parser/arena[])
+		&try icmp ne ptr ~tail[], null
+		~tail[][] = zeroinitializer
+		~tail[][]/site = ~site
+		~tail = &addr(~tail[][]/next)
+	}
+	; Only the unparenthesized form defaults to the first parameter.
+	&if icmp eq ptr ~sig/borrowed, null {
+		&ret @diagnostics.error(~parser/diagnostics[], %group, &s"missing_borrow_source", &s"missing borrowed source", &s"name a parameter or use bare &borrowed")
+	}
+	&ret true
+}
+
+; Match source names after the entire fixed parameter array is available.
+define private i1 @function.borrow_sources(&ref %Type.Parser ~parser, &ref %Signature ~sig) {
+	~source = ~sig/borrowed
+	; A receiver occupies the same first source slot as in a direct call.
+	&while icmp ne ptr ~source, null {
+		%word = @span.bytes(~parser/sources[], ~source[]/site)
+		; Bare borrowing requires an actual fixed source.
+		&if @str.equal(%word, &s"&borrowed") {
+			; The zero-initialized ordinal already selects this parameter.
+			&if icmp ne i64 ~sig/count, 0 { &ret true }
+			&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"missing_borrow_source", &s"no first parameter to borrow", &s"add a fixed parameter or remove &borrowed")
+		}
+		~source[]/ordinal = ~sig/count
+		~i: i64 = 0
+		; Distinct ABI slots can have the same authored mutable name.
+		&while icmp ult i64 ~i, ~sig/count {
+			; Match every fixed parameter before selecting its position.
+			&if @str.equal(%word, ~sig/args[~i]/name) {
+				; A second match leaves the selector ambiguous.
+				&if icmp ne i64 ~source[]/ordinal, ~sig/count {
+					&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"ambiguous_borrow_source", &s"ambiguous borrowed source", &s"use a unique parameter name")
+				}
+				~source[]/ordinal = ~i
+			}
+			~i = add i64 ~i, 1
+		}
+		; Never infer a source from a local or positional LLVM argument.
+		&if icmp eq i64 ~source[]/ordinal, ~sig/count {
+			&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"unknown_borrow_source", &s"unknown borrowed source", &s"use a declared parameter name")
+		}
+		~prior = ~sig/borrowed
+		; Compare resolved positions independently of the parameter spelling.
+		&while icmp ne ptr ~prior, ~source {
+			; Reject the repeated name at its second occurrence.
+			&if icmp eq i64 ~prior[]/ordinal, ~source[]/ordinal {
+				&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"duplicate_borrow_source", &s"duplicate borrowed source", &s"list each parameter once")
+			}
+			~prior = ~prior[]/next
+		}
+		~source = ~source[]/next
+	}
+	&ret true
 }
 
 ; Read the result from the right so native modifiers cannot displace it.
@@ -256,6 +360,16 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	~fn/signature/return_span = ~range
 	%prefix = ~parts/first[~index]
 	~fn/signature/owned = @str.equal(@span.bytes(~parser/sources[], %prefix), &s"&owned")
+	%borrowed = @str.equal(@span.bytes(~parser/sources[], %prefix), &s"&borrowed")
+	; Borrowing never establishes an ownership obligation.
+	&if %borrowed {
+		~index = add i64 ~index, 1
+		&try @function.borrowed(~parser, ~fn/signature, %prefix, ~parts, ~index)
+		; Require a payload beyond the qualifier and selector.
+		&if icmp uge i64 ~index, ~parts/len {
+			&ret @diagnostics.error(~parser/diagnostics[], %prefix, &s"missing_return_type", &s"missing borrowed result", &s"write &borrowed followed by a result type")
+		}
+	}
 	; Ownership precedes any status marker and consumes no physical argument.
 	&if ~fn/signature/owned {
 		~index = add i64 ~index, 1
@@ -303,6 +417,10 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		}
 		; Leave the extension outside the result type and its replacement span.
 		&if icmp ne i64 ~fn/signature/return_span/start, %start/start {
+			; Borrowing and owning are mutually exclusive.
+			&if %borrowed {
+				&ret @diagnostics.error(~parser/diagnostics[], %start, &s"invalid_borrowed_result", &s"unexpected borrowed result prefix", &s"write one result qualifier")
+			}
 			; Never erase unrecognized tokens between ownership and the result.
 			&if ~fn/signature/owned {
 				&ret @diagnostics.error(~parser/diagnostics[], %start, &s"invalid_owned_result", &s"unexpected owned result prefix", &s"write &owned Type, &owned !Type or &owned ?Type")
@@ -324,8 +442,8 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		}
 		~fn/signature/outcome = &Outcome::Optional
 	}
-	; Erase the ownership marker together with any status marker.
-	&if ~fn/signature/owned { ~fn/signature/return_span/start = %prefix/start }
+	; Erase the source qualifier together with any status marker.
+	&if or i1 ~fn/signature/owned, %borrowed { ~fn/signature/return_span/start = %prefix/start }
 	; The result retains both its source annotation and its lowered spelling.
 	&try @type.parse(~parser, ~range, ~fn/signature/result)
 	; A pending application may still resolve to untouched native syntax.
@@ -760,6 +878,10 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 		}
 	}
 	%ok = @function.arguments(~parser, ~fn)
+	; Only complete source parameter lists can resolve borrow names.
+	&if and i1 %ok, &(icmp ne ptr ~fn/signature/borrowed, null) {
+		&try @function.borrow_sources(~parser, ~fn/signature)
+	}
 	; Limit extensions to direct fixed interfaces without hidden conventions.
 	&if ~fn/extended {
 		%indirect = or i1 ~fn/method, ~fn/signature/variadic

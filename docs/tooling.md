@@ -161,7 +161,9 @@ For LLVM rejections, `message` retains tool stderr when present. The `data` obje
 
 ## Inspection JSON
 
-For [external failure sentinels](language.md#external-failure-sentinels), `outcome` is `optional`, `owned` is true and `failure_sentinel` is a string preserving the literal, including `"null"` and wide decimal integers. The ABI returns the payload directly. Run `xllc inspect tests/suite/lifetime/sentinels/client.xlls -I tests/suite/lifetime/sentinels/catalogue.xlls --symbol @replace --json` to see the provisional input and direct result together.
+For [borrowed results](language.md#borrowed-results), `borrowed_sources` lists zero-based parameter positions in written order. The receiver occupies position zero. Hidden output and layout operands do not count. `return_range` includes the qualifier. Run `xllc inspect tests/suite/lifetime/borrowed/client.xlls --symbol @choose --json` to see `[1, 0]`.
+
+For [external failure sentinels](language.md#external-failure-sentinels), `outcome` is `optional`, `owned` distinguishes owning from borrowed results and `failure_sentinel` is a string preserving the literal, including `"null"` and wide decimal integers. The ABI returns the payload directly. Run `xllc inspect tests/suite/lifetime/sentinels/client.xlls -I tests/suite/lifetime/sentinels/catalogue.xlls --symbol @replace --json` to see the provisional input and direct result together.
 
 For [typed failure](language.md#typed-failure), `outcome` remains `fallible`. `error_domain` names the canonical domain and `error_type` describes the source occurrence, including the authored alias and LLVM integer width. Try `xllc inspect tests/suite/typed-failure/sentinel.xlls --symbol @forward --json` to see `%Alias` resolve to `%Error` with width `i8`. Hidden output pointers do not appear in `parameters`.
 

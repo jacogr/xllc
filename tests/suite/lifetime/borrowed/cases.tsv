@@ -1,0 +1,84 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Both compilers must keep the physical call and test its sentinel exactly once.
+abi	run	["{xllc}","build","{dir}/provider.xlls","-o","provider.bc"]
+abi	run	["{xllc}","build","{dir}/client.xlls","-o","native.bc"]
+abi	run	["python3","{bootstrap}","build","{dir}/client.xlls","-o","bootstrap.bc"]
+abi	run	["{lli}","--extra-module=provider.bc","native.bc"]
+abi	run	["{dis}","native.bc","-o","-"]
+abi	contains	stdout	"declare ptr @lookup(i1, ptr)"
+abi	count	stdout	1	"icmp ne ptr %view, null"
+abi	count	stdout	1	"icmp ne ptr %result, null"
+abi	absent	stdout	"&borrowed"
+abi	run	["{lli}","--extra-module=provider.bc","bootstrap.bc"]
+abi	run	["{dis}","bootstrap.bc","-o","-"]
+abi	contains	stdout	"declare ptr @lookup(i1, ptr)"
+abi	count	stdout	1	"icmp ne ptr %view, null"
+abi	count	stdout	1	"icmp ne ptr %result, null"
+abi	absent	stdout	"&borrowed"
+
+# The declaration stores source ordinals, with no synthesized operands.
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@first","--json"]
+inspect	json	stdout	/symbol	{"borrowed_sources":[0]}
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@choose","--json"]
+inspect	json	stdout	/symbol	{"borrowed_sources":[1,0]}
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@lookup","--json"]
+inspect	json	stdout	/symbol	{"borrowed_sources":[1],"owned":false,"outcome":"optional","failure_sentinel":"null"}
+inspect	run	["{xllc}","inspect","{dir}/receiver.xlls","--symbol","@box.view","--json"]
+inspect	json	stdout	/symbol	{"borrowed_sources":[0]}
+inspect	run	["{xllc}","inspect","{dir}/receiver.xlls","--symbol","@optional","--json"]
+inspect	json	stdout	/symbol	{"borrowed_sources":[1],"outcome":"optional"}
+inspect	run	["{xllc}","inspect","{dir}/receiver.xlls","--symbol","@read","--json"]
+inspect	json	stdout	/symbol	{"calls":[{"kind":"receiver","target":{"name":"@box.view"}}]}
+inspect	run	["{xllc}","expand","{dir}/receiver.xlls"]
+inspect	contains	stdout	"call ptr @box.view(ptr %xllc.arg.0, i32 1)"
+inspect	run	["python3","{bootstrap}","build","{dir}/receiver.xlls","-o","receiver.bc"]
+
+# Reject malformed contracts before lowering a declaration.
+ambiguous	run	["{xllc}","check","{dir}/ambiguous.xlls","--json"]
+ambiguous	exit	1
+ambiguous	json	stdout	/diagnostics	[{"code":"ambiguous_borrow_source","location":{"range":[103,105]}}]
+ambiguous	run	["python3","{bootstrap}","build","{dir}/ambiguous.xlls","-o","out.bc"]
+ambiguous	exit	1
+ambiguous	contains	stderr	"invalid borrowed source"
+
+duplicate	run	["{xllc}","check","{dir}/duplicate.xlls","--json"]
+duplicate	exit	1
+duplicate	json	stdout	/diagnostics	[{"code":"duplicate_borrow_source","location":{"range":[107,109]}}]
+
+unknown	run	["{xllc}","check","{dir}/unknown.xlls","--json"]
+unknown	exit	1
+unknown	json	stdout	/diagnostics	[{"code":"unknown_borrow_source","location":{"range":[103,109]}}]
+
+zero	run	["{xllc}","check","{dir}/zero.xlls","--json"]
+zero	exit	1
+zero	json	stdout	/diagnostics	[{"code":"missing_borrow_source","location":{"range":[93,102]}}]
+
+empty	run	["{xllc}","check","{dir}/empty.xlls","--json"]
+empty	exit	1
+empty	json	stdout	/diagnostics	[{"code":"missing_borrow_source","location":{"range":[102,104]}}]
+
+projection	run	["{xllc}","check","{dir}/projection.xlls","--json"]
+projection	exit	1
+projection	json	stdout	/diagnostics	[{"code":"invalid_borrowed_result","location":{"range":[103,112]}}]
+
+void	run	["{xllc}","check","{dir}/void.xlls","--json"]
+void	exit	1
+void	json	stdout	/diagnostics	[{"code":"invalid_borrowed_result","location":{"range":[93,107]}}]
+
+conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
+conflict	exit	1
+conflict	json	stdout	/diagnostics	[{"code":"conflicting_function_signatures","location":{"range":[159,164]}}]
+
+invalid	run	["{xllc}","check","{dir}/invalid.xlls","--json"]
+invalid	exit	1
+invalid	json	stdout	/diagnostics	[{"code":"invalid_failure_sentinel","location":{"range":[93,123]}}]
+
+defined	run	["{xllc}","check","{dir}/defined.xlls","--json"]
+defined	exit	1
+defined	json	stdout	/diagnostics	[{"code":"invalid_borrowed_result","location":{"range":[156,189]}}]
+
+missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics	[{"code":"missing_borrow_source","location":{"range":[102,118]}}]

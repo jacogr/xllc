@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The provider knows only the physical C signature.
+define ptr @lookup(i1 %ok, ptr %value) {
+	%result = select i1 %ok, ptr %value, ptr null
+	&ret %result
+}

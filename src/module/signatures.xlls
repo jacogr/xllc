@@ -106,6 +106,17 @@ define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature 
 	&try icmp eq i1 ~required/indirect, ~target/indirect
 	; Preserve responsibility for successful results.
 	&try icmp eq i1 ~required/owned, ~target/owned
+	; Names may differ across declarations. Compare their resolved source slots.
+	~left_source = ~required/borrowed
+	~right_source = ~target/borrowed
+	; A shorter or longer source list changes the contract.
+	&while icmp ne ptr ~left_source, null {
+		&try icmp ne ptr ~right_source, null
+		&try icmp eq i64 ~left_source[]/ordinal, ~right_source[]/ordinal
+		~left_source = ~left_source[]/next
+		~right_source = ~right_source[]/next
+	}
+	&try icmp eq ptr ~right_source, null
 	; The same physical result can encode different failure values.
 	&try @str.equal(~required/sentinel, ~target/sentinel)
 	; Failure and absence remain distinct even with identical status bits.
@@ -168,14 +179,34 @@ define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signat
 define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref %Signature ~signature, i1 %canonical) {
 	; Retain the source conventions that an erased pointer would otherwise hide.
 	&if ~signature/owned { &try @buffer.append(~out, &s"&owned") }
+	; Diagnostic signatures use positions because their argument names are omitted.
+	&if icmp ne ptr ~signature/borrowed, null {
+		&try @buffer.append(~out, &s"&borrowed(")
+		~source = ~signature/borrowed
+		; List source ordinals in the authored order.
+		&while icmp ne ptr ~source, null {
+			&try @buffer.append_decimal(~out, ~source[]/ordinal)
+			~source = ~source[]/next
+			; Separate adjacent positions without a trailing comma.
+			&if icmp ne ptr ~source, null { &try @buffer.append(~out, &s", ") }
+		}
+		; A sentinel shares the source selector.
+		&if icmp eq i64 ~signature/sentinel/len, 0 { &try @buffer.append_byte(~out, ')') }
+	}
 	; Reconstruct the direct convention without a synthetic optional marker.
 	&if icmp ne i64 ~signature/sentinel/len, 0 {
-		&try @buffer.append(~out, &s"(failure = ")
+		; Only borrowed results already have an open source list.
+		&if ~signature/owned {
+			&try @buffer.append_byte(~out, '(')
+		} &else {
+			&try @buffer.append(~out, &s", ")
+		}
+		&try @buffer.append(~out, &s"failure = ")
 		&try @buffer.append(~out, ~signature/sentinel)
 		&try @buffer.append_byte(~out, ')')
 	}
-	; Separate the complete ownership qualifier from its payload.
-	&if ~signature/owned { &try @buffer.append_byte(~out, ' ') }
+	; Separate the complete qualifier from its payload.
+	&if or i1 ~signature/owned, &(icmp ne ptr ~signature/borrowed, null) { &try @buffer.append_byte(~out, ' ') }
 	; A status result must remain distinct from an ordinary payload.
 	&if and i1 &(icmp ne i32 ~signature/outcome, &Outcome::Ordinary), &(icmp eq i64 ~signature/sentinel/len, 0) {
 		%marker = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), i8 '!', i8 '?'
