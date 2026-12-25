@@ -4,3 +4,6 @@
 [submodule "vendor/ll-libc"]
 	path = vendor/ll-libc
 	url = https://github.com/jacogr/xllc-bindings-libc.git
+[submodule "vendor/xllc-lib"]
+	path = vendor/xllc-lib
+	url = https://github.com/jacogr/xllc-lib.git

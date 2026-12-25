@@ -25,7 +25,7 @@ This example uses the checkout’s [libc declarations](bindings.md#installed-lib
 
 ## Build the compiler
 
-Use `git clone --recurse-submodules https://github.com/jacogr/xllc.git` and `cd xllc`. In an existing checkout, run `git submodule update --init --recursive` or supply a [separate catalogue](tooling.md#source-bootstrap). You need Git, GNU Make, Python 3 and a supported Clang. The [test suite](tooling.md#tool-requirements) uses additional LLVM tools.
+Use `git clone --recurse-submodules https://github.com/jacogr/xllc.git` and `cd xllc`. In an existing checkout, run `git submodule update --init --recursive` to restore both pinned dependencies. A [separate catalogue](tooling.md#source-bootstrap) can replace the libc bindings. You need Git, GNU Make, Python 3 and a supported Clang. The [test suite](tooling.md#tool-requirements) uses additional LLVM tools.
 
 Choose the setup for your host. Keep the same shell open for the rest of the guide.
 
