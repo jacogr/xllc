@@ -11,16 +11,22 @@ define private i1 @adapter.load(&ref %Parameter ~from, &ref %Parameter ~to) {
 	&ret and i1 &(icmp eq i32 ~from/mode, &Parameter::Input), &(icmp eq i32 ~to/passing, &Passing::Direct)
 }
 
+; The adapter and its physical call share a prefix before the mandatory receiver.
+define private i1 @adapter.outputs(&ref %Buffer ~out, &ref %Signature ~method) {
+	; Only value producers take a payload address.
+	&if ~method/indirect { &try @buffer.append(~out, &s"ptr %out, ") }
+	; Typed failure always follows the optional payload.
+	&if icmp ne ptr ~method/error_type, null { &try @buffer.append(~out, &s"ptr %err, ") }
+	&ret true
+}
+
 ; Generate a contextual entry point without changing the physical target.
 define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Signature ~method, &ref %Slot ~slot, %Str %target) {
 	&ref ~fn: %Function = &addr(~slot/target[])
 	; Method ABI includes status and independent output when required.
 	&try icmp eq i32 &(@fmt.write2(~out, &s"\0Adefine internal {} {}(", ~method/abi, ~slot/adapter)), &Fmt::Ok
-	; Forward the original payload address before the receiver.
-	&if ~method/indirect {
-		; Every method has at least one source operand.
-		&try @buffer.append(~out, &s"ptr %out, ")
-	}
+	; Preserve the incoming output addresses without inspecting either slot.
+	&try @adapter.outputs(~out, ~method)
 	~i: i64 = 0
 	; All callers use the trait signature regardless of target passing modes.
 	&while icmp ult i64 ~i, ~method/count {
@@ -86,11 +92,8 @@ define private i1 @adapter.write(&ref %Buffer ~out, &ref %Impl ~impl, &ref %Sign
 	}
 	; Preserve the exact physical spelling including quoted names.
 	&try icmp eq i32 &(@fmt.write2(~out, &s"call {} {}(", ~fn/signature/abi, %target)), &Fmt::Ok
-	; No payload load is permitted on failure.
-	&if ~method/indirect {
-		; The physical function writes directly to the caller's slot.
-		&try @buffer.append(~out, &s"ptr %out, ")
-	}
+	; Preserve the incoming output addresses without inspecting either slot.
+	&try @adapter.outputs(~out, ~method)
 	~i = 0
 	; The ordinary function never receives the table context.
 	&while icmp ult i64 ~i, ~method/count {

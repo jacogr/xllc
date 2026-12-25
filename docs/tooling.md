@@ -159,6 +159,8 @@ For LLVM rejections, `message` retains tool stderr when present. The `data` obje
 
 ## Inspection JSON
 
+For [typed failure](language.md#typed-failure), `outcome` remains `fallible`. `error_domain` names the canonical domain and `error_type` describes the source occurrence, including the authored alias and LLVM integer width. Try `xllc inspect tests/suite/typed-failure/sentinel.xlls --symbol @forward --json` to see `%Alias` resolve to `%Error` with width `i8`. Hidden output pointers do not appear in `parameters`.
+
 Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
 
 The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources`, `edges` and `declarations`, plus `imports` when the module registers a catalogue. A failure omits the entire inventory. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.

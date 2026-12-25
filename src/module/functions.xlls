@@ -30,7 +30,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 ; The source contract owns stable binders and a fixed parameter array. A shallow
 ; copy shares both until substitution creates new parameters in their final arena.
 %Signature = &struct {
-	result: %Type, return_span: %Span, parameters: %Span, abi: %Str, extension: %Str,
+	result: %Type, error_type: ptr(%Type), return_span: %Span, parameters: %Span, abi: %Str, extension: %Str,
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
 	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
 }
@@ -43,7 +43,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 %Function = &struct {
 	method: i1, decl: i64, destroy: %Span, next_destroy: ptr(%Function), definition: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
-	layout_start: i64, layouts: ptr(%Layout), output: %Str, linkage: %Str,
+	layout_start: i64, layouts: ptr(%Layout), output: %Str, error_output: %Str, linkage: %Str,
 	eligible: i1, extended: i1, implementation: ptr(%Function), signature: %Signature
 }
 
@@ -115,6 +115,10 @@ define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) 
 		; Declarations and definitions share the same hidden parameter order.
 		&try @function.hidden(~parser, ~fn/local_depth, &s".out.", 0, ~fn/output)
 	}
+	; Typed failure has its own output even for void success.
+	&if icmp ne ptr ~fn/signature/error_type, null {
+		&try @function.hidden(~parser, ~fn/local_depth, &s".err.", 0, ~fn/error_output)
+	}
 	; Only generic functions carry layout pairs after the source parameters.
 	&if icmp eq ptr ~fn/signature/generics, null { &ret true }
 	~ordinal: i64 = 0
@@ -157,6 +161,19 @@ define private i1 @function.extension(%Str %typ, %Str %attribute) {
 	; Match the authored width without inferring any target-dependent promotion.
 	&if @str.equal(%typ, &"i16") { &ret true }
 	&ret or i1 &(@str.equal(%typ, &"i8")), &(@str.equal(%typ, &"i1"))
+}
+
+; The marker immediately before the final one can itself carry a domain.
+define private i1 @function.prior_status(&ref %Sources ~files, &ref %Type.Parts ~parts) {
+	; A lone marker cannot overlap another result convention.
+	&try icmp ugt i64 ~parts/len, 1
+	%prior = @span.bytes(~files, ~parts/previous)
+	; A grouped native attribute has its own keyword instead of a failure marker.
+	&if icmp eq i8 %prior/data[0], '(' {
+		&try icmp ugt i64 ~parts/len, 2
+		&ret @str.equal(@span.bytes(~files, ~parts/earlier), &s"!")
+	}
+	&ret or i1 &(@str.equal(%prior, &s"!")), &(@str.equal(%prior, &s"?"))
 }
 
 ; Read the result from the right so native modifiers cannot displace it.
@@ -231,19 +248,27 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		~header/end = ~range/start
 		; Isolate the last prefix token even after a grouped attribute.
 		&try @type.parts(~parser, ~header, ~parts)
+		; Strip only the group immediately following a failure marker.
+		%token = @span.bytes(~parser/sources[], ~parts/last)
+		&if and i1 &(icmp ugt i64 ~parts/len, 1), &(icmp eq i8 %token/data[0], '(') {
+			; Other grouped attributes belong to the native prefix.
+			&if @str.equal(@span.bytes(~parser/sources[], ~parts/previous), &s"!") {
+				~fn/signature/error_type = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
+				&try icmp ne ptr ~fn/signature/error_type, null
+				&try @type.parse(~parser, @type.interior(~parts/last), ~fn/signature/error_type[])
+				~header/end = ~parts/last/start
+				&try @type.parts(~parser, ~header, ~parts)
+			}
+		}
 		%marker = @span.bytes(~parser/sources[], ~parts/last)
 		%fallible = @str.equal(%marker, &s"!")
 		; Only a result prefix introduces status. Body negation and metadata stay native.
 		&if or i1 %fallible, &(@str.equal(%marker, &s"?")) {
 			~fn/signature/outcome = select i1 %fallible, i32 &Outcome::Fallible, i32 &Outcome::Optional
 			~fn/signature/return_span/start = ~parts/last/start
-			; Other calling conventions and result attributes need raw calls.
-			&if icmp ugt i64 ~parts/len, 1 {
-				%prior = @span.bytes(~parser/sources[], ~parts/previous)
-				; A single bit cannot represent combined absence and failure.
-				&if or i1 &(@str.equal(%prior, &s"!")), &(@str.equal(%prior, &s"?")) {
-					&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"combined_outcome", &s"multiple result markers", &s"choose either !Type or ?Type")
-				}
+			; A single bit cannot represent two result conventions.
+			&if @function.prior_status(~parser/sources[], ~parts) {
+				&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"combined_outcome", &s"multiple result markers", &s"choose one of !Type, !(E)Type or ?Type")
 			}
 		}
 		; Leave the extension outside the result type and its replacement span.

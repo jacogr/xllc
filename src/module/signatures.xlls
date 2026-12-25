@@ -4,6 +4,14 @@
 &include "functions.xlls"
 &include "type.xlls"
 
+; Error storage is compatible only for the same nominal domain or two bare results.
+define internal i1 @signature.same_error(&ref %Signature ~a, &ref %Signature ~b) {
+	; A missing domain means there is no hidden error parameter.
+	&if icmp eq ptr ~a/error_type, null { &ret icmp eq ptr ~b/error_type, null }
+	&try icmp ne ptr ~b/error_type, null
+	&ret @type.equal(~a/error_type[], ~b/error_type[])
+}
+
 ; Repeated prototypes must agree on every hidden argument in order.
 define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 	~i: i64 = 0
@@ -94,6 +102,7 @@ define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature 
 	&try icmp eq i1 ~required/owned, ~target/owned
 	; Failure and absence remain distinct even with identical status bits.
 	&try icmp eq i32 ~required/outcome, ~target/outcome
+	&try @signature.same_error(~required, ~target)
 	~other: ptr(%Generics) = ~target/generics
 	; Correspondence includes unused binders.
 	&try icmp eq i1 &(icmp eq ptr ~scope, null), &(icmp eq ptr ~other, null)
@@ -153,6 +162,12 @@ define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, 
 		%marker = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), i8 '!', i8 '?'
 		; Render the marker next to the payload.
 		&try @buffer.append_byte(~out, %marker)
+		; Retain the domain even when its width matches another signature.
+		&if icmp ne ptr ~signature/error_type, null {
+			&try @buffer.append_byte(~out, '(')
+			&try @type.describe(~out, ~files, ~signature/error_type[], %canonical)
+			&try @buffer.append_byte(~out, ')')
+		}
 	}
 	; Explain a mismatched return ABI even when both widths are identical.
 	&if icmp ne i64 ~signature/extension/len, 0 {

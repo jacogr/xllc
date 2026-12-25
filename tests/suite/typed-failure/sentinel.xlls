@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Error = &enum i8 { Zero, Other = 7 }
+%Alias = &alias %Error
+
+; A cleanup-free forwarder has two distinct failure edges.
+define !(%Alias)i32 @forward(i8 %a, i8 %b) {
+	&try @guard(%a)
+	&ret &try @produce(%b)
+}
+
+; Zero is an error, independently of its bit pattern.
+define !(%Error)void @guard(i8 %a) {
+	&if icmp eq i8 %a, 0 { &fail &Error::Zero }
+	&ret
+}
+
+; The second failure must not use the first guard's error slot.
+define !(%Error)i32 @produce(i8 %b) {
+	&if icmp eq i8 %b, 0 { &fail &Error::Other }
+	&ret 42
+}
+
+; A raw caller checks both outputs before and after each status edge.
+define i32 @main() {
+	~out: i32 = 99
+	~err: i8 = 55
+	%a = call i1 @forward(ptr &addr(~out), ptr &addr(~err), i8 0, i8 1)
+	&if %a { &ret 1 }
+	&if icmp ne i32 ~out, 99 { &ret 2 }
+	&if icmp ne i8 ~err, 0 { &ret 3 }
+	%b = call i1 @forward(ptr &addr(~out), ptr &addr(~err), i8 1, i8 0)
+	&if %b { &ret 4 }
+	&if icmp ne i32 ~out, 99 { &ret 5 }
+	&if icmp ne i8 ~err, 7 { &ret 6 }
+	%c = call i1 @forward(ptr &addr(~out), ptr &addr(~err), i8 1, i8 1)
+	&if !%c { &ret 7 }
+	&if icmp ne i8 ~err, 7 { &ret 8 }
+	&ret ~out
+}

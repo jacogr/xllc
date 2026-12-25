@@ -1,0 +1,21 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Source = &enum i8 { End }
+%Target = &enum i16 { Stop = 42 }
+
+; A void producer still has an independent error channel.
+define !(%Source)void @read() { &fail &Source::End }
+
+; Translate explicitly on the negative edge.
+define %Target @map(%Source %err) { &ret &Target::Stop }
+
+; No success name is needed for void.
+define !(%Target)i32 @parse() {
+	&if @read() { &ret 1 } &else %why { &fail @map(%why) }
+}
+
+; Only the else arm can read the failure code.
+define i32 @main() {
+	&if %value = @parse() { &ret %value } &else %why { &ret zext i16 %why to i32 }
+}

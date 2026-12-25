@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%E = &enum i8 { Bad }
+
+; A bare failure marker cannot replace the preceding domain.
+declare !(%E)!i32 @test()

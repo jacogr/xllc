@@ -134,7 +134,7 @@ qualified   = name "::" global
 typeDef     = namedType "=" "&struct" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
-result      = [ "&owned" ] [ "!" | "?" ] type
+result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = type (local | mutable) | ("&ref" | "&const" | "&owned" [ "(" "success" ")" ]) type mutable
 declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" mutable [ ":" type ] "=" rhs
@@ -162,9 +162,9 @@ argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
 rhs         = argument | instruction | "&extract" path
 condition   = [ "!" ] rhs | (local | [ "&owned" ] mutable) "=" call
 propagate   = "&try" [ "!" ] rhs
-return      = "&ret" [ rhs ] | "&fail" | "&none"
+return      = "&ret" [ rhs ] | "&fail" [ rhs ] | "&none"
 scope       = "&scope" block
-conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
+conditional = "&if" condition block { "&elif" condition block } [ "&else" [ local ] block ]
 loop        = "&while" condition block
 defer       = "&defer" [ "(" ( "success" | "failure" ) ")" ] call
 loopExit    = "&break" | "&continue"
@@ -695,9 +695,37 @@ Run `make test TEST=lifetime/traits/contexts` to compile the [provider](../tests
 
 ### Fallible and optional producers
 
-Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optional value. Both value forms require a storable payload. Use `&ret` for successful void completion and `&ret value` to publish a payload, including `false`. Use `&fail` for failure or `&none` for absence. A failed boolean `&try` guard also exits a fallible function without publishing. Native `ret` is invalid in these producers.
+Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optional value. Both value forms require a storable payload. Use `&ret` for successful void completion and `&ret value` to publish a payload, including `false`. Use `&fail` for failure or `&none` for absence. A failed boolean `&try` guard can exit a bare `!R` or `!void` function without publishing. Native `ret` is invalid in these producers.
 
 The physical result is an LLVM `i1`. For value results, pass an independent output pointer first, then the source arguments and any generic layout pairs. A successful return stores the value or copies the erased bytes before returning true. A negative exit returns false and leaves the output untouched. Raw LLVM callers must check status before consuming the output. Unchecked shorthand calls are rejected.
+
+### Typed failure
+
+With the native compiler, write `!(%Error)R` or `!(%Error)void` to return a code on failure. Use a typed enum or a distinct integer alias for the error domain. A transparent alias of that domain keeps its identity. The domain must be fixed even in a generic function. A successful `&ret` leaves the code untouched. A failing `&fail code` evaluates its operand once before cleanup. Zero is a valid failure code.
+
+```llvm
+%ReadError = &enum i8 { End, Broken }
+%ParseError = &enum i16 { Missing, Invalid }
+declare !(%ReadError)i32 @read()
+declare %ParseError @map(%ReadError)
+
+; Translate failures at the boundary between the two domains.
+define !(%ParseError)i32 @parse() {
+	; The two bindings are visible in their respective arms.
+	&if %value = @read() { &ret %value } &else %err { &fail @map(%err) }
+}
+```
+
+For local handling, write an immediate `&else %err { ... }` with one fresh SSA name. Omit the success binding for void. Use `&try` to propagate between producers of the same error domain, including through a nested call. Different domains, bare failures, optional absence and boolean guards require explicit handling.
+
+| Source result | LLVM signature |
+| --- | --- |
+| `!void` | `i1(args)` |
+| `!R`, `?R` | `i1(ptr out, args)` |
+| `!(E)void` | `i1(ptr err, args)` |
+| `!(E)R` | `i1(ptr out, ptr err, args)` |
+
+Each call gets independent storage for each output, including during forwarding. The error slot holds the integer width of `E`. Source arguments, generic layout pairs, witnesses and the dispatch context keep their order after the outputs. Branch on the status before reading either slot. Only true initializes the payload and transfers an owning result. Only false initializes the code. On failure, partial owners unwind in reverse order and a pending `&owned(success)` transfer stays with its caller. See the [raw caller](../tests/suite/typed-failure/sentinel.xlls) and [ownership example](../tests/suite/typed-failure/ownership.xlls).
 
 ## Lexical cleanup
 
@@ -847,7 +875,7 @@ All dispatch targets above belong to the same loop region. Inserting a local bin
 
 Use `&if %id = @lookup(...)` or `&while ~item = @next(...)` to bind a present optional result. A false payload is present. Absence takes the next arm or exits the loop. Each iteration, including one reached by `&continue`, evaluates the call once before entering the body.
 
-A binding declares a fresh name visible only in its successful body. Mutable names cannot shadow active storage. Sibling arms can reuse a mutable name. SSA names must be unique across the entire function. Use `~name` for an erased payload.
+A binding declares a fresh name visible only inside its own arm. Mutable names cannot shadow active storage. Sibling arms can reuse a mutable name. SSA names must be unique across the entire function. Use `~name` for an erased payload.
 
 A fallible call requires an immediate, explicit `&else` arm. For example, `&if %token = @scan(...) { ... } &else { &fail }` can handle EOF as a successful token and propagate malformed input separately. Omit the binding for a `!void` call. Use an explicit conditional inside a loop to handle failure separately from the normal exit.
 
@@ -859,7 +887,7 @@ In a native `?T` function, use `&try` on a `?U` call to propagate absence. For e
 
 Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
 
-Nested calls require their own markers. In `&ret &try @combine(~first, &try @read(), @last())`, capture the first argument before calling `@read`. If it fails, return false without executing `@last` or `@combine`. An outer guard or local failure arm handles only its own call. A nested failure propagates from the enclosing fallible function. In a native plain `i1` return expression such as `&ret @operation(&try @read())`, rejection skips `@operation`, runs failure cleanup and returns `false`. A successful read lets the result of `@operation` select the outcome.
+Nested calls require their own markers. In `&ret &try @combine(~first, &try @read(), @last())`, capture the first argument before calling `@read`. If it fails, return false without executing `@last` or `@combine`. An outer guard or local failure arm handles only its own call. A nested failure propagates from the enclosing fallible function. For an untyped fallible call in a native plain `i1` return expression such as `&ret @operation(&try @read())`, rejection skips `@operation`, runs failure cleanup and returns `false`. A successful read lets the result of `@operation` select the outcome.
 
 In a native instruction, use `&(&try @read())` for a value or `&operand(&try @read())` for the type and value together. The [native operand policy](#native-llvm-compatibility) must allow prerequisite instructions. For a phi input, bind the result on its incoming path. Propagation splits the block. After the last propagation, branch through a fresh explicit label such as `%incoming` before jumping to the phi block. Use `%incoming` as the predecessor in the phi pair.
 

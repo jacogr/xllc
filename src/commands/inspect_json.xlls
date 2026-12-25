@@ -203,6 +203,13 @@ define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files,
 		%outcome = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), %Str &s"fallible", %Str &s"optional"
 		; Source consumers must distinguish absence from failure.
 		&try @json.field.string(~out, &s"outcome", %outcome)
+		; Expose the authored error occurrence and its resolved integer domain.
+		&if icmp ne ptr ~signature/error_type, null {
+			&ref ~error: %Type = @type.canonical(~signature/error_type[])
+			&try @json.field.string(~out, &s"error_domain", ~error/identity[]/domain)
+			&try @json.key(~out, &s"error_type")
+			&try @inspect.json.type(~out, ~files, ~module, ~signature/error_type[])
+		}
 		; Include the marker without exposing the hidden output parameter.
 		&try @json.range(~out, &s"return_range", ~signature/return_span)
 	}

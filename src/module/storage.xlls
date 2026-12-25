@@ -252,3 +252,12 @@ define internal i1 @storage.store(&ref %FunctionEmitter ~work, &ref %Storage ~ta
 	&try @buffer.append(~work/scratch, ~target/address)
 	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }
+
+; Publish the captured code before cleanup can change its source.
+define internal i1 @storage.failure(&ref %FunctionEmitter ~work, %Span %site, %Str %value) {
+	~target: %Storage = zeroinitializer
+	~target/type = ~work/fn[]/signature/error_type
+	~target/address = ~work/fn[]/error_output
+	&try @storage.store(~work, ~target, %value, %site)
+	&ret @section.synthetic(~work/body, &s"\0A\09")
+}

@@ -1,0 +1,58 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lifetime/ownership/owner_library.xlls"
+%Error = &enum i32 { Reject = 7 }
+
+; Save the original code before a deferred write changes it.
+define void @clear(&ref %Error ~code) {
+	~code = 0
+	&ret
+}
+
+; The caller retains the provisional resource on rejection.
+define !(%Error)void @accept(&owned(success) %Resource ~r, i1 %ok) {
+	; A deferred write must not replace the error with zero.
+	&if !%ok {
+		~code: %Error = &Error::Reject
+		&defer(failure) @clear(~code)
+		&fail ~code
+	}
+	~accepted = &move ~r
+	&ret
+}
+
+; Fail inside construction with an owner in each active scope.
+define &owned !(%Error)%Resource @construct(i1 %ok) {
+	~outer = @create(1)
+	&scope {
+		~inner = @create(2)
+		&defer(failure) @record(3)
+		&try @accept(&move ~inner, %ok)
+	}
+	&defer(success) @record(4)
+	&ret &move ~outer
+}
+
+; Forwarding an owning result must not adopt a partial value.
+define &owned !(%Error)%Resource @forward(i1 %ok) {
+	&ret &try @construct(%ok)
+}
+
+; Failure destroys both partial owners. Success transfers each exactly once.
+define i32 @main() {
+	; A failed acquisition must report its original error after cleanup.
+	&if &owned ~bad = @forward(false) { &ret 1 } &else %why {
+		; Zero would indicate a late read of the error source.
+		&if icmp ne i32 %why, 7 { &ret 2 }
+	}
+	; The inner owner remains pending through the rejection.
+	&if !@expect(321) { &ret 3 }
+	; Only a complete success enters the owner's scope.
+	&if &owned ~good = @forward(true) {
+		@record(5)
+	} &else %unexpected { &ret 4 }
+	; The successful caller destroys the outer resource last.
+	&if !@expect(2451) { &ret 5 }
+	&ret 42
+}

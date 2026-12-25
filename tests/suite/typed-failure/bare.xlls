@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%E = &enum i8 { Bad }
+declare !void @read()
+
+; A bare failure cannot synthesize a default code.
+define !(%E)void @bad() { &ret &try @read() }

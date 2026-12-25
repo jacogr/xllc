@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Error = &alias(distinct) i32
+
+; A layout-dependent result still has one fixed error output.
+&generic T
+define !(%Error)T @copy(T ~v) { &ret ~v }
+
+; Forward the erased value through a concrete caller.
+define !(%Error)i32 @wrap() { &ret &try @copy<i32>(42) }
+
+; The success binding comes from the independent payload slot.
+define i32 @main() {
+	&if %x = @wrap() { &ret %x } &else %err { &ret 1 }
+}

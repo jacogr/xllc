@@ -138,7 +138,7 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	~work/aliases/start = ~work/aliases/len
 	%parent = ~work/flow/region
 	@region.enter(~work, %site)
-	; Publish only inside the selected body, after taking the success edge.
+	; Publish only inside the selected body, after taking its incoming edge.
 	~ok: i1 = @outcome.bind(~work, ~test, %body)
 	; Restore lexical state even when a declaration collides.
 	&if ~ok { ~ok = @scalar.sequence(~work, %body, %loop) }
@@ -233,6 +233,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 	~merge: %Str = zeroinitializer
 	~final: i1 = false
 	~failure: %Span = zeroinitializer
+	~error: %Storage = zeroinitializer
 	~token: %Token
 	; Every iteration consumes one complete arm or the end of the chain.
 	&while true {
@@ -251,7 +252,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 			%otherwise = @str.equal(%word, &s"&else")
 			; The very next arm must handle this particular failure.
 			&if and i1 &(icmp ne i64 ~failure/end, 0), &(xor i1 %otherwise, true) {
-				&ret @outcome.missing(~work, ~failure)
+				&ret @outcome.missing(~work, ~failure, ~error)
 			}
 			~failure = zeroinitializer
 			%later = or i1 %otherwise, &(@str.equal(%word, &s"&elif"))
@@ -284,8 +285,24 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		~test: %Condition = zeroinitializer
 		; The final else uses the already opened false block.
 		&if ~final {
-			; A conditional alternate requires the elif spelling.
-			&if icmp ne i64 ~condition/end, 0 {
+			; A typed rejection binds exactly one fresh SSA name on the false edge.
+			&if icmp ne ptr ~error/type, null {
+				; A bare alternate would silently drop the error domain.
+				&if icmp eq i64 ~condition/end, 0 {
+					&ret @diagnostics.error(~scan/diagnostics[], %op, &s"missing_error_binding", &s"missing failure binding", &s"write &else %err { ... }")
+				}
+				~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+				~parts: %Type.Parts
+				&try @type.parts(~parser, ~condition, ~parts)
+				; Expressions and mutable bindings cannot stand in for the code.
+				&if or i1 &(icmp ne i64 ~parts/len, 1), &(icmp ne i8 ~scan/data[~condition/start], '%') {
+					&ret @diagnostics.error(~scan/diagnostics[], ~condition, &s"invalid_error_binding", &s"expected one failure binding", &s"write &else %err { ... }")
+				}
+				~test/slot = ~error
+				~test/name = ~condition
+				~test/call = ~condition
+			} &elif icmp ne i64 ~condition/end, 0 {
+				; An ordinary alternate requires the elif spelling for a test.
 				&ret @diagnostics.error(~scan/diagnostics[], ~condition, &s"unexpected_condition", &s"else does not take a condition", &s"use &elif for another condition")
 			}
 		} &else {
@@ -299,7 +316,10 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 			; Entry transfers affect both successors, including a later alternate.
 			@move.tested(~join)
 			; Preserve the call location across the recursive success body.
-			&if ~test/fallible { ~failure = ~test/call }
+			&if ~test/fallible {
+				~failure = ~test/call
+				~error = ~test/error
+			}
 			; Only the true edge reaches the body.
 			&try @block.label(~work, ~yes, %op)
 			; A local failure handler must retain the original sources for retry.
@@ -310,7 +330,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		@move.merge(~join, &(xor i1 ~work/flow/block/terminated, true), true)
 	}
 	; Falling out of a chain cannot silently consume failure.
-	&if icmp ne i64 ~failure/end, 0 { &ret @outcome.missing(~work, ~failure) }
+	&if icmp ne i64 ~failure/end, 0 { &ret @outcome.missing(~work, ~failure, ~error) }
 	; Only an omitted else leaves the original state reachable directly.
 	@move.merge(~join, &(xor i1 ~final, true), false)
 	; A selected report also records changed ownership at the join.

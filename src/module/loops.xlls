@@ -9,6 +9,7 @@
 &include "emitter.xlls"
 &include "regions.xlls"
 &include "section.xlls"
+&include "storage.xlls"
 &include "type.xlls"
 &include "moves.xlls"
 &include "transfers.xlls"
@@ -109,9 +110,9 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 
 ; Reserve the negative target before a guard evaluates any nested arguments.
 define private i1 @control.failure(&ref %FunctionEmitter ~work, &ref %Str ~label) {
-	; Each cleanup-bearing exit still owns its entire failure block.
-	&if icmp ne ptr ~work/cleanup, null { &ret @name.label(~work, ~label) }
-	; All cleanup-free failures in this function return the same status.
+	; Cleanup state and typed error slots are specific to this edge.
+	&if or i1 &(icmp ne ptr ~work/cleanup, null), &(icmp ne ptr ~work/fn[]/signature/error_type, null) { &ret @name.label(~work, ~label) }
+	; All remaining failures return just the same status.
 	&if icmp eq i64 ~work/failure/len, 0 {
 		; Retain the spelling in the function arena across nested calls.
 		&try @name.label(~work, ~work/failure)
@@ -156,15 +157,19 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	&if and i1 &(icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Optional), &(icmp ne i32 ~work/guard, &Guard::Status) {
 		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard cannot propagate absence", &s"use &try on an optional call or return &none explicitly")
 	}
+	; An ordinary boolean carries no code for the caller.
+	&if and i1 &(icmp ne ptr ~work/fn[]/signature/error_type, null), &(icmp ne i32 ~work/guard, &Guard::Status) {
+		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard has no error code", &s"use &if and return &fail with an explicit code")
+	}
 	%accepts = ~work/accepts
 	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
-	&try @control.resume(~work, %site, ~op, ~failure, ~success)
+	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error)
 	&ret @transfer.accept(~work, %accepts)
 }
 
 ; Value propagation splits after the call and before any result read.
-define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status) {
+define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status, &ref %Storage ~error) {
 	~success: %Str
 	~failure: %Str
 	; Each successful call needs its own continuation for the result read.
@@ -175,22 +180,28 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 	&try @section.synthetic(~work/body, &s"\0A\09")
 	; Only the continuation can publish a result to the original destination.
 	&try @block.branch(~work, %site, %site, %status, ~success, ~failure)
-	&ret @control.resume(~work, %site, %site, ~failure, ~success)
+	&ret @control.resume(~work, %site, %site, ~failure, ~success, ~error)
 }
 
 ; Both boolean guards and fallible calls return false on the negative edge.
-define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success) {
+define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error) {
 	@flow.split(~work/flow, ~op)
 	; Validate every edge, including those targeting an existing return.
 	&try @transfer.exit(~work, ~op, false)
-	; Only a cleanup-free edge can reuse a previously emitted block.
-	&if icmp eq ptr ~work/cleanup, null {
+	; Only cleanup-free, status-only failures can share a return.
+	&if and i1 &(icmp eq ptr ~work/cleanup, null), &(icmp eq ptr ~work/fn[]/signature/error_type, null) {
 		; A nested argument may already have defined the outer guard's target.
 		&if ~work/failure_defined { &ret @block.label(~work, ~success, ~op) }
 		~work/failure_defined = true
 	}
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(~work, ~failure, ~op)
+	; Only this negative edge can read the callee's error slot.
+	&if icmp ne ptr ~work/fn[]/signature/error_type, null {
+		~code: %Value
+		&try @storage.finish(~work, ~error, %site, false, zeroinitializer, ~code)
+		&try @storage.failure(~work, %site, ~code/value)
+	}
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(~work, null, %site, &s"try_failure", &CleanupWhen::Failure)
 	; A failed condition always returns the same boolean value.

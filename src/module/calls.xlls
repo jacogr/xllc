@@ -22,6 +22,7 @@
 &include "outcomes.xlls"
 &include "receivers.xlls"
 &include "section.xlls"
+&include "signatures.xlls"
 &include "slots.xlls"
 &include "storage.xlls"
 &include "substitution.xlls"
@@ -327,6 +328,11 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		; No caller destination may alias the callee's output.
 		&try @storage.temporary(~work, ~out/type, %site, ~result)
 	}
+	~error: %Storage = zeroinitializer
+	%typed = icmp ne ptr ~signature/error_type, null
+	; Even a forwarded failure needs a private address until status is known.
+	&if %typed { &try @storage.temporary(~work, ~signature/error_type, %site, ~error) }
+	%outputs = or i1 ~signature/indirect, %typed
 	%propagate = icmp eq i32 %use, &CallUse::Propagate
 	; Void calls have no destination, even when used as standalone statements.
 	&if !@str.equal(~signature/abi, &s"void") {
@@ -364,10 +370,17 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		; Keep the independently allocated address live through the call.
 		&try @section.generated(~work/body, ~result/address, %site)
 	}
+	; Typed void starts with err, typed value starts with out then err.
+	&if %typed {
+		; Only a preceding success slot needs a separator.
+		&if ~signature/indirect { &try @section.generated(~work/body, &s", ", %site) }
+		&try @section.generated(~work/body, &s"ptr ", %site)
+		&try @section.generated(~work/body, ~error/address, %site)
+	}
 	; Stack offsets remain valid after recursive calls have grown the allocation.
 	&while icmp ult i64 ~i, ~signature/count {
 		; A hidden result also precedes the first ordinary operand.
-		&if or i1 ~signature/indirect, &(icmp ne i64 ~i, 0) {
+		&if or i1 %outputs, &(icmp ne i64 ~i, 0) {
 			; Never reproduce a trailing source comma.
 			&try @section.generated(~work/body, &s", ", %site)
 		}
@@ -388,7 +401,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; Ordinary calls retain exactly their existing argument list.
 	&if icmp ne ptr ~call/env/scope, null {
-		%hidden = zext i1 ~signature/indirect to i64
+		%hidden = zext i1 %outputs to i64
 		; Layouts follow every pointer even for a nullary source function.
 		&try @call.layouts(~work, ~call/env, &(add i64 ~signature/count, %hidden))
 		; Constraint order is independent of source argument order.
@@ -411,20 +424,22 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	; A local test branches on status before binding the independent output.
 	&if icmp eq i32 %use, &CallUse::Local {
 		~work/condition[]/accepts = ~call/transfers
-		; Void tests own only a status bit.
+		~work/condition[]/error = ~error
+		; Only nonvoid tests have a success slot.
 		&if ~signature/indirect { ~work/condition[]/slot = ~result }
 		&ret @section.synthetic(~work/body, &s"\0A\09")
 	}
 	; A guard consumes the status itself, with no load of a discarded payload.
 	&if icmp eq i32 %use, &CallUse::Guard {
 		~work/guard = &Guard::Status
+		~work/guard_error = ~error
 		~work/accepts = ~call/transfers
 		&ret @section.synthetic(~work/body, &s"\0A\09")
 	}
 	; A nested failure terminates immediately, skipping all remaining siblings.
 	&if %propagate {
 		; Split before a load, an erased copy or a forwarded void success.
-		&try @control.status(~work, %site, ~out/value)
+		&try @control.status(~work, %site, ~out/value, ~error)
 		; Nested propagation resumes only on successful acceptance.
 		&try @transfer.accept(~work, ~call/transfers)
 	}
@@ -672,6 +687,10 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 	; Never infer propagation for an argument, a wrapper or a plain call.
 	&if !%propagate {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"bind the result in &if or use &try for a matching status call")
+	}
+	; Never invent, discard or reinterpret an error code during propagation.
+	&if !@signature.same_error(~signature, ~work/fn[]/signature) {
+		&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"try_error_mismatch", &s"propagation requires the same error domain", &s"handle the call with &if and map the failure explicitly")
 	}
 	; Only a matching producer can forward absence, even in a nested argument.
 	%mismatch = icmp ne i32 ~signature/outcome, ~work/fn[]/signature/outcome
@@ -1085,8 +1104,8 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&ret ~ok
 }
 
-; A negative exit publishes only status. Neither failure nor absence owns
-; a payload expression or writes to the caller's independent output.
+; A negative exit leaves the success slot untouched. Only typed failure
+; publishes a code in the independent error slot.
 define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span %op, %Span ~extra, i1 %failure) {
 	%expected = select i1 %failure, i32 &Outcome::Fallible, i32 &Outcome::Optional
 	; A shared LLVM representation never permits exchanging source conventions.
@@ -1094,13 +1113,28 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		%help = select i1 %failure, %Str &s"use &fail only in a !Type or !void function", %Str &s"use &none only in a ?Type function"
 		&ret @call.error(~work, %op, ~work/fn[]/signature/return_span, &s"invalid_result_exit", &s"exit does not match the declared result", %help)
 	}
-	; An ignored expression could hide an effect on an unsuccessful return.
-	&if icmp ne i64 ~extra/end, 0 {
+	; A typed failure must supply exactly one value in its declared domain.
+	&if icmp ne ptr ~work/fn[]/signature/error_type, null {
+		&ref ~domain: %Type = &addr(~work/fn[]/signature/error_type[])
+		; Zero is a valid explicit code, never an implicit default.
+		&if icmp eq i64 ~extra/end, 0 {
+			&ret @call.error(~work, %op, ~domain/span, &s"missing_error_value", &s"missing failure code", &s"supply a value of the declared error domain")
+		}
+		~extra/end = %site/end
+		~code: %Value
+		&try @value.context(~work, ~extra, @type.canonical(~domain), zeroinitializer, ~code)
+		; Equal widths are insufficient for distinct domains.
+		&if !@call.matches(@type.canonical(~domain), ~code) {
+			&ret @call.mismatch(~work, ~extra, ~domain/span, @type.canonical(~domain), ~code, &s"error_type_mismatch", &s"use a value of the declared error domain")
+		}
+		&try @storage.failure(~work, ~extra, ~code/value)
+	} &elif icmp ne i64 ~extra/end, 0 {
+		; Bare failure and absence cannot ignore an effectful operand.
 		&ret @call.error(~work, ~extra, ~work/fn[]/signature/return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
 	}
 	; A rejection must return every provisional resource intact.
 	&try @transfer.exit(~work, %site, false)
-	; A negative exit runs cleanup without publishing a value.
+	; Failure cleanup leaves the success slot untouched.
 	&try @cleanup.exit(~work, null, %site, &(select i1 %failure, %Str &s"fail", %Str &s"none"), &CleanupWhen::Failure)
 	&ret @section.generated(~work/body, &s"ret i1 false", %site)
 }
@@ -1195,7 +1229,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @transfer.exit(~work, ~site, true)
 		; Both void conventions finish cleanup before returning.
 		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
-		; Fallible void has a status bit but no hidden output.
+		; Void success leaves any error output untouched.
 		&if %status { &ret @section.generated(~work/body, &s"ret i1 true", ~site) }
 		&ret @section.generated(~work/body, &s"ret void", ~site)
 	}
