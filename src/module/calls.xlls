@@ -823,13 +823,6 @@ define private i1 @call.qualified(&ref %FunctionEmitter ~work, %Span ~head, i64 
 	~id: i64
 	; Name visibility and implementation reachability are independent.
 	&try @trait.lookup(~parser, ~module, ~head, ~id)
-	; Namespace imports are recorded by the qualified token replay.
-	&if and i1 &(icmp ne ptr ~module/usage/arena, null), &(icmp eq ptr ~module/usage/filter, null) {
-		; Only cross-file spellings participate in grouped reports.
-		&if and i1 &(icmp ne i32 ~head/file, ~module/data[~id]/full/file), &(icmp eq i64 &(@module.selection(~module, ~head)), -1) {
-			&try @usage.record(~module/usage, ~head, ~id, -1, &UsageSource::Ordinary, ~work/fn[]/decl, false, zeroinitializer)
-		}
-	}
 	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~group))
 	~site: %Span
 	; A receiver is mandatory even for a method without further parameters.

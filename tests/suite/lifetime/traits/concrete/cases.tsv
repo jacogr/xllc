@@ -1,6 +1,19 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+# The implementation needs both names. Its client imports only the receiver and behavior.
+registration	run	["{xllc}","inspect","{dir}/behavior.xlls","--usage","--json"]
+registration	json	stdout	/suggestions	[{"source":0,"provider_source":1,"kind":"selective","path":"model.xlls","names":["%Box","%Read"]}]
+registration	json	stdout	/usage	[{"source":0,"name":"%Box","kind":"direct","range":[124,128]},{"source":0,"name":"%Read","kind":"direct","range":[114,119],"target_source":1,"target_range":[111,116]}]
+registration	run	["{xllc}","check","{dir}/selected_client.xlls"]
+registration	run	["{xllc}","inspect","{dir}/selected_client.xlls","--usage","--json"]
+registration	json	stdout	/usage	[{"source":2,"name":"%Box","kind":"selective"},{"source":2,"name":"%Read","kind":"selective"},{"source":0,"name":"%Box","kind":"selective"}]
+registration	json	stdout	/behavior	[{"source":0,"provider_source":2,"kind":"implementation","name":"%Read"}]
+registration	json	stdout	/suggestions	[]
+registration	run	["{xllc}","build","{dir}/selected_client.xlls","-o","selected.bc"]
+registration	run	["{lli}","selected.bc"]
+registration	exit	42
+
 client	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@main","--json"]
 client	json	stdout	/symbol/calls	[{"range":[278,282],"kind":"trait","target":{"name":"@read","trait":"%Read","slot":0,"parameters":[{"mode":"&const","type":{"spelling":"Self"}}],"implementation":{"source":2,"range":[108,128],"target":{"name":"@box.read","source":2,"name_range":[203,212]}}}}]
 client	run	["{xllc}","inspect","{dir}/client.xlls","--usage","--json"]
