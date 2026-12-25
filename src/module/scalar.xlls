@@ -312,16 +312,14 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		}
 		; Aggregate constants share the module's constant-only edit policy.
 		&if icmp ne i64 &(@str.find_byte(&s"[{<", %word/data[0])), -1 {
-			~constant: %Section = zeroinitializer
-			~ok: i1 = @emit.span(~work/inputs, ~constant, %expr, &addr(~work), null)
-			; Copy the lowered operand before releasing the temporary section.
-			&if ~ok {
+			; Copy the complete operand into scratch and release the section before retention.
+			&scope {
+				~constant: %Section = zeroinitializer
+				&defer @section.destroy(~constant)
+				&try @emit.span(~work/inputs, ~constant, %expr, &addr(~work), null)
 				~work/scratch/len = 0
-				~ok = @buffer.append(~work/scratch, @buffer.view(~constant/bytes))
+				&try @buffer.append(~work/scratch, @buffer.view(~constant/bytes))
 			}
-			@section.destroy(~constant)
-			; Never retain an incomplete aggregate after a failed edit.
-			&try ~ok
 			&ret @emitter.retain(~work, ~out/value)
 		}
 		; A literal null has no writable slot whose contents could be replaced.

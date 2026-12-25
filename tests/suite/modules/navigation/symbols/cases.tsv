@@ -12,6 +12,12 @@ bad-operation	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","@pkg.b
 bad-operation	exit	1
 bad-operation	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[560,571]},"related":{"location":{"range":[528,532]}}}]
 
+# A failed body must not expose a partial usage audit.
+bad-usage	run	["{xllc}","inspect","{dir}/operations.xlls","--usage","--json"]
+bad-usage	exit	1
+bad-usage	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[560,571]},"related":{"location":{"range":[528,532]}}}]
+bad-usage	absent	stdout	"\"usage\""
+
 # Follow a local alias through the imported pointer alias to the physical provider.
 provider	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","%Local","--json"]
 provider	json	stdout	/symbol	{"canonical":"ptr(%Box)","target":{"spelling":"api::%Handle"},"helpers":[]}

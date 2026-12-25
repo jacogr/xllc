@@ -165,11 +165,12 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 		; Interface references were already recorded under the first opaque type.
 		&if ~target/shared_opaque { ~ctx/module/focus/candidate = ~target/previous }
 	}
-	~out: %ModuleEmitter = zeroinitializer
-	%ok = @stage.module(~ctx, ~out)
-	@emitter.destroy(~out)
-	; No partial audit survives an invalid body.
-	&try %ok
+	; Discard the emitted sections before replaying uses from the context.
+	&scope {
+		~out: %ModuleEmitter = zeroinitializer
+		&defer @emitter.destroy(~out)
+		&try @stage.module(~ctx, ~out)
+	}
 	; Preserve any located diagnostic before falling back to an allocation error.
 	&if @usage.collect(~ctx) {
 		; Only a grouped audit needs provider guidance.
