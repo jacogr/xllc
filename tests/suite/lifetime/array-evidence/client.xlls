@@ -85,7 +85,7 @@ define i64 @context(&ref %Array(T) ~items) {
 ; Reserve once and record the actual address before publishing any elements.
 &generic T
 define internal i1 @allocate(&ref %Array(T) ~items) {
-	&try @array.reserve(ptr(ptr) &addr(~items/data), ~items/cap, 0, 3, &sizeof(T))
+	&try @array.reserve(~items/data, ~items/cap, 0, 3)
 	%id = @ledger.issue(@blocks, ~items/data)
 	&ret icmp ne i64 %id, 0
 }
@@ -115,7 +115,7 @@ define internal i1 @fill(&ref %Array(i32) ~items) {
 ; Each buffer receives its own nonempty allocation and distinct first byte.
 define internal i1 @bytes(&ref %Buffer ~buffer, i8 %value) {
 	~buffer = zeroinitializer
-	&try @array.reserve(ptr(ptr) &addr(~buffer/data), ~buffer/cap, 0, 1, 1)
+	&try @array.reserve(~buffer/data, ~buffer/cap, 0, 1)
 	%id = @ledger.issue(@blocks, ~buffer/data)
 	~buffer/data[0] = %value
 	~buffer/len = 1

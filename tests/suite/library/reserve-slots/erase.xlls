@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/array.xlls"
+
+; An opaque element cannot erase the protection inside the slot.
+define i1 @test(&ref ptr(ptr(&const i32)) ~slot, &ref i64 ~cap) {
+	&ret @array.reserve<ptr>(~slot, ~cap, 0, 1)
+}

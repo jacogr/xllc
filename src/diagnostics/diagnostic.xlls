@@ -154,7 +154,7 @@ define internal i1 @diagnostics.add(&ref %Diagnostics ~items, &ref %Diagnostic ~
 	; Every primary record needs a static machine-readable identifier.
 	&try @diagnostic.identifier(~item/code)
 	; Growth may move earlier records but cannot move the producer's input.
-	&try @array.reserve(ptr(ptr) &addr(~items/data), ~items/cap, ~items/len, 1, &sizeof(%Diagnostic))
+	&try @array.reserve(~items/data, ~items/cap, ~items/len, 1)
 	&ref ~dest: %Diagnostic = ~items/data[~items/len]
 	~dest = ~item
 	; Bound even a malformed producer count without losing the primary.

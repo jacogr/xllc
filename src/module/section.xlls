@@ -47,7 +47,7 @@ define private void @section.record(&ref %Section ~out, i64 %offset, i32 %kind, 
 ; Reserve map storage before changing bytes so failures preserve both lengths.
 define private i1 @section.copy(&ref %Section ~out, %Str %text, i64 %runs) {
 	; No allocation can fail after the byte append succeeds.
-	&try @array.reserve(ptr(ptr) &addr(~out/data), ~out/cap, ~out/len, %runs, &sizeof(%Mapping))
+	&try @array.reserve(~out/data, ~out/cap, ~out/len, %runs)
 	&ret @buffer.append(~out/bytes, %text)
 }
 

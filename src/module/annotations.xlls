@@ -108,7 +108,7 @@ define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %stateme
 	; The outer alias, if any, remains visible throughout the right-hand side.
 	&try @annotation.parse(~work, ~rhs, true, false, ~target)
 	; Publish only after all fallible resolution and allocation has succeeded.
-	&try @array.reserve(ptr(ptr) &addr(~aliases/data), ~aliases/cap, ~aliases/len, 1, &sizeof(%LocalAlias))
+	&try @array.reserve(~aliases/data, ~aliases/cap, ~aliases/len, 1)
 	~aliases/data[~aliases/len]/key = ~key
 	~aliases/data[~aliases/len]/typ = ~target
 	~aliases/data[~aliases/len]/site = %site

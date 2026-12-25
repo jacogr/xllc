@@ -107,7 +107,7 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 		&ret true
 	}
 	; Reserve the ordered slot before publishing its ID.
-	&try @array.reserve(ptr(ptr) &addr(~uses/data), ~uses/cap, ~uses/len, 1, &sizeof(%UsageRow))
+	&try @array.reserve(~uses/data, ~uses/cap, ~uses/len, 1)
 	~saved: ptr(%UsageKey) = @arena.create(~uses/arena[])
 	; The index borrows its key beyond worker teardown and array growth.
 	&try icmp ne ptr ~saved, null
