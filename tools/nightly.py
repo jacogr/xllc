@@ -14,6 +14,9 @@ ci records the master push run fields and digests by package filename.
 verification binds the native results by platform to that SHA and digest map.
 Omit verification before the native jobs and omit both on verified retries.
 
+plan-created ID TAG FILE... checks consecutive offline publication snapshots
+against a newly created draft. It never waits or contacts GitHub.
+
 maintain --dry-run --repo OWNER/REPO previews current maintenance with GETs
 only. Add --snapshot to include the observed plan input (including drafts).
 Omit --dry-run to apply maintenance from fresh observations, never a saved plan.
@@ -31,6 +34,7 @@ import time
 
 POINTER = "Latest verified nightly"
 KEEP = 14
+DRAFT_DELAYS = (1, 2)
 
 
 def gh(*args):
@@ -507,7 +511,7 @@ def tag_target(api, tag):
 	return gh("api", api + "/git/ref/tags/" + tag, "--jq", ".object.sha")
 
 
-def collect(api, calls=None):
+def collect(api, calls=None, *, created_id=None):
 	"""Read the pointer and public identities by exact asset ID and tag, without CI."""
 	if calls is None:
 		# Only a preview exposes per-inventory request counts.
@@ -516,6 +520,9 @@ def collect(api, calls=None):
 	pages = release_pages(api)
 	calls["releases"] = len(pages)
 	releases = [item for page in pages for item in page]
+	if created_id is not None:
+		# Reject a renamed or replaced draft before reading pointer or tag evidence.
+		draft_identity(releases, created_id, TAG)
 	pointer = None
 	tags = {}
 	for item in releases:
@@ -645,9 +652,9 @@ def retire_one(api, old, selected, pointer, version):
 			raise ValueError("retired nightly tag still present: " + tag)
 
 
-def maintenance_state(api):
+def maintenance_state(api, *, created_id=None):
 	"""Derive each permitted write from the same fresh, request-free inventory."""
-	snapshot = collect(api)
+	snapshot = collect(api, created_id=created_id)
 	decision = plan(snapshot)
 	if decision["action"] not in ("select", "retire", "done"):
 		# No candidate or workflow operations are available on this path.
@@ -707,9 +714,8 @@ def apply_maintenance(repo, promoted=None):
 	return {"decision": decision, "pointer": snapshot["pointer"]}
 
 
-def workflow_decision(ci=None, verification=None):
-	"""Extend a fresh, repaired inventory with the pinned workflow request and its evidence."""
-	snapshot, _, items = repair_selection(REPO)
+def workflow_request(snapshot, items, ci, verification=None):
+	"""Add the pinned request, ancestry and exact tag observations without any writes."""
 	item = items.get(TAG)
 	if snapshot["pointer"]:
 		# Only compare the pinned commit against a proven verified head.
@@ -739,7 +745,13 @@ def workflow_decision(ci=None, verification=None):
 	if verification is not None:
 		# Stage decisions never carry native results.
 		snapshot["verification"] = verification
-	return plan(snapshot)["action"], item
+
+
+def workflow_decision(ci=None, verification=None):
+	"""Repair selection before deciding how to advance the workflow."""
+	snapshot, _, items = repair_selection(REPO)
+	workflow_request(snapshot, items, ci, verification)
+	return plan(snapshot)["action"], items.get(TAG)
 
 
 def finished():
@@ -761,12 +773,72 @@ def finished():
 	return True
 
 
+def draft_snapshots(ci, release_id):
+	"""Collect fresh read-only evidence after the single create request."""
+	for delay in (0, *DRAFT_DELAYS):
+		# Only an absent draft can cause the caller to request another inventory.
+		if delay:
+			# Allow the paginated release list to catch up with creation.
+			time.sleep(delay)
+		snapshot, decision, items = maintenance_state(API, created_id=release_id)
+		if decision["action"] != "select":
+			# A changed pointer must stop staging, never trigger a repair here.
+			workflow_request(snapshot, items, ci)
+		yield snapshot
+
+
+def candidate_change(release_id, tag, expected, item, action):
+	"""Distinguish a missing release from a replacement or a changed plan."""
+	observed = f"id={item['id']} tag={item['tag_name']}" if item else "id=missing tag=missing"
+	return ValueError(f"expected id={release_id} tag={tag} action={expected}, observed {observed} action={action}")
+
+
+def draft_identity(releases, release_id, tag):
+	"""Check both identity keys before validating producer metadata or planning."""
+	found = None
+	for item in releases:
+		# A matching ID or tag alone is a conflict, even alongside an exact match.
+		same_id = item["id"] == release_id
+		same_tag = item["tag_name"] == tag
+		if same_id != same_tag:
+			# No action can be planned for a replaced or renamed draft.
+			raise candidate_change(release_id, tag, "publish", item, "error (conflicting draft identity)")
+		if same_id:
+			# The full planner still checks duplicates, ownership and assets.
+			found = item
+	return found
+
+
+def created_candidate(release_id, tag, snapshots):
+	"""Retry only a missing publication target, never a conflicting observation."""
+	if type(release_id) is not int or release_id <= 0:
+		# A malformed create response cannot identify a release.
+		raise ValueError("invalid created release ID")
+	for attempt, snapshot in enumerate(snapshots, 1):
+		# Offline snapshots follow the same identity check as live collection.
+		item = draft_identity(snapshot["releases"], release_id, tag)
+		try:
+			action = plan(snapshot)["action"]
+		except ValueError as error:
+			# Preserve the policy failure alongside the observed identity.
+			raise candidate_change(release_id, tag, "publish", item, f"error ({error})") from error
+		if action == "publish" and "nightly-" + snapshot["request"]["version"] == tag:
+			# Only the exact private release can proceed to live identity recheck.
+			if item:
+				return item
+			if attempt <= len(DRAFT_DELAYS):
+				# Request another independent inventory, without repeating creation.
+				continue
+		raise candidate_change(release_id, tag, "publish", item, action)
+	raise ValueError("incomplete draft observations")
+
+
 def candidate(ci, release_id, expected, verification=None):
 	"""Require progress at the same release ID after each write and before promotion."""
 	action, item = workflow_decision(ci, verification)
 	if action != expected or not item or item["id"] != release_id:
 		# A concurrent change or stale read cannot authorize the next step.
-		raise ValueError("nightly candidate changed before " + expected)
+		raise candidate_change(release_id, TAG, expected, item, action)
 	recheck(API, item)
 	return item
 
@@ -779,7 +851,11 @@ def stage(ci, files, item):
 		created = json.loads(gh("api", "--method", "POST", API + "/releases", "-f", "tag_name=" + TAG,
 			"-f", "target_commitish=" + SHA, "-f", "name=" + PENDING, "-f", "body=" + notes,
 			"-F", "draft=true", "-F", "prerelease=true"))
-		item = candidate(ci, created["id"], "publish")
+		if created["tag_name"] != TAG:
+			# Do not follow a different tag returned by creation.
+			raise candidate_change(created["id"], TAG, "publish", created, "create")
+		item = created_candidate(created["id"], TAG, draft_snapshots(ci, created["id"]))
+		recheck(API, item)
 	else:
 		# The planner checked every existing draft asset against this exact CI set.
 		recheck(API, item)
@@ -842,6 +918,11 @@ def finalize():
 	print(apply_maintenance(REPO, dict(item, name=VERIFIED)))
 
 
+def read_snapshot(filename):
+	"""Reject duplicate fields in every offline inventory, including recovery reads."""
+	return json.loads(Path(filename).read_text(), object_pairs_hook=inventory_object)
+
+
 def maintenance_cli():
 	"""Keep standalone maintenance independent of event metadata and live dispatch."""
 	import argparse
@@ -884,12 +965,20 @@ if __name__ == "__main__":
 		sys.dont_write_bytecode = True
 		sys.exit(maintenance_cli())
 
-	if sys.argv[1:2] == ["plan"]:
+	if len(sys.argv) > 1 and sys.argv[1] in ("plan", "plan-created"):
 		# Offline snapshots can never enter workflow dispatch or write bytecode.
 		sys.dont_write_bytecode = True
 		try:
-			_, _, filename = sys.argv
-			decision = plan(json.loads(Path(filename).read_text(), object_pairs_hook=inventory_object))
+			if sys.argv[1] == "plan-created":
+				# Feed the same recovery policy offline, without any workflow credentials.
+				_, _, release_id, tag, *files = sys.argv
+				snapshots = (read_snapshot(f) for f in files)
+				item = created_candidate(int(release_id), tag, snapshots)
+				decision = {"action": "publish", "id": item["id"], "tag": item["tag_name"]}
+			else:
+				# A single snapshot still describes an ordinary planning request.
+				_, _, filename = sys.argv
+				decision = plan(read_snapshot(filename))
 		except (KeyError, TypeError, AttributeError, OSError, json.JSONDecodeError):
 			# Bad input never yields an actionable decision.
 			decision = {"action": "error", "error": "invalid nightly inventory"}
