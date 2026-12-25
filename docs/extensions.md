@@ -203,7 +203,7 @@ Resolve a final operation on a typed storage path or known SSA value in managed 
 | `~buf.append(%text)` | `@buffer.append(&addr(~buf), %text)` | Take storage address for a reference formal |
 | `%name.hash()` | `@str.hash(%name)` | Pass an SSA value or initialize a mutable copy |
 | `%decl.resolve()` | `@declaration.resolve(%decl)` | An exact typed pointer can supply an object reference |
-| `~ctx/items[~i].clear()` | `@buffer.clear(&addr(~ctx/items[~i]))` | Select a buffer once before ordinary arguments |
+| `~ctx/items[~i].reset()` | `@buffer.reset(&addr(~ctx/items[~i]))` | Select a buffer once before ordinary arguments |
 
 Do not silently take an address for an arbitrary pointer formal. Require explicit dereference for a pointer-to-value conversion or further pointer levels. A writable reference requires writable storage. A read-only input may spill a concrete SSA aggregate for the call. A raw opaque pointer has no owner. No overload search, automatic call chaining or new method declarations. Direct calls remain available for other namespaces.
 

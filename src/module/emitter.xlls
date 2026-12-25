@@ -289,7 +289,7 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/aliases = zeroinitializer
 	@heap.release(~work/definitions/data)
 	~work/definitions = zeroinitializer
-	@buffer.clear(~work/scratch)
+	@buffer.reset(~work/scratch)
 	@arena.destroy(~work/arena)
 	ret void
 }

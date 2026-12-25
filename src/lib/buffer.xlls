@@ -56,8 +56,8 @@ define internal i1 @buffer.append_decimal(&ref %Buffer ~buf, i64 ~value) {
 	&ret @buffer.append(~buf, ~text)
 }
 
-; Reset embedded storage without consuming the enclosing owner.
-define internal void @buffer.clear(&ref %Buffer ~buf) {
+; Free all capacity and leave the borrowed descriptor empty and reusable.
+define internal void @buffer.reset(&ref %Buffer ~buf) {
 	@heap.release(~buf/data)
 	~buf = zeroinitializer
 	&ret
@@ -82,7 +82,7 @@ define internal %Str @buffer.detach(&ref %Buffer ~buf, &ref ptr(i8) ~owner) {
 ; Both descriptors must be distinct and own independent storage.
 ; Finish copying any bytes borrowed from the destination before replacing it.
 define internal void @buffer.replace(&ref %Buffer ~destination, &ref %Buffer ~source) {
-	@buffer.clear(~destination)
+	@buffer.reset(~destination)
 	~destination = ~source
 	~source = zeroinitializer
 	&ret

@@ -76,7 +76,7 @@ define private i1 @clang.ir_run(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, 
 	~result/executable = ~ctx/report/plan/clang
 	~result/selection = ~ctx/report/plan/selection
 	@ir.run(~tool/argv, ~tool/count, ~tool/stage, @buffer.view(~ir/bytes), %fd, ~ctx/timing/clock, ~result)
-	&defer @buffer.clear(~result/process/stderr)
+	&defer @buffer.reset(~result/process/stderr)
 	~duration = ~result/elapsed
 	; A failed preparation never crossed the process boundary.
 	&if !~result/invoked { ~tool/count = 0 }

@@ -100,7 +100,7 @@ define internal void @buffer.destroy(&owned &ref %Buffer ~buf) {
 }
 ```
 
-A field of a larger owner cannot be transferred independently. Use a borrowed helper such as `@buffer.clear` to reset it while the enclosing owner remains live.
+A field of a larger owner cannot be transferred independently. `@buffer.reset` borrows the descriptor, frees its entire capacity and leaves it empty and reusable. The enclosing owner remains live.
 
 
 See [Y24 and MS5](ms5.md) for the ownership spelling migration, whole-local moves, scanner ownership and the isolated fallible path fixture.
