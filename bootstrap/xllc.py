@@ -414,9 +414,12 @@ def parameter(source, span, ordinal, types):
 	"""Separate the incoming ABI from the binding needed at function entry."""
 	parts = pieces(source, span.start, span.stop)
 	mode = b"ssa"
-	if source[parts[0]] == b"&owned":
-		# The bootstrap cannot transfer ownership into a parameter.
-		raise ValueError("unsupported owning parameter")
+	owned = source[parts[0]] == b"&owned"
+	if owned:
+		# Concrete unconditional transfers retain their value or reference ABI.
+		parts.pop(0)
+		if not parts or source[parts[0]].startswith((b"(", b"&const")):
+			raise ValueError("unsupported owning parameter")
 	if source[parts[0]] == b"&unpack":
 		# Keep the ordinary by-value aggregate and select fields at each use.
 		raise ValueError("removed &unpack parameter: use %Type %name and %name/field")
@@ -446,7 +449,7 @@ def parameter(source, span, ordinal, types):
 	if mode in _references:
 		# The caller supplies the address even for scalar references.
 		abi = b"ptr"
-	return dict(mode=mode, name=name, incoming=incoming, type=info, abi=abi, extension=extension,
+	return dict(owned=owned, mode=mode, name=name, incoming=incoming, type=info, abi=abi, extension=extension,
 		spelling=spelling, span=span)
 
 
@@ -526,13 +529,18 @@ def collect_signature(source, item, types):
 			# Only the first authored argument needs an inserted separator.
 			output.append(b", ")
 		arg = parameter(source, span, len(args), types)
+		if arg["owned"]:
+			# Definitions need a mutable name. Foreign declarations may omit it.
+			if item["layouts"] or ((arg["name"] or item["kind"] == b"define") and
+					not arg["name"].startswith(b"~")):
+				raise ValueError("unsupported owning parameter")
 		if arg["type"].source in item["layouts"] and arg["mode"] not in _references:
 			# Only references can carry a bare variable across this ABI.
 			raise ValueError("erased parameter requires &ref or &const")
 		args.append(arg)
 		abi.append(arg["abi"])
 		eligible = eligible and arg["type"].simple
-		if arg["mode"] != b"ssa" or arg["abi"] != arg["spelling"]:
+		if arg["owned"] or arg["mode"] != b"ssa" or arg["abi"] != arg["spelling"]:
 			# Raw parameters keep their exact formatting and LLVM attributes.
 			output.extend((source[cursor:span.start], arg["abi"]))
 			if arg["incoming"]:
@@ -627,7 +635,7 @@ def collect(source, types):
 				args = item["args"]
 				if (item["layouts"] or not item["eligible"] or item["outcome"] or
 						item["result"].source != b"void" or len(args) != 1 or
-						args[0]["mode"] != b"&ref" or args[0]["type"].source not in concrete):
+						args[0]["owned"] or args[0]["mode"] != b"&ref" or args[0]["type"].source not in concrete):
 					raise ValueError("expected ordinary void &hook destroy with one concrete &ref receiver")
 				receiver = args[0]["type"].source
 				if receiver in types.destructors:
@@ -635,6 +643,12 @@ def collect(source, types):
 					raise ValueError(f"duplicate destroy hook for {receiver!r}")
 				types.destructors[receiver] = item["name"]
 			prior = calls.get(item["name"])
+			# Ownership is part of the declaration even when the LLVM types agree.
+			item["transfers"] = [(a["mode"] == b"&ref", a["type"].source) if a["owned"] else None
+				for a in item["args"]]
+			if prior and (any(prior["transfers"]) or any(item["transfers"])) and (
+					prior["transfers"] != item["transfers"]):
+				raise ValueError(f"conflicting parameter ownership for {item['name']!r}")
 			if prior and (prior["owned"] or item["owned"]) and (
 					prior["owned"] != item["owned"] or prior["outcome"] != item["outcome"] or
 					prior["result"].source != item["result"].source):
@@ -1003,6 +1017,9 @@ class Function:
 		for arg in item["args"]:
 			# Retain the source annotation even when LLVM sees only an opaque pointer.
 			name, info = arg["name"], arg["type"]
+			if arg["owned"]:
+				# Release and forwarding use the same lexical names as local owners.
+				self.owners.add(name)
 			if arg["mode"] == b"copy":
 				# Copy by-value parameters after all entry slots have been allocated.
 				slot = self.allocate(info)
@@ -1414,6 +1431,13 @@ class Function:
 		if len(args) != len(signature["abi"]):
 			# Never silently truncate extra arguments and their side effects.
 			raise ValueError(f"wrong argument count for {name!r}")
+		for i, (arg, param) in enumerate(zip(args, signature["args"])):
+			# An explicit transfer asserts an existing whole owner before borrowing.
+			if arg.startswith(b"&move"):
+				parts = pieces(arg, 0, len(arg))
+				if not param["owned"] or len(parts) != 2 or arg[parts[1]] not in self.owners:
+					raise ValueError("expected &move of a whole owner into an owning parameter")
+				args[i] = arg[parts[1]]
 		# Normalize references before evidence collection and actual evaluation.
 		args = [self.borrow(arg) if param["mode"] in _references else arg
 			for arg, param in zip(args, signature["args"])]

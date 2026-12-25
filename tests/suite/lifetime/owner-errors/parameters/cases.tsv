@@ -7,29 +7,11 @@ accepted-use	eq	stdout	""
 accepted-use	contains	stderr	"help: "
 accepted-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":19,"column":8,"range":[454,456]},"related":{"location":{"line":15,"column":14,"range":[402,410]}}}]
 
-copy-owner	run	["{xllc}","expand","{dir}/copy-owner.xlls","--report","report.json"]
-copy-owner	exit	1
-copy-owner	eq	stdout	""
-copy-owner	contains	stderr	"help: "
-copy-owner	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":13,"column":7,"range":[313,315]},"related":{"location":{"line":12,"column":2,"range":[294,296]}}}]
-
-deferred-transfer	run	["{xllc}","expand","{dir}/deferred-transfer.xlls","--report","report.json"]
-deferred-transfer	exit	1
-deferred-transfer	eq	stdout	""
-deferred-transfer	contains	stderr	"help: "
-deferred-transfer	json	report.json	/diagnostics	[{"code":"deferred_transfer","location":{"line":13,"column":14,"range":[318,326]}}]
-
 entered-use	run	["{xllc}","expand","{dir}/entered-use.xlls","--report","report.json"]
 entered-use	exit	1
 entered-use	eq	stdout	""
 entered-use	contains	stderr	"help: "
 entered-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":19,"column":9,"range":[479,481]},"related":{"location":{"line":14,"column":13,"range":[349,357]}}}]
-
-missing-transfer	run	["{xllc}","expand","{dir}/missing-transfer.xlls","--report","report.json"]
-missing-transfer	exit	1
-missing-transfer	eq	stdout	""
-missing-transfer	contains	stderr	"help: "
-missing-transfer	json	report.json	/diagnostics	[{"code":"missing_transfer","location":{"line":11,"column":7,"range":[269,284]}}]
 
 own-pointer	run	["{xllc}","expand","{dir}/own-pointer.xlls","--report","report.json"]
 own-pointer	contains	stdout	"declare void @consume(ptr)"

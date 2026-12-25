@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Buf = &struct { n: i32 }
+%Wrap = &struct { items: [2 x %Buf] }
+&generic T
+declare void @take(&owned T)
+
+; Neither array selection nor a generic spill creates an independent object.
+define void @test(&const %Wrap ~outer, ptr(i32) %slot) {
+	&init %slot[] = 1
+	@take(~outer/items[1])
+	&ret
+}

@@ -53,12 +53,25 @@ define internal i1 @obligation.conflict(&ref %FunctionEmitter ~work, &ref %Owner
 	&ret false
 }
 
+; One scheduled call can consume several distinct owners.
+define internal i1 @obligation.consumes(&ref %Cleanup ~entry, ptr(%Owner) %owner) {
+	~transfer: ptr(%Transfer) = ~entry/transfers
+	; Match resolved obligations independently of argument spelling.
+	&while icmp ne ptr ~transfer, null {
+		&if icmp eq ptr ~transfer[]/owner, %owner { &ret true }
+		~transfer = ~transfer[]/next
+	}
+	&ret false
+}
+
 ; A local may have already scheduled a release on the opposite outcome.
 define private ptr(%Cleanup) @obligation.scheduled(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Use the resolved target, never a spelling match on a method name.
 	&while icmp ne ptr ~entry, null {
 		&if icmp eq ptr ~entry[]/release, &addr(~owner) { &ret ~entry }
+		; Consuming arguments also discharge the named obligation.
+		&if @obligation.consumes(~entry[], &addr(~owner)) { &ret ~entry }
 		~entry = ~entry[]/next
 	}
 	&ret null

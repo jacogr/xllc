@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Buffer = &struct { n: i32 }
+declare void @free(&owned ptr)
+
+; Capturing the address cannot turn caller storage into a freeable handle.
+define void @test(ptr(i32) %slot) {
+	&init %slot[] = 1
+	&owned ~buf: %Buffer = zeroinitializer
+	%addr = &addr(~buf)
+	@free(%addr)
+	&ret
+}

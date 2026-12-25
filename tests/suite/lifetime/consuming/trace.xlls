@@ -1,0 +1,48 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Buffer = &struct { n: i32 }
+declare i32 @putchar(i32)
+
+; Reset through caller storage after reporting the last value.
+define internal void @buffer.finish(&owned &ref %Buffer ~buf) {
+	@putchar(~buf/n)
+	&release ~buf = zeroinitializer
+	&ret
+}
+
+; An ordinary status is independent of the unconditional transfer.
+define internal i32 @close(&owned i32 ~fd) {
+	%value = load i32, ptr &addr(~fd)
+	@putchar(%value)
+	&release ~fd
+	&ret 42
+}
+
+; The same deferred transfer executes on either exit, after the last write.
+define internal void @run(i1 %early) {
+	&owned ~buf: %Buffer = zeroinitializer
+	&defer ~buf.finish()
+	~buf/n = 65
+	&if %early { &ret }
+	~buf/n = 66
+	&ret
+}
+
+; Exercise direct, receiver, deferred and unmanaged calls in both stages.
+define i32 @main() {
+	@run(true)
+	@run(false)
+	&owned ~buf: %Buffer = zeroinitializer
+	~buf/n = 67
+	@buffer.finish(~buf)
+	&owned ~explicit: %Buffer = zeroinitializer
+	~explicit/n = 68
+	@buffer.finish(&move ~explicit)
+	~plain: %Buffer = zeroinitializer
+	~plain/n = 69
+	@buffer.finish(~plain)
+	&defer @close(71)
+	%status = @close(70)
+	&ret add i32 %status, ~plain/n
+}

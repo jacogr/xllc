@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @close(&owned i32)
+declare void @pair(&owned i32, &owned i32)
+
+; Mutually exclusive exits consume both owners exactly once.
+define !void @test(i1 %ok) {
+	&owned ~a: i32 = 1
+	&owned ~b: i32 = 2
+	&defer(failure) @pair(~a, ~b)
+	&defer(success) @close(~b)
+	&defer(success) @close(&move ~a)
+	&try %ok
+	&ret
+}

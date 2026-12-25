@@ -115,6 +115,12 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	~work/cleanup = ~entry
 	; The worker owns even a partially generated section after failure.
 	&try %ok
+	; Reservations protect later arguments, but end before normal execution resumes.
+	~pending: ptr(%Transfer) = ~entry[]/transfers
+	&while icmp ne ptr ~pending, null {
+		~pending[]/owner[]/reserved = zeroinitializer
+		~pending = ~pending[]/next
+	}
 	; Capture once after validation, never when replaying the saved call.
 	&if icmp ne ptr ~work/inspection, null {
 		; Retain the original declaration independently of the emitted section.
@@ -191,6 +197,16 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 			; Account for both the cached and regenerated call below.
 			&try @cleanup.emit(~work, ~entry[])
 			~work/replaying = false
+		}
+		; Executing the selected call commits every captured transfer exactly once.
+		~pending: ptr(%Transfer) = ~entry[]/transfers
+		&while icmp ne ptr ~pending, null {
+			; Report the reservation on the selected exit, never at registration.
+			&if icmp ne ptr ~work/inspection, null {
+				&try @observation.change(~work, ~pending[]/owner[], ~pending[]/site, &s"reserve_own")
+			}
+			&try @move.release(~work, ~pending[]/owner, ~pending[]/site, &s"transfer_entry")
+			~pending = ~pending[]/next
 		}
 		; Only a selected, executed hook retires the captured acquisition.
 		&if icmp ne ptr ~entry[]/release, null {

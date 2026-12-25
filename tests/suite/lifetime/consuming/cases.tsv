@@ -1,0 +1,122 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+trace	run	["python3","{bootstrap}","build","{dir}/trace.xlls","-o","bootstrap.bc"]
+trace	run	["{lli}","bootstrap.bc"]
+trace	exit	42
+trace	eq	stdout	"ABCDEFG"
+trace	run	["{xllc}","build","{dir}/trace.xlls","-o","native.bc"]
+trace	run	["{lli}","native.bc"]
+trace	exit	42
+trace	eq	stdout	"ABCDEFG"
+trace	run	["{xllc}","inspect","{dir}/trace.xlls","--symbol","@buffer.finish","--json"]
+trace	json	stdout	/symbol/parameters	[{"mode":"&owned &ref","abi":"ptr","name":"~buf"}]
+trace	run	["{xllc}","inspect","{dir}/trace.xlls","--symbol","@run","--json"]
+trace	json	stdout	/symbol/cleanup/events	[{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1},{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1}]
+
+external	run	["{xllc}","expand","{dir}/external.xlls"]
+external	contains	stdout	"declare void @finish(ptr)"
+external	contains	stdout	"declare i32 @close(ptr)"
+external	contains	stdout	"declare i1 @accept(ptr)"
+external	run	["{xllc}","inspect","{dir}/external.xlls","--symbol","@retry","--json"]
+external	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_take","range":[622,625]},{"kind":"accept_success","range":[622,625]},{"kind":"return"},{"kind":"reserve_own","range":[656,659]},{"kind":"transfer_entry","range":[656,659]},{"kind":"join_moved"},{"kind":"return"}]
+
+filters	run	["{xllc}","expand","{dir}/filters.xlls"]
+filters	count	stdout	1	"call void @pair("
+filters	count	stdout	2	"call void @close("
+
+implicit	run	["{xllc}","inspect","{dir}/copy-owner.xlls","--symbol","@test","--json"]
+implicit	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_own","range":[304,306]},{"kind":"transfer_entry","range":[304,306]},{"kind":"return"}]
+
+deferred	run	["{xllc}","inspect","{dir}/deferred-transfer.xlls","--symbol","@test","--json"]
+deferred	json	stdout	/symbol/cleanup/events	[{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1}]
+
+ordinary	run	["{xllc}","expand","{dir}/missing-transfer.xlls"]
+ordinary	contains	stdout	"call void @use(%R zeroinitializer)"
+
+address	run	["{xllc}","check","{dir}/address.xlls","--json"]
+address	exit	1
+address	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[286,297]}}]
+
+capture	run	["{xllc}","check","{dir}/capture.xlls","--json"]
+capture	exit	1
+capture	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[344,349]}}]
+
+borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
+borrow	exit	1
+borrow	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[270,274]}}]
+
+typed	run	["{xllc}","check","{dir}/typed.xlls","--json"]
+typed	exit	1
+typed	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[258,270]}}]
+
+generic	run	["{xllc}","check","{dir}/generic.xlls","--json"]
+generic	exit	1
+generic	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[236,249]}}]
+
+conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
+conflict	exit	1
+conflict	json	stdout	/diagnostics	[{"code":"borrowed_move","location":{"range":[241,244]}}]
+
+order	run	["{xllc}","check","{dir}/order.xlls","--json"]
+order	exit	1
+order	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"range":[280,283]}}]
+
+stale	run	["{xllc}","check","{dir}/stale.xlls","--json"]
+stale	exit	1
+stale	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"range":[248,251]}}]
+
+unmanaged	run	["{xllc}","check","{dir}/unmanaged.xlls","--json"]
+unmanaged	exit	1
+unmanaged	json	stdout	/diagnostics	[{"code":"not_owner","location":{"range":[256,261]}}]
+
+signature	run	["{xllc}","check","{dir}/signature.xlls","--json"]
+signature	exit	1
+signature	json	stdout	/diagnostics	[{"code":"conflicting_function_signatures","location":{"range":[200,208]}}]
+
+pending	run	["{xllc}","check","{dir}/pending.xlls","--json"]
+pending	exit	1
+pending	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[259,262]},"related":{"message":"transfer scheduled here"},"help":"keep only one consumer of this owner on each path"}]
+
+rollback	run	["{xllc}","check","{dir}/rollback.xlls","--json"]
+rollback	exit	1
+rollback	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[276,289]}}]
+
+fresh	run	["{xllc}","check","{dir}/fresh.xlls","--json"]
+fresh	exit	1
+fresh	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[273,286]}}]
+
+forward	run	["{xllc}","expand","{dir}/forward.xlls"]
+forward	count	stdout	2	"call void @drop(ptr "
+forward	absent	stdout	"memmove"
+
+commit	run	["{xllc}","expand","{dir}/commit.xlls"]
+commit	count	stdout	1	"call void @consume("
+commit	contains	stdout	"ret i1 false"
+
+reject	run	["{xllc}","check","{dir}/reject.xlls","--json"]
+reject	exit	1
+reject	json	stdout	/diagnostics	[{"code":"failure_after_take","location":{"range":[270,278]}}]
+
+skipped	run	["{xllc}","check","{dir}/skipped.xlls","--json"]
+skipped	exit	1
+skipped	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[271,279]},"data":{"scheduled":"@consume(~fd)","outcome":"failure"}}]
+
+projected	run	["{xllc}","check","{dir}/projected.xlls","--json"]
+projected	exit	1
+projected	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[289,295]}}]
+
+field	run	["{xllc}","check","{dir}/field.xlls","--json"]
+field	exit	1
+field	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[276,286]}}]
+
+inline	run	["{xllc}","check","{dir}/inline.xlls","--json"]
+inline	exit	1
+inline	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[350,365]}}]
+
+indirect	run	["{xllc}","check","{dir}/indirect.xlls","--json"]
+indirect	exit	1
+indirect	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[336,341]}}]
+
+shallow	run	["{xllc}","check","{dir}/shallow.xlls","--json"]
+shallow	json	stdout	/diagnostics	[]

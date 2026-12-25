@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned i32 @make()
+declare void @consume(&owned i32, i32)
+declare !i32 @other()
+
+; Failure before entry must not strand the fresh result.
+define !void @test() {
+	@consume(@make(), &try @other())
+	&ret
+}

@@ -136,7 +136,7 @@ fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
 parameters  = [ parameter { "," parameter } [ "," ] ]
-parameter   = type (local | mutable) | ("&ref" | "&const" | "&owned" [ "(" "success" ")" ]) type mutable
+parameter   = type (local | mutable) | ("&ref" | "&const" | "&owned" [ "(" "success" ")" | "&ref" ]) type mutable
 declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" mutable [ ":" type ] "=" rhs
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
@@ -785,7 +785,7 @@ Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Defe
 
 ### Owned bindings
 
-**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks, explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves) and [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](ownership.md) for validation limits.
+**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks, explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves), [concrete owning results](bootstrap.md#ms5b-concrete-owning-results) and unconditional concrete consuming parameters. Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](ownership.md) for validation limits.
 
 Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding infers ownership from the successful result. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
@@ -811,7 +811,7 @@ Ordinary bindings of the same type retain their existing copy semantics. Borrow 
 
 Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
 
-Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move, except for a failure-only defer on a terminal successful owning return. Borrowed bindings, individual fields, indexed slots, dereferences and ordinary call arguments cannot transfer ownership.
+Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move, except for a failure-only defer on a terminal successful owning return. An explicit move requires a whole tracked owner and a consuming destination. Borrowed bindings, individual fields and indexed slots cannot supply a move.
 
 ```llvm
 ~first = @create(1)
@@ -828,16 +828,21 @@ After a conditional, only arms reaching the continuation contribute to availabil
 
 ### Transferring arguments
 
-A native call prepares arguments from left to right. Pass a whole owner with `&move ~name`. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. An assignment also borrows its destination owner until the store completes, including while evaluating indices and nested calls. If preparation fails before entry, the caller remains responsible for named owners. If a later argument could fail and strand a fresh result, bind that result to a named local and handle failure explicitly before passing it on.
+A resolved call prepares arguments from left to right. A whole tracked owner passed to a consuming parameter transfers automatically, including as a receiver. Write `&move ~name` to require a tracked owner explicitly. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. An assignment also borrows its destination owner until the store completes, including while evaluating indices and nested calls. If preparation fails before entry, the caller remains responsible for named owners. If a later argument could fail and strand a fresh result, bind that result to a named local and handle failure explicitly before passing it on.
 
 | Parameter | At entry | On failure | On success |
 |---|---|---|---|
 | `&owned %Resource ~r` | Callee owns the value | Callee accounts for it | Callee accounts for it |
+| `&owned &ref %Resource ~r` | Callee owns the object in caller storage | Callee accounts for it | Callee accounts for it |
 | `&owned(success) %Resource ~r` | Caller retains ownership | Caller can retry | All accepted transfers commit together |
 
 Only parameters of fallible functions accept the `(success)` qualifier. Locals, condition bindings and results always use the unqualified form. No other ownership filter is valid.
 
-An `&owned` argument can also be a fresh owned result. An `&owned(success)` argument requires a named owner and an explicitly handled fallible call. Both use the normal value or generic snapshot ABI. A deferred call cannot take ownership.
+By-value parameters keep the normal value or generic snapshot ABI. An unconditional parameter can accept a fresh owned result. Conditional transfer needs a recoverable source and an explicitly handled fallible call. An unmanaged input creates no caller obligation. A known borrow or [non-owning address](#address-origins) cannot supply ownership. A borrowed object stays borrowed through inline fields, array elements, captured addresses and managed SSA loads. A pointer loaded from a slot can still be an independent handle. Following that pointer starts a new path.
+
+Use `&owned &ref T` for unconditional consumption through writable caller storage. The argument lowers to one pointer. For a live local owner `~buf`, pass `~buf` to this parameter. Passing `&addr(~buf)` to `&owned ptr` would offer a stack address as an allocation and is rejected, including through a managed SSA capture. Foreign declarations may omit parameter names. A definition must name each incoming owner with `~name`.
+
+A [deferred call](#lexical-cleanup) consumes only when it executes. Earlier statements can still update the object. Preserve the owner for the scheduled call and check other deferred uses in reverse registration order. A consumer returning an ordinary status takes responsibility on entry regardless of the status value. Raw LLVM calls retain their explicit accounting requirements.
 
 ```llvm
 ; A rejection leaves the original resource available to the caller.

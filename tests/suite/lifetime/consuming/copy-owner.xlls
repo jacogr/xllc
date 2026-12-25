@@ -4,10 +4,12 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
+declare &owned %R @make()
 declare void @use(&owned %R)
 
-; A plain initializer cannot supply an ownership transfer.
+; A bare owner transfers into the by-value parameter.
 define !void @test() {
-	@use(zeroinitializer)
+	~a = @make()
+	@use(~a)
 	&ret
 }

@@ -56,7 +56,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=selfhost` for [native reproduction](tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
 
-The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Owning parameters and transfers on success require separate decisions.
+The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Transfers on success require native checking and expansion.
 
 ## Read-only inputs
 
@@ -106,7 +106,9 @@ Move a whole concrete owner into a fresh mutable local. An annotation must resol
 
 Python tracks lexical names and emits the load and store for a move. Neither stage generates an activity bit or an implicit destructor. The [move trace](../tests/suite/lifetime/hooks/bootstrap/moves.xlls) uses a meaningful zero value to detect extra destruction.
 
-Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, moves into arguments, owning parameters, generic hooks and trait lookup outside this subset.
+Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, conditional transfers, generic consumers, generic hooks and trait lookup outside this subset.
+
+A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&owned &ref T ~value` to operate directly on writable caller storage. Both kinds bind an owner for `&release`, forwarding and reset. A foreign declaration can leave the parameter unnamed. Pass the whole local directly or assert ownership with `&move ~value`. A deferred consumer evaluates its argument at exit. Run `make test TEST=lifetime/consuming/trace` to compare both stages on the [same program](../tests/suite/lifetime/consuming/trace.xlls).
 
 ## MS5b concrete owning results
 

@@ -104,7 +104,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 %Cleanup = &struct {
 	when: i32, action: i64, target: %Str, slot: i64,
 	op: %Span, parts: %Type.Parts, bindings: i64, aliases: i64, definitions: i64,
-	owner: ptr(%Owner), release: ptr(%Owner), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
+	owner: ptr(%Owner), release: ptr(%Owner), transfers: ptr(%Transfer), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
 }
 
 %FunctionEmitter = &struct {

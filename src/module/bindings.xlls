@@ -21,13 +21,13 @@
 %LifetimeUse = &struct { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
 
 ; A slot and a borrowed address have the same object-level interface.
-%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, base: ptr(%Origin), origin: ptr(%Origin) }
+%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, borrowed: i1, base: ptr(%Origin), origin: ptr(%Origin) }
 %Binding = &struct { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, origin: ptr(%Origin) }
 %Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }
 
 ; Condition SSA names remain reserved after their successful body ends.
 &enum Definition { Typed, Outcome }
-%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, scope: %Span, origin: ptr(%Origin) }
+%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, borrowed: i1, scope: %Span, origin: ptr(%Origin) }
 %Definitions = &struct { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
 ; Borrow a descriptor only until the next binding mutation.
@@ -99,6 +99,7 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 	~defs/data[~defs/len]/site = %site
 	~defs/data[~defs/len]/kind = %kind
 	~defs/data[~defs/len]/origin = null
+	~defs/data[~defs/len]/borrowed = false
 	~defs/len = add i64 ~defs/len, 1
 	&ret true
 }
