@@ -799,6 +799,68 @@ define private void @resolve.access(&ref %Module ~module) {
 	ret void
 }
 
+; Bind selectors after all field annotations, including forward references,
+; have canonical identities. A terminal [] describes backing, never a load.
+define private i1 @resolve.projection(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %BorrowSource ~source, ptr(%Type) ~typ) {
+	%text = ~source/suffix
+	~tail: ptr(ptr(%BorrowStep)) = &addr(~source/fields)
+	~pos: i64 = 0
+	; No pointer step may lead to another field.
+	&while icmp ult i64 ~pos, %text/len {
+		~typ = @type.canonical(~typ[])
+		; Only a final empty pair projects the storage behind a pointer.
+		&if icmp eq i8 %text/data[~pos], '[' {
+			&try @str.equal(@str.slice(%text, ~pos, %text/len), &s"[]")
+			&try or i1 &(icmp eq i32 ~typ[]/kind, &Type::Pointer), &(@type.native_pointer(~typ[]))
+			~source/pointed = true
+			&ret true
+		}
+		; Named embedded fields use the same ordinal table as runtime paths.
+		&try icmp eq i8 %text/data[~pos], '/'
+		&try icmp ne ptr ~typ[]/identity, null
+		&try icmp eq i32 ~typ[]/kind, &Type::Named
+		&try @access.layout(~module, ~parser/diagnostics[], ~typ[], ~source/site)
+		%start = add i64 ~pos, 1
+		~pos = %start
+		; Separators and brackets end the current name.
+		&while icmp ult i64 ~pos, %text/len {
+			&if !@scanner.word(%text/data[~pos]) { &break }
+			~pos = add i64 ~pos, 1
+		}
+		%name = @str.slice(%text, %start, ~pos)
+		&try @lexical.storage_name(%name)
+		%field = @typedef.find(~typ[]/identity[], %name)
+		&try icmp ne ptr %field, null
+		~tail[] = @arena.create(~parser/arena[])
+		&try icmp ne ptr ~tail[], null
+		~tail[][]/field = %field
+		~tail[][]/next = null
+		~tail = &addr(~tail[][]/next)
+		~typ = &addr(%field[]/typ)
+	}
+	&ret true
+}
+
+; All users of a declaration share its resolved field sequence.
+define private i1 @resolve.borrowed(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Signature ~sig) {
+	~source = ~sig/borrowed
+	; Whole-parameter contracts require no layout access.
+	&while icmp ne ptr ~source, null {
+		&if icmp ne i64 ~source[]/suffix/len, 0 {
+			%type = &addr(~sig/args[~source[]/ordinal]/typ)
+			%before = ~parser/diagnostics[]/len
+			; Keep the authored selector intact in diagnostics.
+			&if !@resolve.projection(~parser, ~module, ~source[], %type) {
+				; A layout denial already identifies the inaccessible type.
+				&if icmp ne i64 ~parser/diagnostics[]/len, %before { &ret false }
+				&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"invalid_borrowed_result", &s"invalid borrowed source path", &s"use named embedded fields and at most one final [] on a pointer")
+			}
+		}
+		~source = ~source[]/next
+	}
+	&ret true
+}
+
 ; All indexes are complete before visiting any occurrence. Never enter bodies.
 define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Inputs ~files) {
 	; Check even unused collisions between qualified constants and enum members.
@@ -810,6 +872,23 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 	&while icmp ult i64 ~i, ~module/len {
 		; Stop before consumers can borrow a partially resolved module.
 		&try @resolve.declaration(~parser, ~module, ~module/data[~i])
+		~i = add i64 ~i, 1
+	}
+	; Forward record declarations now have resolved field types.
+	~i = 0
+	&while icmp ult i64 ~i, ~module/len {
+		&ref ~item: %Decl = ~module/data[~i]
+		; Methods can name concrete sources after their Self parameter.
+		&if icmp ne ptr ~item/trait, null {
+			~j: i64 = 0
+			; Validate even slots with no implementation in this module.
+			&while icmp ult i64 ~j, ~item/trait[]/len {
+				&try @resolve.borrowed(~parser, ~module, ~item/trait[]/methods[~j]/signature)
+				~j = add i64 ~j, 1
+			}
+		} &elif icmp eq i32 ~item/kind, &Decl::Function {
+			&try @resolve.borrowed(~parser, ~module, ~item/function[]/signature)
+		}
 		~i = add i64 ~i, 1
 	}
 	@resolve.access(~module)

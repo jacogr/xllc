@@ -16,18 +16,6 @@ define internal void @path_loop.begin(&ref %FunctionEmitter ~work, &ref %PathLoo
 	&ret
 }
 
-; An ancestor replacement covers a field. The converse would hide reads
-; of unrelated siblings when only one member was refreshed.
-define private i1 @path_loop.covers(ptr(%StoragePath) %dest, ptr(%StoragePath) ~path) {
-	; Walk toward the root without expanding any field table.
-	&while icmp ne ptr ~path, null {
-		; Compare storage identities, independently of alias evidence.
-		&if icmp eq ptr ~path, %dest { &ret true }
-		~path = ~path[]/parent
-	}
-	&ret false
-}
-
 ; A branch rewind cannot discard a read already seen on another arm.
 define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~frame, ptr(%StoragePath) %path, %Span %site, i1 %earlier) {
 	~use: ptr(%LoopUse) = ~frame/uses
@@ -70,7 +58,7 @@ define internal void @path_loop.acquire(&ref %FunctionEmitter ~work, ptr(%Storag
 		~first: ptr(%LoopUse) = null
 		; Reads are prepended, so the oldest relevant site wins.
 		&while icmp ne ptr ~use, null {
-			&if @path_loop.covers(%path, ~use[]/path) { ~first = ~use }
+			&if @storage_path.covers(%path, ~use[]/path) { ~first = ~use }
 			~use = ~use[]/next
 		}
 		; Record just the enclosing view, without reading its siblings.
@@ -111,7 +99,7 @@ define internal void @path_loop.observe(&ref %FunctionEmitter ~work, ptr(%Storag
 			; A later refresh makes this read independent of the loop input.
 			&if ~entry[]/replaced {
 				; A sibling write still leaves the selected field live.
-				&if @path_loop.covers(~entry[]/path, %path) { &ret }
+				&if @storage_path.covers(~entry[]/path, %path) { &ret }
 			}
 			~entry = ~entry[]/previous
 		}

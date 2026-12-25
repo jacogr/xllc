@@ -197,12 +197,36 @@ define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files,
 	&if icmp ne ptr ~signature/borrowed, null {
 		&try @json.field.array(~out, &s"borrowed_sources")
 		~source = ~signature/borrowed
+		~projected: i1 = false
 		; Keep the declared order for multi-source views.
 		&while icmp ne ptr ~source, null {
 			&try @json.unsigned(~out, ~source[]/ordinal)
+			; Plain signatures retain their original JSON shape.
+			&if icmp ne i64 ~source[]/suffix/len, 0 { ~projected = true }
 			~source = ~source[]/next
 		}
 		&try @json.end_array(~out)
+		; Use the same positions as borrowed_sources, including whole inputs.
+		&if ~projected {
+			&try @json.field.array(~out, &s"borrowed_projections")
+			~source = ~signature/borrowed
+			; Projection indices are relative to the selected parameter.
+			&while icmp ne ptr ~source, null {
+				&try @json.object(~out)
+				&try @json.field.array(~out, &s"fields")
+				~step = ~source[]/fields
+				; The last dereference never contributes a field ordinal.
+				&while icmp ne ptr ~step, null {
+					&try @json.unsigned(~out, ~step[]/field[]/ordinal)
+					~step = ~step[]/next
+				}
+				&try @json.end_array(~out)
+				&try @json.field.boolean(~out, &s"pointed", ~source[]/pointed)
+				&try @json.end_object(~out)
+				~source = ~source[]/next
+			}
+			&try @json.end_array(~out)
+		}
 		; Status results already publish their complete return range below.
 		&if icmp eq i32 ~signature/outcome, &Outcome::Ordinary {
 			&try @json.range(~out, &s"return_range", ~signature/return_span)

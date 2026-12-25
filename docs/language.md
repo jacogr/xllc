@@ -856,9 +856,30 @@ define &borrowed(~b, %a) ptr @choose(ptr %a, ptr ~b) {
 
 The bare form selects the first parameter, even if unnamed. A receiver call
 uses the receiver as that argument. An explicit list must name at least one
-whole parameter. Use its declared `%` or `~` name once. Field paths, unknown
-names and duplicates are rejected. The contract is part of the signature.
-Corresponding parameter names can differ if their positions agree.
+source. Start each path with its declared `%` or `~` parameter name.
+A source may select embedded fields and end with one `[]` on a pointer.
+Write each path without spaces. Unknown fields, indices, intermediate
+dereferences and repeated paths are errors. Corresponding declarations
+must agree on parameter positions, paths and their order. Parameter names
+may differ.
+
+```llvm
+declare &borrowed(~r/input) ptr @descriptor(&const %Reader ~r)
+declare &borrowed(~r/input/data[]) %View @reader.view(&const %Reader ~r)
+```
+
+In this [reader example](../tests/suite/lifetime/borrow-projections/reader.xlls),
+`~r/input` names the field's physical storage. Replacing backing storage
+leaves that address intact. The terminal `[]` selects the storage behind
+`data`. It emits no load and promises no stability across relocation.
+A declared invalidation of `~r/input` affects that backing even if the
+pointer happened to point inside the reader. Both forms retain known
+dependencies along the selected path. The compiler does not infer a view
+from a record's shape.
+
+Reading a length through a stale whole view consumes the view. A length
+or byte copied beforehand remains usable independently. A saved data
+pointer still depends on the backing.
 
 Put the qualifier before the result type or status marker, as in
 `&borrowed(%value) ?ptr`. A fixed external declaration may instead end

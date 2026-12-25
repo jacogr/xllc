@@ -38,18 +38,90 @@ define internal void @borrow.count(&ref %FunctionEmitter ~work, i32 %kind) {
 	&ret
 }
 
+; Size then fill the same union. A single projected argument can inherit
+; several owners through enclosing records and the final pointer itself.
+%BorrowUnion = &struct { items: ptr(%Dependency), len: i64, known: i1 }
+
+; Preserve the full first stale witness when several paths share an owner.
+define internal i1 @borrow.inherit(&ref %BorrowUnion ~set, ptr(&const %PathState) %state) {
+	; Plain or initialization-only inputs have no backing evidence.
+	&if icmp eq ptr %state, null { &ret true }
+	&if icmp eq i64 %state[]/len, 0 { &ret true }
+	; The counting pass reserves space before deduplication.
+	&if icmp eq ptr ~set/items, null { &ret @array.add(~set/len, %state[]/len, ~set/len) }
+	~set/known = and i1 ~set/known, %state[]/known
+	~i: i64 = 0
+	; Dependencies are immutable at the argument's evaluation point.
+	&while icmp ult i64 ~i, %state[]/len {
+		@path_join.include(~set/items, ~set/len, %state[]/data[~i])
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; A descriptor address survives backing mutation. A value copy retains
 ; the immutable dependencies it had at the point of evaluation.
 define internal ptr(&const %PathState) @borrow.value(&ref %Value ~value) {
 	; Calls can return a view without a named intermediate.
 	&if icmp ne ptr ~value/evidence, null { &ret ~value/evidence }
 	; Only direct values participate in this pilot.
-	&if or i1 ~value/address_of, &(icmp eq ptr ~value/selection/path, null) { &ret null }
-	%state = ~value/selection/path[]/state
-	; Initialization alone supplies no borrowed sources.
-	&if icmp eq ptr %state, null { &ret null }
-	&if icmp eq i64 %state[]/len, 0 { &ret null }
-	&ret %state
+	&if ~value/address_of { &ret null }
+	; A loaded element is independent of the address that supplied it.
+	&if icmp eq i32 ~value/selection/kind, &StorageSelection::Backing { &ret null }
+	&ret @borrow.origin(~value)
+}
+
+; Look through descriptor metadata only for values carrying addresses.
+define private ptr(&const %PathState) @borrow.origin(&ref %Value ~value) {
+	~path = ~value/selection/path
+	; A pointer field can carry the enclosing view's backing. A copied
+	; length or a loaded byte is independent of future replacement.
+	&while icmp ne ptr ~path, null {
+		%state = ~path[]/state
+		; Initialization alone supplies no borrowed sources.
+		&if icmp ne ptr %state, null {
+			&if icmp ne i64 %state[]/len, 0 { &ret %state }
+		}
+		; Only pointer loads or addresses into backing inherit from parents.
+		&if icmp eq ptr ~value/type, null { &ret null }
+		%type = @type.canonical(~value/type[])
+		&if icmp ne i32 %type[]/kind, &Type::Pointer { &ret null }
+		~path = ~path[]/parent
+	}
+	&ret null
+}
+
+; Storing an address preserves the physical origin of embedded storage.
+; Merely passing an address to a call does not create a saved view.
+define internal ptr(&const %PathState) @borrow.stored(&ref %FunctionEmitter ~work, &ref %Value ~value, %Span %site) {
+	; A pointer element address follows known backing, unlike its descriptor.
+	%backing = icmp eq i32 ~value/selection/kind, &StorageSelection::Backing
+	&if !~value/address_of { &ret @borrow.value(~value) }
+	%path = ~value/selection/path
+	; An unnamed address cannot identify physical storage.
+	&if icmp eq ptr %path, null { &ret null }
+	~dep: %Dependency = zeroinitializer
+	~dep/source = %path
+	~dep/acquired = %site
+	~dep/backing = %backing
+	; A backing address retains both its pointer path and any known owner.
+	; Even a pointer currently aimed at inline bytes may be replaced.
+	&if %backing {
+		%state = @borrow.origin(~value)
+		&if icmp ne ptr %state, null {
+			~set: %BorrowUnion = zeroinitializer
+			~set/known = true
+			~capacity: i64 = 0
+			; Never publish a partial set when the union cannot be represented.
+			&if !@array.add(%state[]/len, 1, ~capacity) { &ret null }
+			~set/items = @arena.alloc(~work/arena, ~capacity)
+			&if icmp eq ptr ~set/items, null { &ret null }
+			&if !@borrow.inherit(~set, %state) { &ret null }
+			@path_join.include(~set/items, ~set/len, ~dep)
+			&ret @path_state.freeze(~work/arena, ~set/items, ~set/len, &Initialization::Inherit, ~set/known)
+		}
+	}
+	&ret @path_state.create(~work/arena, &addr(~dep), 1, &Initialization::Inherit, true)
 }
 
 ; Retain at most one scan link per destination. Detached branch entries
@@ -372,7 +444,7 @@ define private void @borrow.overlap(&ref %FunctionEmitter ~work, ptr(%StoragePat
 	&while icmp ult i64 ~i, %state[]/len {
 		~dep: %Dependency = %state[]/data[~i]
 		; Descriptor addresses do not overlap backing storage.
-		&if and i1 ~dep/backing, &(icmp eq ptr ~dep/source, %source) {
+		&if and i1 ~dep/backing, &(@storage_path.covers(%source, ~dep/source)) {
 			; Only a still-live input can lose its guarantee at this call.
 			&if icmp eq i8 ~dep/reason, &Invalidation::None {
 				~dep/invalidated = %site

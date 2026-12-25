@@ -20,8 +20,10 @@ deferred execution and pointer ABI coverage.
 For [borrowed result contracts](docs/language.md#borrowed-results), inspect
 `borrowed_sources` on the function signature. Count the receiver as source
 zero and exclude hidden operands. Run `make test TEST=lifetime/borrowed`
-for selector validation and direct sentinel ABI coverage. This pilot checks
-signatures only and makes no lifetime guarantee about a body.
+for selector validation and direct sentinel ABI coverage. For field paths,
+inspect `borrowed_projections` and run `make test TEST=lifetime/borrow-projections`.
+Only terminal `[]` selects backing storage. Known prior dependencies survive
+either form. Native findings are non-fatal and cannot prove a lifetime.
 
 Start with the [local compiler](docs/tooling.md) for questions about XLLC source. Run `git submodule update --init --recursive` for the pinned libc catalogue and [xllc-lib](https://github.com/jacogr/xllc-lib) sources. Update shared helpers upstream first, pin a merged revision under `vendor/xllc-lib` and verify the compiler from source, then `make build`. Maintain headers and ABI tests in [xllc-bindings-libc](https://github.com/jacogr/xllc-bindings-libc). Update the gitlink only after verifying the library revision. For a separate catalogue, export `BINDINGS_DIR` before building and keep it for tests, inspection and benchmarks. Use explicit brace imports in the compiler. Run `make verify` for bitcode identity, `make test TEST=selfhost` for expansion and Clang reproduction, and `sh tools/rehearse-bindings.sh build/rehearsal 3` in a fresh destination for the [external rehearsal](docs/tooling.md#external-binding-rehearsal) at HEAD. Reproduce release archives with `make package STATS=1 FINAL_FLAGS=-O3`.
 

@@ -33,7 +33,10 @@ define internal i1 @parameter.transfers(i32 %mode) {
 ; Only ordinary results can use a direct LLVM return for the payload.
 &enum Outcome { Ordinary, Fallible, Optional }
 ; Resolve each written source once. Ordinals exclude all hidden ABI operands.
-%BorrowSource = &struct { site: %Span, ordinal: i64, next: ptr(%BorrowSource) }
+%BorrowStep = &struct { field: ptr(%Field), next: ptr(%BorrowStep) }
+%BorrowSource = &struct {
+	site: %Span, ordinal: i64, suffix: %Str, fields: ptr(%BorrowStep), pointed: i1, next: ptr(%BorrowSource)
+}
 ; The source contract owns stable binders and a fixed parameter array. A shallow
 ; copy shares both until substitution creates new parameters in their final arena.
 %Signature = &struct {
@@ -247,16 +250,17 @@ define private i1 @function.borrowed(&ref %Type.Parser ~parser, &ref %Signature 
 			}
 			&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"invalid_borrowed_result", &s"invalid failure selector", &s"write one trailing failure = value")
 		}
-		; Field projections are outside the whole-parameter contract.
+		; Names bind after parameter collection. Layouts resolve after all declarations.
 		%named = or i1 &(icmp eq i8 %key/data[0], '%'), &(icmp eq i8 %key/data[0], '~')
-		%whole = and i1 %named, &(icmp eq i64 ~entry/len, 1)
-		&if or i1 &(xor i1 %whole, true), &(icmp ne i64 ~sig/sentinel/len, 0) {
+		&if or i1 &(xor i1 %named, true), &(icmp ne i64 ~sig/sentinel/len, 0) {
 			&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"invalid_borrowed_result", &s"expected a source parameter", &s"list parameter names before the failure selector")
 		}
 		~tail[] = @arena.create(~parser/arena[])
 		&try icmp ne ptr ~tail[], null
 		~tail[][] = zeroinitializer
-		~tail[][]/site = ~site
+		~tail[][]/site = ~entry/span
+		%selector = @span.bytes(~parser/sources[], ~entry/span)
+		~tail[][]/suffix = @str.slice(%selector, %key/len, %selector/len)
 		~tail = &addr(~tail[][]/next)
 	}
 	; Only the unparenthesized form defaults to the first parameter.
@@ -271,7 +275,8 @@ define private i1 @function.borrow_sources(&ref %Type.Parser ~parser, &ref %Sign
 	~source = ~sig/borrowed
 	; A receiver occupies the same first source slot as in a direct call.
 	&while icmp ne ptr ~source, null {
-		%word = @span.bytes(~parser/sources[], ~source[]/site)
+		%selector = @span.bytes(~parser/sources[], ~source[]/site)
+		%word = @str.slice(%selector, 0, &(sub i64 %selector/len, ~source[]/suffix/len))
 		; Bare borrowing requires an actual fixed source.
 		&if @str.equal(%word, &s"&borrowed") {
 			; The zero-initialized ordinal already selects this parameter.
@@ -299,9 +304,9 @@ define private i1 @function.borrow_sources(&ref %Type.Parser ~parser, &ref %Sign
 		~prior = ~sig/borrowed
 		; Compare resolved positions independently of the parameter spelling.
 		&while icmp ne ptr ~prior, ~source {
-			; Reject the repeated name at its second occurrence.
-			&if icmp eq i64 ~prior[]/ordinal, ~source[]/ordinal {
-				&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"duplicate_borrow_source", &s"duplicate borrowed source", &s"list each parameter once")
+			; Distinct fields of one parameter can both supply the result.
+			&if and i1 &(icmp eq i64 ~prior[]/ordinal, ~source[]/ordinal), &(@str.equal(~prior[]/suffix, ~source[]/suffix)) {
+				&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"duplicate_borrow_source", &s"duplicate borrowed source", &s"list each source path once")
 			}
 			~prior = ~prior[]/next
 		}

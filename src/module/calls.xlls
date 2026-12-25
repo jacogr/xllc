@@ -390,62 +390,69 @@ define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32
 	&ret ~state
 }
 
+; Resolve a source relative to the actual receiver or ordinary argument.
+; Neither the field steps nor the terminal projection emit instructions.
+define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUnion ~set, &ref %BorrowSource ~source, &ref %BorrowActual ~arg, i32 %mode, %Span %site) {
+	%state = @call.backing(~arg, %mode)
+	&try @borrow.inherit(~set, %state)
+	%whole = icmp eq i64 ~source/suffix/len, 0
+	; A plain reborrow flattens directly to its prior sources.
+	&if and i1 %whole, &(icmp ne ptr %state, null) { &ret true }
+	~path = ~arg/path
+	; Preserve known alternatives even without a named projection root.
+	&if icmp eq ptr ~path, null {
+		&if icmp eq ptr ~set/items, null { @borrow.count(~work, &BorrowAction::Unknown) }
+		~set/known = false
+		&ret true
+	}
+	~step = ~source/fields
+	; The signature has already resolved each ordinal against its own layout.
+	&while icmp ne ptr ~step, null {
+		%field = ~step[]/field
+		~path = @storage_path.child(~work/arena, ~path, %field[]/ordinal, %field[]/name, %field[]/name_span)
+		&try icmp ne ptr ~path, null
+		&try @borrow.inherit(~set, ~path[]/state)
+		~step = ~step[]/next
+	}
+	; Explicit fields denote storage unless [] selects their backing.
+	&if icmp eq ptr ~set/items, null { &ret @array.add(~set/len, 1, ~set/len) }
+	~dep: %Dependency = zeroinitializer
+	~dep/source = ~path
+	~dep/acquired = %site
+	~dep/backing = or i1 %whole, ~source/pointed
+	@path_join.include(~set/items, ~set/len, ~dep)
+	&ret true
+}
+
 ; Bind declared source ordinals only after lowering the successful result.
 define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref %Value ~out) {
 	&ref ~sig: %Signature = @call.signature(~call)
-	~source: ptr(%BorrowSource) = ~sig/borrowed
-	; An ordinary call cannot establish a fresh view.
-	&if icmp eq ptr ~source, null { &ret }
-	~capacity: i64 = 0
-	; An unnamed nested argument may already represent several sources.
-	&while icmp ne ptr ~source, null {
-		%ordinal = ~source[]/ordinal
-		%snapshot = @call.backing(%args[%ordinal], ~sig/args[%ordinal]/mode)
-		~count: i64 = 1
-		; Each dependency may introduce a distinct owner.
-		&if icmp ne ptr %snapshot, null { ~count = %snapshot[]/len }
-		; A partial allocation must never truncate the dependency set.
-		&if !@array.add(~capacity, ~count, ~capacity) { &ret }
-		~source = ~source[]/next
-	}
-	~source = ~sig/borrowed
-	~items: ptr(%Dependency) = @arena.alloc(~work/arena, ~capacity)
-	; Missing analysis storage never blocks lowering.
-	&if icmp eq ptr ~items, null { &ret }
-	~len: i64 = 0
-	~known: i1 = true
-	; Receiver actuals occupy ordinal zero like ordinary first arguments.
-	&while icmp ne ptr ~source, null {
-		&ref ~arg: %BorrowActual = %args[~source[]/ordinal]
-		%state = @call.backing(~arg, ~sig/args[~source[]/ordinal]/mode)
-		; A value argument keeps its snapshot even when a later sibling
-		; has changed the original descriptor.
-		&if icmp ne ptr %state, null {
-			~known = and i1 ~known, %state[]/known
-			~i: i64 = 0
-			; Shared owners can appear through several input views.
-			&while icmp ult i64 ~i, %state[]/len {
-				@path_join.include(~items, ~len, %state[]/data[~i])
-				~i = add i64 ~i, 1
+	~set: %BorrowUnion = zeroinitializer
+	~set/known = true
+	; Both passes visit sources in the same declared order.
+	&while true {
+		~source = ~sig/borrowed
+		; Receiver actuals occupy ordinal zero like ordinary first arguments.
+		&while icmp ne ptr ~source, null {
+			%i = ~source[]/ordinal
+			; Never freeze a truncated dependency set.
+			&if !@call.dependencies(~work, ~set, ~source[], %args[%i], ~sig/args[%i]/mode, ~call/site) {
+				@borrow.count(~work, &BorrowAction::Unknown)
+				&ret
 			}
-		} &elif icmp eq ptr ~arg/path, null {
-			; Keep partial evidence from other named arguments.
-			@borrow.count(~work, &BorrowAction::Unknown)
-			~known = false
-		} &else {
-			~dep: %Dependency = zeroinitializer
-			~dep/source = ~arg/path
-			~dep/acquired = ~call/site
-			~dep/backing = true
-			@path_join.include(~items, ~len, ~dep)
+			~source = ~source[]/next
 		}
-		~source = ~source[]/next
+		; Ordinary calls and fully unknown results have no scan entry.
+		&if icmp eq i64 ~set/len, 0 { &ret }
+		; A nonempty second pass has filled the reserved slice.
+		&if icmp ne ptr ~set/items, null { &break }
+		~set/items = @arena.alloc(~work/arena, ~set/len)
+		; Missing analysis storage never blocks lowering.
+		&if icmp eq ptr ~set/items, null { &ret }
+		~set/len = 0
 	}
-	; A fully unknown result contributes no active scan entry.
-	&if icmp ne i64 ~len, 0 {
-		@borrow.count(~work, &BorrowAction::Acquire)
-		~out/evidence = @path_state.freeze(~work/arena, ~items, ~len, &Initialization::Inherit, ~known)
-	}
+	@borrow.count(~work, &BorrowAction::Acquire)
+	~out/evidence = @path_state.freeze(~work/arena, ~set/items, ~set/len, &Initialization::Inherit, ~set/known)
 	&ret
 }
 
