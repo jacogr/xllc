@@ -319,11 +319,18 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	&if %typed { &try @storage.temporary(~work, ~signature/error_type, %site, ~error) }
 	%outputs = or i1 ~signature/indirect, %typed
 	%propagate = icmp eq i32 %use, &CallUse::Propagate
+	%direct = icmp ne i64 ~signature/sentinel/len, 0
 	; Void calls have no destination, even when used as standalone statements.
 	&if !@str.equal(~signature/abi, &s"void") {
 		~out/value = %dest
-		; Keep status separate from any requested payload name and preserve LLVM slots.
-		&if or i1 %propagate, &(icmp eq i64 %dest/len, 0) {
+		; Direct acquisition can use the authored SSA name before testing presence.
+		&if and i1 %direct, &(icmp eq i32 %use, &CallUse::Local) {
+			%binding = @span.bytes(~work/inputs/sources[], ~work/condition[]/name)
+			; Mutable bindings receive a store only inside the successful arm.
+			&if icmp eq i8 %binding/data[0], '%' { ~out/value = %binding }
+		}
+		; Only indirect propagation reserves the authored name for a load.
+		&if or i1 &(and i1 %propagate, &(xor i1 %direct, true)), &(icmp eq i64 ~out/value/len, 0) {
 			; Borrow the temporary through any later replacement stack growth.
 			&try @name.temp(~work, ~out/value)
 		}
@@ -401,10 +408,21 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(~work/body, &s")", %site)
+	~payload: %Str = zeroinitializer
+	; Compare once and reuse the ordinary presence edges.
+	&if %direct {
+		~payload = ~out/value
+		&try @call.presence(~work, ~signature, %site, ~payload, ~out/value)
+	}
 	; A local test branches on status before binding the independent output.
 	&if icmp eq i32 %use, &CallUse::Local {
 		~work/condition[]/accepts = ~call/transfers
 		~work/condition[]/error = ~error
+		; Keep the physical register available without allocating an output slot.
+		&if %direct {
+			~work/condition[]/direct = ~payload
+			~work/condition[]/slot/type = ~out/type
+		}
 		; Only nonvoid tests have a success slot.
 		&if ~signature/indirect { ~work/condition[]/slot = ~result }
 		&ret @section.synthetic(~work/body, &s"\0A\09")
@@ -422,6 +440,11 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		&try @control.status(~work, %site, ~out/value, ~error, ~call/rejection)
 		; Nested propagation resumes only on successful acceptance.
 		&try @transfer.accept(~work, ~call/transfers)
+		; The direct call already defined the success value.
+		&if %direct {
+			~out/value = ~payload
+			&ret true
+		}
 	}
 	; Only a used result needs a load or an address for the consuming copy.
 	&if and i1 ~signature/indirect, &(xor i1 %discard, true) {
@@ -621,6 +644,20 @@ define private i1 @call.strip(&ref %FunctionEmitter ~work, &ref %Type.Parts ~par
 	&ret @diagnostics.error(~work/inputs/diagnostics[], %op, &s"invalid_try_operand", &s"expected a complete fallible call", &s"write &try @function(arguments) as the entire operand")
 }
 
+; Convert a direct ABI result to presence independently of its ownership mode.
+define private i1 @call.presence(&ref %FunctionEmitter ~work, &ref %Signature ~signature, %Span %site, %Str %payload, &ref %Str ~status) {
+	; The comparison has its own register even for an i1 payload.
+	&try @name.temp(~work, ~status)
+	&try @section.synthetic(~work/body, &s"\0A\09")
+	&try @section.generated(~work/body, ~status, %site)
+	&try @section.generated(~work/body, &s" = icmp ne ", %site)
+	&try @section.generated(~work/body, ~signature/abi, %site)
+	&try @section.generated(~work/body, &s" ", %site)
+	&try @section.generated(~work/body, %payload, %site)
+	&try @section.generated(~work/body, &s", ", %site)
+	&ret @section.generated(~work/body, ~signature/sentinel, ~signature/return_span)
+}
+
 ; A local test consumes one complete outcome and never authorizes its children.
 define private i1 @call.condition(&ref %FunctionEmitter ~work, &ref %Signature ~signature, %Span %head, &ref %Condition ~test) {
 	%bound = icmp ne i64 ~test/name/end, 0
@@ -636,7 +673,7 @@ define private i1 @call.condition(&ref %FunctionEmitter ~work, &ref %Signature ~
 		&ret @call.error(~work, %head, ~signature/return_span, &s"fallible_loop", &s"loop cannot silently terminate on failure", &s"use &while true with an explicit &if and &else for failure")
 	}
 	; Every value result needs a name, while !void branches directly.
-	&if icmp ne i1 %bound, ~signature/indirect {
+	&if icmp ne i1 %bound, &(or i1 ~signature/indirect, &(icmp ne i64 ~signature/sentinel/len, 0)) {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"condition_payload_mismatch", &s"condition binding does not match the payload", &s"bind a value with %name = or ~name = and omit the binding for !void")
 	}
 	&ret true
@@ -682,8 +719,13 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 	} &elif !@signature.same_error(~signature, ~work/fn[]/signature) {
 		&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"try_error_mismatch", &s"propagation requires the same error domain", &s"handle the call with &if and map the failure explicitly")
 	}
-	; Only a matching producer can forward absence, even in a nested argument.
-	%mismatch = and i1 &(xor i1 %coded, true), &(icmp ne i32 ~signature/outcome, ~work/fn[]/signature/outcome)
+	; Returning false from an unconditional owning function would publish a handle.
+	%ordinary = icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Ordinary
+	%predicate = and i1 &(xor i1 ~work/fn[]/signature/owned, true), &(@type.boolean(~work/fn[]/signature/result))
+	%direct = icmp ne i64 ~signature/sentinel/len, 0
+	%guarded = and i1 &(and i1 %ordinary, %direct), %predicate
+	%matching = icmp eq i32 ~signature/outcome, ~work/fn[]/signature/outcome
+	%mismatch = xor i1 &(or i1 %matching, &(or i1 %coded, %guarded)), true
 	&if and i1 %mismatch, &(icmp eq i32 ~signature/outcome, &Outcome::Optional) {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")
 	}
@@ -697,7 +739,7 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 	; Nested calls must supply a payload even inside a status-only guard.
 	&if %guard { &ret true }
 	; Only void forwarding discards the physical result after checking status.
-	&if icmp eq i1 %discard, ~signature/indirect {
+	&if icmp eq i1 %discard, &(or i1 ~signature/indirect, %direct) {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"try_payload_mismatch", &s"propagated call and destination must both have a value or both be void", &s"use a standalone &try for status alone or match the declared payload")
 	}
 	&ret true

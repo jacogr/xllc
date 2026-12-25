@@ -106,6 +106,8 @@ define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature 
 	&try icmp eq i1 ~required/indirect, ~target/indirect
 	; Preserve responsibility for successful results.
 	&try icmp eq i1 ~required/owned, ~target/owned
+	; The same physical result can encode different failure values.
+	&try @str.equal(~required/sentinel, ~target/sentinel)
 	; Failure and absence remain distinct even with identical status bits.
 	&try icmp eq i32 ~required/outcome, ~target/outcome
 	&try @signature.same_error(~required, ~target)
@@ -165,9 +167,17 @@ define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signat
 ; Reconstruct a function type from source modes and canonical child shapes.
 define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref %Signature ~signature, i1 %canonical) {
 	; Retain the source conventions that an erased pointer would otherwise hide.
-	&if ~signature/owned { &try @buffer.append(~out, &s"&owned ") }
+	&if ~signature/owned { &try @buffer.append(~out, &s"&owned") }
+	; Reconstruct the direct convention without a synthetic optional marker.
+	&if icmp ne i64 ~signature/sentinel/len, 0 {
+		&try @buffer.append(~out, &s"(failure = ")
+		&try @buffer.append(~out, ~signature/sentinel)
+		&try @buffer.append_byte(~out, ')')
+	}
+	; Separate the complete ownership qualifier from its payload.
+	&if ~signature/owned { &try @buffer.append_byte(~out, ' ') }
 	; A status result must remain distinct from an ordinary payload.
-	&if icmp ne i32 ~signature/outcome, &Outcome::Ordinary {
+	&if and i1 &(icmp ne i32 ~signature/outcome, &Outcome::Ordinary), &(icmp eq i64 ~signature/sentinel/len, 0) {
 		%marker = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), i8 '!', i8 '?'
 		; Render the marker next to the payload.
 		&try @buffer.append_byte(~out, %marker)

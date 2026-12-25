@@ -106,6 +106,12 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 		&if !@lexical.storage_name(@str.slice(%name, 1, %name/len)) {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], ~test/name, &s"invalid_binding", &s"invalid mutable binding", &s"use a fresh name beginning with a letter or underscore")
 		}
+		; A direct result needs storage only for a mutable source binding.
+		&if icmp ne i64 ~test/direct/len, 0 {
+			&try @storage.temporary(~work, ~test/slot/type, ~test/name, ~test/slot)
+			&try @storage.store(~work, ~test/slot, ~test/direct, ~test/name)
+			&try @section.synthetic(~work/body, &s"\0A\09")
+		}
 		; The failure or exhaustion edge never enters this scope.
 		&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~test/slot, ~test/name)
 		; Reactivate the owner on every successful loop iteration.
@@ -122,13 +128,16 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 	~work/definitions/data[%index]/scope = %body
 	~work/definitions/scoped = true
 	~value: %Value
-	; Only the selected arm can load its independent result into the requested name.
-	&try @storage.finish(~work, ~test/slot, ~test/name, false, %name, ~value)
+	; A direct result already has the requested register name.
+	&if icmp eq i64 ~test/direct/len, 0 {
+		&try @storage.finish(~work, ~test/slot, ~test/name, false, %name, ~value)
+		&try @section.synthetic(~work/body, &s"\0A\09")
+	}
 	; Neither rejection nor exhaustion enters the binding arm.
 	&if ~test/owned {
 		&try @owner.ssa(~work, ~work/definitions/data[%index], %body, false)
 	}
-	&ret @section.synthetic(~work/body, &s"\0A\09")
+	&ret true
 }
 
 ; A name introduced by a status test exists only inside its binding arm.

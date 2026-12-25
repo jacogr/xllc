@@ -1,0 +1,134 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# A separate provider exposes the unannotated ABI and traces each operation.
+trace	run	["{xllc}","build","{dir}/provider.xlls","-O0","-o","provider.bc"]
+trace	run	["{xllc}","build","{dir}/client.xlls","-I","{dir}/catalogue.xlls","-O0","-o","client.bc"]
+trace	run	["{lli}","--extra-module=provider.bc","client.bc"]
+trace	eq	stdout	"AA0AA1A0AR2R3AFA5AA4PFP*"
+trace	run	["{dis}","client.bc","-o","-"]
+trace	contains	stdout	"declare i32 @acquire(i32)"
+trace	contains	stdout	"declare ptr @allocate(i1)"
+trace	contains	stdout	"declare i32 @replace(i32, i1)"
+trace	contains	stdout	"%raw = call i32 @acquire(i32 -1)"
+trace	count	stdout	1	"icmp ne ptr %p, null"
+trace	absent	stdout	"alloca ptr"
+
+# The SSA arm names the physical result and never spills it.
+abi	run	["{xllc}","expand","{dir}/client.xlls","-I","{dir}/catalogue.xlls","--function","@status"]
+abi	count	stdout	1	"call i32 @acquire(i32 %n)"
+abi	count	stdout	1	"icmp ne i32 %fd, -1"
+abi	count	stdout	1	"call i32 @finish(i32 %fd)"
+abi	absent	stdout	"alloca"
+abi	absent	stdout	"load "
+abi	absent	stdout	"store "
+
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","-I","{dir}/catalogue.xlls","--symbol","@replace","--json"]
+inspect	json	stdout	/symbol	{"owned":true,"outcome":"optional","failure_sentinel":"-1","return":{"spelling":"i32"},"parameters":[{"mode":"&owned(success)"},{"mode":"ordinary"}]}
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","-I","{dir}/catalogue.xlls","--symbol","@allocate","--json"]
+inspect	json	stdout	/symbol	{"owned":true,"failure_sentinel":"null","return":{"llvm":"ptr"}}
+
+bootstrap	run	["{xllc}","build","{dir}/provider.xlls","-o","provider.bc"]
+bootstrap	run	["python3","{bootstrap}","build","{dir}/bootstrap.xlls","-I","{dir}/catalogue.xlls","-o","bootstrap.bc"]
+bootstrap	run	["{lli}","--extra-module=provider.bc","bootstrap.bc"]
+bootstrap	eq	stdout	"AFA0PP*"
+bootstrap	run	["{xllc}","build","{dir}/bootstrap.xlls","-I","{dir}/catalogue.xlls","-o","native.bc"]
+bootstrap	run	["{lli}","--extra-module=provider.bc","native.bc"]
+bootstrap	eq	stdout	"AFA0PP*"
+
+bounds	run	["{xllc}","check","{dir}/bounds.xlls"]
+bounds	run	["python3","{bootstrap}","build","{dir}/bounds.xlls","-o","bounds.bc"]
+
+unchecked	run	["{xllc}","check","{dir}/unchecked.xlls","--json"]
+unchecked	exit	1
+unchecked	json	stdout	/diagnostics	[{"code":"unchecked_result","location":{"range":[154,158]}}]
+
+discard	run	["{xllc}","check","{dir}/discard.xlls","--json"]
+discard	exit	1
+discard	json	stdout	/diagnostics	[{"code":"unbound_owner","location":{"range":[151,157]}}]
+
+fallible	run	["{xllc}","check","{dir}/fallible.xlls","--json"]
+fallible	exit	1
+fallible	json	stdout	/diagnostics	[{"code":"try_optional","location":{"range":[160,164]}}]
+
+rename	run	["{xllc}","check","{dir}/rename.xlls","--json"]
+rename	exit	1
+rename	json	stdout	/diagnostics	[{"code":"invalid_move_target","location":{"range":[174,183]}}]
+
+conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
+conflict	exit	1
+conflict	json	stdout	/diagnostics	[{"code":"conflicting_function_signatures","location":{"range":[157,161]}}]
+
+overflow	run	["{xllc}","check","{dir}/overflow.xlls","--json"]
+overflow	exit	1
+overflow	json	stdout	/diagnostics	[{"code":"invalid_failure_sentinel","location":{"range":[93,117]}}]
+
+underflow	run	["{xllc}","check","{dir}/underflow.xlls","--json"]
+underflow	exit	1
+underflow	json	stdout	/diagnostics	[{"code":"invalid_failure_sentinel","location":{"range":[93,118]}}]
+
+pointer	run	["{xllc}","check","{dir}/pointer.xlls","--json"]
+pointer	exit	1
+pointer	json	stdout	/diagnostics	[{"code":"invalid_failure_sentinel","location":{"range":[93,116]}}]
+
+integer	run	["{xllc}","check","{dir}/integer.xlls","--json"]
+integer	exit	1
+integer	json	stdout	/diagnostics	[{"code":"invalid_failure_sentinel","location":{"range":[93,119]}}]
+
+float	run	["{xllc}","check","{dir}/float.xlls","--json"]
+float	exit	1
+float	json	stdout	/diagnostics	[{"code":"invalid_failure_sentinel","location":{"range":[93,119]}}]
+
+multiple	run	["{xllc}","check","{dir}/multiple.xlls","--json"]
+multiple	exit	1
+multiple	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"range":[99,116]}}]
+
+empty	run	["{xllc}","check","{dir}/empty.xlls","--json"]
+empty	exit	1
+empty	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"range":[99,111]}}]
+
+status	run	["{xllc}","check","{dir}/status.xlls","--json"]
+status	exit	1
+status	json	stdout	/diagnostics	[{"code":"combined_outcome","location":{"range":[114,115]}}]
+
+defined	run	["{xllc}","check","{dir}/defined.xlls","--json"]
+defined	exit	1
+defined	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"range":[92,116]}}]
+
+variadic	run	["{xllc}","check","{dir}/variadic.xlls","--json"]
+variadic	exit	1
+variadic	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"range":[93,117]}}]
+
+generic	run	["{xllc}","check","{dir}/generic.xlls","--json"]
+generic	exit	1
+generic	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"range":[104,133]}}]
+
+leak	run	["{xllc}","check","{dir}/leak.xlls","--json"]
+leak	exit	1
+leak	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[169,173]}}]
+
+rollback	run	["{xllc}","check","{dir}/rollback.xlls","--json"]
+rollback	exit	1
+rollback	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[282,296]},"data":{"owner":"%old","exit":"try_failure","outcome":"failure"}}]
+
+bootstrap-errors	run	["python3","{bootstrap}","build","{dir}/overflow.xlls","-o","out.bc"]
+bootstrap-errors	exit	1
+bootstrap-errors	contains	stderr	"failure sentinel does not match the result"
+bootstrap-errors	run	["python3","{bootstrap}","build","{dir}/conflict.xlls","-o","out.bc"]
+bootstrap-errors	exit	1
+bootstrap-errors	contains	stderr	"conflicting result ownership"
+
+identity	run	["{xllc}","build","{dir}/direct.xlls","-O0","-o","direct.bc"]
+identity	run	["{xllc}","build","{dir}/explicit.xlls","-O0","-o","explicit.bc"]
+identity	same	direct.bc	explicit.bc
+
+owned-bit	run	["{xllc}","check","{dir}/owned-bit.xlls","--json"]
+owned-bit	exit	1
+owned-bit	json	stdout	/diagnostics	[{"code":"try_optional","location":{"range":[263,267]}}]
+owned-bit	run	["python3","{bootstrap}","build","{dir}/owned-bit.xlls","-o","out.bc"]
+owned-bit	exit	1
+owned-bit	contains	stderr	"sentinel acquisition requires &try in an unowned i1 or optional function"
+
+optional-bit	run	["{xllc}","build","{dir}/provider.xlls","-o","provider.bc"]
+optional-bit	run	["{xllc}","build","{dir}/optional-bit.xlls","-o","optional.bc"]
+optional-bit	run	["{lli}","--extra-module=provider.bc","optional.bc"]

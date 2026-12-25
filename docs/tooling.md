@@ -159,6 +159,8 @@ For LLVM rejections, `message` retains tool stderr when present. The `data` obje
 
 ## Inspection JSON
 
+For [external failure sentinels](language.md#external-failure-sentinels), `outcome` is `optional`, `owned` is true and `failure_sentinel` is a string preserving the literal, including `"null"` and wide decimal integers. The ABI returns the payload directly. Run `xllc inspect tests/suite/lifetime/sentinels/client.xlls -I tests/suite/lifetime/sentinels/catalogue.xlls --symbol @replace --json` to see the provisional input and direct result together.
+
 For [typed failure](language.md#typed-failure), `outcome` remains `fallible`. `error_domain` names the canonical domain and `error_type` describes the source occurrence, including the authored alias and LLVM integer width. Try `xllc inspect tests/suite/typed-failure/sentinel.xlls --symbol @forward --json` to see `%Alias` resolve to `%Error` with width `i8`. Hidden output pointers do not appear in `parameters`.
 
 Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.

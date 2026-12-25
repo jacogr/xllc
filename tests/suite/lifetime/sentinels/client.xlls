@@ -1,0 +1,82 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <handles.h> { @acquire, @finish, @allocate, @drop, @replace, @failed }
+%Error = &enum i8 { Missing = 7 }
+
+; Return the consumer status unchanged even for descriptor zero.
+define i32 @status(i32 %n) {
+	&if %fd = @acquire(%n) {
+		&ret @finish(%fd)
+	}
+	&ret 99
+}
+
+; The body owns only the two present values.
+define void @drain() {
+	~n: i32 = 1
+	&while &owned %item = @acquire(~n) {
+		&defer @finish(%item)
+		~n = sub i32 ~n, 1
+	}
+	&ret
+}
+
+; The original is consumed on success and available on rejection.
+define void @retry(&owned i32 %old, i1 %ok) {
+	&if ~new = @replace(%old, %ok) {
+		@finish(~new)
+	} &else {
+		@finish(%old)
+	}
+	&ret
+}
+
+; Only a present handle reaches the deferred consumer.
+define i1 @guard(i32 %n) {
+	&defer(failure) @failed()
+	%current = &try @acquire(%n)
+	&defer @finish(%current)
+	&ret true
+}
+
+; Rejection returns absence without touching the caller's slot.
+define ?i32 @lookup(i32 %n) {
+	%fd = &try @acquire(%n)
+	&ret @finish(%fd)
+}
+
+; Translate null only at the caller's explicit request.
+define !(%Error)void @mapped(i1 %ok) {
+	&defer(failure) @failed()
+	%p = &try(&Error::Missing) @allocate(%ok)
+	&defer @drop(%p)
+	&ret
+}
+
+; Raw LLVM calls retain their direct results, including the sentinel.
+define i32 @main() {
+	%raw = call i32 @acquire(i32 -1)
+	&if icmp ne i32 %raw, -1 { &ret 1 }
+	&if icmp ne i32 &(@status(0)), 17 { &ret 2 }
+	&if icmp ne i32 &(@status(-1)), 99 { &ret 3 }
+	@drain()
+	@retry(2, false)
+	@retry(2, true)
+	&if @guard(-1) { &ret 11 }
+	&if !@guard(5) { &ret 12 }
+	~out: i32 = 91
+	%absent = call i1 @lookup(ptr &addr(~out), i32 -1)
+	&if %absent { &ret 4 }
+	&if icmp ne i32 ~out, 91 { &ret 5 }
+	%present = call i1 @lookup(ptr &addr(~out), i32 4)
+	&if !%present { &ret 6 }
+	&if icmp ne i32 ~out, 17 { &ret 7 }
+	~code: i8 = 0
+	%missing = call i1 @mapped(ptr &addr(~code), i1 false)
+	&if %missing { &ret 8 }
+	&if icmp ne i8 ~code, 7 { &ret 9 }
+	%ok = call i1 @mapped(ptr &addr(~code), i1 true)
+	&if !%ok { &ret 10 }
+	&ret 0
+}

@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Positive bit patterns and the signed minimum both fit.
+declare &owned(failure = -128) i8 @minimum()
+declare &owned(failure = 255) i8 @maximum()
+declare &owned(failure = 18446744073709551616) i65 @wide()
+declare &owned(failure = null) ptr @pointer()

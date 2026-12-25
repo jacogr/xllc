@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = -1) i32 @acquire(i32)
+declare i32 @finish(&owned i32)
+
+; The managed branch should cost exactly one comparison.
+define i32 @status(i32 %n) {
+	&if %fd = @acquire(%n) {
+		&ret @finish(%fd)
+	}
+	&ret 99
+}

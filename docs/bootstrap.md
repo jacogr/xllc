@@ -108,6 +108,10 @@ Use native checking for pending borrows, use after move and control-flow joins. 
 
 A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&owned &ref T ~value` to operate directly on writable caller storage. Both kinds bind an owner for `&release`, forwarding and reset. A foreign declaration can leave the parameter unnamed. Pass the whole local directly or assert ownership with `&move ~value`. A deferred consumer evaluates its argument at exit. Run `make test TEST=lifetime/consuming/trace` to compare both stages on the [same program](../tests/suite/lifetime/consuming/trace.xlls).
 
+## External failure sentinels
+
+The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in an unowned `i1` or non-owning optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. The native compiler checks ownership and provisional transfers. Use native compilation for SSA owners, local ownership conditions and typed rejection. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
+
 ## MS5b concrete owning results
 
 A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` for a supported concrete result type. Return a matching whole owner with `&ret &move ~item`. This captures the value before older defers run. A direct result uses the ordinary by-value ABI. A fallible producer writes its hidden output only on success. Use `&defer(failure) @release(~item)` to destroy a partial result on rejection.
