@@ -82,11 +82,12 @@ define internal i1 @stage.symbol(&ref %Context ~ctx) {
 	&if icmp eq ptr ~item/function, null { &ret true }
 	; A prototype stays signature-only even if another occurrence has a body.
 	&if !~item/function[]/definition { &ret true }
-	~out: %ModuleEmitter = zeroinitializer
-	%ok = @stage.emit(~ctx, ~out, &addr(~item))
-	@emitter.destroy(~out)
-	; The selected worker must have committed before collecting native sites.
-	&try %ok
+	; Release the worker output before collecting calls from the committed symbol.
+	&scope {
+		~out: %ModuleEmitter = zeroinitializer
+		&defer @emitter.destroy(~out)
+		&try @stage.emit(~ctx, ~out, &addr(~item))
+	}
 	; A failed native scan already reports malformed source when available.
 	&if @outgoing.collect(~ctx) { &ret true }
 	; Preserve that original diagnostic before falling back to allocation failure.
