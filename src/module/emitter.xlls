@@ -31,6 +31,8 @@
 &enum CallState { Deferred, Provisional, Known, Complete }
 ; Each decision owns its status consumer, independently of enclosing calls.
 &enum CallUse { Ordinary, Propagate, Guard, Local }
+; A standalone &try can start with a name without testing a status call.
+&enum Guard { None, Candidate, Status }
 ; Only a bound call needs a table and a specialized contract. Its slot and
 ; declaration identity remain on the permanent method.
 %Dispatch = &struct { bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
@@ -117,7 +119,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), moving: ptr(%Owner), move_site: %Span,
 	; Only nested fallible operands of a plain boolean return can reject it.
 	boolean_return: i1,
-	acquisition: %Span, acquired: i1, propagation: %Span, guard: i1, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
+	acquisition: %Span, acquired: i1, propagation: %Span, guard: i32, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }

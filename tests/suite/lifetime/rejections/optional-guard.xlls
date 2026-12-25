@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; An ordinary false value cannot stand in for absence.
+define ?i1 @test(i1 %flag) {
+	&try %flag
+	&ret true
+}

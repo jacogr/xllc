@@ -50,6 +50,22 @@ optional-try	run	["{xllc}","check","{dir}/optional-try.xlls","--json"]
 optional-try	exit	1
 optional-try	json	stdout	/diagnostics/0/code	"try_optional"
 
+optional-guard	run	["{xllc}","check","{dir}/optional-guard.xlls","--json"]
+optional-guard	exit	1
+optional-guard	json	stdout	/diagnostics	[{"code":"invalid_try_result","location":{"range":[170,174]},"related":{"location":{"range":[147,150]}}}]
+
+optional-predicate	run	["{xllc}","check","{dir}/optional-predicate.xlls","--json"]
+optional-predicate	exit	1
+optional-predicate	json	stdout	/diagnostics	[{"code":"invalid_try_result","location":{"range":[183,187]},"related":{"location":{"range":[168,171]}}}]
+
+optional-fallible	run	["{xllc}","check","{dir}/optional-fallible.xlls","--json"]
+optional-fallible	exit	1
+optional-fallible	json	stdout	/diagnostics	[{"code":"invalid_try_result","location":{"range":[182,187]},"related":{"location":{"range":[157,160]}}}]
+
+optional-boolean	run	["{xllc}","check","{dir}/optional-boolean.xlls","--json"]
+optional-boolean	exit	1
+optional-boolean	json	stdout	/diagnostics	[{"code":"try_optional","location":{"range":[244,249]},"related":{"location":{"range":[93,96]}}}]
+
 unchecked-nested	run	["{xllc}","check","{dir}/unchecked-nested.xlls","--json"]
 unchecked-nested	exit	1
 unchecked-nested	json	stdout	/diagnostics/0/code	"unchecked_result"

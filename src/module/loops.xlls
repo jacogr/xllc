@@ -120,14 +120,14 @@ define private i1 @control.failure(&ref %FunctionEmitter ~work, &ref %Str ~label
 	&ret true
 }
 
-; Boolean propagation resumes without changing scope or loop targets.
+; Standalone propagation resumes without changing scope or loop targets.
 define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %Span ~op) {
 	; A failed boolean guard may signal failure, never optional absence.
 	%ordinary = icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Ordinary
-	%boolean = and i1 %ordinary, &(@str.equal(~work/fn[]/signature/result/llvm, &s"i1"))
-	; Fallible producers leave the output untouched on this early exit.
-	&if and i1 &(xor i1 %boolean, true), &(icmp ne i32 ~work/fn[]/signature/outcome, &Outcome::Fallible) {
-		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"&try requires an i1 or fallible function", &s"use &if with an explicit failure return for this result type")
+	%boolean = @str.equal(~work/fn[]/signature/result/llvm, &s"i1")
+	; Status producers validate the call convention during resolution.
+	&if and i1 %ordinary, &(xor i1 %boolean, true) {
+		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"&try requires an i1, fallible or optional function", &s"use &if with an explicit failure return for this result type")
 	}
 	~range: %Span = %site
 	~range/start = ~op/end
@@ -141,7 +141,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 		; Negations, typed operands and instruction wrappers remain boolean tests.
 		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work/inputs/module[], ~parts/first[0], %first/data[0]))), -1 {
 			~work/propagation = ~parts/span
-			~work/guard = true
+			~work/guard = &Guard::Candidate
 		}
 	}
 	~success: %Str
@@ -152,6 +152,10 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	&try @control.failure(~work, ~failure)
 	; Materialize exactly once and use the shared negation rule.
 	&try @block.test(~work, ~op, ~parts/span, ~success, ~failure)
+	; Only a complete optional call can signal absence. A plain i1 tests a value.
+	&if and i1 &(icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Optional), &(icmp ne i32 ~work/guard, &Guard::Status) {
+		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard cannot propagate absence", &s"use &try on an optional call or return &none explicitly")
+	}
 	%accepts = ~work/accepts
 	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
