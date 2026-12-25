@@ -146,7 +146,27 @@ define private i1 @fields(&ref %FunctionEmitter ~work) {
 	&ret true
 }
 
-; Run the three independent histories against a single function arena.
+; An explicit gap overrides the parent on its own arm. The other
+; arm still inherits the incoming parent when the child is untouched.
+define private i1 @escaped(&ref %FunctionEmitter ~work, i32 %incoming, i32 %expected) {
+	~root: %StoragePath = zeroinitializer
+	~child: %StoragePath = zeroinitializer
+	~child/parent = &addr(~root)
+	%parent = @path_state.create(~work/arena, null, 0, %incoming, true)
+	%unknown = @path_state.create(~work/arena, null, 0, &Initialization::Unknown, true)
+	&try @path_state.record(~work, &addr(~root), %parent, true)
+	~join: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~join)
+	&try @path_state.record(~work, &addr(~child), %unknown, false)
+	&try icmp eq i32 &(@path_state.initialization(&addr(~child))), &Initialization::Unknown
+	@path_join.arm(~work, ~join, true)
+	@path_join.finish(~work, ~join, true)
+	&try icmp eq i32 &(@path_state.initialization(&addr(~child))), %expected
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; Run the independent histories against a single function arena.
 define i32 @main() {
 	~work: %FunctionEmitter = zeroinitializer
 	&defer @emitter.release(~work)
@@ -156,5 +176,9 @@ define i32 @main() {
 	&if !@nested(~work) { &ret 2 }
 	; Initialization must account for inherited state on either arm.
 	&if !@fields(~work) { &ret 3 }
+	; A ready parent cannot fill a gap on the other arm.
+	&if !@escaped(~work, &Initialization::Initialized, &Initialization::Unknown) { &ret 4 }
+	; A missing assignment inherited on one arm remains a witness.
+	&if !@escaped(~work, &Initialization::Uninitialized, &Initialization::Uninitialized) { &ret 5 }
 	&ret 0
 }

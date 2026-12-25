@@ -95,8 +95,14 @@ define private void @path_join.combine(&ref %Arena ~arena, ptr(%PathChange) %ent
 	&if icmp ne i32 ~initial, %b/initialization {
 		%x = @path_state.effective(%entry[]/path, ~join/changes)
 		%y = @path_state.effective(%entry[]/path, %arm)
-		%both = and i1 &(icmp eq i32 %x, &Initialization::Initialized), &(icmp eq i32 %y, &Initialization::Initialized)
-		~initial = select i1 %both, i32 &Initialization::Initialized, i32 &Initialization::Uninitialized
+		; An uninitialized reaching arm is a witness even alongside a gap.
+		&if or i1 &(icmp eq i32 %x, &Initialization::Uninitialized), &(icmp eq i32 %y, &Initialization::Uninitialized) {
+			~initial = &Initialization::Uninitialized
+		} &else {
+			; Initialization is definite only when both effective inputs prove it.
+			%both = and i1 &(icmp eq i32 %x, &Initialization::Initialized), &(icmp eq i32 %y, &Initialization::Initialized)
+			~initial = select i1 %both, i32 &Initialization::Initialized, i32 &Initialization::Unknown
+		}
 	}
 	; Missing arena evidence leaves the pilot unknown without failing emission.
 	%entry[]/before = null

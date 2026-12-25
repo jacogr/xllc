@@ -1,0 +1,64 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i1 @test(&ref i32 ~slot)
+declare void @read(i32)
+
+define i32 @zero(i1 %run) {
+	~n: i32
+	&while %run {
+		~n = 1
+		&break
+	}
+	&ret ~n
+}
+
+define i32 @all_breaks(i1 %skip) {
+	~n: i32
+	&while true {
+		&if %skip { &continue }
+		~n = 1
+		&break
+	}
+	&ret ~n
+}
+
+define i32 @bad_break(i1 %stop) {
+	~n: i32
+	&while true {
+		&if %stop { &break }
+		~n = 1
+		&break
+	}
+	&ret ~n
+}
+
+define void @first(i1 %run, i1 %skip) {
+	~n: i32
+	&while %run {
+		&if %skip { &continue }
+		@read(~n)
+		~n = 1
+	}
+	&ret
+}
+
+define i32 @condition() {
+	~n: i32
+	&while @test(~n) {
+		~n = 1
+		&break
+	}
+	&ret ~n
+}
+
+define void @deferred(i1 %skip) {
+	~n: i32
+	&while true {
+		&defer @read(~n)
+		&if %skip { &continue }
+		~n = 1
+		&break
+	}
+	&ret
+}

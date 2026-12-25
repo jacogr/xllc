@@ -100,13 +100,13 @@ define internal void @initialization.escape(&ref %FunctionEmitter ~work, ptr(%St
 	&ret
 }
 
-; An escape can supply a value but proves no assignment. At a root
-; Inherit has no parent, so later reads have unknown initialization.
+; A writable escape can supply a value but proves no assignment.
+; Preserve this gap independently of inherited defaults at later joins.
 define internal void @initialization.apply(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
 	; A nested call, earlier cleanup or repeated address can supply new evidence.
 	&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized {
 		~work/path_gaps = add i64 ~work/path_gaps, 1
-		@initialization.set(~work, %path, &Initialization::Inherit, false)
+		@initialization.set(~work, %path, &Initialization::Unknown, false)
 	}
 	&ret
 }

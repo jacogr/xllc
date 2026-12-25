@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @both(i1 %flag) {
+	~n: i32
+	&if %flag { ~n = 1 } &else { ~n = 2 }
+	&ret ~n
+}
+
+define i32 @missing(i1 %flag) {
+	~n: i32
+	&if %flag { ~n = 1 }
+	&ret ~n
+}
+
+define i32 @early(i1 %flag) {
+	~n: i32
+	&if %flag { &ret 0 } &else { ~n = 2 }
+	&ret ~n
+}
+
+define i32 @terminated_store(i1 %flag) {
+	~n: i32
+	&if %flag {
+		~n = 1
+		&ret 0
+	}
+	&ret ~n
+}

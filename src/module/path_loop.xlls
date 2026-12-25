@@ -46,6 +46,11 @@ define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~fram
 	&if icmp eq ptr ~use, null { &ret }
 	~use[] = zeroinitializer
 	~use[]/path = %path
+	; An escape before this use obscures the incoming initialization
+	; without replacing the value for borrow analysis.
+	&if %path[]/di_tracked {
+		~use[]/di_unknown = icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Unknown
+	}
 	~use[]/children = %path[]/children
 	~use[]/site = %site
 	~use[]/next = ~frame/uses
@@ -168,7 +173,11 @@ define private i1 @path_loop.contains(ptr(&const %PathState) %incoming, %Depende
 
 ; Validate only after all sibling reads and repeating edges are known.
 define private void @path_loop.validate(&ref %FunctionEmitter ~work, &ref %LoopUse ~use, ptr(%PathChange) %changes) {
-	~use/uninitialized = icmp eq i32 &(@path_state.effective(~use/path, %changes)), &Initialization::Uninitialized
+	; An earlier continue can bypass the escape but cannot bypass it
+	; on a trip that reaches the recorded read.
+	&if !~use/di_unknown {
+		~use/uninitialized = icmp eq i32 &(@path_state.effective(~use/path, %changes)), &Initialization::Uninitialized
+	}
 	%entry = @path_state.find(%changes, ~use/path)
 	; An unchanged path adds no new stale evidence at the header.
 	&if icmp eq ptr %entry, null { &ret }
@@ -212,6 +221,21 @@ define private i1 @path_loop.unchanged(ptr(%PathChange) %changes, ptr(%StoragePa
 	&ret true
 }
 
+; A later exit executes its own writable escape after the backedge.
+; Keep carried dependencies intact even when the exit obscures initialization.
+define private ptr(&const %PathState) @path_loop.carried(&ref %FunctionEmitter ~work, &ref %PathChange ~entry, ptr(%PathChange) %exits) {
+	%after = ~entry/after
+	; Only tracked roots have explicit writable escapes in this pilot.
+	&if !~entry/path[]/di_tracked { &ret %after }
+	; Missing backedge evidence cannot supply a witness.
+	&if icmp eq ptr %after, null { &ret null }
+	; Only a carried uninitialized value can create a spurious finding.
+	&if icmp ne i32 %after[]/initialization, &Initialization::Uninitialized { &ret %after }
+	; A known uninitialized exit is still a witness at the final join.
+	&if icmp ne i32 &(@path_state.effective(~entry/path, %exits)), &Initialization::Unknown { &ret %after }
+	&ret @path_state.create(~work/arena, %after[]/data, %after[]/len, &Initialization::Unknown, %after[]/known)
+}
+
 ; One more trip may carry changes to a false test or a later break. A
 ; definite exit write shields that destination from the backedge state.
 define private void @path_loop.later(&ref %FunctionEmitter ~work, &ref %PathLoop ~frame) {
@@ -220,7 +244,8 @@ define private void @path_loop.later(&ref %FunctionEmitter ~work, &ref %PathLoop
 	&while icmp ne ptr ~entry, null {
 		; An ancestor written on exit also protects its fields.
 		&if !@path_join.written(~frame/exits/changes, ~entry[]/path) {
-			@path_state.record(~work, ~entry[]/path, ~entry[]/after, ~entry[]/replaced)
+			%carried = @path_loop.carried(~work, ~entry[], ~frame/exits/changes)
+			@path_state.record(~work, ~entry[]/path, %carried, ~entry[]/replaced)
 		}
 		~entry = ~entry[]/previous
 	}

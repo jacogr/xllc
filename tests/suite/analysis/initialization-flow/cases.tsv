@@ -1,0 +1,34 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only reaching arms contribute. An absent else leaves the incoming slot unchanged.
+branches	run	["{xllc}","check","{dir}/branches.xlls","--report","branches.json","--json"]
+branches	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+branches	eq	stderr	""
+branches	json	branches.json	/stats/analysis	{"unknowns":0,"findings":2}
+branches	json	branches.json	/findings	[{"code":"init_uninitialized","data":{"function":"@missing"},"location":{"range":[243,245]}},{"code":"init_uninitialized","data":{"function":"@terminated_store"},"location":{"range":[429,431]}}]
+
+# Unknown plus initialized remains unknown. Either order of a known bad arm wins.
+gaps	run	["{xllc}","check","{dir}/gaps.xlls","--report","gaps.json"]
+gaps	json	gaps.json	/stats/analysis	{"unknowns":6,"findings":4}
+gaps	json	gaps.json	/findings	[{"code":"init_uninitialized","data":{"function":"@bad_left"},"location":{"range":[385,387]}},{"code":"init_uninitialized","data":{"function":"@bad_right"},"location":{"range":[464,466]}},{"code":"init_uninitialized","data":{"function":"@returned"},"location":{"range":[554,556]}},{"code":"init_uninitialized","data":{"function":"@third_arm"},"location":{"range":[654,656]}}]
+gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","--symbol","@left","--json","--report","left.json"]
+gaps	absent	stdout	"\"findings\""
+gaps	json	left.json	/stats/analysis	{"unknowns":1,"findings":0}
+gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","--symbol","@bad_right","--json"]
+gaps	json	stdout	/symbol/findings	[{"code":"init_uninitialized","data":{"value":"~n"},"location":{"range":[464,466]}}]
+
+# Zero trips, breaks and early continues retain witnesses. The condition always runs.
+loops	run	["{xllc}","check","{dir}/loops.xlls","--report","loops.json"]
+loops	json	loops.json	/stats/analysis	{"unknowns":1,"findings":4}
+loops	json	loops.json	/findings	[{"code":"init_uninitialized","data":{"function":"@zero"},"location":{"range":[222,224]}},{"code":"init_uninitialized","data":{"function":"@bad_break"},"location":{"range":[454,456]}},{"code":"init_uninitialized","data":{"function":"@first"},"location":{"range":[558,560]}},{"code":"init_uninitialized","data":{"function":"@deferred"},"location":{"range":[744,746]}}]
+
+# A continue can skip an escape on an earlier trip. A break or zero trips can skip it entirely.
+backedges	run	["{xllc}","check","{dir}/backedges.xlls","--report","back.json"]
+backedges	json	back.json	/stats/analysis	{"unknowns":7,"findings":2}
+backedges	json	back.json	/findings	[{"code":"init_uninitialized","data":{"function":"@bypass"},"location":{"range":[794,796]}},{"code":"init_uninitialized","data":{"function":"@zero_trip"},"location":{"range":[877,879]}}]
+
+# Reduced compiler examples from #1068 exercise direct, conditional and loop repairs.
+precision	run	["{xllc}","check","{dir}/precision.xlls","--report","precision.json"]
+precision	json	precision.json	/stats/analysis	{"findings":0,"unknowns":3}
+precision	absent	precision.json	"\"findings\":["

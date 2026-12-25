@@ -1,0 +1,43 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @put(&ref i32 ~slot)
+
+define i32 @left(i1 %flag) {
+	~n: i32
+	&if %flag { @put(~n) } &else { ~n = 1 }
+	&ret ~n
+}
+
+define i32 @right(i1 %flag) {
+	~n: i32
+	&if %flag { ~n = 1 } &else { @put(~n) }
+	&ret ~n
+}
+
+define i32 @bad_left(i1 %flag) {
+	~n: i32
+	&if %flag { } &else { @put(~n) }
+	&ret ~n
+}
+
+define i32 @bad_right(i1 %flag) {
+	~n: i32
+	&if %flag { @put(~n) }
+	&ret ~n
+}
+
+define i32 @returned(i1 %flag) {
+	~n: i32
+	&if %flag {
+		@put(~n)
+		&ret 0
+	}
+	&ret ~n
+}
+
+define i32 @third_arm(i1 %a, i1 %b) {
+	~n: i32
+	&if %a { ~n = 1 } &elif %b { @put(~n) }
+	&ret ~n
+}
