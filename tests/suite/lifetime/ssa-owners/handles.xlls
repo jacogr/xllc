@@ -1,0 +1,25 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+
+; Adoption of an ordinary handle leaves it available for a managed read.
+define internal void @adopt(i32 %raw) {
+	&owned %handle: i32 = %raw
+	@putchar(%handle)
+	&release %handle
+	&ret
+}
+
+; The caller gets the result directly in its named register.
+declare &owned i32 @open()
+declare void @close(&owned i32)
+
+; Keep the exact same handle across both deferred exits.
+define void @run(i1 %early) {
+	%fd = @open()
+	&defer @close(%fd)
+	&if %early { &ret }
+	@putchar(%fd)
+	&ret
+}

@@ -1,0 +1,20 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+
+; An ordinary status does not change deferred consumption.
+define internal void @close(&owned i32 ~fd) {
+	%byte = load i32, ptr &addr(~fd)
+	@putchar(%byte)
+	&release ~fd
+	&ret
+}
+
+; The same adopted register remains available to both scheduled calls.
+define i32 @main() {
+	&owned %fd: i32 = 65
+	&defer @close(%fd)
+	&defer @putchar(%fd)
+	&ret 42
+}

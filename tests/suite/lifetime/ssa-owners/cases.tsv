@@ -1,0 +1,139 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Neither the handle nor the cleanup obligation requires a stack slot.
+handles	run	["{xllc}","build","{dir}/handles.xlls","-O0","-o","handles.bc"]
+handles	run	["{dis}","handles.bc","-o","-"]
+handles	contains	stdout	"%fd = call i32 @open()"
+handles	count	stdout	2	"call void @close(i32 %fd)"
+handles	contains	stdout	"call i32 @putchar(i32 %handle)"
+handles	absent	stdout	"alloca "
+handles	absent	stdout	"load "
+handles	absent	stdout	"store "
+handles	count	stdout	1	"br i1 %early"
+handles	run	["{xllc}","inspect","{dir}/handles.xlls","--symbol","@adopt","--json"]
+handles	json	stdout	/symbol/locals	[{"name":"%handle","mode":"&owned","type":"i32","inferred":false}]
+handles	json	stdout	/symbol/cleanup/events	[{"kind":"release","action":1},{"kind":"return","steps":[]}]
+handles	run	["{xllc}","inspect","{dir}/handles.xlls","--symbol","@run","--json"]
+handles	json	stdout	/symbol/locals	[{"name":"%fd","mode":"&owned","type":"i32","inferred":true}]
+handles	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","range":[508,511]},{"id":2,"kind":"defer","target":"@close"}]
+handles	json	stdout	/symbol/cleanup/events	[{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1},{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1}]
+
+# Only the pre-existing fallible result ABI uses a payload slot.
+flow	run	["{xllc}","expand","{dir}/flow.xlls"]
+flow	count	stdout	1	"alloca i32"
+flow	count	stdout	1	"%fd = load i32"
+flow	count	stdout	2	"call void @close(i32 %fd)"
+flow	absent	stdout	"store "
+
+native	run	["{xllc}","build","{dir}/native.xlls","-O0","-o","native.bc"]
+native	run	["{lli}","native.bc"]
+native	exit	42
+native	run	["{dis}","native.bc","-o","-"]
+native	contains	stdout	"%fd = add i32 40, 1"
+native	absent	stdout	"alloca "
+
+pointer	run	["{xllc}","build","{dir}/pointer.xlls","-O0","-o","pointer.bc"]
+pointer	run	["{lli}","pointer.bc"]
+pointer	exit	42
+pointer	run	["{xllc}","expand","{dir}/pointer.xlls","--function","@write"]
+pointer	absent	stdout	"alloca "
+pointer	count	stdout	1	"store i32 42"
+pointer	count	stdout	1	"load i32"
+
+deferred	run	["{xllc}","build","{dir}/deferred.xlls","-O0","-o","deferred.bc"]
+deferred	run	["{lli}","deferred.bc"]
+deferred	exit	42
+deferred	eq	stdout	"AA"
+
+stale	run	["{xllc}","check","{dir}/stale.xlls","--json"]
+stale	exit	1
+stale	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[225,228]}}]
+
+consumed	run	["{xllc}","check","{dir}/consumed.xlls","--json"]
+consumed	exit	1
+consumed	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"range":[302,305]}}]
+
+join	run	["{xllc}","check","{dir}/join.xlls","--json"]
+join	exit	1
+join	json	stdout	/diagnostics	[{"code":"possibly_moved","location":{"range":[270,273]}}]
+
+duplicate	run	["{xllc}","check","{dir}/duplicate.xlls","--json"]
+duplicate	exit	1
+duplicate	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range":[216,219]}}]
+
+reactivate	run	["{xllc}","check","{dir}/reactivate.xlls","--json"]
+reactivate	exit	1
+reactivate	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range":[207,210]}}]
+
+redefine	run	["{xllc}","check","{dir}/redefine.xlls","--json"]
+redefine	exit	1
+redefine	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range":[228,231]}}]
+
+reset	run	["{xllc}","check","{dir}/reset.xlls","--json"]
+reset	exit	1
+reset	json	stdout	/diagnostics	[{"code":"ssa_release_reset","location":{"range":[198,201]}}]
+
+pending	run	["{xllc}","check","{dir}/pending.xlls","--json"]
+pending	exit	1
+pending	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[251,263]}}]
+
+scope	run	["{xllc}","check","{dir}/scope.xlls","--json"]
+scope	exit	1
+scope	json	stdout	/diagnostics	[{"code":"owner_scope","location":{"range":[263,266]}}]
+
+borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
+borrow	exit	1
+borrow	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[225,228]}}]
+
+immutable	run	["{xllc}","check","{dir}/immutable.xlls","--json"]
+immutable	exit	1
+immutable	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[224,228]}}]
+
+erased	run	["{xllc}","check","{dir}/erased.xlls","--json"]
+erased	exit	1
+erased	json	stdout	/diagnostics	[{"code":"erased_value","location":{"range":[184,190]}}]
+
+origin	run	["{xllc}","check","{dir}/origin.xlls","--json"]
+origin	exit	1
+origin	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[227,235]}}]
+
+alias	run	["{xllc}","check","{dir}/alias.xlls","--json"]
+alias	exit	1
+alias	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[249,255]}}]
+
+reference	run	["{xllc}","check","{dir}/reference.xlls","--json"]
+reference	exit	1
+reference	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[246,248]}}]
+
+copy	run	["{xllc}","check","{dir}/copy.xlls","--json"]
+copy	exit	1
+copy	json	stdout	/diagnostics	[{"code":"owned_copy","location":{"range":[260,262]}}]
+
+conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
+conflict	exit	1
+conflict	json	stdout	/diagnostics	[{"code":"borrowed_move","location":{"range":[279,281]}}]
+
+callback	run	["{xllc}","check","{dir}/callback.xlls","--json"]
+callback	exit	1
+callback	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[235,238]}}]
+
+scheduled	run	["{xllc}","check","{dir}/scheduled.xlls","--json"]
+scheduled	exit	1
+scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[233,245]}}]
+
+array	run	["{xllc}","check","{dir}/array.xlls","--json"]
+array	exit	1
+array	json	stdout	/diagnostics	[{"code":"owned_copy","location":{"range":[274,276]}}]
+
+array-view	run	["{xllc}","check","{dir}/array-view.xlls","--json"]
+array-view	exit	1
+array-view	json	stdout	/diagnostics	[{"code":"owned_copy","location":{"range":[274,285]}}]
+
+array-nested	run	["{xllc}","check","{dir}/array-nested.xlls","--json"]
+array-nested	exit	1
+array-nested	json	stdout	/diagnostics	[{"code":"owned_copy","location":{"range":[281,283]}}]
+
+array-plain	run	["{xllc}","build","{dir}/array-plain.xlls","-O0","-o","array-plain.bc"]
+array-plain	run	["{lli}","array-plain.bc"]
+array-plain	exit	42

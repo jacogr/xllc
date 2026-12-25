@@ -94,6 +94,20 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 			&ret @call.argument_error(~work, ~param, %site, ~expected, ~value)
 		}
 	}
+	; A local SSA owner contributes the direct value, never a caller slot.
+	&if icmp ne ptr ~value/owner, null {
+		; A managed address view retains access checks without transfer rights.
+		&if ~value/borrowed {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"borrowed_owner", &s"cannot consume a borrowed address", &s"pass the original owner")
+		}
+		; An owning reference consumes a slot rather than the handle value.
+		&if %reference {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_owner", &s"an SSA handle has no writable owner slot", &s"pass it by value or use a mutable owner")
+		}
+		~source = ~value/owner
+		&try @move.prepare(~work, ~source, %site, %site, false)
+		&try @move.target(~work, ~expected, true)
+	}
 	%fresh = ~work/acquired
 	~work/acquisition = %outer
 	~work/acquired = %acquired

@@ -8,6 +8,7 @@
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "module.xlls"
+&include "emitter.xlls"
 &include "resolve.xlls"
 &include "type.xlls"
 
@@ -21,13 +22,13 @@
 %LifetimeUse = &struct { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
 
 ; A slot and a borrowed address have the same object-level interface.
-%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, borrowed: i1, base: ptr(%Origin), origin: ptr(%Origin) }
+%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, borrowed: i1, via: ptr(%Owner), base: ptr(%Origin), origin: ptr(%Origin) }
 %Binding = &struct { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, origin: ptr(%Origin) }
 %Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }
 
 ; Condition SSA names remain reserved after their successful body ends.
 &enum Definition { Typed, Outcome }
-%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, borrowed: i1, scope: %Span, origin: ptr(%Origin) }
+%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, borrowed: i1, scope: %Span, origin: ptr(%Origin), owner: ptr(%Owner) }
 %Definitions = &struct { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
 ; Borrow a descriptor only until the next binding mutation.
@@ -53,6 +54,8 @@ define internal i1 @bindings.add(&ref %Bindings ~bindings, &ref %Diagnostics ~it
 	&try @array.reserve(~bindings/data, ~bindings/cap, ~bindings/len, 1)
 	~bindings/data[~bindings/len]/name = %name
 	~bindings/data[~bindings/len]/storage = %storage
+	; A local reference may subsequently retain an SSA handle for access checks.
+	~bindings/data[~bindings/len]/storage/via = null
 	; A direct reference may later substitute its enclosing owner's slot.
 	~bindings/data[~bindings/len]/root = ~bindings/data[~bindings/len]/storage/address
 	~bindings/data[~bindings/len]/site = %site
@@ -85,6 +88,10 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 	~old: ptr(%Definition) = @definitions.find(~defs, %key)
 	; A prior typed declaration may conflict with a scoped name.
 	&if icmp ne ptr ~old, null {
+		; SSA owners cannot be replaced, even after their obligation ends.
+		&if icmp ne ptr ~old[]/owner, null {
+			&ret @resolve.conflict(~items, %site, ~old[]/site, &s"duplicate_owner", &s"cannot redefine an SSA owner", &s"use a fresh SSA name")
+		}
 		; Condition names belong to the whole LLVM function, even across siblings.
 		&if or i1 &(icmp eq i32 %kind, &Definition::Outcome), &(icmp eq i32 ~old[]/kind, &Definition::Outcome) {
 			&ret @resolve.conflict(~items, %site, ~old[]/site, &s"duplicate_condition_ssa", &s"condition name conflicts with another SSA definition", &s"choose a unique SSA name or use a mutable binding")
@@ -99,6 +106,7 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 	~defs/data[~defs/len]/site = %site
 	~defs/data[~defs/len]/kind = %kind
 	~defs/data[~defs/len]/origin = null
+	~defs/data[~defs/len]/owner = null
 	~defs/data[~defs/len]/borrowed = false
 	~defs/len = add i64 ~defs/len, 1
 	&ret true

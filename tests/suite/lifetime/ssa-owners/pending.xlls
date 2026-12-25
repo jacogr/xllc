@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @observe(i32)
+
+; A scheduled read needs the same live register at the exit.
+define void @test(i32 %raw) {
+	&owned %fd: i32 = %raw
+	&defer @observe(%fd)
+	&release %fd
+	&ret
+}

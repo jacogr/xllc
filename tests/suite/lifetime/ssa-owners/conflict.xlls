@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned ptr(i32) @make()
+declare void @pair(&ref i32, &owned ptr(i32))
+
+; The first argument borrows storage through the owner until entry.
+define void @test() {
+	%h = @make()
+	@pair(%h, %h)
+	&ret
+}

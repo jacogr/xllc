@@ -4,7 +4,7 @@
 %R = &struct { n: i32 }
 declare &owned %R @make()
 
-; An SSA result cannot register cleanup for the acquired owner.
+; An inferred SSA owner still needs a release on return.
 define void @test() {
 	%x = @make()
 	&ret

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A captured local reference still depends on the pointer owner.
+define void @test(ptr(i32) %raw) {
+	&owned %p: ptr(i32) = %raw
+	&ref ~n: i32 = %p
+	&release %p
+	~n = 1
+	&ret
+}

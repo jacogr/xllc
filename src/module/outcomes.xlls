@@ -128,6 +128,11 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 
 ; A name introduced by a status test exists only inside its binding arm.
 define internal i1 @outcome.visible(&ref %FunctionEmitter ~work, &ref %Definition ~def, %Span ~use) {
+	; Owned SSA definitions retain function-wide names but lexical obligations.
+	&if icmp ne ptr ~def/owner, null {
+		&if and i1 &(icmp uge i64 ~use/start, ~def/scope/start), &(icmp ule i64 ~use/end, ~def/scope/end) { &ret true }
+		&ret @flow.error(~work, ~use, ~def/site, &s"owner declared here", &s"owner_scope", &s"SSA owner is outside its scope", &s"use the handle inside its declaring scope")
+	}
 	; Ordinary SSA annotations continue to have function-wide visibility.
 	&if icmp ne i32 ~def/kind, &Definition::Outcome { &ret true }
 	; Nested bodies are contained in this same source interval.
@@ -193,6 +198,15 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 		~def: ptr(%Definition) = @definitions.find(~work/definitions, ~key)
 		; Ignore unknown native operands and nonbinding locals.
 		&if icmp eq ptr ~def, null { &continue }
+		; Keep raw LLVM operands opaque while rejecting a second definition.
+		&if icmp ne ptr ~def[]/owner, null {
+			&if icmp eq i64 ~token/span/start, ~def[]/site/start { &continue }
+			; Native assignments use the same function-wide SSA namespace.
+			&if icmp eq i8 &(@path.follow(~scan, false)), '=' {
+				&ret @flow.error(~work, ~token/span, ~def[]/site, &s"owner declared here", &s"duplicate_owner", &s"cannot redefine an SSA owner", &s"use a fresh SSA name")
+			}
+			&continue
+		}
 		; Ordinary SSA definitions retain their existing verifier rules.
 		&if icmp ne i32 ~def[]/kind, &Definition::Outcome { &continue }
 		; The binding token is deliberately just outside its own body.
@@ -209,7 +223,7 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 	unreachable
 }
 
-; Pay for a final pass only when a condition introduced an SSA name.
+; Pay for a final pass only for scoped SSA names.
 define internal i1 @outcome.verify(&ref %FunctionEmitter ~work, %Span %body) {
 	; Mutable bindings already have lexical lifetime through the binding stack.
 	&if !~work/definitions/scoped { &ret true }

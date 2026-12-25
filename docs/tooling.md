@@ -259,6 +259,8 @@ Run `build/xllc inspect tests/suite/lifetime/bootstrap/moves.xlls --symbol @visi
 
 Run `build/xllc inspect tests/suite/lifetime/bootstrap/results.xlls --symbol @visit --json` to see which owners are active on each failed guard. Compare with `make test TEST=lifetime/bootstrap/result`, which also checks that producer failure leaves the hidden output untouched.
 
+Run `build/xllc inspect tests/suite/lifetime/ssa-owners/handles.xlls --symbol @run --json` to see an inferred SSA owner. The local has mode `&owned` and name `%fd`. The two exits share the same owner and deferred call IDs. For explicit adoption and a bare release, inspect `@adopt` in the same file. Run `make test TEST=lifetime/ssa-owners` for the unoptimized bitcode and managed-use checks.
+
 Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take`) leaves the caller responsible if a later argument fails. An unconditional transfer commits at `transfer_entry`. A plain whole owner and an explicit `&move` both identify the argument range. For a deferred transfer, the reservation and commitment follow the selected exit in the event stream. Inspect `@run` in [the consuming call trace](../tests/suite/lifetime/consuming/trace.xlls) to see both exits. The parameter mode `&owned &ref` has ABI `ptr`. A conditional transfer commits at `accept_success` and leaves the caller responsible on rejection. Moves, reactivation and changed join states also reference the original ID. Events can describe mutually exclusive paths or repeated loop bodies. They do not predict runtime counts.
 
 ### Function, type and literal references

@@ -5,7 +5,7 @@ assigned-ssa	run	["{xllc}","expand","{dir}/assigned-ssa.xlls","--report","report
 assigned-ssa	exit	1
 assigned-ssa	eq	stdout	""
 assigned-ssa	contains	stderr	"help: "
-assigned-ssa	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":9,"column":7,"range":[228,235]},"related":{"location":{"line":5,"column":9,"range":[117,126]}}}]
+assigned-ssa	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[230,234]},"related":{"location":{"range":[216,218]}},"data":{"owner":"%x","exit":"return"}}]
 
 conditional-ssa	run	["{xllc}","expand","{dir}/conditional-ssa.xlls","--report","report.json"]
 conditional-ssa	exit	1
@@ -71,7 +71,7 @@ ssa-owner	run	["{xllc}","expand","{dir}/ssa-owner.xlls","--report","report.json"
 ssa-owner	exit	1
 ssa-owner	eq	stdout	""
 ssa-owner	contains	stderr	"help: "
-ssa-owner	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":9,"column":9,"range":[215,217]}}]
+ssa-owner	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[239,243]},"related":{"location":{"range":[225,227]}},"data":{"owner":"%x","exit":"return"}}]
 
 typed-no-initializer	run	["{xllc}","expand","{dir}/typed-no-initializer.xlls","--report","report.json"]
 typed-no-initializer	exit	1
