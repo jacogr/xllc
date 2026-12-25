@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Slot = &alias(distinct) i32
+%Key = &trait { i32 @hash(&const Self) }
+
+; A read-only adapter cannot supply a writable scalar reference.
+declare i32 @write(&ref i32)
+&impl %Key for %Slot { hash = @write }

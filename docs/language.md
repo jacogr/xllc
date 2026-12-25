@@ -636,6 +636,10 @@ define i1 @same(&const K ~a, &const K ~b) {
 }
 ```
 
+For a distinct integer or typed enum, an explicit override may delegate each `&const Self` input to the immediate underlying integer. For example, with `%Slot = &alias(distinct) i32`, write `&impl %Key for %Slot { hash = @i32.hash, equal = @i32.equal }`. The target can take `i32` by value or borrow `&const i32`. The [delegation fixture](../tests/suite/lifetime/traits/delegation/keys.xlls) mixes these choices in one equality method.
+
+Callers still pass the original domain for every `Self` argument. A writable `&ref Self` must borrow that exact domain. Fixed parameters and results keep their declared types. A sibling domain with the same width cannot substitute for the underlying integer. Omitted methods use the domain’s own receiver names. The domain inherits no trait implementations or destruction hooks from its scalar.
+
 Resolve overrides and omitted slots in the file containing the implementation. Look up omitted slots under the lowercase owner name. A private target in that file remains callable through the registration. Each concrete caller must reach the implementation through includes or imports, including the implementations needed by nested arguments. Use an empty import such as `&import "str-key.xlls" {}` to bring in behaviour without adding names. Forwarding a received bound requires no new lookup. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or a by-value aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
 
 In native code, `&generic T: &hook destroy` requires destruction evidence for each argument. The bound supplies a single operation, `void @destroy(&ref Self)`. A generic caller can forward its matching bound in any position. Only a function marked `&hook destroy` registers an implementation. Each of its own bounds must hold. A named handle requires a reachable hook even if all its fields are integers. An explicitly empty hook still supplies a real table.

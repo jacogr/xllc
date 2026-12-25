@@ -182,8 +182,10 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 		&if icmp eq ptr ~slot/target, null {
 			&ret @resolve.conflict(~parser/diagnostics[], %site, ~method/site, &s"missing_trait_method", &s"missing trait method", &s"provide an override or declare the conventional receiver function")
 		}
-		; Compare the physical target against the original trait signature.
-		&if !@signature.implements(~method/signature, ~slot/target[]/signature, ~impl/owner, ~impl/scope) {
+		; Only a written override has an association site. Conventional methods
+		; and derived hooks must always match the nominal owner.
+		%explicit = icmp ne i64 ~slot/site/end, 0
+		&if !@signature.implements(~method/signature, ~slot/target[]/signature, ~impl/owner, ~impl/scope, %explicit) {
 			&ret @resolve.conflict(~parser/diagnostics[], ~module/data[~slot/target[]/decl]/name_span, ~method/site, &s"incompatible_trait_method", &s"incompatible trait method", &s"match access modes, receiver binders, types and return convention")
 		}
 		; Map each target's required arguments onto the shared record.

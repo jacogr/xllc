@@ -40,7 +40,7 @@ define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 &enum SignatureCheck { Exact, Directional, Trait }
 
 ; Compare one argument from the offered contract to the implementation.
-define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~to, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%Type) ~owner, i32 %check) {
+define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~to, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%Type) ~owner, ptr(%Type) ~scalar, i32 %check) {
 	; Even a directional callback match must preserve fixed operand extensions.
 	&try @str.equal(~from/extension, ~to/extension)
 	; Ownership transfers always agree on their commitment point.
@@ -81,13 +81,18 @@ define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~t
 	}
 	; Trait collection admits Self only as a whole borrowed object.
 	&if and i1 &(icmp ne ptr ~owner, null), &(icmp eq i32 ~from/typ/kind, &Type::Variable) {
+		; The adapter can load a read-only Self or pass its address unchanged.
+		&if and i1 &(icmp ne ptr ~scalar, null), &(icmp eq i32 ~from/mode, &Parameter::Input) {
+			; The immediate scalar excludes sibling domains of the same width.
+			&if @type.match(~scalar[], ~to/typ, ~a, ~b) { &ret true }
+		}
 		&ret @type.match(~owner[], ~to/typ, ~a, ~b)
 	}
 	&ret @type.match(~from/typ, ~to/typ, ~a, ~b)
 }
 
 ; Compare the common call shape before traversing results and arguments.
-define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature ~target, ptr(%Generics) ~scope, ptr(%Type) ~owner, i32 %check) {
+define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature ~target, ptr(%Generics) ~scope, ptr(%Type) ~owner, ptr(%Type) ~scalar, i32 %check) {
 	; The fixed prefix and variadic tail are independent parts of the ABI.
 	&try icmp eq i64 ~required/count, ~target/count
 	; Equal widths do not guarantee the same extension contract.
@@ -128,7 +133,7 @@ define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature 
 	; Names and definition-local by-value copies have no effect on callers.
 	&while icmp ult i64 ~i, ~required/count {
 		; Decide independently for each parameter of a mixed signature.
-		&try @signature.parameter(~required/args[~i], ~target/args[~i], ~scope, ~other, ~owner, %check)
+		&try @signature.parameter(~required/args[~i], ~target/args[~i], ~scope, ~other, ~owner, ~scalar, %check)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -136,21 +141,24 @@ define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature 
 
 ; Repeated headers require identical source contracts modulo binder names.
 define internal i1 @signature.equal(&ref %Signature ~left, &ref %Signature ~right) {
-	&ret @signature.compare(~left, ~right, ~left/generics, null, &SignatureCheck::Exact)
+	&ret @signature.compare(~left, ~right, ~left/generics, null, null, &SignatureCheck::Exact)
 }
 
 ; Check supported call directions without invoking any trait adapter.
 define internal i1 @signature.compatible(&ref %Signature ~required, &ref %Signature ~target) {
 	; Plain variadic signatures describe addresses even without shorthand.
 	&try or i1 ~target/ordinary_abi, &(and i1 ~target/variadic, ~target/plain_signature)
-	&ret @signature.compare(~required, ~target, ~required/generics, null, &SignatureCheck::Directional)
+	&ret @signature.compare(~required, ~target, ~required/generics, null, null, &SignatureCheck::Directional)
 }
 
 ; Replace Self with the association pattern while pairing its captured binders.
-define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signature ~target, ptr(%Type) ~owner, ptr(%Generics) ~scope) {
+define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signature ~target, ptr(%Type) ~owner, ptr(%Generics) ~scope, i1 %explicit) {
 	; The generated adapter uses ordinary fixed call instructions.
 	&try ~target/ordinary_abi
-	&ret @signature.compare(~required, ~target, ~scope, ~owner, &SignatureCheck::Trait)
+	~scalar: ptr(%Type) = null
+	; Domains and typed enums keep their original scalar as the alias target.
+	&if and i1 %explicit, &(@type.domain(~owner[])) { ~scalar = ~owner[]/identity[]/target }
+	&ret @signature.compare(~required, ~target, ~scope, ~owner, ~scalar, &SignatureCheck::Trait)
 }
 
 ; Reconstruct a function type from source modes and canonical child shapes.

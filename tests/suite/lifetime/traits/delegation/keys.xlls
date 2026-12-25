@@ -1,0 +1,38 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Slot = &alias(distinct) i32
+%Index = &alias %Slot
+%Opcode = &enum i8 { Read = 42, Write }
+%Key = &trait {
+	i32 @hash(&const Self),
+	i1 @equal(&const Self, &const Self),
+	i32 @tag(&const Self)
+}
+
+&impl %Key for %Index { hash = @i32.hash, equal = @i32.equal }
+&impl %Key for %Opcode { hash = @byte.hash, equal = @byte.equal, tag = @opcode.tag }
+
+; Load just the receiver for hashing.
+define private i32 @i32.hash(i32 %n) { &ret %n }
+
+; Keep the first address and load the second value.
+define private i1 @i32.equal(&const i32 ~a, i32 %b) {
+	&ret icmp eq i32 ~a, %b
+}
+
+; An omitted method still uses the nominal receiver.
+define private i32 @slot.tag(&const %Slot ~slot) { &ret 1 }
+
+; The typed enum has a different immediate representation.
+define private i32 @byte.hash(&const i8 ~n) {
+	&ret zext i8 ~n to i32
+}
+
+; Reverse the borrow and load to exercise both adapter positions.
+define private i1 @byte.equal(i8 %a, &const i8 ~b) {
+	&ret icmp eq i8 %a, ~b
+}
+
+; An explicit target can still use the domain itself.
+define private i32 @opcode.tag(%Opcode %op) { &ret 2 }

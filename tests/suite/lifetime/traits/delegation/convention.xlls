@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Slot = &alias(distinct) i32
+%Key = &trait { i32 @hash(&const Self) }
+
+; The nominal spelling alone does not grant representation access.
+declare i32 @slot.hash(i32)
+&impl %Key for %Slot
