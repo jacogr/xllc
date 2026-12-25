@@ -533,8 +533,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 	unreachable
 }
 
-; Compose one root with optional preloaded inputs and shared source and fresh fragment
-; owners. The caller releases all three on success or failure.
+; Only the visited index belongs to this walk. The caller retains even partial fragments.
 define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &ref %Diagnostics ~items, &ref %Fragments ~parts, %Str %root) {
 	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~inputs)
@@ -546,9 +545,8 @@ define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &re
 		&ret @include.unreadable(&addr(~items), zeroinitializer, %root)
 	}
 	~seen: %Index = zeroinitializer
+	&defer @index.destroy(~seen)
 	; Preloaded catalogue sources have locations but no ordinary fragments yet.
 	&if icmp ne i64 ~files/len, 0 { ~walk/visited = &addr(~seen) }
-	%ok = @include.visit(~walk, zeroinitializer, zeroinitializer, %root)
-	@index.destroy(~seen)
-	&ret %ok
+	&ret @include.visit(~walk, zeroinitializer, zeroinitializer, %root)
 }

@@ -336,17 +336,10 @@ define private i1 @build.run(&ref %Context ~ctx, &ref %Section ~ir, ptr(i8) %pat
 ; Hold all mapped sections until verification and diagnostic translation finish.
 define internal i1 @verify.module(&ref %Context ~ctx, ptr(i8) %path) {
 	~out: %ModuleEmitter = zeroinitializer
-	~ok: i1 = @stage.module(~ctx, ~out)
+	&defer @emitter.destroy(~out)
 	; Never present partial expansion to a tool.
-	&if ~ok {
-		; Only check omits a destination.
-		&if icmp eq ptr %path, null {
-			~ok = @check.discard(~ctx, ~out/output)
-		} &else {
-			; The final mapping stays live through the entire tool invocation.
-			~ok = @build.run(~ctx, ~out/output, %path)
-		}
-	}
-	@emitter.destroy(~out)
-	&ret ~ok
+	&try @stage.module(~ctx, ~out)
+	; Only check omits a destination.
+	&if icmp eq ptr %path, null { &ret @check.discard(~ctx, ~out/output) }
+	&ret @build.run(~ctx, ~out/output, %path)
 }

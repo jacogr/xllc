@@ -48,30 +48,27 @@ define private i1 @expand.fragment(&ref %Context ~ctx, ptr %path, %Str %bytes) {
 ; Keep all staged bytes private on failure and release them on either outcome.
 define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
 	~out: %ModuleEmitter = zeroinitializer
+	&defer @emitter.destroy(~out)
 	%focused = icmp ne ptr ~ctx/module/focus/query/data, null
-	~ok: i1
 	; A fragment excludes module gaps, deferred literals and generated adapters.
 	&if %focused {
-		~ok = @stage.function(~ctx, ~out)
+		&try @stage.function(~ctx, ~out)
 	} &else {
 		; Ordinary expansion still emits every section in source order.
-		~ok = @stage.module(~ctx, ~out)
+		&try @stage.module(~ctx, ~out)
 	}
-	; Never open or truncate the output file during translation.
-	&if ~ok {
-		; Keep write failures distinct from translation failures.
-		&if icmp ne ptr ~ctx/report/path, null { ~ctx/report/stage = &s"publish" }
-		%start = @system.monotonic_ns(~ctx/timing/clock)
-		%bytes = @buffer.view(~out/output/bytes)
-		; A fragment must never overwrite its source or truncate a hard-linked input.
-		&if and i1 %focused, &(icmp ne ptr %path, null) {
-			~ok = @expand.fragment(~ctx, %path, %bytes)
-		} &else {
-			; Keep ordinary file output and both stdout paths unchanged.
-			~ok = @expand.publish(~ctx/diagnostics, %path, %bytes)
-		}
-		@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/publish)
+	; Keep write failures distinct from translation failures.
+	&if icmp ne ptr ~ctx/report/path, null { ~ctx/report/stage = &s"publish" }
+	%start = @system.monotonic_ns(~ctx/timing/clock)
+	%bytes = @buffer.view(~out/output/bytes)
+	~ok: i1
+	; A fragment must never overwrite its source or truncate a hard-linked input.
+	&if and i1 %focused, &(icmp ne ptr %path, null) {
+		~ok = @expand.fragment(~ctx, %path, %bytes)
+	} &else {
+		; Keep ordinary file output and both stdout paths unchanged.
+		~ok = @expand.publish(~ctx/diagnostics, %path, %bytes)
 	}
-	@emitter.destroy(~out)
+	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/publish)
 	&ret ~ok
 }
