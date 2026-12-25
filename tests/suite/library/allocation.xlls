@@ -1,7 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "typed.xlls"
+&include "../../../src/lib/arena.xlls"
+&include "../../../src/lib/array.xlls"
 &include "../../../src/module/functions.xlls"
 &include "../../../src/module/bindings.xlls"
 &import <stdlib.h> { @free }
@@ -82,19 +83,19 @@ define private i1 @pilot.reject(&ref %Bindings ~bindings, i64 %extra) {
 	%cap = ~bindings/cap
 	&ref ~empty: ptr([0 x i8]) = ptr(ptr([0 x i8])) &addr(~bindings/data)
 	&ref ~wide: ptr(<4 x i32>) = ptr(ptr(<4 x i32>)) &addr(~bindings/data)
-	; Zero stride must fail before the raw helper can reuse capacity.
-	&try !@array.reserve_typed(&addr(~empty), &addr(~bindings/cap), ~bindings/len, %extra)
+	; Zero stride must fail before reserve can reuse capacity.
+	&try !@array.reserve(~empty, ~bindings/cap, ~bindings/len, %extra)
 	; Do not proceed to the next failure with changed metadata.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; Alignment must be checked even if no realloc would be needed.
-	&try !@array.reserve_typed(&addr(~wide), &addr(~bindings/cap), ~bindings/len, %extra)
+	&try !@array.reserve(~wide, ~bindings/cap, ~bindings/len, %extra)
 	&ret @pilot.same(&addr(~bindings), %old, %cap)
 }
 
 ; Grow across the first capacity boundary and reacquire all addresses after reserve.
 define private i1 @pilot.grow(&ref %Bindings ~bindings) {
 	; The production data slot determines the binding stride.
-	&try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, 1)
+	&try @array.reserve(~bindings/data, ~bindings/cap, ~bindings/len, 1)
 	~bindings/data[0] = zeroinitializer
 	~bindings/data[0]/name = &s"first"
 	~bindings/len = 1
@@ -104,7 +105,7 @@ define private i1 @pilot.grow(&ref %Bindings ~bindings) {
 	; One live element plus the entire capacity forces growth.
 	&try @pilot.reject(&addr(~bindings), %initial)
 	; A supported layout must grow the same table successfully.
-	&try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, %initial)
+	&try @array.reserve(~bindings/data, ~bindings/cap, ~bindings/len, %initial)
 	; Capacity counts complete records.
 	&try icmp ugt i64 ~bindings/cap, %initial
 	~bindings/data[%initial] = zeroinitializer
@@ -112,15 +113,15 @@ define private i1 @pilot.grow(&ref %Bindings ~bindings) {
 	%old = ~bindings/data
 	%cap = ~bindings/cap
 	; Inject an impossible capacity in bytes despite spare element slots.
-	&try !call i1 @array.reserve_typed(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 1, i64 1, i64 &Array.Max, i64 1)
+	&try !call i1 @array.reserve(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 1, i64 1, i64 &Array.Max, i64 1)
 	; Rejection must preserve the inputs before the next overflow probe.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; The length plus extra exceeds the signed index range.
-	&try !@array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), 1, &Array.Max)
+	&try !@array.reserve(~bindings/data, ~bindings/cap, 1, &Array.Max)
 	; Check both outputs before trying a representable count with too many bytes.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; The count fits but multiplying it by the binding stride must fail.
-	&try !@array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), 1, &(sub i64 &Array.Max, 1))
+	&try !@array.reserve(~bindings/data, ~bindings/cap, 1, &(sub i64 &Array.Max, 1))
 	; Arithmetic failure must preserve the allocation and its live prefix.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; The original and newly written records must be distinct and intact.

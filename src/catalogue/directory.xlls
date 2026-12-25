@@ -24,7 +24,7 @@ define internal void @directory.destroy(&ref %DirectoryWalk ~walk) {
 define private i1 @directory.push(&ref %DirectoryWalk ~walk, %Str %parent, %Str %name, i8 %kind) {
 	&ref ~queue: %Array(%DirectoryItem) = ~walk/queue
 	; Reserve before taking any reference into the heap.
-	&try @array.reserve(ptr(ptr) &addr(~queue/data), ~queue/cap, ~queue/len, 1, &sizeof(%DirectoryItem))
+	&try @array.reserve(~queue/data, ~queue/cap, ~queue/len, 1)
 	~item: %DirectoryItem
 	~item/kind = %kind
 	%slash = icmp ne i8 %parent/data[&(sub i64 %parent/len, 1)], '/'

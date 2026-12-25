@@ -80,7 +80,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 define internal i1 @inputs.embed(&ref %Inputs ~inputs, i64 %input, %Span %site, i1 %terminated) {
 	&ref ~uses: %Embeds = ~inputs/embeds
 	; Publish the embedded flag only after the use has storage.
-	&try @array.reserve(ptr(ptr) &addr(~uses/data), ~uses/cap, ~uses/len, 1, &sizeof(%EmbedUse))
+	&try @array.reserve(~uses/data, ~uses/cap, ~uses/len, 1)
 	~uses/data[~uses/len]/site = %site
 	~uses/data[~uses/len]/input = %input
 	~uses/data[~uses/len]/terminated = %terminated
@@ -126,7 +126,7 @@ define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, 
 		&ret &File::Ok
 	}
 	; Reserve before reading so publication needs only an index insertion.
-	&if !@array.reserve(ptr(ptr) &addr(~inputs/data), ~inputs/cap, ~inputs/len, 1, &sizeof(%Input)) {
+	&if !@array.reserve(~inputs/data, ~inputs/cap, ~inputs/len, 1) {
 		&ret &File::NoSpace
 	}
 	~item: %Input = zeroinitializer

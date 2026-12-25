@@ -15,7 +15,7 @@
 define private i64 @string_set.publish(&ref %StringSet ~set, %Str %key) {
 	%id = ~set/items/len
 	; Reserve without changing the length. A failed index insert may leave spare capacity.
-	&if !@array.reserve(ptr(ptr) &addr(~set/items/data), ~set/items/cap, %id, 1, &sizeof(%Str)) { &ret -1 }
+	&if !@array.reserve(~set/items/data, ~set/items/cap, %id, 1) { &ret -1 }
 	~previous: i64
 	; Only commit the ordered entry once the index has accepted its ID.
 	&if !@index.insert(~set/index, %key, %id, ~previous) { &ret -1 }

@@ -294,7 +294,7 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 	; Published interfaces must never become stale through later insertion.
 	&if ~module/resolved { &ret false }
 	; Reserve before publishing either the ordered record or the lookup ID.
-	&try @array.reserve(ptr(ptr) &addr(~module/data), ~module/cap, ~module/len, 1, &sizeof(%Decl))
+	&try @array.reserve(~module/data, ~module/cap, ~module/len, 1)
 	~item: %Decl = zeroinitializer
 	~item/kind = %kind
 	~item/name = %name
@@ -361,7 +361,7 @@ define internal void @module.destroy(&ref %Module ~module) {
 ; Append every literal occurrence so later resolution can cite both locations.
 define internal i1 @module.add_symbol(&ref %Symbols ~symbols, &ref %Literal ~owner, %Symbol ~entry) {
 	; Grow before indexing so a failed allocation cannot publish a dangling ID.
-	&try @array.reserve(ptr(ptr) &addr(~symbols/data), ~symbols/cap, ~symbols/len, 1, &sizeof(%Symbol))
+	&try @array.reserve(~symbols/data, ~symbols/cap, ~symbols/len, 1)
 	; A duplicate retains the first ID and still occupies its own ordered slot.
 	&try @index.insert(~symbols/keys, ~entry/key, ~symbols/len, ~entry/previous)
 	~entry/decl = ~owner/decl

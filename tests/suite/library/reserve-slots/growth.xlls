@@ -1,0 +1,44 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/array.xlls"
+&import <stdlib.h> { @free }
+
+; The owner may replace each pointer but can only read the borrowed integers.
+define internal i1 @grow(&ref %Array(ptr(&const i32)) ~items, &const i32 ~first, &const i32 ~last) {
+	; Empty reservations need no backing allocation.
+	&try @array.reserve(~items/data, ~items/cap, 0, 0)
+	&try icmp eq ptr ~items/data, null
+	; Publish the first element only after allocating its slot.
+	&try @array.reserve(~items/data, ~items/cap, ~items/len, 1)
+	~items/data[0] = &addr(~first)
+	~items/len = 1
+	%initial = ~items/cap
+	%base = ~items/data
+	; A bad live count must leave both outputs unchanged.
+	&try !@array.reserve(~items/data, ~items/cap, &(add i64 %initial, 1), 0)
+	&try icmp eq ptr ~items/data, %base
+	&try icmp eq i64 ~items/cap, %initial
+	; One live element plus the entire old capacity forces growth.
+	&try @array.reserve(~items/data, ~items/cap, ~items/len, %initial)
+	&try icmp ugt i64 ~items/cap, %initial
+	&try icmp eq i64 ~items/len, 1
+	; Reacquire both slots after realloc and keep the original borrow.
+	~items/data[1] = &addr(~last)
+	~items/len = 2
+	&try icmp eq ptr ~items/data[0], &addr(~first)
+	&ret icmp eq i32 &(add i32 ~items/data[0][], ~items/data[1][]), 42
+}
+
+; Only the backing array belongs to this function.
+define i32 @main() {
+	~a: i32 = 17
+	~b: i32 = 25
+	~items: %Array(ptr(&const i32)) = zeroinitializer
+	%ok = @grow(~items, ~a, ~b)
+	; Release the allocation at the native ABI without changing the slot type.
+	call void @free(ptr ~items/data)
+	; Both compilers must preserve the live prefix and element access.
+	&if !%ok { &ret 1 }
+	&ret 42
+}

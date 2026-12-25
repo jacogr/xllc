@@ -656,7 +656,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 ; Copy scalar counts before worker release. Names borrow the live module.
 define private void @emit.record(&ref %RunReport ~report, i64 %start, &ref %Decl ~item, &ref %FunctionEmitter ~work) {
 	; Auxiliary allocation failure must not roll back an already committed function.
-	&if !@array.reserve(ptr(ptr) &addr(~report/data), ~report/cap, ~report/len, 1, &sizeof(%FunctionStats)) {
+	&if !@array.reserve(~report/data, ~report/cap, ~report/len, 1) {
 		~report/failed = true
 		&ret
 	}

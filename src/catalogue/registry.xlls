@@ -17,7 +17,7 @@
 define internal i1 @registry.append(&ref %Context ~ctx, %Str %path) {
 	&ref ~args: %Array(%Str) = ~ctx/imports/files/pending
 	; Preserve repeated spellings for dependency tracking.
-	&try @array.reserve(ptr(ptr) &addr(~args/data), ~args/cap, ~args/len, 1, &sizeof(%Str))
+	&try @array.reserve(~args/data, ~args/cap, ~args/len, 1)
 	~args/data[~args/len] = %path
 	~args/len = add i64 ~args/len, 1
 	&ret true
@@ -97,7 +97,7 @@ define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record) {
 	&ref ~entries: %Array(%BindingEntry) = ~files/entries
 	%id = ~entries/len
 	; Reserve the descriptor before publishing either index.
-	&try @array.reserve(ptr(ptr) &addr(~entries/data), ~entries/cap, %id, 1, &sizeof(%BindingEntry))
+	&try @array.reserve(~entries/data, ~entries/cap, %id, 1)
 	~previous: i64
 	; Path and key share one ordered entry.
 	&try @index.insert(~files/paths, %record/path, %id, ~previous)

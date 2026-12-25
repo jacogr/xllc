@@ -11,7 +11,7 @@ This historical report preserves the syntax and measurements from the pilot. See
 
 ## Native review for [L4](https://github.com/jacogr/xllc/issues/144)
 
-**Keep the wrappers isolated pending [R1 review](https://github.com/jacogr/xllc/issues/197).** Native expansion now handles both calls. The [reserve wrapper](../tests/suite/library/typed.xlls) needs one explicit local `&ref ~raw: ptr = &~data` at the raw allocator boundary. Passing the typed slot directly there would erase a nested pointee annotation. This view preserves the address of the original slot, so successful growth still updates its owner.
+**Keep the wrappers isolated pending [R1 review](https://github.com/jacogr/xllc/issues/197).** Native expansion now handles both calls. The [reserve wrapper](https://github.com/jacogr/xllc/blob/a3139ef7e0ebe9bbffe09731d1edc9ac57e1c1ca/tests/suite/library/typed.xlls) needs one explicit local `&ref ~raw: ptr = &~data` at the raw allocator boundary. Passing the typed slot directly there would erase a nested pointee annotation. This view preserves the address of the original slot, so successful growth still updates its owner.
 
 Run `make test TEST=allocation` with `LLVM_BIN` set to the toolchain directory. Use `make test TEST=generic_allocation COMPILER=bootstrap/xllc.py` for Python alone. The [reproduction harness](tooling.md#native-expansion-reproduction) compares the exit status and both output streams from Python and native generations A and B.
 
@@ -24,7 +24,7 @@ The live [function interface](../src/module/functions.xlls) now delegates descri
 
 ## Original Python pilot at `92a675c`
 
-**Recommendation for the scope review.** Keep the G1–G3 implementation and the two [pilot wrappers](../tests/suite/library/typed.xlls) as tested examples. Prefer inference where the caller already supplies a typed output slot. Keep explicit type arguments for calls that lack evidence. Leave the live compiler on its existing raw helpers until native expansion can translate the same calls.
+**Recommendation for the scope review.** Keep the G1–G3 implementation and the two [pilot wrappers](https://github.com/jacogr/xllc/blob/a3139ef7e0ebe9bbffe09731d1edc9ac57e1c1ca/tests/suite/library/typed.xlls) as tested examples. Prefer inference where the caller already supplies a typed output slot. Keep explicit type arguments for calls that lack evidence. Leave the live compiler on its existing raw helpers until native expansion can translate the same calls.
 
 The pilot uses the compiler at `92a675c`. It changes neither the translator nor production sources. The [executable fixture](../tests/suite/library/allocation.xlls) includes the real parameter and binding definitions, the arena and the realloc-based array implementation. Run it with `make test TEST=generic_allocation LLVM_BIN=/path/to/llvm/bin`.
 

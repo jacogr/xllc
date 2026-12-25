@@ -32,9 +32,14 @@ define internal i1 @array.bytes(i64 %count, i64 %stride, &ref i64 ~bytes) {
 
 ; Reserve extra elements without publishing a new length. Reacquire addresses
 ; after success. On failure the caller still owns the original allocation.
-; Callers pass ptr(ptr) &addr(~owner/data) to erase only the slot address.
-; The slot stays in the owner even when realloc moves the elements.
-define internal i1 @array.reserve(&ref ptr ~data, &ref i64 ~cap, i64 %len, i64 %extra, i64 %stride) {
+; The writable slot determines the element layout, including nested access.
+&generic T
+define internal i1 @array.reserve(&ref ptr(T) ~data, &ref i64 ~cap, i64 %len, i64 %extra) {
+	; Match the eight-byte alignment guarantee of the compiler's allocators.
+	&try icmp ule i64 &alignof(T), 8
+	~bytes: i64
+	; Reject zero stride and impossible capacities even when reusing storage.
+	&try @array.bytes(~cap, &sizeof(T), ~bytes)
 	; Reject inconsistent metadata before trusting the spare capacity.
 	&try icmp ule i64 %len, ~cap
 	~need: i64
@@ -51,9 +56,8 @@ define internal i1 @array.reserve(&ref ptr ~data, &ref i64 ~cap, i64 %len, i64 %
 	}
 	; A large append can skip several growth steps in one allocation.
 	&if icmp ult i64 ~next, ~need { ~next = ~need }
-	~bytes: i64
 	; Capacity is in elements while realloc accepts bytes.
-	&try @array.bytes(~next, %stride, ~bytes)
+	&try @array.bytes(~next, &sizeof(T), ~bytes)
 	%data = @realloc(~data, ~bytes)
 	; Commit the pointer and capacity together only on success.
 	&try icmp ne ptr %data, null

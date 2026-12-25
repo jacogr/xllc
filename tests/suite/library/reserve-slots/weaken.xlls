@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/array.xlls"
+
+; The callee cannot install protected pointers in a writable view.
+define i1 @test(&ref ptr(ptr(i32)) ~slot, &ref i64 ~cap) {
+	&ret @array.reserve<ptr(&const i32)>(~slot, ~cap, 0, 1)
+}

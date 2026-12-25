@@ -54,7 +54,7 @@ define private i1 @providers.add(&ref %Context ~ctx, &ref %Module ~items, &ref %
 		&ret @resolve.conflict(~ctx/diagnostics, %site, ~first/name_span, &s"conflicting_import", &s"conflicting public interfaces", &s"use a single exact interface or distinct physical names")
 	}
 	; Nothing in the canonical module borrows these movable projection rows.
-	&try @array.reserve(ptr(ptr) &addr(~items/data), ~items/cap, %id, 1, &sizeof(%Decl))
+	&try @array.reserve(~items/data, ~items/cap, %id, 1)
 	~items/data[%id] = ~source
 	~items/data[%id]/key = %key
 	~items/data[%id]/name_span = %site

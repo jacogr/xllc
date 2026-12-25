@@ -25,7 +25,7 @@ define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replace
 	&if icmp ne ptr ~edits/staged, null {
 		&ref ~stack: %Replacements = &addr(~edits/staged[])
 		; Retain indices across growth and never borrow scratch spellings.
-		&try @array.reserve(ptr(ptr) &addr(~stack/data), ~stack/cap, ~stack/len, 1, &sizeof(%Replacement))
+		&try @array.reserve(~stack/data, ~stack/cap, ~stack/len, 1)
 		~stack/data[~stack/len]/site = ~site
 		~stack/data[~stack/len]/value = %replacement
 		~stack/len = add i64 ~stack/len, 1

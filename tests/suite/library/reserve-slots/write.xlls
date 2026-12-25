@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/array.xlls"
+
+; A successful reservation never grants write access to the borrowed integer.
+define i1 @test(&ref %Array(ptr(&const i32)) ~items) {
+	; Require a live element before exercising the growth path.
+	&try icmp ne i64 ~items/len, 0
+	&try @array.reserve(~items/data, ~items/cap, ~items/len, ~items/cap)
+	~items/data[0][] = 1
+	&ret true
+}

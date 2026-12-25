@@ -1,8 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "typed.xlls"
-&import "../../../src/lib/array.xlls" { %Array }
+&include "../../../src/lib/array.xlls"
 &include "../../../src/module/bindings.xlls"
 &import <stdlib.h> { @free }
 
@@ -10,21 +9,18 @@
 %Pilot.Bindings = &alias %Array(%Binding)
 %Pilot.Definitions = &alias %Array(%Definition)
 
-; Forward the inferred element layout through the checked G4 wrapper.
+; Forward the inferred element layout through the production reserve helper.
 &generic T
 define internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
-	&ret @array.reserve_typed(&addr(~items/data), &addr(~items/cap), ~items/len, %extra)
+	&ret @array.reserve(~items/data, ~items/cap, ~items/len, %extra)
 }
 
-; Allocate with the production calls and force both concrete tables to grow via G4.
+; Allocate with the production calls and force both concrete tables to grow.
 define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~defs) {
-	; Restrict opaque slot views to the raw allocator calls.
-	&ref ~bindingSlot: ptr = ptr(ptr) &addr(~bindings/data)
-	&ref ~definitionSlot: ptr = ptr(ptr) &addr(~defs/data)
-	; Supply the binding stride explicitly as in bindings.add.
-	&try @array.reserve(&addr(~bindingSlot), &addr(~bindings/cap), ~bindings/len, 1, &sizeof(%Binding))
-	; The definition record has its own stride.
-	&try @array.reserve(&addr(~definitionSlot), &addr(~defs/cap), ~defs/len, 1, &sizeof(%Definition))
+	; Each slot supplies the layout of its own record.
+	&try @array.reserve(~bindings/data, ~bindings/cap, ~bindings/len, 1)
+	; The definition table has an independent element stride.
+	&try @array.reserve(~defs/data, ~defs/cap, ~defs/len, 1)
 	~bindings/data[0] = zeroinitializer
 	~bindings/data[0]/name = &s"binding"
 	~bindings/len = 1
@@ -34,9 +30,9 @@ define private i1 @pilot.concrete(&ref %Bindings ~bindings, &ref %Definitions ~d
 	%b = ~bindings/cap
 	%d = ~defs/cap
 	; Each request exceeds the old capacity by one live record.
-	&try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, %b)
+	&try @array.reserve(~bindings/data, ~bindings/cap, ~bindings/len, %b)
 	; Infer the second stride from the independent pointer slot.
-	&try @array.reserve_typed(&addr(~defs/data), &addr(~defs/cap), ~defs/len, %d)
+	&try @array.reserve(~defs/data, ~defs/cap, ~defs/len, %d)
 	; Check capacity before reading through the updated owners.
 	&try icmp ugt i64 ~bindings/cap, %b
 	; Both reallocations must have grown their own header.

@@ -1,0 +1,29 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Both stages grow a writable array of pointers to read-only integers.
+growth	run	["python3","{bootstrap}","build","{dir}/growth.xlls","-I","{bindings}","-o","bootstrap.bc"]
+growth	run	["{lli}","bootstrap.bc"]
+growth	exit	42
+growth	run	["{xllc}","build","{dir}/growth.xlls","-I","{bindings}","-o","native.bc"]
+growth	run	["{lli}","native.bc"]
+growth	exit	42
+growth	run	["{opt}","-O2","native.bc","-o","optimized.bc"]
+growth	run	["{lli}","optimized.bc"]
+growth	exit	42
+
+strengthen	run	["{xllc}","check","{dir}/strengthen.xlls","-I","{bindings}","--json"]
+strengthen	exit	1
+strengthen	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[295,300]}}]
+
+weaken	run	["{xllc}","check","{dir}/weaken.xlls","-I","{bindings}","--json"]
+weaken	exit	1
+weaken	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[292,297]}}]
+
+erase	run	["{xllc}","check","{dir}/erase.xlls","-I","{bindings}","--json"]
+erase	exit	1
+erase	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[285,290]}}]
+
+write	run	["{xllc}","check","{dir}/write.xlls","-I","{bindings}","--json"]
+write	exit	1
+write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[425,441]}}]

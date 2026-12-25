@@ -31,7 +31,7 @@ define private i1 @fragments.append(&ref %Fragments ~parts, i32 %file, i64 %star
 	; Adjacent replacements need no empty fragments.
 	&if icmp eq i64 %start, %end { &ret true }
 	; Reserve before taking any address in the movable span array.
-	&try @array.reserve(ptr(ptr) &addr(~parts/data), ~parts/cap, ~parts/len, 1, &sizeof(%Span))
+	&try @array.reserve(~parts/data, ~parts/cap, ~parts/len, 1)
 	~parts/data[~parts/len]/file = %file
 	~parts/data[~parts/len]/start = %start
 	~parts/data[~parts/len]/end = %end
