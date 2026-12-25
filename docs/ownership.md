@@ -5,6 +5,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Access, cleanup and ownership
 
+> [Explicit memory management](explicit-memory.md) supersedes automatic destruction as the design target. The pilots below describe the earlier implementation.
+
 This is a compiler design reference. [Ordinary lexical cleanup](#ordinary-lexical-cleanup) is available in both the Python bootstrap and native XLLC. The [R7 review](r7-pilot.md) retained one explicit cleanup in `@edits.incoming`.
 
 **Experimental native support.** The native compiler implements protected views, ownership transfers and automatic destruction. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports local destruction of explicitly owned, zero-initialized concrete values and moves to [fresh locals](bootstrap.md#ms5a-local-moves) or [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Compiler adoption is a separate decision. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
