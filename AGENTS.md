@@ -55,6 +55,8 @@ For native `!(%Error)T`, write `&fail code` and use `&try` only within the same 
 
 In a `?T` producer, use `&try` on a `?U` call to propagate absence. Inspect `tests/suite/lifetime/results/optional.xlls` with `--symbol @scan --json` to check cleanup before and after the unconditional defer.
 
+Follow the [explicit memory rules](docs/explicit-memory.md) for new designs. During the EO1 transition check the current compiler semantics before adding a release to a tracked owner. Never combine implicit and explicit destruction of the same acquisition.
+
 Use `&owned` for ownership. Only a parameter of a fallible function can use `&owned(success)` to delay transfer until success. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Return a matching local with `&ret &move ~owner` from a concrete `&owned %Type` or `&owned !%Type` producer. Bind the result to fresh storage, using `&try` for the fallible form. Check move validity with the native compiler.
 
 For explicit trait selection, use `%Key::hash(~slot)`. Run `make test TEST=lifetime/traits/qualified` and compare `--symbol @bound` with `--symbol @main` on `tests/suite/lifetime/traits/qualified/client.xlls`.

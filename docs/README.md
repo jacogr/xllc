@@ -29,6 +29,8 @@ XLLC extends textual LLVM IR. Start with an existing module or build a small pro
 
 Read [repository conventions](../AGENTS.md) and [build and test commands](tooling.md#keep-make-small) first. Use the [benchmark guide](bench.md) to compare changes. For header work, see [coverage](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/libc-coverage.md), [Clang suggestions](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/binding-suggestions.md) and [opaque handles](opaque-handles.md).
 
+The [explicit memory rules](explicit-memory.md) define the transition from automatic destruction to checked, source-directed cleanup.
+
 The [architecture](architecture.md) describes the two passes. [Native implementation](native.md) covers type matching, layout and lowering. [Inspection internals](inspect.md) describes the original declaration and diagnostic design. [Cleanup and ownership](ownership.md) records experimental native work and its limits.
 
 ## Bootstrap contract
