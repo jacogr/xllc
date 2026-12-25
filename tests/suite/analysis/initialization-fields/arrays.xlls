@@ -59,3 +59,8 @@ define i32 @initialized(i64 %i) {
 	~array: [2 x i32] = [1, 2]
 	&ret ~array[%i]
 }
+
+define i32 @pointer_element(i64 %i) {
+	~slots: [2 x ptr(i32)]
+	&ret ~slots[%i][]
+}

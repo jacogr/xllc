@@ -24,7 +24,7 @@ arms	json	arms.json	/findings	[{"code":"init_incomplete","data":{"function":"@pa
 
 # A partial array is unknown. A later missing field remains a witness.
 arrays	run	["{xllc}","check","{dir}/arrays.xlls","--report","arrays.json"]
-arrays	json	arrays.json	/stats/analysis	{"unknowns":5,"findings":2}
+arrays	json	arrays.json	/stats/analysis	{"unknowns":6,"findings":2}
 arrays	json	arrays.json	/findings	[{"code":"init_incomplete","data":{"function":"@missing","field":"~row/tag"}},{"code":"init_uninitialized","data":{"function":"@address","value":"~array"}}]
 arrays	run	["{xllc}","inspect","{dir}/arrays.xlls","--symbol","@initialized","--report","list.json","--json"]
 arrays	json	list.json	/stats/analysis	{"findings":0,"unknowns":0}
