@@ -3,10 +3,9 @@
 
 %Box = &struct { fd: i32 }
 
-&hook destroy
-declare void @drop(&ref %Box)
+declare void @drop(&owned &ref %Box)
 
-; The pending hook must still find its original owner.
+; The pending consumer must still find its original owner.
 define void @scheduled() {
 	&owned ~box: %Box = zeroinitializer
 	&defer @drop(~box)

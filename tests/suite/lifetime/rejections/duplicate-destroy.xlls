@@ -2,13 +2,12 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %R = &struct { n: i32 }
-&hook destroy
-declare void @drop(&ref %R)
+declare void @drop(&owned &ref %R)
 
-; A deferred hook cannot destroy the same owner twice.
+; A deferred consumer cannot destroy the same owner twice.
 define void @test() {
 	&owned ~r: %R = zeroinitializer
-	&defer ~r.destroy()
+	&defer @drop(~r)
 	&defer @drop(~r)
 	&ret
 }

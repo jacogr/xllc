@@ -76,7 +76,7 @@ pending	json	stdout	/diagnostics	[{"code":"deferred_move","related":{"location":
 
 scheduled	run	["{xllc}","check","{dir}/scheduled.xlls","--json"]
 scheduled	exit	1
-scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","related":{"location":{"line":12}}}]
+scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","related":{"location":{"line":11}}}]
 
 clash	run	["{xllc}","check","{dir}/clash.xlls","--json"]
 clash	exit	1

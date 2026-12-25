@@ -2,11 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %R = &struct { n: i32 }
-&hook destroy
-declare void @drop(&ref %R)
 %Holder = &struct { field: %R }
-&hook destroy
-declare void @release(&ref %Holder)
 declare &owned %R @make()
 
 ; An inline field cannot begin an independent lifetime.

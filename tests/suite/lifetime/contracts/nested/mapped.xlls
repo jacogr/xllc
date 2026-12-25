@@ -3,9 +3,8 @@
 
 &include "../../traits/contracts.xlls"
 
-; Preserve the child obligation through a generic receiver alias.
+; Keep the explicit consumer bound separate from producer signatures.
 &generic U
 %Wrapped = &alias %Box(U)
-&generic A: &hook destroy
-&hook destroy
-declare void @drop(&ref %Wrapped(A))
+&generic A: %Read
+declare void @drop(&owned &ref %Wrapped(A))

@@ -3,16 +3,16 @@
 
 # Check the unoptimized protocol independently of LLVM's loop decisions.
 evidence	run	["{xllc}","expand","{dir}/client.xlls","-I","{bindings}","--function","@integers"]
-evidence	contains	stdout	"call void @array.release("
-evidence	contains	stdout	", ptr null)"
+evidence	contains	stdout	"call void %xllc."
+evidence	contains	stdout	", ptr @.xllc.table."
 evidence	run	["{xllc}","expand","{dir}/client.xlls","-I","{bindings}"]
 evidence	contains	stdout	"internal constant { ptr, i64, i64, ptr }"
-evidence	contains	stdout	", ptr null }"
+evidence	absent	stdout	", ptr null }"
 evidence	contains	stdout	"store ptr %xllc.impl.0, ptr "
 evidence	contains	stdout	"call void @provider(ptr %xllc.arg.0, i64 %xllc.size.0, i64 %xllc.align.0, ptr %xllc.impl.0)"
 evidence	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@mixed","--json"]
-evidence	json	stdout	/symbol/generics/0/constraints	[{"name":"%Length"},{"name":"&hook destroy"}]
-evidence	json	stdout	/symbol/calls	[{"spelling":"length","target":{"name":"@length"}},{"spelling":"destroy","target":{"name":"&hook destroy"}}]
+evidence	json	stdout	/symbol/generics/0/constraints	[{"name":"%Length"},{"name":"%Retire"}]
+evidence	json	stdout	/symbol/calls	[{"spelling":"length","target":{"name":"@length"}},{"spelling":"retire","target":{"name":"@retire"}}]
 
 # Compile independently at every level. The same ledger checks all shapes and routes.
 o0	run	["{xllc}","build","{dir}/client.xlls","-I","{bindings}","-O0","-o","client.bc"]

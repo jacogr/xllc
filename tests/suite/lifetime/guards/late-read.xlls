@@ -3,7 +3,7 @@
 
 &include "../ownership/owner_library.xlls"
 
-; The newer hook runs before the deferred read.
+; The newer consumer runs before the deferred read.
 define !void @test(i1 %ok) {
 	~a = @create(1)
 	&defer @record(~a/digit)

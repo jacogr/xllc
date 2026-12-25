@@ -4,9 +4,9 @@
 %Box = &struct { n: i32 }
 
 ; The copied payload has no external allocation.
-&hook destroy
-define internal void @drop(&ref %Box ~item) {
+define internal void @drop(&owned &ref %Box ~item) {
 	~item/n = 0
+	&release ~item
 	&ret
 }
 

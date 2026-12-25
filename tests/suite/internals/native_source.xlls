@@ -101,7 +101,7 @@ define private i1 @test.sources(&ref %Sources ~files, &ref %Inputs ~inputs) {
 	&while icmp ult i8 ~letter, 'q' {
 		~name: %Buffer = zeroinitializer
 		%ok = @test.next(&addr(~files), &addr(~inputs), &addr(~name), ~letter)
-		@buffer.destroy(&addr(~name))
+		@buffer.destroy(~name)
 		; Release the temporary spelling even when a load fails.
 		&try %ok
 		~letter = add i8 ~letter, 1

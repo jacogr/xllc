@@ -26,7 +26,7 @@ filters	count	stdout	1	"call void @pair("
 filters	count	stdout	2	"call void @close("
 
 implicit	run	["{xllc}","inspect","{dir}/copy-owner.xlls","--symbol","@test","--json"]
-implicit	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_own","range":[304,306]},{"kind":"transfer_entry","range":[304,306]},{"kind":"return"}]
+implicit	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_own","range":[297,299]},{"kind":"transfer_entry","range":[297,299]},{"kind":"return"}]
 
 deferred	run	["{xllc}","inspect","{dir}/deferred-transfer.xlls","--symbol","@test","--json"]
 deferred	json	stdout	/symbol/cleanup/events	[{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1}]

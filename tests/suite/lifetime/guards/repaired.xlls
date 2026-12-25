@@ -5,10 +5,10 @@
 @drops = internal global i32 0
 
 ; Count every call, including destruction of a zero value.
-&hook destroy
-define internal void @drop(&ref %Cell ~cell) {
+define internal void @drop(&owned &ref %Cell ~cell) {
 	%old = load i32, ptr @drops
 	store i32 &(add i32 %old, 1), ptr @drops
+	&release ~cell
 	&ret
 }
 

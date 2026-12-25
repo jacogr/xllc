@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %R = &struct { n: i32 }
-&hook destroy
-declare void @drop(&ref %R)
+declare void @drop(&owned &ref %R)
 declare &owned %R @make()
 declare !void @accept(&owned(success) %R)
 declare void @read(i32)

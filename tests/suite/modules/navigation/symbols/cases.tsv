@@ -1,21 +1,21 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# The hook takes precedence over the similarly named helper.
+# The conventional destroy method is an ordinary operation.
 operations	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","%Alias","--json"]
 operations	json	stdout	/symbol	{"kind":"alias","name":"%Alias","canonical":"%\"Pkg.Box\""}
-operations	json	stdout	/symbol/operations	[{"operation":"Read","eligible":false,"reason":"ineligible_call"},{"operation":"set","eligible":true,"reason":"ordinary"},{"operation":"destroy","eligible":true,"reason":"hook","name":"@release","hook":"destroy","hook_range":[270,283],"definition":false},{"operation":"get","generics":[{"name":"T"}]},{"operation":"test","definition":true}]
-operations	json	stdout	/symbol/helpers	[{"name":"@pkg.box.destroy"},{"name":"@pkg.box.make"},{"name":"@pkg.box.other"},{"name":"@pkg.box.borrow"}]
+operations	json	stdout	/symbol/operations	[{"operation":"Read","eligible":false,"reason":"ineligible_call"},{"operation":"set","eligible":true,"reason":"ordinary"},{"operation":"destroy","eligible":true,"reason":"ordinary","name":"@pkg.box.destroy","definition":false},{"operation":"get","generics":[{"name":"T"}]},{"operation":"test","definition":true}]
+operations	json	stdout	/symbol/helpers	[{"name":"@pkg.box.make"},{"name":"@pkg.box.other"},{"name":"@pkg.box.borrow"}]
 
 # A bad implementation still has a visible signature. Selecting its body diagnoses it.
 bad-operation	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","@pkg.box.test","--json"]
 bad-operation	exit	1
-bad-operation	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[560,571]},"related":{"location":{"range":[528,532]}}}]
+bad-operation	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[553,564]},"related":{"location":{"range":[521,525]}}}]
 
 # A failed body must not expose a partial usage audit.
 bad-usage	run	["{xllc}","inspect","{dir}/operations.xlls","--usage","--json"]
 bad-usage	exit	1
-bad-usage	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[560,571]},"related":{"location":{"range":[528,532]}}}]
+bad-usage	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[553,564]},"related":{"location":{"range":[521,525]}}}]
 bad-usage	absent	stdout	"\"usage\""
 
 # Follow a local alias through the imported pointer alias to the physical provider.

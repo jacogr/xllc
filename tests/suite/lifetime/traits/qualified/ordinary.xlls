@@ -1,0 +1,27 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../concrete/model.xlls"
+
+%Drop = &trait { void @destroy(&ref Self) }
+&impl %Drop for %Box { destroy = @explicit }
+
+; The unqualified operation uses the visible conventional method.
+define internal void @box.destroy(&ref %Box ~box) {
+	~box/n = 5
+	&ret
+}
+
+; A qualified operation chooses the authored trait.
+define private void @explicit(&ref %Box ~box) {
+	~box/n = add i32 ~box/n, 37
+	&ret
+}
+
+; The conventional function and the trait must both run once.
+define i32 @main() {
+	~box: %Box = zeroinitializer
+	~box.destroy()
+	%Drop::destroy(~box)
+	&ret ~box/n
+}

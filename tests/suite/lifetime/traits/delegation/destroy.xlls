@@ -5,10 +5,11 @@
 %Key = &trait { i32 @hash(&const Self) }
 declare i32 @i32.hash(i32)
 &impl %Key for %Slot { hash = @i32.hash }
-&generic T: &hook destroy
+%Bump = &trait { void @bump(&ref Self) }
+&generic T: %Bump
 declare void @release(&ref T)
 
-; Delegation supplies no destruction evidence for the nominal type.
+; Delegation supplies no mutation evidence for the nominal type.
 define void @test(&ref %Slot ~slot) {
 	@release(~slot)
 	&ret

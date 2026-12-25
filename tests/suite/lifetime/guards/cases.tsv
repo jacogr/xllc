@@ -5,29 +5,29 @@
 prepare	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@prepare"]
 prepare	absent	stdout	"store i1 "
 prepare	absent	stdout	"load i1,"
-prepare	count	stdout	1	"call void @\"release resource\""
+prepare	count	stdout	1	"call void @resource.destroy"
 prepare	count	stdout	3	"call void @record(i32 2)"
 
 # A named pending result is released only if preparation fails.
 fresh	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@fresh"]
-fresh	count	stdout	1	"call void @\"release resource\""
+fresh	count	stdout	1	"call void @resource.destroy"
 fresh	absent	stdout	"load i1,"
 
 # The two provisional parameters never acquire local flags. Only accepted locals die.
 provisional	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@pair"]
 provisional	absent	stdout	"store i1 "
-provisional	count	stdout	2	"call void @\"release resource\""
+provisional	count	stdout	2	"call void @resource.destroy"
 provisional	absent	stdout	"load i1,"
 
 # Both sources survive rejection. Only failure of the retry destroys them here.
 retry	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@retry"]
-retry	count	stdout	2	"call void @\"release resource\""
+retry	count	stdout	2	"call void @resource.destroy"
 retry	absent	stdout	"load i1,"
 
 # Two owners can each reach either of two exits after conditional acceptance.
 joined	run	["{xllc}","expand","{dir}/../ownership/owner_parameters.xlls","--function","@joined"]
 joined	absent	stdout	"load i1, ptr"
-joined	count	stdout	4	"call void @\"release resource\""
+joined	count	stdout	4	"call void @resource.destroy"
 
 missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
 missing	exit	1
@@ -35,13 +35,13 @@ missing	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":
 
 partial	run	["{xllc}","check","{dir}/partial.xlls","--json"]
 partial	exit	1
-partial	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":11},"related":{"location":{"line":8}},"secondary":{"message":"destroyed on another path","location":{"line":10}}}]
+partial	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":11},"related":{"location":{"line":8}},"secondary":{"message":"transferred on another path","location":{"line":10}}}]
 partial	absent	stdout	"&defer"
 
 iteration	run	["{xllc}","check","{dir}/iteration.xlls","--json"]
 iteration	exit	1
 iteration	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":10},"related":{"location":{"line":9}},"data":{"owner":"~a","exit":"continue","outcome":"success"}}]
-iteration	absent	stdout	"release resource"
+iteration	absent	stdout	"@resource.destroy"
 
 failure	run	["{xllc}","check","{dir}/failure.xlls","--json"]
 failure	exit	1
@@ -53,31 +53,31 @@ pending	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":
 
 released	run	["{xllc}","check","{dir}/released.xlls","--json"]
 released	exit	1
-released	json	stdout	/diagnostics	[{"code":"use_after_destroy","location":{"line":10},"related":{"location":{"line":9}}}]
+released	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"line":10},"related":{"location":{"line":9}}}]
 
 late-read	run	["{xllc}","check","{dir}/late-read.xlls","--json"]
 late-read	exit	1
-late-read	json	stdout	/diagnostics	[{"code":"use_after_destroy","location":{"line":9},"related":{"location":{"line":10}},"secondary":{"location":{"line":8}},"data":{"owner":"~a","exit":"return","outcome":"success"}}]
+late-read	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"line":9},"related":{"location":{"line":10}},"secondary":{"location":{"line":8}},"data":{"owner":"~a","exit":"return","outcome":"success"}}]
 
-# A local concrete hook is visible here. No import or inferred function name is needed.
+# An ordinary declaration is no reason to guess a consumer.
 scratch	run	["{xllc}","check","{dir}/scratch.xlls","--report","check.json"]
 scratch	exit	1
-scratch	contains	stderr	"scratch.xlls:11:2: error[unreleased_owner]: ~temp still live at return (outcome: success)"
-scratch	contains	stderr	"scratch.xlls:10:9: note: owner acquired here"
-scratch	contains	stderr	"help: place &defer @drop(~temp) immediately after acquisition"
-scratch	json	check.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[277,281]},"related":{"location":{"range":[245,250]}},"data":{"owner":"~temp","exit":"return","outcome":"success"}}]
+scratch	contains	stderr	"scratch.xlls:10:2: error[unreleased_owner]: ~temp still live at return (outcome: success)"
+scratch	contains	stderr	"scratch.xlls:9:9: note: owner acquired here"
+scratch	contains	stderr	"help: schedule cleanup with &defer immediately after acquisition or transfer the owner"
+scratch	json	check.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[270,274]},"related":{"location":{"range":[238,243]}},"data":{"owner":"~temp","exit":"return","outcome":"success"}}]
 
 # The successful terminal move rules out an unconditional defer.
 rollback	run	["{xllc}","check","{dir}/rollback.xlls","--report","check.json"]
 rollback	exit	1
-rollback	contains	stderr	"rollback.xlls:12:2: error[unreleased_owner]: ~item still live at &try (outcome: failure)"
-rollback	contains	stderr	"&defer(failure) @drop(~item) immediately after acquisition"
-rollback	json	check.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[286,294]},"related":{"location":{"range":[269,274]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
+rollback	contains	stderr	"rollback.xlls:11:2: error[unreleased_owner]: ~item still live at &try (outcome: failure)"
+rollback	contains	stderr	"schedule failure-only cleanup with &defer(failure) after acquisition"
+rollback	json	check.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[279,287]},"related":{"location":{"range":[262,267]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
 
 # A success-only consuming argument remains with the caller on rejection.
 conditional	run	["{xllc}","inspect","{dir}/conditional.xlls","--symbol","@send","--json"]
 conditional	exit	1
-conditional	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[342,372]},"related":{"location":{"range":[325,330]}},"secondary":{"message":"this argument transfers only on success","location":{"range":[355,366]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
+conditional	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[335,365]},"related":{"location":{"range":[318,323]}},"secondary":{"message":"this argument transfers only on success","location":{"range":[348,359]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
 conditional	contains	stdout	"handle rejection with &else"
 conditional	absent	stdout	"&defer"
 conditional	absent	stdout	"&release"
@@ -96,6 +96,6 @@ repaired	exit	42
 # Failure preparing a retry belongs to the pending move, after the handled rejection.
 retry-pending	run	["{xllc}","check","{dir}/retry.xlls","--json"]
 retry-pending	exit	1
-retry-pending	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[528,541]},"related":{"location":{"range":[401,406]}},"secondary":{"message":"transfer pending here","location":{"range":[515,526]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
+retry-pending	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[521,534]},"related":{"location":{"range":[394,399]}},"secondary":{"message":"transfer pending here","location":{"range":[508,519]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
 retry-pending	contains	stdout	"prepare fallible arguments first and clean up this owner if preparation fails"
 retry-pending	absent	stdout	"handle rejection with &else"

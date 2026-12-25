@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Cell = &struct { n: i32 }
-&hook destroy
-declare void @drop(&ref %Cell)
+declare void @drop(&owned &ref %Cell)
 declare &owned %Cell @make()
 declare !void @accept(&owned(success) %Cell, i1)
 declare void @take(&owned %Cell, i32)

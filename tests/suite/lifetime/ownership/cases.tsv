@@ -45,3 +45,9 @@ boolean-defer	exit	42
 boolean-defer	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
 boolean-defer	run	["{lli}","optimized.bc"]
 boolean-defer	exit	42
+
+# An owning result and two local moves require only the erased layout pair.
+forward-abi	run	["{xllc}","expand","{dir}/owner_moves.xlls","--function","@generic"]
+forward-abi	contains	stdout	"define internal void @generic(ptr %xllc.out.0, ptr %xllc.arg.0, i64 %xllc.size.0, i64 %xllc.align.0) {"
+forward-abi	absent	stdout	"@.xllc.table."
+forward-abi	absent	stdout	"@resource.destroy"

@@ -99,8 +99,8 @@ define internal void @loop() {
 	&ret
 }
 
-; Preserve the destruction witness across erased transfers.
-&generic T: &hook destroy
+; Forward erased owners without a witness.
+&generic T
 define internal &owned T @generic(T ~object) {
 	&owned ~a = ~object
 	~b = &move ~a

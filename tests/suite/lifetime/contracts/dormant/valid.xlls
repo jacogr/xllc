@@ -2,19 +2,19 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../traits/contracts.xlls" { %Buffer }
-&import "release.xlls" {}
+&import "release.xlls" { @release }
 
-; All of these boundaries have evidence even when nobody calls them.
+; All of these boundaries are valid even when nobody calls them.
 declare &owned %Buffer @make()
 declare &owned !%Buffer @acquire()
 define &owned ?%Buffer @next() { &none }
 declare void @consume(&owned %Buffer)
 declare !void @accept(&owned(success) %Buffer)
 define void @use(&owned %Buffer ~b) {
-	~b.destroy()
+	@release(~b)
 	&ret
 }
 
-; A generic boundary supplies its own evidence.
-&generic V: &hook destroy
+; A generic boundary requires no evidence.
+&generic V
 declare &owned V @create()

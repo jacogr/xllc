@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { digit: i32 }
+declare void @release(&owned &ref %Cell)
+declare %Cell @create()
+
+; Only native checking permits explicit adoption of an ordinary result.
+define void @test() {
+	&owned ~item = @create()
+	@release(~item)
+	&ret
+}

@@ -23,7 +23,7 @@ define internal &owned %Resource @remove(ptr(%Resource) %src) {
 }
 
 ; A local bound supplies destruction for erased extraction and reinstallation.
-&generic T: &hook destroy
+&generic T
 define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 	~r = &extract %src[]
 	&init %dst[] = &move ~r
@@ -35,7 +35,7 @@ define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 %Slots = &struct { data: ptr(T) }
 
 ; Provisional acceptance is irreversible only after installing the value.
-&generic T: &hook destroy
+&generic T
 define internal !void @slots.install(&ref %Slots(T) ~slots, &owned(success) T ~r, i1 %ready) {
 	; The rejected caller keeps the original value.
 	&try %ready
@@ -52,7 +52,7 @@ define internal void @poison(ptr(T) %slot) {
 }
 
 ; An erased relocation needs no owner or destructor on abandoned storage.
-&generic T: &hook destroy
+&generic T
 define internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
 	&if !%present { &none }

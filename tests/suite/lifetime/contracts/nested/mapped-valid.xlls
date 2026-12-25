@@ -3,11 +3,10 @@
 
 &include "mapped.xlls"
 
-; The bound satisfies the innermost generic obligation.
-&generic V: &hook destroy
+; A user bound is independent of the owning return.
+&generic V: %Read
 declare &owned %Box(%Box(V)) @make()
 
-; A concrete registration satisfies the same obligation.
+; No hidden witness is needed for either declaration.
 declare &owned %Box(%Box(%Buffer)) @create()
-&hook destroy
-declare void @leaf(&ref %Buffer)
+declare void @leaf(&owned &ref %Buffer)

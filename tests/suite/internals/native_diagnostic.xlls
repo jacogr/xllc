@@ -171,7 +171,7 @@ define i32 @main() {
 	~scratch: %Buffer = zeroinitializer
 	~local: %Arena = zeroinitializer
 	%ok = @test.phase(&addr(~ctx), &addr(~scratch), &addr(~local))
-	@buffer.destroy(&addr(~scratch))
+	@buffer.destroy(~scratch)
 	@arena.destroy(&addr(~local))
 	%stored = @test.borrowed(&addr(~ctx/diagnostics))
 	%status = @context.finish(&addr(~ctx), 1)
