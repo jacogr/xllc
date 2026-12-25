@@ -1,0 +1,85 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../../../../src/lib/buffer.xlls"
+
+; A zero-trip loop cannot guarantee repair before an actual backing read.
+define i1 @zero(&ref %Buffer ~b, %Str %part, i1 %run) {
+	~v = ~b.view()
+	&try ~b.append(%part)
+	; Every break repairs the view, but a false first test bypasses it.
+	&while %run {
+		~v = ~b.view()
+		&break
+	}
+	&ret icmp eq i8 ~v/data[0], 0
+}
+
+; An inner break carries the mutation into an outer early continue.
+define i1 @nested(&ref %Buffer ~b, %Str %part, i1 %run, i1 %skip) {
+	~v = ~b.view()
+	; The use is discovered after the first backedge.
+	&while %run {
+		&if %skip {
+			; The inner loop does not itself repeat.
+			&while true {
+				&try ~b.append(%part)
+				&break
+			}
+			&continue
+		}
+		%seen = ~v/data[0]
+		~v = ~b.view()
+	}
+	&ret true
+}
+
+; A copy of the exact incoming snapshot still replaces the destination.
+define i1 @equal(&ref %Buffer ~b, %Str %part, i1 %run) {
+	%source = ~b.view()
+	~v = %source
+	; Only the RHS reads an incoming view. The overwritten destination does not.
+	&while %run {
+		~v = %source
+		%seen = ~v/data[0]
+		&try ~b.append(%part)
+	}
+	&ret true
+}
+
+; A fresh acquisition before every use shields the read from the backedge.
+define i1 @always(&ref %Buffer ~b, %Str %part, i1 %run) {
+	~v = ~b.view()
+	; Reacquiring can produce the same underlying dependency.
+	&while %run {
+		~v = ~b.view()
+		%seen = ~v/data[0]
+		&try ~b.append(%part)
+	}
+	&ret true
+}
+
+; A fresh end state can hide a mutation of the next iteration's source.
+define i1 @changed(&ref %Buffer ~a, &ref %Buffer ~b, %Str %part, i1 %run) {
+	~v = ~a.view()
+	; On a later trip the incoming view might already use b.
+	&while %run {
+		&try ~b.append(%part)
+		%seen = ~v/data[0]
+		~v = ~b.view()
+	}
+	&ret true
+}
+
+; The first trip reads an ordinary descriptor before it becomes a view.
+define i1 @late(&ref %Buffer ~b, %Str %part, i1 %run) {
+	~v = %part
+	; A later trip reads stale backing via the same projection.
+	&while %run {
+		%seen = ~v/data[0]
+		~v = ~b.view()
+		&try ~b.append(%part)
+	}
+	&ret true
+}

@@ -4,6 +4,7 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/fmt.xlls"
 &include "../lib/str.xlls"
@@ -22,6 +23,7 @@
 &include "lexical.xlls"
 &include "module.xlls"
 &include "outcomes.xlls"
+&include "path_join.xlls"
 &include "receivers.xlls"
 &include "section.xlls"
 &include "signatures.xlls"
@@ -342,30 +344,69 @@ define private void @call.effects(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 	&ret
 }
 
+; Initialization-only snapshots describe the argument itself, not a view.
+define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32 %mode) {
+	~state: ptr(&const %PathState) = ~arg/state
+	; A writable reference supplies the descriptor at result binding.
+	; Keep this lookup separate from the captured conflict inputs.
+	&if and i1 &(icmp eq i32 %mode, &Parameter::Reference), &(icmp ne ptr ~arg/path, null) {
+		~state = ~arg/path[]/state
+	}
+	; Plain arguments have no analysis state.
+	&if icmp eq ptr ~state, null { &ret null }
+	; Without dependencies the named descriptor is the source.
+	&if icmp eq i64 ~state[]/len, 0 { &ret null }
+	&ret ~state
+}
+
 ; Bind declared source ordinals only after lowering the successful result.
 define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref %Value ~out) {
 	&ref ~sig: %Signature = @call.signature(~call)
 	~source: ptr(%BorrowSource) = ~sig/borrowed
 	; An ordinary call cannot establish a fresh view.
 	&if icmp eq ptr ~source, null { &ret }
-	~items: ptr(%Dependency) = @arena.alloc(~work/arena, ~sig/count)
+	~capacity: i64 = 0
+	; An unnamed nested argument may already represent several sources.
+	&while icmp ne ptr ~source, null {
+		%ordinal = ~source[]/ordinal
+		%snapshot = @call.backing(%args[%ordinal], ~sig/args[%ordinal]/mode)
+		~count: i64 = 1
+		; Each dependency may introduce a distinct owner.
+		&if icmp ne ptr %snapshot, null { ~count = %snapshot[]/len }
+		; A partial allocation must never truncate the dependency set.
+		&if !@array.add(~capacity, ~count, ~capacity) { &ret }
+		~source = ~source[]/next
+	}
+	~source = ~sig/borrowed
+	~items: ptr(%Dependency) = @arena.alloc(~work/arena, ~capacity)
 	; Missing analysis storage never blocks lowering.
 	&if icmp eq ptr ~items, null { &ret }
 	~len: i64 = 0
 	~known: i1 = true
 	; Receiver actuals occupy ordinal zero like ordinary first arguments.
 	&while icmp ne ptr ~source, null {
-		%path = %args[~source[]/ordinal]/path
-		; Keep partial evidence from other named arguments.
-		&if icmp eq ptr %path, null {
+		&ref ~arg: %BorrowActual = %args[~source[]/ordinal]
+		%state = @call.backing(~arg, ~sig/args[~source[]/ordinal]/mode)
+		; A value argument keeps its snapshot even when a later sibling
+		; has changed the original descriptor.
+		&if icmp ne ptr %state, null {
+			~known = and i1 ~known, %state[]/known
+			~i: i64 = 0
+			; Shared owners can appear through several input views.
+			&while icmp ult i64 ~i, %state[]/len {
+				@path_join.include(~items, ~len, %state[]/data[~i])
+				~i = add i64 ~i, 1
+			}
+		} &elif icmp eq ptr ~arg/path, null {
+			; Keep partial evidence from other named arguments.
 			@borrow.count(~work, &BorrowAction::Unknown)
 			~known = false
 		} &else {
-			~items[~len] = zeroinitializer
-			~items[~len]/source = %path
-			~items[~len]/acquired = ~call/site
-			~items[~len]/backing = true
-			~len = add i64 ~len, 1
+			~dep: %Dependency = zeroinitializer
+			~dep/source = ~arg/path
+			~dep/acquired = ~call/site
+			~dep/backing = true
+			@path_join.include(~items, ~len, ~dep)
 		}
 		~source = ~source[]/next
 	}

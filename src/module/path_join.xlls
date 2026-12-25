@@ -34,9 +34,9 @@ define private ptr(%PathChange) @path_join.compact(ptr(%PathChange) ~arm, &ref %
 
 ; Match by source and kind. Choose the first stale witness as a whole,
 ; including the acquisition that actually led to that invalidation.
-define private void @path_join.include(ptr(%Dependency) %items, &ref i64 ~len, %Dependency %dep) {
+define internal void @path_join.include(ptr(%Dependency) %items, &ref i64 ~len, %Dependency %dep) {
 	~i: i64 = 0
-	; The caller reserved space for the sum of both slice lengths.
+	; The caller reserved space for all incoming dependencies.
 	&while icmp ult i64 ~i, ~len {
 		&ref ~old: %Dependency = %items[~i]
 		; Storage and backing of the same path can expire independently.

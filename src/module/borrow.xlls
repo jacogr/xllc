@@ -81,6 +81,8 @@ define internal void @borrow.assign(&ref %FunctionEmitter ~work, ptr(%StoragePat
 		}
 		; Reassignments reuse their original scan position.
 		&if !%path[]/participating {
+			; A prior field use may consume this view on the next trip.
+			&if icmp ne ptr ~work/path_loop, null { @path_loop.acquire(~work, %path) }
 			%path[]/participating = true
 			%path[]/destination = ~work/destinations
 			~work/destinations = %path

@@ -129,6 +129,12 @@ The initialization pilot reports `init_uninitialized` at the first managed read 
 
 The borrowed-view pilot reports `borrow_invalidated` at the first managed use after a declared backing change and `borrow_conflict` when an input view overlaps an invalidating argument. Related locations identify the acquisition and the invalidating argument. For example, a successful `@buffer.append` can invalidate the result of `@buffer.view`. Reacquiring the view repairs that binding. An unsuccessful append preserves the view, and taking the address of the descriptor is independent of its backing. An ordinary content write has no declared invalidation. An empty findings list makes no guarantee about unknown aliases or native instructions.
 
+The pilot tracks a view as a whole. A finding on a copied `/len` is a use
+of the view contract, even though only a read like `/data[0]` accesses the
+backing bytes. A reborrow keeps the original acquisition and invalidation
+locations. When a loop changes backing sources, the single-pass analysis
+counts a gap in `unknowns` if an incoming read may depend on the new source.
+
 Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate source, memory and emission counts on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.
 
 ## Native executables

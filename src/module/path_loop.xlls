@@ -53,6 +53,30 @@ define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~fram
 	&ret
 }
 
+; A plain descriptor can first acquire a backing inside a loop. Earlier
+; projections have already passed the incoming-read replacement checks.
+define internal void @path_loop.acquire(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	; Without an existing field any incoming use already names the root.
+	&if icmp eq ptr %path[]/children, null { &ret }
+	~frame: ptr(%PathLoop) = ~work/path_loop
+	; An inner acquisition can reach an outer continue.
+	&while icmp ne ptr ~frame, null {
+		~use: ptr(%LoopUse) = ~frame[]/uses
+		~first: ptr(%LoopUse) = null
+		; Reads are prepended, so the oldest relevant site wins.
+		&while icmp ne ptr ~use, null {
+			&if @path_loop.covers(%path, ~use[]/path) { ~first = ~use }
+			~use = ~use[]/next
+		}
+		; Record just the enclosing view, without reading its siblings.
+		&if icmp ne ptr ~first, null {
+			@path_loop.remember(~work/arena, ~frame[], %path, ~first[]/site, true)
+		}
+		~frame = ~frame[]/parent
+	}
+	&ret
+}
+
 ; Visit each log entry at most once across all enclosing headers. Only a
 ; definite replacement cuts off an incoming read, never an invalidation.
 define internal void @path_loop.read(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site) {
