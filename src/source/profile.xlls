@@ -19,8 +19,8 @@ define internal void @profile.default(&ref %TargetProfile ~target) {
 	&if icmp ne i64 ~target/triple/len, 0 { ret void }
 	; A previously initialized native profile is already complete.
 	&if icmp ne i64 ~target/os/len, 0 { ret void }
-	~target/os = select i1 &(icmp eq i32 &System.IsDarwin, 1), %Str &"darwin", %Str &"linux"
-	~target/arch = select i1 &(icmp eq i32 &NativeArm, 1), %Str &"aarch64", %Str &"x86_64"
+	~target/os = select i1 &(icmp eq i32 &System.IsDarwin, 1), &typeof(%Str) &"darwin", &typeof(%Str) &"linux"
+	~target/arch = select i1 &(icmp eq i32 &NativeArm, 1), &typeof(%Str) &"aarch64", &typeof(%Str) &"x86_64"
 	~target/pointer_width = &"64"
 	ret void
 }
@@ -192,7 +192,7 @@ define internal i1 @profile.resolve(&ref %TargetProfile ~target, %Str %name, &re
 	~target/arch = %arch
 	~target/pointer_width = &"64"
 	~target/layout = select i1 %arm,
-		%Str &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32",
-		%Str &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32",
+		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 	&ret true
 }

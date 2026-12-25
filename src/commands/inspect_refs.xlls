@@ -128,7 +128,7 @@ define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner, i32 %targ
 	&if icmp eq i32 ~owner/kind, &Decl::Global { &ret &s"address" }
 	; Other declaration fragments may have no known operand role.
 	&if icmp ne i32 ~owner/kind, &Decl::Function { &ret &s"reference" }
-	&ret select i1 ~row/call, %Str &s"call", %Str &s"address"
+	&ret select i1 ~row/call, &typeof(%Str) &s"call", &typeof(%Str) &s"address"
 }
 
 ; Both renderers navigate to an individual member while displaying its owner.
@@ -175,7 +175,7 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 		}
 		; Keep the column at the original operation or qualified spelling.
 		&try @inspect.position(~out, ~ctx/sources, ~row/site, false)
-		%ownerName = select i1 &(icmp eq i64 ~owner/name/len, 0), %Str &s"<raw>", %Str ~owner/name
+		%ownerName = select i1 &(icmp eq i64 ~owner/name/len, 0), &typeof(%Str) &s"<raw>", &typeof(%Str) ~owner/name
 		; A global initializer is a named enclosure too.
 		&try icmp eq i32 &(@fmt.write2(~out, &s"{} in {}\0A", %kind, %ownerName)), &Fmt::Ok
 		~i = add i64 ~i, 1
@@ -183,14 +183,14 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	; Keep the summary unambiguous for zero and repeated sites.
 	&try @buffer.append_decimal(~out, ~uses/len)
 	; Separate site and caller totals.
-	&try @buffer.append(~out, &(select i1 &(icmp eq i64 ~uses/len, 1), %Str &s" site, ", %Str &s" sites, "))
+	&try @buffer.append(~out, &(select i1 &(icmp eq i64 ~uses/len, 1), &typeof(%Str) &s" site, ", &typeof(%Str) &s" sites, "))
 	; Only distinct functions with confirmed calls contribute here.
 	&try @buffer.append_decimal(~out, ~callers)
 	; Files also count non-call references.
-	&try @buffer.append(~out, &(select i1 &(icmp eq i64 ~callers, 1), %Str &s" caller, ", %Str &s" callers, "))
+	&try @buffer.append(~out, &(select i1 &(icmp eq i64 ~callers, 1), &typeof(%Str) &s" caller, ", &typeof(%Str) &s" callers, "))
 	; Include the final file count even on an empty report.
 	&try @buffer.append_decimal(~out, ~files)
-	&ret @buffer.append(~out, &(select i1 &(icmp eq i64 ~files, 1), %Str &s" file\0A", %Str &s" files\0A"))
+	&ret @buffer.append(~out, &(select i1 &(icmp eq i64 ~files, 1), &typeof(%Str) &s" file\0A", &typeof(%Str) &s" files\0A"))
 }
 
 ; Extend the ordinary inspection inventory with one target and its sites.

@@ -1191,7 +1191,7 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	%expected = select i1 %failure, i32 &Outcome::Fallible, i32 &Outcome::Optional
 	; A shared LLVM representation never permits exchanging source conventions.
 	&if icmp ne i32 ~work/fn[]/signature/outcome, %expected {
-		%help = select i1 %failure, %Str &s"use &fail only in a !Type or !void function", %Str &s"use &none only in a ?Type function"
+		%help = select i1 %failure, &typeof(%Str) &s"use &fail only in a !Type or !void function", &typeof(%Str) &s"use &none only in a ?Type function"
 		&ret @call.error(~work, %op, ~work/fn[]/signature/return_span, &s"invalid_result_exit", &s"exit does not match the declared result", %help)
 	}
 	; A typed failure must supply exactly one value in its declared domain.
@@ -1210,7 +1210,7 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	; A rejection must return every provisional resource intact.
 	&try @transfer.exit(~work, %site, false)
 	; Failure cleanup leaves the success slot untouched.
-	&try @cleanup.exit(~work, null, %site, &(select i1 %failure, %Str &s"fail", %Str &s"none"), &CleanupWhen::Failure)
+	&try @cleanup.exit(~work, null, %site, &(select i1 %failure, &typeof(%Str) &s"fail", &typeof(%Str) &s"none"), &CleanupWhen::Failure)
 	&ret @section.generated(~work/body, &s"ret i1 false", %site)
 }
 
@@ -1219,7 +1219,7 @@ define private i1 @call.boolean_exit(&ref %FunctionEmitter ~work, %Span %site, i
 	%when = select i1 %success, i32 &CleanupWhen::Success, i32 &CleanupWhen::Failure
 	; Keep both paths associated with the same authored return.
 	&try @cleanup.exit(~work, null, %site, &s"return", %when)
-	&ret @section.generated(~work/body, &(select i1 %success, %Str &s"ret i1 true", %Str &s"ret i1 false"), %site)
+	&ret @section.generated(~work/body, &(select i1 %success, &typeof(%Str) &s"ret i1 true", &typeof(%Str) &s"ret i1 false"), %site)
 }
 
 ; Preserve the possibility of either outcome for a shared dynamic return.

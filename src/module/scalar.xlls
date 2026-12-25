@@ -1474,7 +1474,7 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 					~mode: %Str = &s"mutable"
 					; A borrow keeps its written access mode after address capture.
 					&if ~stmt/reference {
-						~mode = select i1 ~stmt/readonly, %Str &s"&const", %Str &s"&ref"
+						~mode = select i1 ~stmt/readonly, &typeof(%Str) &s"&const", &typeof(%Str) &s"&ref"
 					} &elif ~stmt/owned {
 						; Ownership stays distinct from ordinary mutable storage.
 						~mode = &s"&owned"

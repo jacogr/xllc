@@ -69,7 +69,7 @@ define private i1 @inspect.generics(&ref %Buffer ~out, &ref %Sources ~files, ptr
 		; Point at the name rather than the whole directive.
 		&try @inspect.position(~out, ~files, ~param/span, true)
 		; Keep the original spelling even on a renamed definition.
-		%format = select i1 ~param/preserves, %Str &s"generic {}: &const\0A", %Str &s"generic {}\0A"
+		%format = select i1 ~param/preserves, &typeof(%Str) &s"generic {}: &const\0A", &typeof(%Str) &s"generic {}\0A"
 		&try icmp eq i32 &(@fmt.write1(~out, %format, ~param/name)), &Fmt::Ok
 		~bound: ptr(%Bound) = ~param/bounds
 		; Print each ordered constraint at its own source site.
@@ -214,7 +214,7 @@ define private i1 @inspect.operations(&ref %Buffer ~out, &ref %Sources ~files, &
 		&try @inspect.position(~out, ~files, ~target/name_span, false)
 		; Parameters have no enclosing body in a type report.
 		&try @inspect.function(~out, ~files, ~target, zeroinitializer)
-		%status = select i1 ~row[]/eligible, %Str &s"eligible", %Str &s"ineligible"
+		%status = select i1 ~row[]/eligible, &typeof(%Str) &s"eligible", &typeof(%Str) &s"ineligible"
 		; Explain which lookup path would select or exclude this occurrence.
 		&try icmp eq i32 &(@fmt.write2(~out, &s"    {} {}\0A", %status, ~row[]/reason)), &Fmt::Ok
 		; Project only when the receiver supplies actual arguments.
@@ -567,7 +567,7 @@ define internal i1 @inspect.imports(&ref %Buffer ~out, &ref %Context ~ctx) {
 			&try @inspect.position(~out, ~ctx/sources, ~item[]/site, true)
 			; Show the authored physical spelling even when an explicit prototype wins.
 			%global = icmp eq i8 ~item[]/physical/data[0], '@'
-			%pattern = select i1 %global, %Str &s"used {}::@{} -> {}  ", %Str &s"used {}::{} -> {}  "
+			%pattern = select i1 %global, &typeof(%Str) &s"used {}::@{} -> {}  ", &typeof(%Str) &s"used {}::{} -> {}  "
 			; Type and literal names already carry their sigil.
 			&try icmp eq i32 &(@fmt.write3(~out, %pattern, ~row[]/namespace, ~item[]/name, ~item[]/physical)), &Fmt::Ok
 			; Navigate to the nested declaration rather than the catalogue root.

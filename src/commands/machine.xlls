@@ -422,7 +422,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 			; Successful publication moves the Clang result.
 			&try @json.field.string(~out, ~space/product, @machine.string(~run/output))
 		}
-		%linked = select i1 &(@str.equal(~run/plan/emit, &"wasm")), %Str &"wasm", %Str &"executable"
+		%linked = select i1 &(@str.equal(~run/plan/emit, &"wasm")), &typeof(%Str) &"wasm", &typeof(%Str) &"executable"
 		; A linker may remove its output on rejection.
 		&if icmp ne ptr ~space/linked/owned, null {
 			; Preserve the partial or complete path on failure.

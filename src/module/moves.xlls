@@ -282,8 +282,8 @@ define internal i1 @move.finish(&ref %FunctionEmitter ~work, ptr(%OwnerJoin) ~no
 				~changed = true
 				; Preserve only changes at reachable joins.
 				&if icmp ne ptr ~work/inspection, null {
-					%state = select i1 &(icmp eq i64 ~node[]/after/site/end, 0), %Str &s"join_available", %Str &s"join_moved"
-					%kind = select i1 ~node[]/after/maybe, %Str &s"join_possibly_moved", %Str %state
+					%state = select i1 &(icmp eq i64 ~node[]/after/site/end, 0), &typeof(%Str) &s"join_available", &typeof(%Str) &s"join_moved"
+					%kind = select i1 ~node[]/after/maybe, &typeof(%Str) &s"join_possibly_moved", &typeof(%Str) %state
 					; A mixed join retains the runtime guard.
 					&try @observation.change(~work, ~node[]/owner[], %site, %kind)
 				}

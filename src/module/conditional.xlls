@@ -86,7 +86,7 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 		}
 	}
 	; Negation changes successors without computing an extra boolean.
-	&ret @block.branch(~work, %site, ~condition, ~value/value, &(select i1 %negate, %Str %no, %Str %yes), &(select i1 %negate, %Str %yes, %Str %no))
+	&ret @block.branch(~work, %site, ~condition, ~value/value, &(select i1 %negate, &typeof(%Str) %no, &typeof(%Str) %yes), &(select i1 %negate, &typeof(%Str) %yes, &typeof(%Str) %no))
 }
 
 ; A previously captured call status needs the same edges as a condition.

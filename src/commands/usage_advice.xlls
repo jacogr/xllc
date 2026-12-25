@@ -118,7 +118,7 @@ define internal i1 @advice.add(&ref %Context ~ctx, &ref %UsageRow ~row, %Str %ki
 		; An uncertain export receives no selection suggestion.
 		&if !@advice.public(~ctx, ~row, ~item) { &ret true }
 	}
-	%form = select i1 %internal, %Str &s"include", %Str &s"selective"
+	%form = select i1 %internal, &typeof(%Str) &s"include", &typeof(%Str) &s"selective"
 	&ref ~uses: %Usage = ~ctx/module/usage
 	~group: ptr(%UsageAdvice) = ~uses/advice
 	; First encounter fixes group order independently of hash storage.
