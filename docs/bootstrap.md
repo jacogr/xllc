@@ -64,7 +64,13 @@ Python lowers `&const T ~value` parameters and local borrows such as `&const ~it
 
 An opaque `ptr(&const)` needs an explicit type for a local borrow. A typed `ptr(&const T)` retains its element for inference. Python erases the permission at each pointer layer while retaining the depth, array extents and resolved types. In the [shared fixture](../tests/suite/lifetime/borrowing/bootstrap/views.xlls), a borrow of a pointer slot follows its replacement while a borrow of the original pointee keeps the earlier address. The generic function returns a typed pointer because returning an erased `T` directly remains unsupported.
 
-Python accepts `&generic T: &const` and qualified type arguments in managed applications and explicit calls. In the [byte view fixture](../tests/suite/generics/views/bytes.xlls), `%Bytes = &alias %Slice(&const i8)` resolves methods on `%Slice`. Forwarding `@slice.from<&const U>` passes the incoming size and alignment of `U`. The qualifier adds no ABI operand. Python assumes the native [view rules](language.md#types-fields-and-indexing) have been checked. Trait bounds and optional results remain outside this subset.
+Python accepts `&generic T: &const` and qualified type arguments in managed applications and explicit calls. In the [byte view fixture](../tests/suite/generics/views/bytes.xlls), `%Bytes = &alias %Slice(&const i8)` resolves methods on `%Slice`. Forwarding `@slice.from<&const U>` passes the incoming size and alignment of `U`. The qualifier adds no ABI operand. Python assumes the native [view rules](language.md#types-fields-and-indexing) have been checked. Trait bounds remain outside this subset.
+
+### Optional results
+
+For a non-owning `?T` with a fixed LLVM layout, use the same private output slot and `i1` status as for `!T`. A present zero or false selects success cleanup. Both `&none` and absence propagated by `&try` select failure cleanup and leave the caller’s destination untouched. A boolean guard or fallible call cannot propagate absence.
+
+Bind a present payload with `&if`, `&elif` or `&while`. Each test evaluates the call once. Only the present arm reads its slot. The [cursor example](../tests/suite/lifetime/results/presence.xlls) checks cleanup across iterations. The [library example](../tests/suite/lifetime/results/views.xlls) propagates absence from a slice header and an element pointer. Run both stages with `make test TEST=lifetime/results`.
 
 Use the native compiler to check [shallow access](ownership.md#access-through-a-binding). A protected record can still contain a writable pointer. The bootstrap assumes valid uses and adds no lifetime checks, ownership, LLVM `readonly` or `noalias` attributes. Module-level `&const` still declares a literal.
 
@@ -114,13 +120,13 @@ A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` when the re
 
 The resolved result signature establishes ownership. A fresh mutable binding may infer the type or name a matching type. An explicit `&owned` marker on the binding is redundant. A failed `&try` leaves the destination unregistered. The caller destroys earlier acquisitions on that path.
 
-An ordinary result stays ordinary even if it has the same type. Python rejects explicit adoption of ordinary calls, discarded or nested owning results, optional results and generic owning producers. Use the [result trace](../tests/suite/lifetime/hooks/bootstrap/results.xlls) to compare both stages with `make test TEST=lifetime/hooks/bootstrap/result`. See the [scanner pilot and isolated fallible fixture](ms5.md).
+An ordinary result stays ordinary even if it has the same type. Python rejects explicit adoption of ordinary calls, discarded or nested owning results, owning optional results and generic owning producers. Use the [result trace](../tests/suite/lifetime/hooks/bootstrap/results.xlls) to compare both stages with `make test TEST=lifetime/hooks/bootstrap/result`. See the [scanner pilot and isolated fallible fixture](ms5.md).
 
 ## Conditional cleanup
 
-The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and concrete `!R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection or `&fail` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` return always selects success.
+The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and fixed-layout `!R` or `?R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection, `&fail` or `&none` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` or present `?i1` always selects success.
 
-For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and ownership of nested calls remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
+For a managed call in a boolean, fallible or optional return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions and ownership of nested calls remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
 
 Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable output of [the controlled fixture](../tests/suite/lifetime/cleanup/conditional_defer.xlls) built by Python and the native driver.
 

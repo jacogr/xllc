@@ -53,7 +53,7 @@ Use `&scope { … }` in either stage to release local resources before continuin
 
 For native `!(%Error)T`, write `&fail code` and use `&try` only within the same integer domain. Handle other failures with `&else %err { ... }`. Use `&try(code)` for optional absence or a false guard. See [typed failure](docs/language.md#typed-failure).
 
-In a native `?T` producer, use `&try` on a `?U` call to propagate absence. Inspect `tests/suite/lifetime/results/optional.xlls` with `--symbol @scan --json` to check cleanup before and after the unconditional defer.
+In a `?T` producer, use `&try` on a `?U` call to propagate absence. Inspect `tests/suite/lifetime/results/optional.xlls` with `--symbol @scan --json` to check cleanup before and after the unconditional defer.
 
 Use `&owned` for ownership. Only a parameter of a fallible function can use `&owned(success)` to delay transfer until success. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Return a matching local with `&ret &move ~owner` from a concrete `&owned %Type` or `&owned !%Type` producer. Bind the result to fresh storage, using `&try` for the fallible form. Check move validity with the native compiler.
 

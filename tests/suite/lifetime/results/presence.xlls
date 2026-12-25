@@ -1,0 +1,65 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+
+; Record which cleanup filter ran.
+define internal void @mark(i32 %digit) {
+	%ignored = call i32 @putchar(i32 &(add i32 %digit, 48))
+	&ret
+}
+
+; Each attempt advances the cursor, including the absent one.
+define internal ?i32 @next(&ref i32 ~cursor) {
+	%n = ~cursor
+	~cursor = add i32 %n, 1
+	; Zero and one are both present.
+	&if icmp uge i32 %n, 2 { &none }
+	&ret %n
+}
+
+; A present false takes the success exit.
+define internal ?i1 @flag(i1 %present) {
+	&defer(success) @mark(1)
+	&defer(failure) @mark(2)
+	; Leave the caller's slot untouched on absence.
+	&if !%present { &none }
+	&ret false
+}
+
+; Discard a present false before independently propagating another status.
+define internal ?i32 @read(&ref i32 ~cursor) {
+	&defer(failure) @mark(3)
+	&try @flag(true)
+	&ret &try @next(&addr(~cursor))
+}
+
+; Check branch selection, iteration count and the caller's prior output.
+define i32 @main() {
+	~cursor: i32 = 0
+	; The absent arm skips its body. The next present arm sees false.
+	&if %absent = @flag(false) {
+		&ret 1
+	} &elif %bit = @flag(true) {
+		; Test the payload separately from presence.
+		&if %bit { &ret 2 }
+	} &else {
+		; A false payload must not fall through.
+		&ret 3
+	}
+	; Continue through zero and stop on absence after the second value.
+	&while ~value = @read(&addr(~cursor)) {
+		&defer @mark(~value)
+		; A present zero is the first iteration.
+		&if icmp eq i32 ~value, 0 { &continue }
+		~value = add i32 ~value, 3
+	}
+	; The final attempt must execute exactly once.
+	&if icmp ne i32 ~cursor, 3 { &ret 4 }
+	%out = alloca i32
+	store i32 42, ptr %out
+	%status = call i1 @read(ptr %out, ptr &addr(~cursor))
+	; Neither the discarded guard nor the absent result may overwrite 42.
+	&if %status { &ret 5 }
+	&ret load i32, ptr %out
+}
