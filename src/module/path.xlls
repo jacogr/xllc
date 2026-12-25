@@ -228,7 +228,7 @@ define internal i1 @path.ordinal(&ref %FunctionEmitter ~work, &ref %Storage ~obj
 
 ; The SSA root already holds a pointer. Subsequent objects, including selected
 ; pointer elements and reference parameters, are storage at a known address.
-define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, ptr(%StoragePath) %captured, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query, ptr(%Path.Context) %context) {
+define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object, %StorageSelection %captured, i1 %ssa, %Span %group, %Str %dest, %Span %site, i1 %emit, i1 %query, ptr(%Path.Context) %context) {
 	&ref ~typ: %Type = &addr(~object/type[])
 	%pointer = icmp eq i32 ~typ/kind, &Type::Pointer
 	%array = icmp eq i32 ~typ/kind, &Type::Array
@@ -327,11 +327,10 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	~index: %Str
 	; All prerequisites for this index precede the next path step.
 	&try @path.index(~work, %group, %pointer, ~element[], ~width, ~index, false)
-	; An immediate dereference selects the captured descriptor. Use the
-	; resolved zero index so trivia inside empty brackets has no effect.
-	&if and i1 &(icmp ne ptr %captured, null), &(@str.equal(~index, &s"0")) {
-		~object/selection/path = %captured
-		~object/selection/kind = &StorageSelection::Named
+	; A zero offset recovers the original selection, including an inline
+	; element whose named prefix identifies only the enclosing array.
+	&if and i1 &(icmp ne ptr %captured/path, null), &(@str.equal(~index, &s"0")) {
+		~object/selection = %captured
 	}
 	~object/type = ~element
 	~base: %Str = ~object/type[]/llvm
@@ -587,7 +586,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			&if icmp ne i32 ~root/kind, &Token::Comment { &break }
 		}
 	}
-	~captured: ptr(%StoragePath) = null
+	~captured: %StorageSelection = zeroinitializer
 	~ssa: i1 = icmp eq i8 ~scan/data[~root/span/start], '%'
 	~aggregate: %Str = zeroinitializer
 	~ordinals: ptr(%Buffer) = null
@@ -655,7 +654,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		&if icmp eq i8 ~scan/data[~group/start], '[' {
 			; The selected pointee is storage for all subsequent steps.
 			&try @path.step(~work, ~object, ~captured, ~ssa, ~group, ~target, ~site, %emit, %query, &(select i1 %last, ptr &addr(~context), ptr null))
-			~captured = null
+			~captured = zeroinitializer
 			~ssa = false
 			~ordinals = null
 			&continue

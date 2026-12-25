@@ -33,3 +33,17 @@ arrays	json	list.json	/stats/analysis	{"findings":0,"unknowns":0}
 escape	run	["{xllc}","check","{dir}/escape.xlls","--report","escape.json"]
 escape	json	escape.json	/stats/analysis	{"unknowns":4,"findings":4}
 escape	json	escape.json	/findings	[{"code":"init_incomplete","data":{"function":"@sibling","field":"~p/second"}},{"code":"init_incomplete","data":{"function":"@late","field":"~p/second"}},{"code":"init_incomplete","data":{"function":"@single","field":"~p/first"}},{"code":"init_incomplete","data":{"function":"@ordered","field":"~p/first"}}]
+
+# Read-only elements count at execution. A saved address has the same effect as a direct one.
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@reference","--report","reference.json","--json"]
+indexed	json	reference.json	/stats/analysis	{"findings":0,"unknowns":1}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@both","--report","both.json","--json"]
+indexed	json	both.json	/stats/analysis	{"findings":0,"unknowns":2}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@ready","--report","ready.json","--json"]
+indexed	json	ready.json	/stats/analysis	{"findings":0,"unknowns":0}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@saved","--report","saved.json","--json"]
+indexed	json	saved.json	/stats/analysis	{"findings":0,"unknowns":1}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@deref","--report","deref.json","--json"]
+indexed	json	deref.json	/stats/analysis	{"findings":0,"unknowns":1}
+indexed	run	["{xllc}","inspect","{dir}/indexed.xlls","--symbol","@only","--report","only.json","--json"]
+indexed	json	only.json	/stats/analysis	{"findings":0,"unknowns":0}

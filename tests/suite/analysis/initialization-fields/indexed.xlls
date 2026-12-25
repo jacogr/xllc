@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @input(&const i32 ~element)
+declare void @put(ptr)
+
+define void @reference(i64 %i) {
+	~a: [2 x i32]
+	@input(~a[%i])
+	&ret
+}
+
+; The first exit uses cached events and the second regenerates the call.
+define void @both(i64 %i, i1 %early) {
+	~a: [2 x i32]
+	&defer @input(~a[%i])
+	&if %early { &ret }
+	&ret
+}
+
+define void @ready(i64 %i, i1 %early) {
+	~a: [2 x i32]
+	&defer @input(~a[%i])
+	~a = zeroinitializer
+	&if %early { &ret }
+	&ret
+}
+
+define [2 x i32] @saved(i64 %i) {
+	~a: [2 x i32]
+	%p = &addr(~a[%i])
+	@put(%p)
+	&ret ~a
+}
+
+define i32 @deref(i64 %i) {
+	~a: [2 x i32]
+	%p = &addr(~a[%i])
+	&ret %p[]
+}
+
+define void @only(i64 %i) {
+	~a: [2 x i32]
+	%p = &addr(~a[%i])
+	&ret
+}

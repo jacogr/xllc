@@ -26,18 +26,6 @@ define internal void @initialization.layout(ptr(%StoragePath) %path, &ref %Type 
 	&ret
 }
 
-; Only writable calls and native stores consume a selected address.
-; Taking the address of an inline element alone leaves its array unchanged.
-define internal void @initialization.argument(&ref %FunctionEmitter ~work, &ref %Value ~value, &ref ptr(%InitializationEscape) ~head) {
-	; An element address has no independently tracked slot.
-	&if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Inline) {
-		@initialization.escape(~work, ~value/selection/path, ~head)
-	} &elif icmp ne ptr ~value/captured, null {
-		@initialization.escape(~work, ~value/captured, ~head)
-	}
-	&ret
-}
-
 ; An element read is covered by a complete array. It neither writes
 ; nor hides a known missing whole value on a subsequent read.
 define internal void @initialization.element(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {

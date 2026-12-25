@@ -496,18 +496,24 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		}
 		; A read-only reference exposes the contents to the callee. Taking
 		; an address alone still leaves the descriptor unread.
-		%input = and i1 &(icmp eq i32 ~param/mode, &Parameter::Input), &(icmp ne ptr ~value/captured, null)
-		&if %input { @managed.read(~work, ~value/captured, ~arg) }
+		%captured = ~value/captured
+		%reference = and i1 &(icmp eq i32 ~param/mode, &Parameter::Input), &(icmp ne ptr %captured/path, null)
+		&if %reference { @managed.selection(~work, %captured/path, ~arg, %captured/kind) }
+		; Only a named input has a unique descriptor for borrow evidence.
+		%named = icmp eq i32 %captured/kind, &StorageSelection::Named
+		%input = and i1 %reference, %named
 		; Freeze evidence before the next argument runs.
 		&if icmp ne ptr %args, null {
 			%args[~i]/path = ~value/selection/path
 			; A descriptor pointer can be named separately from the descriptor.
-			&if icmp ne ptr ~value/captured, null { %args[~i]/path = ~value/captured }
+			&if icmp ne ptr %captured/path, null {
+				%args[~i]/path = select i1 %named, ptr %captured/path, ptr null
+			}
 			; An indexed selection does not prove a unique local source.
 			&if icmp ne i32 ~value/selection/kind, &StorageSelection::Named { %args[~i]/path = null }
 			%args[~i]/state = @borrow.value(~value)
 			; The input descriptor itself may carry an overlapping view.
-			&if %input { %args[~i]/state = ~value/captured[]/state }
+			&if %input { %args[~i]/state = %captured/path[]/state }
 			%args[~i]/site = ~arg
 			%args[~i]/pending = null
 			; The last operand has no remaining siblings.
@@ -517,7 +523,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			%args[~i]/fields = null
 			; Capture only a consumed value or a read-only reference. A
 			; pointer to a descriptor does not consume its embedded views.
-			%plain = and i1 &(icmp eq ptr ~value/captured, null), &(xor i1 ~value/address_of, true)
+			%plain = and i1 &(icmp eq ptr %captured/path, null), &(xor i1 ~value/address_of, true)
 			&if and i1 &(or i1 %input, %plain), &(icmp ne ptr %args[~i]/path, null) {
 				; The selected exit supplies a deferred input's final fields.
 				&if icmp ne ptr ~work/registering, null {
@@ -529,7 +535,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		}
 		; A writable pointer can receive the address of a pending local.
 		&if !~expected[]/readonly {
-			@initialization.argument(~work, ~value, ~edits/escapes)
+			@initialization.escape(~work, ~value/captured/path, ~edits/escapes)
 		}
 		; Ordinary references contribute no effect to the focused call.
 		&if and i1 &(icmp ne ptr ~call/observed, null), &(icmp ne i32 ~param/invalidation, &InvalidateWhen::None) {

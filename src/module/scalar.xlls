@@ -51,7 +51,7 @@
 ; no evidence and must remain legal even without a definition table entry.
 define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Value ~out) {
 	~out/selection = zeroinitializer
-	~out/captured = null
+	~out/captured = zeroinitializer
 	%local = @lexical.local(%word)
 	; Qualified literals resolve with the original use span for diagnostics.
 	&if icmp eq i8 %local/data[0], '&' {
@@ -609,8 +609,8 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	; Bind before retaining a reference to the potentially relocated table.
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~target, ~stmt/first)
 	~work/bindings/data[%index]/reference = true
-	; A direct reference aliases the selected descriptor, not a new backing.
-	&if icmp ne ptr ~address/captured, null { ~work/bindings/data[%index]/storage/selection/path = ~address/captured }
+	; A reference preserves the distinction between a slot and an inline element.
+	&if icmp ne ptr ~address/captured/path, null { ~work/bindings/data[%index]/storage/selection = ~address/captured }
 	~work/bindings/data[%index]/storage/via = ~address/owner
 	; A reference initialized from a captured address still names that slot.
 	&if icmp ne ptr ~address/origin, null {
