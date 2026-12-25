@@ -91,7 +91,8 @@ Use the same root for all commands, tests and generations. The compiler shares o
 
 ```llvm
 %Input = &struct {
-    path: %Str, bytes: %Str, site: %Span, source: i64, embedded: i1, catalogue: i1
+    path: %Str, bytes: %Str, path_owner: ptr(i8), bytes_owner: ptr(i8),
+    site: %Span, source: i64, embedded: i1, catalogue: i1
 }
 %Inputs = &struct {
     target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
@@ -104,7 +105,7 @@ Use the same root for all commands, tests and generations. The compiler shares o
 
 The context stores [inputs](../src/source/input.xlls) beside [sources](../src/source/source.xlls). Resolve relative to the containing file. Canonicalize and deduplicate by path, retaining first-request order. Reuse the binary reader. Publish a descriptor and index key only after a complete read. Keep stable owned bytes including embedded zeroes, arbitrary non-UTF-8 data and empty files. Avoid retaining array element pointers across growth. Release borrowed views and the path index before input storage.
 
-An input owns its path and bytes. Its site is the first request. Source ID −1 means no source yet. A source borrows the path and bytes and owns the line index. Record its first inclusion site separately. Register a source before recursive descent to break cycles. Keep `%Span.file` and inspection indices source-only. Include then embed, embed then include and repeated requests all share one snapshot. Only sources incur scanning and line indexing.
+An input retains the two allocation bases in `path_owner` and `bytes_owner`. Its `path` and `bytes` views borrow them until input destruction. A failed read releases any transferred allocations before returning. Its site is the first request. Source ID −1 means no source yet. A source borrows the path and bytes and owns the line index. Record its first inclusion site separately. Register a source before recursive descent to break cycles. Keep `%Span.file` and inspection indices source-only. Include then embed, embed then include and repeated requests all share one snapshot. Only sources incur scanning and line indexing.
 
 The native source inventory also owns the ordered direct edges. Each active directive contributes a site whose file identifies the requester, a target source ID and a kind (include or import). Record ordinary includes in depth-first discovery order, then resolve imports in registration order, descending into each new provider. Repeated requests and cycle edges have their own sites even when the target already has a body. A separate catalogue walk may replay a scanned source without duplicating its nested includes. Inactive guards, command roots and binary asset requests contribute no edges.
 

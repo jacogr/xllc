@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../../../src/lib/buffer.xlls"
+&include "../../../src/lib/heap.xlls"
 &include "../../../src/lib/str.xlls"
-&import <stdlib.h> { @free }
 
 ; An emptied descriptor can be destroyed again or used for a fresh allocation.
 define private i1 @empty(&ref %Buffer ~buf) {
@@ -36,8 +36,11 @@ define private i1 @transfer() {
 	&try @replace(~name)
 	%view = @buffer.view(~name)
 	&try @str.equal(%view, &s"dir/new")
-	%bytes = @buffer.detach(~name)
-	&defer @free(%bytes/data)
+	~owner: ptr(i8) = null
+	%bytes = @buffer.detach(~name, ~owner)
+	&defer @heap.release(~owner)
+	; Detaching transfers the base without copying the bytes.
+	&try icmp eq ptr ~owner, %view/data
 	&try @empty(~name)
 	&try icmp eq ptr %bytes/data, %view/data
 	; Reusing the empty descriptor must leave the detached bytes intact.
