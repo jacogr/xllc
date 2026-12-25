@@ -24,8 +24,11 @@
 %InspectLocal = &struct {
 	site: %Span, declaration: %Span, scope: %Span, mode: %Str, typ: %Str, inferred: i1, next: ptr(%InspectLocal)
 }
+; The parameter ordinal includes the receiver. Only stable argument spans survive.
+%InspectInvalidation = &struct { parameter: i64, site: %Span, edge: %Str, next: ptr(%InspectInvalidation) }
 ; A candidate and optional trait slot survive substitution and worker release.
 %InspectCall = &struct {
+	invalidations: ptr(%InspectInvalidation), tail: ptr(%InspectInvalidation),
 	site: %Span, kind: %Str, use: %Str, deferred: i1, implementation: %Span, physical: i64, candidate: i64, slot: i64, next: ptr(%InspectCall)
 }
 ; Operation suffixes borrow decoded candidate keys or a static builtin name.

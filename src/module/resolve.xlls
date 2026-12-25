@@ -178,7 +178,7 @@ define private i1 @resolve.callback(&ref %Type.Parser ~parser, &ref %Module ~mod
 		&try @resolve.type(~parser, ~module, ~arg/typ)
 		&try @parameter.callback(~parser/diagnostics[], ~arg/typ, ~arg/typ/span, ~arg/span)
 		; Aliases can change the object type behind a borrowed argument.
-		&try @resolve.parameter(~parser, ~arg, false)
+		&try @resolve.parameter(~parser, ~signature, ~arg, false)
 		; Borrowed objects always arrive by address, even during forwarding.
 		&if icmp eq i32 ~arg/passing, &Passing::Indirect {
 			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"generic_callback", &s"callback parameter has no fixed ABI", &s"use an explicit borrow, pointer or concrete signature")
@@ -354,7 +354,14 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 }
 
 ; Finish an argument in its final array for declarations and function types.
-define private i1 @resolve.parameter(&ref %Type.Parser ~parser, &ref %Parameter ~arg, i1 %definition) {
+define private i1 @resolve.parameter(&ref %Type.Parser ~parser, &ref %Signature ~signature, &ref %Parameter ~arg, i1 %definition) {
+	; Success is a resolved status or an ordinary boolean predicate.
+	&if and i1 &(icmp eq i32 ~arg/invalidation, &InvalidateWhen::Success), &(icmp eq i32 ~signature/outcome, &Outcome::Ordinary) {
+		; An owning bit represents a handle.
+		&if or i1 ~signature/owned, &(xor i1 &(@type.boolean(~signature/result)), true) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_invalidation", &s"reference effect requires a success result", &s"use a predicate, status result or unconditional invalidation")
+		}
+	}
 	; Recompute the passing shape if an alias hid the actual argument type.
 	&if icmp ne ptr ~arg/typ/canonical, null {
 		; Validation and the ABI must agree on direct versus indirect values.
@@ -450,7 +457,7 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 			}
 		}
 		; Refresh the normalized type and ABI after resolving aliases.
-		&try @resolve.parameter(~parser, ~arg, ~fn/definition)
+		&try @resolve.parameter(~parser, ~fn/signature, ~arg, ~fn/definition)
 		~i = add i64 ~i, 1
 	}
 	&ret true

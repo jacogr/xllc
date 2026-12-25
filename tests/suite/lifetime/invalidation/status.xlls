@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Payload presence controls one argument while the other always changes.
+declare !i32 @next(&ref(invalidate) i32, &ref(invalidate = success) i32)
+declare !void @commit(&ref(invalidate = success) i32)
+
+; Check local handling and both forms of propagation.
+define !void @status(&ref i32 ~a, &ref i32 ~b) {
+	; The success binding consumes the hidden status flag.
+	&if %value = @next(~a, ~b) { ~a = %value } &else { &fail }
+	&try @commit(~b)
+	%result = &try @next(~a, ~b)
+	~a = %result
+	&ret
+}

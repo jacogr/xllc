@@ -38,6 +38,7 @@
 ; declaration identity remain on the permanent method.
 %Dispatch = &struct { implementation: ptr(%Impl), bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
+	observed: ptr(%InspectCall),
 	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_owner: ptr(%Owner), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, rejection: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
@@ -111,6 +112,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 
 %FunctionEmitter = &struct {
 	inspection: ptr(%InspectTarget), inspection_scope: %Span,
+	predicate: %Span, inverted: i1,
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	; A nested argument can reach the reserved failure label before its outer guard.
 	failure: %Str, failure_defined: i1,

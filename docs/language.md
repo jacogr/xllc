@@ -796,6 +796,33 @@ If argument preparation or the call fails, the defer reads the original value. O
 
 A writable `&ref ptr(T) ~data` parameter can also receive the replacement of its own pointer. The caller retains cleanup responsibility. Update dependent metadata only after the store succeeds. See the [growth comparison](../tests/suite/lifetime/replacement/growth.xlls). Keep raw `realloc` unmanaged because a zero-size request need not preserve the old allocation on a null return.
 
+### Reference invalidation
+
+Use `&ref(invalidate)` when a call can replace the backing storage
+of its argument. Existing views lose their guarantee on completion,
+including failure. Use `&ref(invalidate = success)` when failure
+preserves the old backing.
+
+```xllc
+declare void @reset(&ref(invalidate) %Buffer ~buffer)
+declare i1 @reserve(&ref(invalidate = success) %Buffer ~buffer, i64 %capacity)
+```
+
+Success means true for an ordinary unowned `i1`, success for a fallible
+call and presence for an optional result or external failure sentinel.
+Follow the producer's success edge through inverted tests, loop conditions
+and `&try`. A saved, nested or ignored predicate can already have invalidated
+the backing by the time the caller uses it. Deferred calls apply their
+effects only when the selected cleanup executes.
+
+An ordinary `&ref` declares no invalidation. Overwriting bytes can change
+contents while preserving views. A successful reserve can invalidate views
+even when the address stays the same. The declaration is trusted and the
+pointer ABI stays unchanged. An input view overlapping the invalidated
+backing is a potential conflict during the same call, even if the caller
+never uses it afterward. The pilot exposes [call effects](tooling.md#inspection-json)
+and accepts such calls without reporting borrow conflicts.
+
 ### Borrowed results
 
 `&borrowed` relates the successful result to one or more fixed source

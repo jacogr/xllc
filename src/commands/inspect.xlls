@@ -14,6 +14,7 @@
 &include "../module/functions.xlls"
 &include "../module/globals.xlls"
 &include "../module/module.xlls"
+&include "../module/signatures.xlls"
 &include "../module/type.xlls"
 &include "../module/typedef.xlls"
 &include "../module/usage.xlls"
@@ -175,7 +176,7 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 		&try @inspect.position(~out, ~files, ~arg/span, true)
 		%typ = @span.bytes(~files, ~arg/typ/span)
 		; Keep mode and type explicit when no binding name follows.
-		&try icmp eq i32 &(@fmt.write2(~out, &s"param {} {}", @parameter.mode(~arg/mode), %typ)), &Fmt::Ok
+		&try icmp eq i32 &(@fmt.write2(~out, &s"param {} {}", @parameter.label(~arg), %typ)), &Fmt::Ok
 		; An unnamed parameter must not acquire an invented local.
 		&if icmp ne i64 ~arg/name/len, 0 {
 			; The original name already includes its binding sigil.

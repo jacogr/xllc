@@ -12,6 +12,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 ## Use inspect first
 
+For [reference invalidation](docs/language.md#reference-invalidation), check
+`invalidate` on the parameter and `invalidations` on focused JSON calls.
+Run `make test TEST=lifetime/invalidation` for direct and receiver edges,
+deferred execution and pointer ABI coverage.
+
 For [borrowed result contracts](docs/language.md#borrowed-results), inspect
 `borrowed_sources` on the function signature. Count the receiver as source
 zero and exclude hidden operands. Run `make test TEST=lifetime/borrowed`

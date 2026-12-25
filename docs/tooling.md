@@ -161,6 +161,25 @@ For LLVM rejections, `message` retains tool stderr when present. The `data` obje
 
 ## Inspection JSON
 
+For [reference invalidation](language.md#reference-invalidation), a parameter
+keeps `mode` equal to `&ref` and adds `invalidate` equal to `always` or
+`success`. Ordinary references omit the field. Run
+`build/xllc inspect tests/suite/lifetime/invalidation/edges.xlls --symbol @edges --json`.
+Each affected call has an `invalidations` array in argument order. Each item
+gives the zero-based `parameter` (receiver first), actual argument byte
+`range` and `edge`. Hidden operands do not count.
+
+| Edge | When backing guarantees end |
+| --- | --- |
+| `completion` | On every result |
+| `then`, `else` | On the indicated conditional successor |
+| `body`, `exit` | On loop entry to the body or termination of the test |
+| `continue`, `reject` | On continuation or early return from a guard |
+| `conservative` | Possibly on completion because the result has no direct test |
+
+For `deferred: true`, these edges belong to cleanup execution. A single
+registration appears once even when several exits run it.
+
 For [borrowed results](language.md#borrowed-results), `borrowed_sources` lists zero-based parameter positions in written order. The receiver occupies position zero. Hidden output and layout operands do not count. `return_range` includes the qualifier. Run `xllc inspect tests/suite/lifetime/borrowed/client.xlls --symbol @choose --json` to see `[1, 0]`.
 
 For [external failure sentinels](language.md#external-failure-sentinels), `outcome` is `optional`, `owned` distinguishes owning from borrowed results and `failure_sentinel` is a string preserving the literal, including `"null"` and wide decimal integers. The ABI returns the payload directly. Run `xllc inspect tests/suite/lifetime/sentinels/client.xlls -I tests/suite/lifetime/sentinels/catalogue.xlls --symbol @replace --json` to see the provisional input and direct result together.

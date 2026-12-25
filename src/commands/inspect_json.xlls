@@ -251,8 +251,13 @@ define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files,
 				&try @json.range(~out, &s"scope_range", ~module/focus/body)
 			}
 		}
-		; Use the same mode labels as text inspection.
+		; The passing mode stays writable independently of the effect.
 		&try @json.field.string(~out, &s"mode", @parameter.mode(~arg/mode))
+		; Omit the field for ordinary references.
+		&if icmp ne i32 ~arg/invalidation, &InvalidateWhen::None {
+			%effect = select i1 &(icmp eq i32 ~arg/invalidation, &InvalidateWhen::Success), &typeof(%Str) &s"success", &typeof(%Str) &s"always"
+			&try @json.field.string(~out, &s"invalidate", %effect)
+		}
 		; Keep the annotated object separate from the passing mode.
 		&try @json.key(~out, &s"type")
 		; Render the complete source type, including fixed array extents.
@@ -586,6 +591,21 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		&try @json.field.string(~out, &s"use", ~row[]/use)
 		; Deferred argument calls share the registration's execution context.
 		&try @json.field.boolean(~out, &s"deferred", ~row[]/deferred)
+		~effect: ptr(%InspectInvalidation) = ~row[]/invalidations
+		; Omit the list entirely for calls without backing effects.
+		&if icmp ne ptr ~effect, null {
+			&try @json.field.array(~out, &s"invalidations")
+			; The target signature supplies the declared filter for each actual.
+			&while icmp ne ptr ~effect, null {
+				&try @json.object(~out)
+				&try @json.field.unsigned(~out, &s"parameter", ~effect[]/parameter)
+				&try @json.range(~out, &s"range", ~effect[]/site)
+				&try @json.field.string(~out, &s"edge", ~effect[]/edge)
+				&try @json.end_object(~out)
+				~effect = ~effect[]/next
+			}
+			&try @json.end_array(~out)
+		}
 		; Emit only resolved declaration targets.
 		&if icmp ne i64 ~row[]/candidate, -1 {
 			~target: %Decl
