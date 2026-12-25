@@ -1,0 +1,218 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lib/array.xlls"
+&include "path_state.xlls"
+
+; Only detached changes belong to the accumulator. An empty reaching arm
+; differs from an arm that returned before the continuation.
+%PathJoin = &struct {
+	mark: ptr(%PathChange), changes: ptr(%PathChange), seen: i1, outer: ptr(%PathJoin)
+}
+
+; Reuse one entry per destination. In sequence the last snapshot wins,
+; but any definite write cuts off incoming uses, even for equal snapshots.
+define private ptr(%PathChange) @path_join.compact(ptr(%PathChange) ~arm) {
+	~head: ptr(%PathChange) = null
+	; Rewind supplied the entries in source order.
+	&while icmp ne ptr ~arm, null {
+		%entry = ~arm
+		~arm = ~arm[]/previous
+		%old = @path_state.find(~head, %entry[]/path)
+		; Retain the first entry as the accumulator for this path.
+		&if icmp eq ptr %old, null {
+			%entry[]/previous = ~head
+			~head = %entry
+		} &else {
+			; A later invalidation cannot cancel an earlier replacement.
+			%old[]/after = %entry[]/after
+			%old[]/replaced = or i1 %old[]/replaced, %entry[]/replaced
+		}
+	}
+	&ret ~head
+}
+
+; Match by source and kind. Choose the first stale witness as a whole,
+; including the acquisition that actually led to that invalidation.
+define private void @path_join.include(ptr(%Dependency) %items, &ref i64 ~len, %Dependency %dep) {
+	~i: i64 = 0
+	; The caller reserved space for the sum of both slice lengths.
+	&while icmp ult i64 ~i, ~len {
+		&ref ~old: %Dependency = %items[~i]
+		; Storage and backing of the same path can expire independently.
+		&if and i1 &(icmp eq ptr ~old/source, %dep/source), &(icmp eq i1 ~old/backing, %dep/backing) {
+			; Prefer stale to fresh, preserving source order for ties.
+			&if and i1 &(icmp eq i8 ~old/reason, &Invalidation::None), &(icmp ne i8 %dep/reason, &Invalidation::None) {
+				~old = %dep
+			}
+			&ret
+		}
+		~i = add i64 ~i, 1
+	}
+	%items[~len] = %dep
+	~len = add i64 ~len, 1
+	&ret
+}
+
+; Missing snapshots contribute unknown coverage without erasing known evidence.
+define private %PathState @path_join.snapshot(ptr(&const %PathState) %state) {
+	; A null path state inherits initialization and has no known sources.
+	&if icmp eq ptr %state, null { &ret zeroinitializer }
+	&ret %state[]
+}
+
+; A whole-object replacement also covers each descendant. A write to a
+; single field cannot supply the converse proof for its parent.
+define private i1 @path_join.written(ptr(%PathChange) %changes, ptr(%StoragePath) ~path) {
+	; Compaction already combined repeated writes to each exact path.
+	&while icmp ne ptr ~path, null {
+		%entry = @path_state.find(%changes, ~path)
+		; An invalidation alone leaves earlier values live.
+		&if icmp ne ptr %entry, null {
+			; The nearest definite replacement is sufficient.
+			&if %entry[]/replaced { &ret true }
+		}
+		~path = ~path[]/parent
+	}
+	&ret false
+}
+
+; Keep both arms' final snapshots intact for ancestor queries. The detached
+; before slot is scratch until replay captures the actual enclosing state.
+define private void @path_join.combine(&ref %Arena ~arena, ptr(%PathChange) %entry, ptr(&const %PathState) %left, ptr(&const %PathState) %right, &ref %PathJoin ~join, ptr(%PathChange) %arm) {
+	; Do not overwrite an ancestor's input bit while processing a child.
+	%entry[]/joined_replacement = and i1 &(@path_join.written(~join/changes, %entry[]/path)), &(@path_join.written(%arm, %entry[]/path))
+	; Identical snapshots include two inherited overrides. Their parent
+	; determines the intersection, so no child override is needed.
+	&if icmp eq ptr %left, %right {
+		%entry[]/before = %left
+		&ret
+	}
+	%a = @path_join.snapshot(%left)
+	%b = @path_join.snapshot(%right)
+	~initial: i32 = %a/initialization
+	; Resolve a mix of explicit and inherited states on the respective arms.
+	&if icmp ne i32 ~initial, %b/initialization {
+		%x = @path_state.effective(%entry[]/path, ~join/changes)
+		%y = @path_state.effective(%entry[]/path, %arm)
+		%both = and i1 &(icmp eq i32 %x, &Initialization::Initialized), &(icmp eq i32 %y, &Initialization::Initialized)
+		~initial = select i1 %both, i32 &Initialization::Initialized, i32 &Initialization::Uninitialized
+	}
+	; Missing arena evidence leaves the pilot unknown without failing emission.
+	%entry[]/before = null
+	~count: i64
+	&if !@array.add(%a/len, %b/len, ~count) { &ret }
+	~items: ptr(%Dependency) = @arena.alloc(~arena, ~count)
+	; Empty unions require no allocation.
+	&if and i1 &(icmp ne i64 ~count, 0), &(icmp eq ptr ~items, null) { &ret }
+	~len: i64 = 0
+	~i: i64 = 0
+	; Visit earlier alternatives first for deterministic stale evidence.
+	&while icmp ult i64 ~i, %a/len {
+		@path_join.include(~items, ~len, %a/data[~i])
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Unknown coverage can still carry dependencies from a known arm.
+	&while icmp ult i64 ~i, %b/len {
+		@path_join.include(~items, ~len, %b/data[~i])
+		~i = add i64 ~i, 1
+	}
+	%entry[]/before = @path_state.freeze(~arena, ~items, ~len, ~initial, &(and i1 %a/known, %b/known))
+	&ret
+}
+
+; Both lists are detached from the same mark. A missing path contributes
+; its incoming snapshot, including on an implicit empty else.
+define private void @path_join.merge(&ref %Arena ~arena, &ref %PathJoin ~join, ptr(%PathChange) %arm) {
+	~entry: ptr(%PathChange) = ~join/changes
+	; Fold all previously seen paths, taking replacement by intersection.
+	&while icmp ne ptr ~entry, null {
+		%other = @path_state.find(%arm, ~entry[]/path)
+		~right: ptr(&const %PathState) = ~entry[]/path[]/state
+		; A matching entry supplies the new arm's final snapshot.
+		&if icmp ne ptr %other, null { ~right = %other[]/after }
+		@path_join.combine(~arena, ~entry, ~entry[]/after, ~right, ~join, %arm)
+		~entry = ~entry[]/previous
+	}
+	~entry = %arm
+	; A path discovered late must include the earlier unchanged alternative.
+	&while icmp ne ptr ~entry, null {
+		; Keep both complete lists available until the final ancestor query.
+		&if icmp eq ptr &(@path_state.find(~join/changes, ~entry[]/path)), null {
+			@path_join.combine(~arena, ~entry, ~entry[]/path[]/state, ~entry[]/after, ~join, %arm)
+		}
+		~entry = ~entry[]/previous
+	}
+	~entry = %arm
+	; Only now can the new arm surrender its links to the accumulator.
+	&while icmp ne ptr ~entry, null {
+		%next = ~entry[]/previous
+		; Reuse the new arm's entry only for a previously unseen path.
+		&if icmp eq ptr &(@path_state.find(~join/changes, ~entry[]/path)), null {
+			~entry[]/previous = ~join/changes
+			~join/changes = ~entry
+		}
+		~entry = %next
+	}
+	~entry = ~join/changes
+	; Publish the completed snapshots together for the next alternative.
+	&while icmp ne ptr ~entry, null {
+		~entry[]/after = ~entry[]/before
+		~entry[]/replaced = ~entry[]/joined_replacement
+		~entry = ~entry[]/previous
+	}
+	&ret
+}
+
+; An elif test runs only on the preceding false edge. When it changes
+; state, finish its own alternatives before folding into the outer chain.
+define internal void @path_join.tested(&ref %FunctionEmitter ~work, &ref %PathJoin ~join) {
+	; Common test effects precede the first reaching alternative.
+	&if and i1 ~join/seen, &(icmp ne ptr ~work/path_changes, ~join/mark) {
+		%outer = @arena.create<%PathJoin>(~work/arena)
+		; Without a frame discard the unrepresentable effects for this pilot.
+		&if icmp eq ptr %outer, null {
+			@path_state.rewind(~work, ~join/mark)
+			&ret
+		}
+		%outer[] = ~join
+		~join = zeroinitializer
+		~join/outer = %outer
+	}
+	~join/mark = ~work/path_changes
+	&ret
+}
+
+; Restore the sibling entry even for a return or another terminated edge.
+define internal void @path_join.arm(&ref %FunctionEmitter ~work, &ref %PathJoin ~join, i1 %reaches) {
+	%changes = @path_state.rewind(~work, ~join/mark)
+	; A terminated arm supplies no evidence to the continuation.
+	&if !%reaches { &ret }
+	%arm = @path_join.compact(%changes)
+	; Seed from the first reaching edge without inventing a bypass.
+	&if !~join/seen {
+		~join/changes = %arm
+		~join/seen = true
+	} &else {
+		; Include even an empty arm once another edge reaches the join.
+		@path_join.merge(~work/arena, ~join, %arm)
+	}
+	&ret
+}
+
+; Replay only the merged effects into the enclosing reversible history.
+define internal void @path_join.finish(&ref %FunctionEmitter ~work, &ref %PathJoin ~join, i1 %missing_else) {
+	; The false edge bypasses the final body when no else was written.
+	&if %missing_else { @path_join.arm(~work, ~join, true) }
+	; Close later condition effects from the inside out.
+	&while true {
+		@path_state.replay(~work, ~join/changes)
+		; The outermost replay is already in the caller's log.
+		&if icmp eq ptr ~join/outer, null { &ret }
+		%reaches = ~join/seen
+		~join = ~join/outer[]
+		@path_join.arm(~work, ~join, %reaches)
+	}
+	unreachable
+}

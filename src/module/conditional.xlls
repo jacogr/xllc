@@ -15,6 +15,7 @@
 &include "storage.xlls"
 &include "type.xlls"
 &include "moves.xlls"
+&include "path_join.xlls"
 &include "transfers.xlls"
 &include "cleanup.xlls"
 &include "scalar.xlls"
@@ -232,6 +233,7 @@ define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref
 ; Keep one pending false successor and allocate a shared merge only when
 ; an earlier arm can reach the continuation. Later tests run on false edges.
 define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span %site, ptr(%Loop) %loop) {
+	~paths: %PathJoin = zeroinitializer
 	~join: ptr(%OwnerJoin)
 	; Each sibling starts with the same incoming owner facts.
 	&try @move.snapshot(~work, ~join)
@@ -321,6 +323,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 			&try @control.test(~work, %op, ~condition, ~yes, ~pending, ~test)
 			; Entry transfers affect both successors, including a later alternate.
 			@move.tested(~join)
+			@path_join.tested(~work, ~paths)
 			; Preserve the call location across the recursive success body.
 			&if ~test/fallible {
 				~failure = ~test/call
@@ -333,12 +336,16 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		}
 		; Each sibling gets a fresh scope and restores the same parent.
 		&try @control.scope(~work, %op, ~body, %loop, ~test)
-		@move.merge(~join, &(xor i1 ~work/flow/block/terminated, true), true)
+		%reaches = xor i1 ~work/flow/block/terminated, true
+		@move.merge(~join, %reaches, true)
+		@path_join.arm(~work, ~paths, %reaches)
 	}
 	; Falling out of a chain cannot silently consume failure.
 	&if icmp ne i64 ~failure/end, 0 { &ret @outcome.missing(~work, ~failure, ~error) }
 	; Only an omitted else leaves the original state reachable directly.
-	@move.merge(~join, &(xor i1 ~final, true), false)
+	%missing_else = xor i1 ~final, true
+	@move.merge(~join, %missing_else, false)
+	@path_join.finish(~work, ~paths, %missing_else)
 	; A selected report also records changed ownership at the join.
 	&try @move.finish(~work, ~join, %site)
 	; Without an else the last false destination must always exist.

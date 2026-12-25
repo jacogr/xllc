@@ -96,3 +96,8 @@ storage-paths	eq	stderr	""
 path-state	run	["{xllc}","build","{dir}/path_state.xlls","-I","{bindings}","-o","history.bc"]
 path-state	run	["{lli}","history.bc"]
 path-state	eq	stderr	""
+
+# Reaching arms retain complete witnesses and intersect effective initialization.
+path-join	run	["{xllc}","build","{dir}/path_join.xlls","-I","{bindings}","-o","join.bc"]
+path-join	run	["{lli}","join.bc"]
+path-join	eq	stderr	""

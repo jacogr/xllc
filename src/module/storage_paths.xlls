@@ -25,7 +25,8 @@
 ; even when this operation definitely replaced the destination value.
 %PathChange = &struct {
 	path: ptr(%StoragePath), before: ptr(&const %PathState), after: ptr(&const %PathState),
-	replaced: i1, previous: ptr(%PathChange)
+	; Detached joins stage the intersection until all ancestor lookups finish.
+	replaced: i1, joined_replacement: i1, previous: ptr(%PathChange)
 }
 
 ; Only the function arena owns these nodes. Names borrow source bytes, never
