@@ -31,8 +31,8 @@ define internal void @initialization.set(&ref %FunctionEmitter ~work, ptr(%Stora
 	&ret
 }
 
-; An initialized local stays initialized for this pilot. Only declarations
-; without a value need an explicit default and subsequent write history.
+; Only declarations without a value need an explicit default. Reusable
+; initialized slots enter the history on their first output call.
 define internal void @initialization.declare(&ref %FunctionEmitter ~work, &ref %Binding ~binding, i1 %initialized) {
 	; References and owners have separate lifetime rules.
 	&if or i1 %initialized, ~binding/reference { &ret }
@@ -48,6 +48,12 @@ define internal void @initialization.declare(&ref %FunctionEmitter ~work, &ref %
 			&if !@type.scalar(%type[]/llvm) { &ret }
 		}
 	}
+	@initialization.begin(~work, ~binding)
+	&ret
+}
+
+; Locals without a value and explicit outputs start with the same obligation.
+define internal void @initialization.begin(&ref %FunctionEmitter ~work, &ref %Binding ~binding) {
 	@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding/site, ~binding/storage/selection/path)
 	%path = ~binding/storage/selection/path
 	; Missing pilot storage cannot reject a declaration.
@@ -56,7 +62,7 @@ define internal void @initialization.declare(&ref %FunctionEmitter ~work, &ref %
 		&ret
 	}
 	%path[]/di_tracked = true
-	@initialization.layout(%path, %type[])
+	@initialization.layout(%path, ~binding/storage/type[])
 	@initialization.set(~work, %path, &Initialization::Uninitialized, true)
 	&ret
 }
@@ -93,7 +99,9 @@ define internal void @initialization.escape(&ref %FunctionEmitter ~work, ptr(%St
 	; A cached cleanup can execute with different evidence at its exit.
 	&if icmp eq ptr ~work/registering, null {
 		; A fully supplied value has no remaining obligation.
-		&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Initialized { &ret }
+		&if icmp eq ptr %path[]/children, null {
+			&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Initialized { &ret }
+		}
 	}
 	%entry = @arena.create<%InitializationEscape>(~work/arena)
 	; An unavailable queue loses evidence without affecting the instruction.
@@ -158,7 +166,9 @@ define private void @initialization.report(&ref %FunctionEmitter ~work, ptr(%Sto
 	~item/message = &s"local may be read before initialization"
 	%root = @initialization.root(%path)
 	~item/related = %root[]/site
+	; A reused output may have had a valid initializer before the call.
 	~item/note = &s"declared without an initializer"
+	&if %root[]/di_output { ~item/note = &s"output storage declared here" }
 	~item/help = &s"assign a value on every path before this read"
 	@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
 	@diagnostic.string(~item, &s"value", %root[]/name)

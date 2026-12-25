@@ -46,6 +46,8 @@ define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~t
 	&try @str.equal(~from/extension, ~to/extension)
 	; Callback and trait conversions must preserve backing guarantees.
 	&try icmp eq i32 ~from/invalidation, ~to/invalidation
+	; A writable address alone cannot promise completion on success.
+	&try icmp eq i1 &(icmp eq i32 ~from/mode, &Parameter::Output), &(icmp eq i32 ~to/mode, &Parameter::Output)
 	; Ownership transfers always agree on their commitment point.
 	&if or i1 &(@parameter.transfers(~from/mode)), &(@parameter.transfers(~to/mode)) {
 		; Neither a copy nor a different transfer can replace the original.

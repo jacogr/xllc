@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { a: i32, b: i32 }
+
+define i1 @build(&init %Pair ~out, i1 %ok) {
+	~out/a = 7
+	&if !%ok { &ret false }
+	~out/b = 11
+	&ret true
+}
+
+define void @reset(&init i32 ~n) {
+	~n = 3
+	&ret
+}
+
+; Deliberately observe physical bytes after failure. The pilot still
+; reports the two reads because neither field is guaranteed on failure.
+define i32 @main() {
+	~p: %Pair = zeroinitializer
+	~p/b = 5
+	&if @build(~p, false) { &ret 1 }
+	&if icmp ne i32 ~p/a, 7 { &ret 2 }
+	&if icmp ne i32 ~p/b, 5 { &ret 3 }
+	&if !@build(~p, true) { &ret 4 }
+	&if icmp ne i32 ~p/b, 11 { &ret 5 }
+	@reset(~p/a)
+	&ret sub i32 ~p/a, 3
+}

@@ -270,7 +270,7 @@ define internal i1 @literal.payload(&ref %Diagnostics ~items, %Span %site, %Str 
 }
 
 ; Format a count in arena storage so it survives subsequent parser scratch use.
-define private i1 @literal.unsigned(&ref %Arena ~arena, i64 ~number, &ref %Str ~out) {
+define private i1 @literal.unsigned(&ref %Arena ~arena, i64 ~number, &init %Str ~out) {
 	~digits: ptr(i8) = @arena.alloc(~arena, 20)
 	; Twenty decimal digits cover the entire unsigned i64 range.
 	&try icmp ne ptr ~digits, null

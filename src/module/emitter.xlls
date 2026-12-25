@@ -111,7 +111,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.
-&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead, Element, Result }
+&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead, Element, Result, OutputStart, OutputReady }
 %BorrowEvent = &struct {
 	kind: i32, inherit: i1, path: ptr(%StoragePath), site: %Span,
 	arg: ptr(%BorrowActual), next: ptr(%BorrowEvent),
@@ -138,13 +138,13 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	; Path history shares the function arena, independent of binding scope.
 	path_changes: ptr(%PathChange), path_loop: ptr(%PathLoop), path_gaps: i64,
 	destinations: ptr(%StoragePath), captures: ptr(%StoragePath), reported_uses: ptr(%ReportedUse), scans: %PathStats,
-	guard_yes: ptr(%BorrowEffect), guard_no: ptr(%BorrowEffect),
+	outputs: ptr(%OutputSlot), guard_yes: ptr(%BorrowEffect), guard_no: ptr(%BorrowEffect),
 	; Track staged borrows separately from lexical defers and local moves.
 	tracking: i1, raw_origins: ptr(%RawOrigin), repeating: i1, checks: ptr(%LifetimeUse),
 	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), replaying: i1, moving: ptr(%Owner), move_site: %Span,
 	; Only nested fallible operands of a plain boolean return can reject it.
-	boolean_return: i1,
+	boolean_return: %Span, forwarded: ptr(%BorrowEffect),
 	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
@@ -322,6 +322,8 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/path_gaps = 0
 	~work/destinations = null
 	~work/reported_uses = null
+	~work/outputs = null
+	~work/forwarded = null
 	~work/guard_yes = null
 	~work/guard_no = null
 	~work/scans = zeroinitializer

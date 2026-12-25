@@ -86,19 +86,27 @@ define internal void @initialization.obscure(&ref %FunctionEmitter ~work, ptr(%S
 ; order is unrelated to declaration order and a field may never be selected.
 define internal ptr(%StoragePath) @initialization.missing(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
 	~remaining: i64 = &Substitution.MaxNodes
-	&ret @initialization.visit(~work, %path, 0, ~remaining)
+	&ret @initialization.visit(~work, %path, 0, ~remaining, false)
+}
+
+; A writable escape cannot discharge an explicit success obligation.
+define internal ptr(%StoragePath) @initialization.pending(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	~remaining: i64 = &Substitution.MaxNodes
+	&ret @initialization.visit(~work, %path, 0, ~remaining, true)
 }
 
 ; Bound the entire walk as well as its depth. Repeated embedded empty
 ; types can otherwise expand a small declaration into a large tree.
-define private ptr(%StoragePath) @initialization.visit(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i64 %depth, &ref i64 ~remaining) {
+define private ptr(%StoragePath) @initialization.visit(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i64 %depth, &ref i64 ~remaining, i1 %proof) {
 	%status = @path_state.initialization(%path)
-	; Whole writes have removed stale descendant overrides.
-	&if icmp eq i32 %status, &Initialization::Initialized { &ret null }
+	; An output can invalidate one field of a previously complete record.
+	; A successful exit also needs proof for unknown writable escapes.
+	%missing_default = or i1 &(icmp eq i32 %status, &Initialization::Uninitialized), &(and i1 %proof, &(icmp ne i32 %status, &Initialization::Initialized))
+	&if and i1 &(xor i1 %missing_default, true), &(icmp eq ptr %path[]/children, null) { &ret null }
 	%layout = %path[]/di_layout
 	; A scalar or a whole array has one effective state.
 	&if icmp eq ptr %layout, null {
-		&ret select i1 &(icmp eq i32 %status, &Initialization::Uninitialized), ptr %path, ptr null
+		&ret select i1 %missing_default, ptr %path, ptr null
 	}
 	; Keep recursive pilot work bounded even for invalid by-value cycles.
 	&if icmp uge i64 %depth, &Substitution.MaxDepth {
@@ -124,7 +132,7 @@ define private ptr(%StoragePath) @initialization.visit(&ref %FunctionEmitter ~wo
 		~i = add i64 ~i, 1
 		; Intern only missing witnesses, leaving unknown defaults sparse.
 		&if icmp eq ptr ~child, null {
-			&if icmp ne i32 %status, &Initialization::Uninitialized { &continue }
+			&if !%missing_default { &continue }
 			~child = @storage_path.child(~work/arena, %path, ~field/ordinal, ~field/name, ~field/name_span)
 			; Never substitute the parent for a missing identity.
 			&if icmp eq ptr ~child, null {
@@ -133,7 +141,7 @@ define private ptr(%StoragePath) @initialization.visit(&ref %FunctionEmitter ~wo
 			}
 			@initialization.layout(~child, ~field/typ)
 		}
-		%missing = @initialization.visit(~work, ~child, &(add i64 %depth, 1), ~remaining)
+		%missing = @initialization.visit(~work, ~child, &(add i64 %depth, 1), ~remaining, %proof)
 		; One whole read produces at most one witness.
 		&if icmp ne ptr %missing, null { &ret %missing }
 	}

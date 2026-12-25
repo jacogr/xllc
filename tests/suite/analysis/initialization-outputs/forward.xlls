@@ -1,0 +1,49 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i1 @test(&init i64)
+declare void @read(i64)
+declare void @noop()
+declare void @fill(&init i64)
+
+define i1 @success(&init i64 ~n) {
+	&defer(success) @read(~n)
+	&ret @test(~n)
+}
+
+define i1 @unrelated(&init i64 ~n) {
+	&defer @noop()
+	&ret @test(~n)
+}
+
+define i1 @failure(&init i64 ~n) {
+	&defer(failure) @read(~n)
+	&ret @test(~n)
+}
+
+define i1 @shared(&init i64 ~n) {
+	&defer @read(~n)
+	&ret @test(~n)
+}
+
+define i1 @replaced(&init i64 ~n) {
+	&defer @test(~n)
+	&ret @test(~n)
+}
+
+define i1 @repaired(&init i64 ~n) {
+	&defer @fill(~n)
+	&defer @test(~n)
+	&ret @test(~n)
+}
+
+define i1 @filtered_replace(&init i64 ~n) {
+	&defer(success) @test(~n)
+	&ret @test(~n)
+}
+
+declare i1 @other(i1)
+define i1 @nested(&init i64 ~n) {
+	&defer @noop()
+	&ret @other(@test(~n))
+}

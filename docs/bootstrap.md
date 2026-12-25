@@ -60,6 +60,8 @@ The bootstrap must preserve the code that generates full native semantics in A a
 
 ## Read-only inputs
 
+Python lowers [`&init T ~out`](language.md#output-parameters) parameters like `&ref T ~out`. The native compiler checks output contracts.
+
 Python lowers `&const T ~value` parameters and local borrows such as `&const ~item = ~array[0]` and `&const ~byte: i8 = %address` through the same address path as `&ref`. Both modes support automatic borrowing and receiver calls. A [consuming parameter](#ms4a-local-cleanup) can take writable caller storage with `&owned &ref`. Neither borrow can receive a [move or owning result](ms5.md).
 
 An opaque `ptr(&const)` needs an explicit type for a local borrow. A typed `ptr(&const T)` retains its element for inference. Python erases the permission at each pointer layer while retaining the depth, array extents and resolved types. In the [shared fixture](../tests/suite/lifetime/borrowing/bootstrap/views.xlls), a borrow of a pointer slot follows its replacement while a borrow of the original pointee keeps the earlier address. The generic function returns a typed pointer because returning an erased `T` directly remains unsupported.
@@ -172,7 +174,7 @@ Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable ou
 | Area | Bootstrap source can rely on |
 |---|---|
 | Structure | One UTF-8 `.xlls` root with module-level includes and explicit file or header imports, balanced logical statements and predictable headers. Use managed multiline lists and trailing commas according to the spec |
-| Types and signatures | Named `&struct` fields, annotated pointers, fixed arrays, SSA and mutable parameters, `&ref` and [`&const`](#read-only-inputs) |
+| Types and signatures | Named `&struct` fields, annotated pointers, fixed arrays, SSA and mutable parameters, `&ref`, `&init` and [`&const`](#read-only-inputs) |
 | Storage | Explicit declarations, assignments, snapshots, `&addr(path)`, indexing, dereferencing and member access. Use `~obj/field` for storage and `%obj/field` for typed SSA values. Use checked pointer snapshots and explicit `ptr(T)` operands for pointer values. Give native instruction results an explicit annotation when needed. Use `[]` before selecting a pointee field |
 | Computation | Ordinary value-producing LLVM instructions, extended operands and nested materialization. No need for arithmetic opcode tables |
 | Control flow | Lexical `&scope` bodies, structured arms and loops, negation, break, continue, [`&try`](language.md#boolean-propagation) in `i1` functions, `&ret`, native `ret` and `unreachable`. Avoid hand-written branches, phi nodes, switches or exceptional control flow mixed with generated blocks |

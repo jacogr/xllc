@@ -149,6 +149,14 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 		; Snapshot before replay can change temporary compiler state.
 		&try @observation.exit(~work, %mark, %site, %kind, %outcome)
 	}
+	; A filtered predicate return emits the true exit first. Its proof
+	; precedes success cleanup and the caller rewinds it before failure.
+	%forwarded = ~work/forwarded
+	~work/forwarded = null
+	&if and i1 &(icmp ne ptr %forwarded, null), &(icmp eq i32 %outcome, &CleanupWhen::Success) {
+		@borrow.apply(~work, %forwarded)
+	}
+	%paths = ~work/path_changes
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; The newest registration always runs before the preceding one.
 	&while icmp ne ptr ~entry, %mark {
@@ -208,6 +216,20 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 	; Provisional parameters commit only at function exits, after selected defers.
 	&if icmp eq ptr %mark, null {
 		&try @transfer.exit(~work, %site, %kind, &(icmp ne i32 %outcome, &CleanupWhen::Failure))
+		; Only successful function returns publish outputs after cleanup.
+		&if and i1 &(icmp ne ptr ~work/outputs, null), &(icmp ne i32 %outcome, &CleanupWhen::Failure) {
+			&if @str.equal(%kind, &s"return") {
+				; Shared cleanup reads must be valid even on false. For the
+				; success check, insert proof before the logged writes so a
+				; later output call can still replace it. Never re-emit IR.
+				&if and i1 &(icmp eq i32 %outcome, &CleanupWhen::Either), &(icmp ne ptr %forwarded, null) {
+					%changes = @path_state.rewind(~work, %paths)
+					@borrow.apply(~work, %forwarded)
+					@path_state.replay(~work, %changes)
+				}
+				@output.check(~work, %site)
+			}
+		}
 	}
 	; Only a nonempty suffix needs to separate the following terminator.
 	&if icmp ne ptr ~work/cleanup, %mark { &ret @section.synthetic(~work/body, &s"\0A\09") }

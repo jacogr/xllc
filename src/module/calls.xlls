@@ -285,7 +285,8 @@ define private ptr(%BorrowActual) @call.actuals(&ref %FunctionEmitter ~work, &re
 	~i: i64 = 0
 	; An effect can conflict with any sibling, including an earlier argument.
 	&while icmp ult i64 ~i, ~sig/count {
-		&if or i1 &(icmp ne ptr ~sig/borrowed, null), &(icmp ne i32 ~sig/args[~i]/invalidation, &InvalidateWhen::None) {
+		%output = icmp eq i32 ~sig/args[~i]/mode, &Parameter::Output
+		&if or i1 %output, &(or i1 &(icmp ne ptr ~sig/borrowed, null), &(icmp ne i32 ~sig/args[~i]/invalidation, &InvalidateWhen::None)) {
 			&ret @arena.alloc(~work/arena, ~sig/count)
 		}
 		~i = add i64 ~i, 1
@@ -295,21 +296,29 @@ define private ptr(%BorrowActual) @call.actuals(&ref %FunctionEmitter ~work, &re
 
 ; A nested propagation owns its success effects across failure cleanup.
 ; Standalone guards instead resume from the enclosing statement.
-define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%StoragePath) %source, %Span %site, i32 %effect, &ref ptr(%BorrowEffect) ~success) {
+define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%StoragePath) %source, %Span %site, i32 %effect, i1 %output, &ref ptr(%BorrowEffect) ~success) {
 	%edge = @call.invalidation(~work, ~call, %effect)
 	; Only a direct test controls two distinct local successors.
 	&if icmp eq i32 %edge, &BorrowEdge::Yes {
-		@borrow.queue(~work, ~work/condition[]/yes, %source, %site)
+		@borrow.queue(~work, ~work/condition[]/yes, %source, %site, %output)
 	} &elif icmp eq i32 %edge, &BorrowEdge::No {
-		@borrow.queue(~work, ~work/condition[]/no, %source, %site)
+		@borrow.queue(~work, ~work/condition[]/no, %source, %site, %output)
 	} &elif icmp eq i32 %edge, &BorrowEdge::Reject {
-		@borrow.queue(~work, ~work/guard_no, %source, %site)
+		@borrow.queue(~work, ~work/guard_no, %source, %site, %output)
 	} &elif icmp eq i32 %edge, &BorrowEdge::Continue {
 		; Only the matching status may commit these mutations.
 		&if icmp eq i32 ~call/use, &CallUse::Propagate {
-			@borrow.queue(~work, ~success, %source, %site)
+			@borrow.queue(~work, ~success, %source, %site, %output)
 		} &else {
-			@borrow.queue(~work, ~work/guard_yes, %source, %site)
+			@borrow.queue(~work, ~work/guard_yes, %source, %site, %output)
+		}
+	} &elif %output {
+		; A directly returned predicate supplies proof only on its true
+		; exit. Nested operands do not determine the returned bit.
+		&if icmp eq i32 %edge, &BorrowEdge::Completion {
+			@output.change(~work, %source, true)
+		} &elif and i1 &(icmp eq i64 ~call/site/start, ~work/boolean_return/start), &(icmp eq i64 ~call/site/end, ~work/boolean_return/end) {
+			@borrow.queue(~work, ~work/forwarded, %source, %site, true)
 		}
 	} &else {
 		; Unconditional effects and saved statuses have no protected successor.
@@ -326,8 +335,18 @@ define private void @call.effects(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 	&while icmp ult i64 ~i, ~sig/count {
 		%effect = ~sig/args[~i]/invalidation
 		%source = %args[~i]/path
-		; A computed pointer need not identify any single local descriptor.
-		&if icmp ne i32 %effect, &InvalidateWhen::None {
+		; Every completed output call forgets its previous contents.
+		&if icmp eq i32 ~sig/args[~i]/mode, &Parameter::Output {
+			; A computed pointer provides no whole destination proof.
+			&if icmp eq ptr %source, null {
+				@borrow.count(~work, &BorrowAction::Unknown)
+			} &else {
+				@output.change(~work, %source, false)
+				%void = and i1 &(icmp eq i32 ~sig/outcome, &Outcome::Ordinary), &(@str.equal(~sig/result/llvm, &s"void"))
+				%when = select i1 %void, i32 &InvalidateWhen::Always, i32 &InvalidateWhen::Success
+				@call.mutation(~work, ~call, %source, %args[~i]/site, %when, true, ~success)
+			}
+		} &elif icmp ne i32 %effect, &InvalidateWhen::None {
 			&if icmp eq ptr %source, null {
 				@borrow.count(~work, &BorrowAction::Unknown)
 			} &else {
@@ -337,7 +356,7 @@ define private void @call.effects(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 					&if icmp ne i64 ~i, ~j { @borrow.conflict(~work, %args[~j], %source, %args[~i]/site) }
 					~j = add i64 ~j, 1
 				}
-				@call.mutation(~work, ~call, %source, %args[~i]/site, %effect, ~success)
+				@call.mutation(~work, ~call, %source, %args[~i]/site, %effect, false, ~success)
 			}
 		}
 		~i = add i64 ~i, 1
@@ -578,8 +597,12 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 				}
 			}
 		}
-		; A writable pointer can receive the address of a pending local.
-		&if !~expected[]/readonly {
+		; Outputs are checked here but change proof only after all operands.
+		&if icmp eq i32 ~param/mode, &Parameter::Output {
+			&try icmp ne ptr %args, null
+			&try @output.argument(~work, ~signature, %args, ~i, ~value, ~expected[]/children, ~arg)
+		} &elif !~expected[]/readonly {
+			; An ordinary writable pointer supplies no success guarantee.
 			@initialization.escape(~work, ~value/captured/path, ~edits/escapes)
 		}
 		; Ordinary references contribute no effect to the focused call.
@@ -1067,7 +1090,7 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 		&ret @call.error(~work, %head, ~signature/return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")
 	}
 	; A nested fallible argument may still reject a plain boolean return.
-	%nested = and i1 ~work/boolean_return, %marked
+	%nested = and i1 &(icmp ne i64 ~work/boolean_return/end, 0), %marked
 	&if and i1 %mismatch, &(xor i1 %nested, true) {
 		&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"invalid_try_result", &s"fallible propagation requires a fallible function", &s"declare !void or !Type on the enclosing function")
 	}
@@ -1543,7 +1566,7 @@ define private i1 @call.boolean_exit(&ref %FunctionEmitter ~work, %Span %site, i
 }
 
 ; Preserve the possibility of either outcome for a shared dynamic return.
-define private i32 @call.boolean_outcome(%Str %value) {
+define internal i32 @call.boolean_outcome(%Str %value) {
 	; A signed one-bit integer spells the set bit as -1.
 	%one = or i1 &(@str.equal(%value, &s"true")), &(@str.equal(%value, &s"1"))
 	&if or i1 %one, &(@str.equal(%value, &s"-1")) {
@@ -1665,10 +1688,11 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; Extracted fixed values use a single validated load.
 		&try @lifetime.value(~work, ~rhs, ~target/type, ~value)
 	} &else {
-		~work/boolean_return = %boolean
+		; Retain the exact operand so a nested call cannot assert the returned bit.
+		&if %boolean { ~work/boolean_return = ~rhs }
 		; Restrict nested boolean rejection to evaluation of the return operand.
 		&try @value.context(~work, ~rhs, ~target/type, zeroinitializer, ~value)
-		~work/boolean_return = false
+		~work/boolean_return = zeroinitializer
 	}
 	; Preserve pointer element annotations through the final compatibility check.
 	&if !@call.matches(@type.canonical(~result), ~value) {
@@ -1694,8 +1718,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	; Release the source before exit cleanup.
 	&try @move.commit(~work)
 	~outcome: i32 = &CleanupWhen::Success
-	; Only plain boolean returns with pending actions need an outcome.
-	&if and i1 %boolean, &(icmp ne ptr ~work/cleanup, null) {
+	; Plain boolean outputs also depend on the result without cleanup.
+	&if and i1 %boolean, &(or i1 &(icmp ne ptr ~work/cleanup, null), &(icmp ne ptr ~work/outputs, null)) {
 		~outcome = @call.boolean_outcome(~value/value)
 		; Preserve direct returns and shared guard failures without active filters.
 		&if @cleanup.conditional(~work) { &ret @call.boolean_return(~work, ~site, ~rhs, ~outcome, ~value/value) }
