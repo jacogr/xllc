@@ -83,3 +83,15 @@ pointer	json	stdout		{"success":false,"diagnostics":[{"code":"overlapping_output
 
 independent	run	["{xllc}","check","{dir}/independent.xlls","--report","independent.json"]
 independent	json	independent.json	/stats/analysis	{"findings":0,"unknowns":2}
+
+# A forwarded predicate protects only the true exit. Shared reads can also
+# run on false. A later output can remove the proof or restore it again.
+forward	run	["{xllc}","check","{dir}/forward.xlls","--report","forward.json","--json"]
+forward	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+forward	eq	stderr	""
+forward	json	forward.json	/stats/analysis	{"findings":5,"unknowns":0}
+forward	json	forward.json	/findings/0	{"code":"init_uninitialized","data":{"function":"@failure"},"location":{"line":20}}
+forward	json	forward.json	/findings/1	{"code":"init_uninitialized","data":{"function":"@shared"},"location":{"line":25}}
+forward	json	forward.json	/findings/2	{"code":"init_incomplete","data":{"function":"@replaced"},"location":{"line":31}}
+forward	json	forward.json	/findings/3	{"code":"init_incomplete","data":{"function":"@filtered_replace"},"location":{"line":42}}
+forward	json	forward.json	/findings/4	{"code":"init_incomplete","data":{"function":"@nested"},"location":{"line":48}}

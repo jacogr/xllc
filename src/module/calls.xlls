@@ -313,11 +313,13 @@ define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 			@borrow.queue(~work, ~work/guard_yes, %source, %site, %output)
 		}
 	} &elif %output {
-		; A directly returned predicate supplies proof for the enclosing
-		; success check. Shared cleanup could still observe a false result.
-		%forward = and i1 &(icmp eq i64 ~call/site/start, ~work/boolean_return/start), &(icmp eq i64 ~call/site/end, ~work/boolean_return/end)
-		%direct = and i1 %forward, &(icmp eq ptr ~work/cleanup, null)
-		&if or i1 %direct, &(icmp eq i32 %edge, &BorrowEdge::Completion) { @output.change(~work, %source, true) }
+		; A directly returned predicate supplies proof only on its true
+		; exit. Nested operands do not determine the returned bit.
+		&if icmp eq i32 %edge, &BorrowEdge::Completion {
+			@output.change(~work, %source, true)
+		} &elif and i1 &(icmp eq i64 ~call/site/start, ~work/boolean_return/start), &(icmp eq i64 ~call/site/end, ~work/boolean_return/end) {
+			@borrow.queue(~work, ~work/forwarded, %source, %site, true)
+		}
 	} &else {
 		; Unconditional effects and saved statuses have no protected successor.
 		@borrow.mutate(~work, %source, %site)

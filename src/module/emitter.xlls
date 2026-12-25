@@ -144,7 +144,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	preparing: i1, borrow_site: %Span, borrowed: ptr(%DeferredUse),
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), replaying: i1, moving: ptr(%Owner), move_site: %Span,
 	; Only nested fallible operands of a plain boolean return can reject it.
-	boolean_return: %Span,
+	boolean_return: %Span, forwarded: ptr(%BorrowEffect),
 	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
@@ -323,6 +323,7 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/destinations = null
 	~work/reported_uses = null
 	~work/outputs = null
+	~work/forwarded = null
 	~work/guard_yes = null
 	~work/guard_no = null
 	~work/scans = zeroinitializer
