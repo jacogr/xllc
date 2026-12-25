@@ -176,7 +176,7 @@ Keep combined fallible optionals, arbitrary call chaining, specialized code gene
 
 ## Lexical scopes
 
-The [MS5c scanner pilot](ms5.md#scanner-ownership) showed where a scanner can release its delimiter stack before the enclosing function returns. [SC1](https://github.com/jacogr/xllc/issues/964) will add `&scope` to both stages. This example publishes the span only after a successful scan. The span refers to the source, so releasing the scanner leaves it valid.
+The [MS5c scanner pilot](ms5.md#scanner-ownership) showed where a scanner can release its delimiter stack before the enclosing function returns. [SC1](https://github.com/jacogr/xllc/issues/964) added `&scope` to both stages. This example publishes the span only after a successful scan. The span refers to the source, so releasing the scanner leaves it valid.
 
 ```llvm
 define private i1 @example.first(&ref %Sources ~files, &ref %Diagnostics ~items, %Span %range, &ref %Span ~out) {
@@ -199,9 +199,29 @@ define private i1 @example.first(&ref %Sources ~files, &ref %Diagnostics ~items,
 
 ### SC2 adoption and review
 
-After SC1 merges, [SC2](https://github.com/jacogr/xllc/issues/965) will compare selected scanner sites against the current compiler. Keep helpers that name an operation or share work. Prefer a local scope where it makes the last use clear and keeps the error contract intact. No conversion is required if the helpers read better.
+**Decision** — Retain SC1 and all three [SC2](https://github.com/jacogr/xllc/issues/965) changes. The [pilot report](sc2-pilot.md) compares them with the same compiler before adoption.
 
-Review both steps together before wider adoption. Compare generated calls with actual release counts, order and peak live storage on matched successful and malformed inputs. Record source clarity, IR and object size, build timings, diagnostics, self-hosting verification and suite results. Keep cleanup-tail sharing separate.
+- In `@call.resolve`, the scope ends the argument scanner before recursive completion. Keep the separate helpers for entry labels, operand validation and shared signature parsing.
+- In `@directory.kind`, release the parent pathname after `opendir`. The open handle survives for the directory search.
+- In `@emitter.local`, copy the rendered spelling into permanent storage before publishing the inspection row. Both failure paths release scratch without linking a partial row.
+
+### Ordinary cleanup adoption
+
+Use `&owned` for fresh sole owners with a registered destructor and `&defer` for an existing cleanup call. Add `&scope` when the last use comes well before the surrounding block ends. Keep explicit teardown of aggregate members, replacement and detachment, checked closes and transactional rollback. No language changes are needed.
+
+| Batch | Work | Prerequisite |
+|---|---|---|
+| [MAA1](https://github.com/jacogr/xllc/issues/969) | Local buffer ownership, including repeated scratch use and failed publication | SC2 |
+| [MAA2](https://github.com/jacogr/xllc/issues/970) | Ordinary defers for local indexes, arenas, emitters and JSON | SC2 |
+| [MAA3](https://github.com/jacogr/xllc/issues/971) | Shorten inspection and emission lifetimes where copied results survive | SC2 |
+| [MAA4](https://github.com/jacogr/xllc/issues/972) | Audit `%Type.Parser` scratch allocation before piloting owning returns. Measure token-only paths separately. | First review |
+| [MAA5](https://github.com/jacogr/xllc/issues/973) | Simple local libc allocations with unambiguous ownership and preserved error reporting | First review |
+
+**First review** — Run MAA1–MAA3 in parallel. Review all three before starting MAA4 or MAA5. Keep changes that make the operation easier to follow and preserve its error contract. Count manual releases separately from existing defers converted to owned locals.
+
+**Second review** — MAA4 and MAA5 can proceed independently after approval. Review both before extending adoption or changing ownership semantics. Document any justified manual cleanup and investigate any confirmed missed releases separately.
+
+At both reviews compare matched inputs and settings. Check release order, balance and peak storage on success and failure separately from static call counts. Include diagnostics, IR and object size, build timings, native check, the three-generation build, `make verify` and the test suite. Record a retain, revise or revert decision per batch.
 
 ## Deferred decisions
 
