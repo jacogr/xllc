@@ -1,0 +1,70 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/arena.xlls"
+declare &owned(failure = null) ptr @resize(&owned(success) ptr, i64)
+
+; A borrowed pointer slot stays with its caller. Capacity is in bytes here.
+&generic T
+define i1 @grow(&ref ptr(T) ~data, &ref i64 ~cap, i64 %next) {
+	~data = &try @resize(~data, %next)
+	~cap = %next
+	&ret true
+}
+
+; Compare the proposed store with the library's explicit temporary.
+define internal i1 @reserve(i1 %library, &ref ptr(i8) ~p, &ref i64 ~cap, i64 %need) {
+	; The selected requests agree with the array's doubling policy.
+	&if %library { &ret @array.reserve(~p, ~cap, 0, %need) }
+	&ret @grow(~p, ~cap, %need)
+}
+
+; Initial allocation, same-address success, relocation and rejection.
+define internal i1 @sequence(i1 %library) {
+	~p: ptr(i8) = null
+	~cap: i64 = 0
+	; An empty array needs no reservation. The guarded producer rejects zero.
+	%empty = @reserve(%library, ~p, ~cap, 0)
+	&try icmp eq i1 %empty, %library
+	&try icmp eq ptr ~p, null
+	&try icmp eq i64 ~cap, 0
+	&try @reserve(%library, ~p, ~cap, 8)
+	&try icmp ne ptr ~p, null
+	&try icmp eq i64 ~cap, 8
+	%first = ~p
+	&try @reserve(%library, ~p, ~cap, 16)
+	&try icmp eq ptr ~p, %first
+	&try icmp eq i64 ~cap, 16
+	&try @reserve(%library, ~p, ~cap, 32)
+	&try icmp ne ptr ~p, %first
+	%last = ~p
+	; Failed growth must preserve both halves of the descriptor.
+	&try !@reserve(%library, ~p, ~cap, 64)
+	&try icmp eq ptr ~p, %last
+	&ret icmp eq i64 ~cap, 32
+}
+
+; Failed growth of an arena must preserve the previous block and cursor.
+define internal i1 @blocks() {
+	~arena: %Arena = zeroinitializer
+	&defer @arena.destroy(~arena)
+	%p = @arena.alloc<i8>(~arena, 1)
+	&try icmp ne ptr %p, null
+	%head = ~arena/head
+	%used = ~arena/head[]/used
+	%q = @arena.alloc<i8>(~arena, 4096)
+	&try icmp eq ptr %q, null
+	&try icmp eq ptr ~arena/head, %head
+	&ret icmp eq i64 ~arena/head[]/used, %used
+}
+
+; Each sequence starts from independent empty storage.
+define i32 @main() {
+	; Report the first broken invariant separately from the operation trace.
+	&if !@sequence(false) { &ret 1 }
+	; The production path must reach the same allocation states.
+	&if !@sequence(true) { &ret 2 }
+	; Arena failure must leave the block chain usable.
+	&if !@blocks() { &ret 3 }
+	&ret 0
+}

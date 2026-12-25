@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = -1) i32 @convert(&owned(success) ptr)
+declare void @drop(&owned ptr)
+
+; Conditional transfer cannot make an integer fit a pointer destination.
+define i1 @wrong(&owned ptr ~p) {
+	&defer @drop(~p)
+	~p = &try @convert(~p)
+	&ret true
+}

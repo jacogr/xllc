@@ -47,6 +47,20 @@ define private i1 @transfer.unmanaged(&ref %FunctionEmitter ~work, &ref %Type.Pa
 	&ret true
 }
 
+; A nested producer, projection or second argument cannot claim the store.
+define private i1 @transfer.replaces(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Type.Parts ~parts, i1 %move) {
+	&ref ~slot: %SlotReplacement = ~work/renewal[]
+	&try icmp eq i64 ~slot/source/end, 0
+	&try icmp eq i64 ~slot/call/start, ~call/site/start
+	&try icmp eq i64 ~slot/call/end, ~call/site/end
+	&try icmp eq i32 ~call/use, &CallUse::Propagate
+	&ref ~signature: %Signature = @call.signature(~call)
+	&try ~signature/owned
+	%count = select i1 %move, i64 2, i64 1
+	&try icmp eq i64 ~parts/len, %count
+	&ret @str.equal(~slot/name, @span.bytes(~work/inputs/sources[], ~parts/last))
+}
+
 ; Prepare an argument using its ordinary ABI without committing the transfer.
 define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
@@ -59,6 +73,11 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 	%outer = ~work/acquisition
 	%acquired = ~work/acquired
 	%reference = icmp eq i32 ~param/passing, &Passing::Reference
+	; Match a whole argument of the outer producer before reserving its value.
+	&if and i1 %take, &(icmp ne ptr ~work/renewal, null) {
+		; Retain the reservation site for pending uses and failure cleanup.
+		&if @transfer.replaces(~work, ~call, ~parts, %move) { ~work/renewal[]/source = %site }
+	}
 	; An explicit move asserts ownership. Plain whole owners transfer by default.
 	&if %move {
 		&try @move.source(~work, ~parts, ~rhs, false)

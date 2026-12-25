@@ -45,6 +45,18 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
 	}
 	~out = ~binding[]/storage
+	; A borrowed pointer slot has no local owner to reserve. Retain competing
+	; argument uses until we know whether the producer consumes this slot.
+	&if and i1 ~work/preparing, &(icmp ne ptr ~work/renewal, null) {
+		&ref ~slot: %SlotReplacement = ~work/renewal[]
+		; Only the current RHS can conflict, excluding cleanup on rejection.
+		&if and i1 &(icmp uge i64 %site/start, ~slot/call/start), &(icmp ult i64 %site/start, ~slot/call/end) {
+			; Exempt the input itself and retain any other use of its root.
+			&if and i1 &(icmp ne i64 ~slot/source/start, %site/start), &(@str.equal(~binding[]/root, ~slot/borrowed_slot)) {
+				~slot/conflict = %site
+			}
+		}
+	}
 	; Borrowing a pointee does not extend the lifetime of the SSA handle.
 	&if icmp ne ptr ~out/via, null { &try @move.use(~work, ~out/via, %site) }
 	~owner: ptr(%Owner) = @owner.find(~work, ~binding[]/root)

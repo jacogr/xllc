@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = -1) i64 @size(&owned(success) ptr)
+declare &owned(failure = null) ptr @allocate(&owned i64)
+
+; Acceptance by a nested argument leaves a second possible failure.
+define ?i32 @wrong(&ref ptr ~p) {
+	~p = &try @allocate(&try @size(~p))
+	&ret 1
+}

@@ -1,0 +1,43 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare ptr @initial()
+declare &owned(failure = null) ptr @resize(&owned(success) ptr, i64)
+declare void @drop(&owned ptr)
+
+; Rejection retains the input. Success changes what the single defer reads.
+define i1 @renew(&owned ptr ~p, i64 %size) {
+	&defer @drop(~p)
+	~p = &try @resize(~p, %size)
+	&ret true
+}
+
+; A failing sibling can reject before the resize starts.
+define internal ?i64 @request(i1 %ready) {
+	; No request reaches the provider when preparation fails.
+	&if !%ready { &none }
+	&ret 32
+}
+
+; The second resize fails after the first has replaced the allocation.
+define internal ?i32 @twice(&owned ptr ~p, i1 %ready) {
+	&defer @drop(~p)
+	~p = &try @resize(~p, &try @request(%ready))
+	~p = &try @resize(&move ~p, 64)
+	&ret 1
+}
+
+; Check the status as well as which handle the deferred call consumes.
+define i32 @main() {
+	; Zero stops before the raw operation.
+	&if @renew(@initial(), 0) { &ret 1 }
+	; Same-address success still replaces the obligation.
+	&if !@renew(@initial(), 16) { &ret 2 }
+	; A changed address must be published before normal cleanup.
+	&if !@renew(@initial(), 32) { &ret 3 }
+	; Neither rejection produces a payload.
+	&if %a = @twice(@initial(), false) { &ret 4 }
+	; After relocation only the second allocation should be dropped.
+	&if %b = @twice(@initial(), true) { &ret 5 }
+	&ret 0
+}

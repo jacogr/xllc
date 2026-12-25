@@ -16,11 +16,22 @@
 &include "type.xlls"
 &include "typed.xlls"
 
+; Failure while preparing a later argument abandons this call. Cleanup
+; may read the original slot, but no sibling argument may observe it.
+define private i1 @move.rollback(&ref %FunctionEmitter ~work, %Span %reservation, i32 %outcome) {
+	&try icmp ne ptr ~work/renewal, null
+	&try icmp eq i64 ~work/renewal[]/source/start, %reservation/start
+	&ret or i1 ~work/replaying, &(icmp eq i32 %outcome, &CleanupWhen::Failure)
+}
+
 ; A missing move site means available. A mixed join retains one offending site.
 define internal i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site, %Str %exit, i32 %outcome) {
 	; A later argument cannot observe or consume a reserved source.
 	&if icmp ne i64 ~owner[]/reserved/end, 0 {
-		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/reserved, &s"pending transfer here", &s"reserved_owner", &s"owner reserved by an earlier argument", &s"finish all uses before preparing the move", %exit, %outcome)
+		; Rejection of a later argument ends the reservation on that exit alone.
+		&if !@move.rollback(~work, ~owner[]/reserved, %outcome) {
+			&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/reserved, &s"pending transfer here", &s"reserved_owner", &s"owner reserved by an earlier argument", &s"finish all uses before preparing the move", %exit, %outcome)
+		}
 	}
 	; Every incoming path still owns the object.
 	&if icmp eq i64 ~owner[]/state/site/end, 0 { &ret true }
@@ -197,6 +208,11 @@ define internal i1 @move.pending(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 	}
 	; Deferred arguments are checked in actual execution order at each exit.
 	&if or i1 ~work/replaying, &(icmp ne ptr ~work/registering, null) { &ret true }
+	~replace: i1 = false
+	; Only the matched conditional operand may preserve a deferred slot read.
+	&if icmp ne ptr ~work/renewal, null {
+		~replace = icmp eq i64 ~work/renewal[]/source/start, ~rhs/start
+	}
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Completed scopes are absent from this chain.
 	&while icmp ne ptr ~entry, null {
@@ -210,6 +226,15 @@ define internal i1 @move.pending(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 		&while icmp ne ptr ~use, null {
 			; The deferred call must still find its original owner at exit.
 			&if icmp eq ptr ~use[]/owner, ~owner {
+				; The original name loads the current slot on either edge. A
+				; captured alias may still designate the previous allocation.
+				&if ~replace {
+					; Only a direct read follows the assignment on success.
+					&if @str.equal(~work/renewal[]/name, @span.bytes(~work/inputs/sources[], ~use[]/site)) {
+						~use = ~use[]/next
+						&continue
+					}
+				}
 				; A scheduled release consumes its source, so moving later cannot repair it.
 				&if @obligation.consumes(~entry[], ~owner) {
 					&ret @obligation.conflict(~work, ~owner[], ~rhs, ~entry[]/op, &s"transfer scheduled here", &s"deferred_move", &s"pending consumer conflicts with transfer", &s"keep only one consumer of this owner on each path", zeroinitializer, &CleanupWhen::Always)

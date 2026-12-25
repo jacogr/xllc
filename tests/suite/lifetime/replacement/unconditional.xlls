@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = null) ptr @consume(&owned ptr)
+declare void @drop(&owned ptr)
+
+; An unconditional transfer strands the defer on the failure edge.
+define i1 @wrong(&owned ptr ~p) {
+	&defer @drop(~p)
+	~p = &try @consume(~p)
+	&ret true
+}

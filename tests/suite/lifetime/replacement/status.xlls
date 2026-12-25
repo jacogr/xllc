@@ -1,0 +1,32 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+
+; Use the ordinary hidden result ABI with an unchanged successful value.
+define internal &owned !i32 @accept(&owned(success) i32 %fd, i1 %ready) {
+	&try %ready
+	&ret &move %fd
+}
+
+; Each exit prints the live descriptor once.
+define internal void @close(&owned i32 %fd) {
+	@putchar(%fd)
+	&release %fd
+	&ret
+}
+
+; The original registration also covers the success payload.
+define internal !void @run(&owned i32 ~fd, i1 %ready) {
+	&defer @close(~fd)
+	~fd = &try @accept(~fd, %ready)
+	&ret
+}
+
+; Verify both outcomes under the same deferred action.
+define i32 @main() {
+	; The first descriptor stays with its caller on failure.
+	&if @run(65, false) { &ret 1 } &else {}
+	; The second descriptor is returned to its original slot.
+	&if @run(66, true) { &ret 0 } &else { &ret 2 }
+}

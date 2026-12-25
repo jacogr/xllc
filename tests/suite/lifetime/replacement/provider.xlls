@@ -1,0 +1,66 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+@first = internal global [4096 x i8] zeroinitializer, align 8
+@second = internal global [4096 x i8] zeroinitializer, align 8
+
+; Start a fresh trace with the same known address.
+define ptr @initial() {
+	&ret @first
+}
+
+; Each raw call prints its size class. An unexpected address or zero
+; request leaves a distinct failure byte even if the caller expects null.
+define ptr @probe(ptr %old, i64 %size) {
+	; The array starts empty and grows first in place, then elsewhere.
+	&if and i1 &(icmp eq ptr %old, null), &(icmp eq i64 %size, 8) {
+		@putchar(73)
+		&ret @first
+	; Growth in place renews the allocation without changing its address.
+	} &elif and i1 &(icmp eq ptr %old, @first), &(icmp eq i64 %size, 16) {
+		@putchar(83)
+		&ret %old
+	; A larger request relocates the allocation.
+	} &elif and i1 &(icmp eq ptr %old, @first), &(icmp eq i64 %size, 32) {
+		@putchar(77)
+		&ret @second
+	; Reject only after seeing the relocated pointer.
+	} &elif and i1 &(icmp eq ptr %old, @second), &(icmp eq i64 %size, 64) {
+		@putchar(70)
+		&ret null
+	}
+	; Both arena requests must ask for fresh blocks.
+	&if and i1 &(icmp eq ptr %old, null), &(icmp eq i64 %size, 4096) {
+		@putchar(65)
+		&ret @first
+	; Force a second block to fail after accounting for its header.
+	} &elif and i1 &(icmp eq ptr %old, null), &(icmp eq i64 %size, 4120) {
+		@putchar(70)
+		&ret null
+	}
+	@putchar(88)
+	&ret null
+}
+
+; Only this guarded boundary promises rollback on rejection.
+define ptr @resize(ptr %old, i64 %size) {
+	; Never reach the raw operation with a zero request.
+	&if icmp eq i64 %size, 0 { &ret null }
+	&ret @probe(%old, %size)
+}
+
+; Identify the allocation seen by cleanup, including stale or null pointers.
+define void @drop(ptr %p) {
+	; Distinguish the old and new allocations.
+	&if icmp eq ptr %p, @first {
+		@putchar(49)
+	; The new address identifies cleanup after successful relocation.
+	} &elif icmp eq ptr %p, @second {
+		@putchar(50)
+	; Unexpected cleanup addresses must also alter the trace.
+	} &else {
+		@putchar(88)
+	}
+	&ret
+}

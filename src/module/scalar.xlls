@@ -728,12 +728,59 @@ define private i1 @scalar.array(&ref %FunctionEmitter ~work, &ref %Storage ~arra
 	&ret @scalar.elements(~work, ~scan, ~array, %rhs, ~handled, ~origin)
 }
 
+; A direct reference parameter borrows the caller's slot. A local alias
+; or field cannot establish the same whole-slot replacement contract.
+define private i1 @scalar.pointer_slot(&ref %FunctionEmitter ~work, %Str %name, &ref %Storage ~target) {
+	&try icmp eq i32 ~target/type[]/kind, &Type::Pointer
+	~param: ptr(%Binding) = @bindings.find(~work/bindings, %name)
+	&try icmp ne ptr ~param, null
+	&try ~param[]/reference
+	&ret icmp ult i64 ~param[]/site/start, ~work/fn[]/signature/parameters/end
+}
+
+; A failed replacement leaves the original acquisition and cleanup intact.
+define private i1 @scalar.overwrite(&ref %FunctionEmitter ~work, %Span %site, &ref %Owner ~owner) {
+	&ret @flow.error(~work, %site, ~owner/state/acquired, &s"owner established here", &s"live_owner_assignment", &s"cannot overwrite a live owner", &s"initialize a fresh binding or update individual fields")
+}
+
+; Give the outer producer one opportunity to renew the destination.
+; Ordinary reference writes need no contract unless they acquire an owner.
+define private i1 @scalar.replace(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, &ref %Storage ~target, ptr(%Owner) ~owner, &ref %Value ~value) {
+	~slot: %SlotReplacement = zeroinitializer
+	~slot/name = %name
+	~slot/call = ~stmt/rhs
+	; An untracked pointer slot needs its own argument conflict check.
+	&if icmp eq ptr ~owner, null { ~slot/borrowed_slot = ~target/address }
+	~work/acquisition = ~stmt/rhs
+	~work/renewal = &addr(~slot)
+	%ok = @value.materialize(~work, ~stmt/rhs, ~target/type, zeroinitializer, ~value)
+	~work/renewal = null
+	; Drop the temporary context even when a nested operand fails validation.
+	&try %ok
+	; A live owner requires both an owned result and the exact conditional input.
+	&if or i1 &(xor i1 ~work/acquired, true), &(icmp eq i64 ~slot/source/end, 0) {
+		; Keep the original acquisition as the diagnostic origin.
+		&if icmp ne ptr ~owner, null { &ret @scalar.overwrite(~work, ~stmt/first, ~owner[]) }
+		; An ordinary borrow cannot adopt an unrelated owned value.
+		&if ~work/acquired {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/rhs, &s"unbound_owner", &s"owned result does not replace this slot", &s"bind the result to a fresh owner")
+		}
+		&ret true
+	}
+	; Argument order cannot make a second use safe at the boundary.
+	&if icmp ne i64 ~slot/conflict/end, 0 {
+		&ret @flow.error(~work, ~slot/conflict, ~slot/source, &s"conditional transfer here", &s"borrowed_move", &s"replacement requires exclusive access to the slot", &s"finish other uses before replacing the pointer")
+	}
+	&ret true
+}
+
 ; Register a declaration only once its initializer has finished successfully.
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
 	%borrows = ~work/borrowed
 	~origin: ptr(%Origin) = null
 	~restore: ptr(%Owner) = null
+	~replace: i1 = false
 	~declare: i1 = %annotated
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
 	&if and i1 &(icmp eq i8 %name/data[0], '~'), &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
@@ -809,12 +856,23 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~work/acquisition = ~stmt/rhs
 		}
 		~owner: ptr(%Owner) = @owner.find(~work, ~target/address)
-		; Whole stores through aliases cannot replace the original owner.
+		; Only a propagated RHS can replace a live slot without a fallible gap.
+		%propagate = icmp ne i64 ~work/propagation/end, 0
 		&if icmp ne ptr ~owner, null {
 			; A release may perform one final checked store to its own live slot.
 			&if and i1 &(xor i1 ~stmt/release, true), &(icmp eq i64 ~owner[]/state/site/end, 0) {
-				&ret @flow.error(~work, ~stmt/first, ~owner[]/state/acquired, &s"owner established here", &s"live_owner_assignment", &s"cannot overwrite a live owner", &s"initialize a fresh binding or update individual fields")
+				; Aliases and erased copies cannot publish a direct replacement.
+				&if !&(and i1 %propagate, &(icmp eq ptr ~restore, ~owner)) {
+					&ret @scalar.overwrite(~work, ~stmt/first, ~owner[])
+				}
+				; Erased payloads require a separate copy before publication.
+				&if @type.runtime_sized(~target/type[]) { &ret @scalar.overwrite(~work, ~stmt/first, ~owner[]) }
+				~replace = true
 			}
+		} &elif and i1 %propagate, &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
+			; A writable pointer parameter can publish into its caller's slot
+			; without acquiring a cleanup obligation for the borrowed storage.
+			~replace = @scalar.pointer_slot(~work, %name, ~target)
 		}
 		; Reject protected stores before either concrete or erased assignment.
 		&if @storage.protected(~target) {
@@ -856,8 +914,11 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&if ~stmt/extract {
 				; Keep the exact element type when extracting into a typed slot.
 				&try @lifetime.value(~work, ~stmt/rhs, ~target/type, ~value)
+			} &elif ~replace {
+				; The success continuation goes straight to the ordinary checked store.
+				&try @scalar.replace(~work, ~stmt, %name, ~target, ~restore, ~value)
 			} &else {
-				; Fixed objects retain the ordinary direct-value checks.
+				; Ordinary assignments still use the destination as their context.
 				&try @value.materialize(~work, ~stmt/rhs, ~target/type, zeroinitializer, ~value)
 			}
 			; Apply the same rule as each element of a list initializer.

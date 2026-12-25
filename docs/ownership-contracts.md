@@ -173,7 +173,7 @@ illustrates the sentinel without changing the open ABI.
 ## Replacement through a borrowed slot
 
 ```llvm
-; Proposed contract of a helper that rejects zero before calling realloc.
+; Contract of a helper that rejects zero before calling realloc.
 declare &owned(failure = null) ptr @resize_nonzero(&owned(success) ptr, i64)
 
 ; In a compatible optional producer.
@@ -187,9 +187,10 @@ the authored defer on that allocation. Handling rejection locally leaves it
 available. Success consumes the old value and publishes the new one even at
 the same address. The deferred call reads the current slot at exit.
 
-Try ordinary RHS evaluation and assignment checks first. Admit only a
-stable whole destination with the same conditional input, compatible result
-and no fallible gap between commitment and publication. Keep the existing
+The [native pilot](language.md#conditional-replacement) uses ordinary RHS
+evaluation and assignment checks. It requires a stable whole destination,
+the same conditional input, a compatible result and no fallible gap
+between commitment and publication. Keep the existing
 checks for unrelated live overwrites, conflicting aliases and uses while
 unavailable. Never preserve a pointer into an allocation across successful
 growth on the strength of the owner's continued existence.
@@ -201,6 +202,13 @@ both untouched on failure. Keep the explicit temporary and status check if
 they make this contract clearer. [Arena growth](../src/lib/arena.xlls) uses
 null input to acquire a fresh block. Neither case warrants field-level
 tracking, a new reference mode or a special compiler rule for allocators.
+
+The [comparison fixture](../tests/suite/lifetime/replacement/growth.xlls)
+runs both the borrowed-slot form and the current array code against the
+same deterministic provider. The slot form saves the explicit temporary
+and presence check, but requires a provider that guarantees rollback.
+Keep the existing array and arena code until the binding and adoption
+reviews. Arena growth always acquires a fresh block with null input.
 
 Keep raw `realloc` unmanaged. A null result for a zero-size request does
 not portably establish that a previous allocation remains live. See the
