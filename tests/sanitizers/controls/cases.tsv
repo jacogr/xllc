@@ -1,0 +1,22 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Runtime linkage alone cannot check a plain LLVM load.
+use-after-free	run	["{xllc}","build","{dir}/use-after-free.xlls","-I","{bindings}","-o","control.bc"]
+use-after-free	run	["{lli}","control.bc"]
+use-after-free	exit	86
+use-after-free	contains	control.bc.asan.ll	"call void @__asan_report_load1("
+use-after-free	contains	stderr	"ERROR: AddressSanitizer: heap-use-after-free"
+
+invalid-free	run	["{xllc}","build","{dir}/invalid-free.xlls","-I","{bindings}","-o","control.bc"]
+invalid-free	run	["{lli}","control.bc"]
+invalid-free	exit	86
+invalid-free	contains	stderr	"ERROR: AddressSanitizer: attempting free on address which was not malloc()-ed"
+
+# Confirm the same memmove used by the positive overlap cases was instrumented.
+relocation	run	["{xllc}","build","{dir}/relocation.xlls","-I","{bindings}","-o","control.bc"]
+relocation	run	["{lli}","control.bc"]
+relocation	exit	86
+relocation	contains	control.bc.asan.ll	"call ptr @__asan_memmove("
+relocation	contains	stderr	"ERROR: AddressSanitizer: heap-buffer-overflow"
+relocation	contains	stderr	"WRITE of size 8"

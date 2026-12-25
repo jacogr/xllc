@@ -390,6 +390,7 @@ Use one Makefile, the Python standard library and the [tools for the selected ta
 | `make` or `make build` | Build both numbered stages and the distributable `build/xllc` from the selected host root |
 | `make verify` | Compare existing stage-2 and final bitcode byte for byte. Missing or different files fail without rebuilding |
 | `make test` | Build and run the [command fixtures](#shared-tests). Select with `TEST=language/buffer`. |
+| `make test-asan` or `make test-asan-leaks` | Run [local ownership checks](#local-ownership-sanitizers) with AddressSanitizer and optionally LeakSanitizer |
 | `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc`. |
 | `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
 | `make bench` | Verify the shipping compiler and [measure repeated workloads](bench.md) |
@@ -542,6 +543,23 @@ python3 tests/run.py tests/suite/runner --artifacts build/tests
 The selector matches an exact case first, otherwise a substring of its qualified name. An empty selection fails. Listing and planning validate manifests without building. A normal test run prepares the compiler through Make once. The last example runs unrelated commands with no compiler or build prerequisites.
 
 Failures retain numbered input and output streams, commands and the private `work/` tree under `build/tests/`. The first failing step stops that case. Other cases finish. Use `KEEP=1` for successful cases too.
+
+## Local ownership sanitizers
+
+Use a matching host Clang, compiler-rt and LLVM tool directory. The opt-in targets instrument **programs emitted by XLLC**. The compiler executables themselves run normally. Ordinary tests and CI do not invoke the controls or require sanitizer runtimes.
+
+```sh
+make test-asan JOBS=3
+make test-asan-leaks JOBS=3 KEEP=1
+```
+
+Set `LLVM_BIN` as for [ordinary tests](#keep-make-small). To compare generations, repeat with `COMPILER=build/stage-1/xllc` and `COMPILER=build/stage-2/xllc`. Both targets use the [shared runner](#shared-tests) in private case directories. They run the [isolated controls](../tests/sanitizers/controls) first. Each must exit 86 with its expected error. The load and relocation cases also check the emitted ASan calls. The leak target additionally requires a [32-byte leak](../tests/sanitizers/leaks) to be reported. If a control fails, stop and check the tools and runtime. A passing address-only run gives no leak evidence.
+
+The runner then reuses the [ownership cases](../tests/suite/lifetime/ownership/cases.tsv) and their original exit expectations. The [bitcode launcher](../tools/run-asan.sh) takes the place of `lli`. It marks functions with `sanitize_address` using `opt -passes=forceattrs,asan -force-attribute=sanitize_address`, compiles the instrumented IR and links the address runtime. Linking alone can intercept an invalid free while missing a raw load. With `KEEP=1`, inspect `work/*.asan.ll` and the captured stderr files under each printed directory.
+
+**OV4 evidence.** On macOS 27.0.1 arm64 with Homebrew LLVM 22.1.8, both numbered stages and the final compiler passed the leak-enabled controls and seven ownership cases. The controls diagnosed heap use after free, an interior free, an eight-byte out-of-bounds write in the shared relocation helper and the deliberate leak. Eleven executions per compiler covered automatic destruction, local moves, conditional acceptance and retry, defer selection, overlap and rollback. Four cases also ran after O2. Optimization precedes instrumentation and can erase accesses. For example, the optimized boolean defer program returned 42 with no remaining fixture memory accesses to check.
+
+LLVM 16 ignored the module-wide attribute in a local load probe. The launcher rejects unmarked IR. Linux, other toolchain versions, compiler memory safety and unexecuted paths remain unverified by this run.
 
 ## Native expansion reproduction
 

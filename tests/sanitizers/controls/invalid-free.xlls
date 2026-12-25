@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <stdlib.h> { @malloc, @free }
+
+; Pass an interior pointer to the runtime's free interceptor.
+define i32 @main() {
+	%p = call ptr @malloc(i64 8)
+	%inside = getelementptr i8, ptr %p, i64 1
+	call void @free(ptr %inside)
+	ret i32 0
+}

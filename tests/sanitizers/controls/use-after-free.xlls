@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <stdlib.h> { @malloc, @free }
+
+; An instrumented load must detect access after release.
+define i32 @main() {
+	%p = call ptr @malloc(i64 8)
+	call void @free(ptr %p)
+	%byte = load volatile i8, ptr %p
+	ret i32 0
+}
