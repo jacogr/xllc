@@ -257,8 +257,12 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 		&try @buffer.append(~out, &s"cleanup #")
 		; IDs are one-based within the function.
 		&try @buffer.append_decimal(~out, ~action[]/id)
-		; Label ordinary defers separately from automatic owners.
-		&try icmp eq i32 &(@fmt.write2(~out, &s" {} {}", ~action[]/kind, ~action[]/target)), &Fmt::Ok
+		; An owner can have no destruction target.
+		&try icmp eq i32 &(@fmt.write1(~out, &s" {}", ~action[]/kind)), &Fmt::Ok
+		&if icmp ne i64 ~action[]/target/len, 0 {
+			; Preserve the target spelling for hooks and ordinary defers.
+			&try icmp eq i32 &(@fmt.write1(~out, &s" {}", ~action[]/target)), &Fmt::Ok
+		}
 		; Label the authored filter once on the registration.
 		&if icmp ne i64 ~action[]/filter/len, 0 {
 			; Owner lifetime guards remain separate from outcome selection.

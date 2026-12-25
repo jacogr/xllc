@@ -393,12 +393,12 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 			&ret @diagnostics.error(~parser/diagnostics[], ~error/span, &s"invalid_error_domain", &s"expected a named integer error domain", &s"use a distinct integer alias or typed enum")
 		}
 	}
-	; A pointer never transfers ownership of its pointee implicitly.
+	; An owning result must carry a value, including through an erased slot.
 	&if ~fn/signature/owned {
 		&ref ~result: %Type = @type.canonical(~fn/signature/result)
-		; Only named objects and rigid variables can have a destroy capability.
-		&if and i1 &(icmp ne i32 ~result/kind, &Type::Named), &(icmp ne i32 ~result/kind, &Type::Variable) {
-			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_owned_result", &s"expected an owned object result", &s"return a named resource or a generic object with a destroy operation")
+		; Void and bare function types have no transferable payload.
+		&if !@type.storable(~result) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_owned_result", &s"expected an owned object result", &s"return a storable value or remove &owned")
 		}
 	}
 	~i: i64 = 0
@@ -409,12 +409,12 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 		&ref ~arg: %Parameter = ~fn/signature/args[~i]
 		; References retain the original object type.
 		&try @resolve.signature(~parser, ~module, ~fn, ~arg/typ)
-		; Transfer contracts apply only to destructible object shapes.
+		; A transfer needs storage independent of any cleanup convention.
 		&if @parameter.transfers(~arg/mode) {
 			&ref ~object: %Type = @type.canonical(~arg/typ)
-			; A pointer has no implicit ownership of its pointee.
-			&if and i1 &(icmp ne i32 ~object/kind, &Type::Named), &(icmp ne i32 ~object/kind, &Type::Variable) {
-				&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_transfer_type", &s"expected an object parameter", &s"transfer a named resource or a generic object with a destroy operation")
+			; A pointer handle itself can be transferred.
+			&if !@type.storable(~object) {
+				&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_transfer_type", &s"expected an object parameter", &s"transfer a storable value")
 			}
 		}
 		; Refresh the normalized type and ABI after resolving aliases.

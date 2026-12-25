@@ -17,8 +17,7 @@ alias-conflict	contains	stderr	"duplicate destroy hook for b'%Cell'"
 alias-conflict	missing	out.bc
 
 missing	run	["python3","{bootstrap}","build","{dir}/../convention.xlls","-o","out.bc"]
-missing	exit	1
-missing	contains	stderr	"missing destroy hook for b'%Cell'"
+missing	exists	out.bc
 
 readonly	run	["python3","{bootstrap}","build","{dir}/../readonly.xlls","-o","out.bc"]
 readonly	exit	1

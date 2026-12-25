@@ -46,8 +46,7 @@ legacy	json	result.json	/diagnostics	[{"code":"removed_builtin","location":{"ran
 # A name alone cannot satisfy an ownership obligation.
 convention	run	["{xllc}","check","{dir}/convention.xlls","--json"]
 convention	exit	1
-convention	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[259,264]}}]
-convention	contains	stdout	"register &hook destroy"
+convention	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[282,286]},"related":{"location":{"range":[250,255]}}}]
 
 # Reject both repeated directives and overlapping canonical receiver patterns.
 stacked	run	["{xllc}","inspect","{dir}/stacked.xlls","--json"]
@@ -95,7 +94,7 @@ uninferred	json	stdout	/diagnostics	[{"code":"invalid_destroy_signature","locati
 # A user-defined trait named Destroy remains an ordinary contract.
 ordinary-trait	run	["{xllc}","check","{dir}/ordinary-trait.xlls","--json"]
 ordinary-trait	exit	1
-ordinary-trait	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[324,329]}}]
+ordinary-trait	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[356,360]},"related":{"location":{"range":[324,329]}}}]
 
 unreachable	run	["{xllc}","check","{dir}/unreachable.xlls","--json"]
 unreachable	exit	1

@@ -43,13 +43,24 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 		&ref ~owner: %Owner = &addr(~entry/owner[])
 		~owner/action = ~row[]/id
 		~row[]/kind = select i1 ~owner/provisional, &typeof(%Str) &s"provisional", &typeof(%Str) &s"owner"
-		; Retain the declaring trait and slot independently of worker storage.
-		&if icmp ne ptr ~owner/call/dispatch, null {
-			&ref ~method: %Method = ~owner/call/dispatch[]/method[]
-			~row[]/target = ~owner/call/dispatch[]/bound[]/name
-			~row[]/slot = ~method/slot
+		; Only a registered hook or an explicit bound supplies a legacy target.
+		&if icmp ne ptr ~owner/hook, null {
+			~row[]/target = ~work/inputs/module[]/data[~owner/hook[]/decl]/name
 		} &else {
-			~row[]/target = ~work/inputs/module[]/data[~owner/call/fn[]/decl]/name
+			&ref ~typ: %Type = @type.canonical(~owner/object/type[])
+			; Unconstrained owners have no dispatch slot.
+			&if icmp eq i32 ~typ/kind, &Type::Variable {
+				~bound: ptr(%Bound) = ~typ/variable[]/bounds
+				; The built-in destruction trait has a single slot.
+				&while icmp ne ptr ~bound, null {
+					&if icmp eq ptr ~bound[]/trait, ~work/inputs/module[]/destroy_trait {
+						~row[]/target = ~bound[]/name
+						~row[]/slot = 0
+						&break
+					}
+					~bound = ~bound[]/next
+				}
+			}
 		}
 	}
 	; Stable one-based IDs follow lexical registration order.

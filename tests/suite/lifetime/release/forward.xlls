@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A forwarder never needs an operation on the erased payload.
+&generic T
+define &owned T @forward(&owned T ~item) {
+	&ret &move ~item
+}
+
+; The caller accounts for the forwarded value.
+define i32 @main() {
+	&owned ~fd: i32 = 42
+	~result = @forward<i32>(&move ~fd)
+	&release ~result
+	&ret 42
+}

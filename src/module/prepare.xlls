@@ -9,70 +9,6 @@
 &include "collect.xlls"
 &include "header.xlls"
 &include "resolve.xlls"
-&include "owners.xlls"
-
-; Borrow the authored function as the source of generic bounds and layouts.
-; Release substitution storage without publishing any runtime cleanup or tables.
-define private i1 @contract.cleanup(&ref %Context ~ctx, &ref %Function ~fn, &ref %Type ~object, %Span %site) {
-	~work: %FunctionEmitter = zeroinitializer
-	~work/inputs/context = &addr(~ctx)
-	~work/inputs/module = &addr(~ctx/module)
-	~work/inputs/sources = &addr(~ctx/sources)
-	~work/inputs/diagnostics = &addr(~ctx/diagnostics)
-	~work/inputs/permanent = &addr(~ctx/arena)
-	~work/fn = &addr(~fn)
-	~call: %ResolvedCall = zeroinitializer
-	%valid = @owner.capability(~work, ~object, %site, ~call)
-	@emitter.release(~work)
-	&ret %valid
-}
-
-; Prove successful payloads and transfer parameters even on unused prototypes.
-define private i1 @contract.function(&ref %Context ~ctx, &ref %Function ~fn) {
-	; Status and optional results carry the same ownership on acquisition.
-	&if ~fn/signature/owned {
-		; Preserve the full written result including the ownership marker.
-		&try @contract.cleanup(~ctx, ~fn, ~fn/signature/result, ~fn/signature/return_span)
-	}
-	~i: i64 = 0
-	; Both unconditional and success-only transfer need a cleanup capability.
-	&while icmp ult i64 ~i, ~fn/signature/count {
-		&ref ~arg: %Parameter = ~fn/signature/args[~i]
-		~i = add i64 ~i, 1
-		; Ordinary values and borrows introduce no ownership obligation.
-		&if !@parameter.transfers(~arg/mode) { &continue }
-		; Validate each spelling in its own declaration scope.
-		&try @contract.cleanup(~ctx, ~fn, ~arg/typ, ~arg/span)
-	}
-	&ret true
-}
-
-; Visit each authored API after the last builtin and implementation is bound.
-define private i1 @contract.validate(&ref %Context ~ctx) {
-	~i: i64 = 0
-	; Candidate identity retains dormant prototypes and repeated declarations.
-	&while icmp ult i64 ~i, ~ctx/module/candidates/len {
-		&ref ~decl: %Decl = @candidate.origin(~ctx/module, ~i)
-		~i = add i64 ~i, 1
-		; No body or call site is required to exercise the contract.
-		&if icmp ne ptr ~decl/function, null {
-			; Check this declaration independently of the physical LLVM owner.
-			&try @contract.function(~ctx, ~decl/function[])
-		}
-		; A trait can expose concrete owning results or transfer arguments too.
-		&if icmp eq ptr ~decl/trait, null { &continue }
-		~j: i64 = 0
-		; Each method carries its own source signature.
-		&while icmp ult i64 ~j, ~decl/trait[]/len {
-			; A missing implementation must not hide an invalid trait API.
-			~prototype: %Function
-			@method.interface(~decl/trait[]/methods[~j], ~prototype)
-			&try @contract.function(~ctx, ~prototype)
-			~j = add i64 ~j, 1
-		}
-	}
-	&ret true
-}
 
 ; Record the root before registration and its active children afterwards.
 define private i1 @module.load(&ref %Context ~ctx, %Str %path, &ref i64 ~prefix) {
@@ -124,9 +60,7 @@ define internal i1 @module.prepare(&ref %Context ~ctx, %Str %path) {
 	; Preserve the failing phase even when the clock is unavailable.
 	&if ~ctx/report/enabled { ~ctx/report/stage = &s"resolve" }
 	%resolveStart = @system.monotonic_ns(~ctx/timing/clock)
-	~resolved: i1 = @imports.resolve(~ctx)
-	; A failed registration cannot supply evidence for an owning API.
-	&if ~resolved { ~resolved = @contract.validate(~ctx) }
+	%resolved = @imports.resolve(~ctx)
 	@timing.stop(~ctx/timing/clock, %resolveStart, ~ctx/timing/resolve)
-	&ret ~resolved
+	&ret %resolved
 }

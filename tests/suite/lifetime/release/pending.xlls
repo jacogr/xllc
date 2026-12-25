@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @observe(&const i32)
+
+; The deferred borrow still needs the handle at return.
+define void @pending() {
+	&owned ~fd: i32 = 3
+	&defer @observe(~fd)
+	&release ~fd
+	&ret
+}

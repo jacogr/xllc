@@ -89,7 +89,7 @@ Compare observable call order and argument values for Python-built and native-bu
 
 Python `build` accepts `&hook destroy` immediately before an ordinary, non-generic `void` declaration or definition with one writable `&ref` parameter of a concrete named type. The translator collects hooks before expanding bodies. Aliases resolve to the same receiver, so a second registration conflicts even under another spelling.
 
-The only explicit adoption form is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. Write `&defer @finish(~name)` after initialization to run the hook in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the hook by its declared function name. Python looks up receiver calls by convention.
+Explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. No hook is required. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the hook in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the hook by its declared function name. Python looks up receiver calls by convention.
 
 The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
 
@@ -110,7 +110,7 @@ Use native checking for pending borrows, use after move and control-flow joins. 
 
 ## MS5b concrete owning results
 
-A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` when the resolved concrete type has a destruction hook. Return a matching whole owner with `&ret &move ~item`. This captures the value before older defers run. A direct result uses the ordinary by-value ABI. A fallible producer writes its hidden output only on success. Use `&defer(failure) @release(~item)` to destroy a partial result on rejection.
+A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` for a supported concrete result type. Return a matching whole owner with `&ret &move ~item`. This captures the value before older defers run. A direct result uses the ordinary by-value ABI. A fallible producer writes its hidden output only on success. Use `&defer(failure) @release(~item)` to destroy a partial result on rejection.
 
 ```llvm
 ; Schedule each release after successful acquisition.

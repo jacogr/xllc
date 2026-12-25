@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; An alias has the same address but no right to release the resource.
+define void @alias() {
+	&owned ~fd: i32 = 3
+	&ref ~borrow = ~fd
+	&release ~borrow
+	&ret
+}

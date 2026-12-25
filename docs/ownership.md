@@ -117,7 +117,7 @@ See [Y24 and MS5](ms5.md) for the ownership spelling migration, whole-local move
 
 ## Owning a binding
 
-Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) establishes an obligation to destroy or transfer the resource. A concrete or generic hook supplies [destruction evidence](language.md#traits-and-constrained-calls). The following example uses the registered buffer destructor above. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
+Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) establishes an obligation to account for the resource. After manual cleanup or publication, `&release ~name` ends that obligation without invoking a hook. A concrete or generic hook supplies [destruction evidence](language.md#traits-and-constrained-calls). The following example uses the registered buffer destructor above. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
 
 ```llvm
 ; Successful construction transfers an owned result to the caller.
@@ -133,7 +133,7 @@ The hook supplies a capability. A particular binding acquires cleanup responsibi
 
 - Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
 - Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved binding can be reinitialized after a successful new acquisition. Account for each acquisition separately.
-- Call the resolved hook directly or schedule it with an ordinary defer. For bare generic T require a `T: &hook destroy` bound. Destructors return void and must not propagate failure.
+- Call the resolved hook directly or schedule it with an ordinary defer. A generic hook call on `T` requires a `T: &hook destroy` bound. Forwarding an owner requires no such bound. Destructors return void and must not propagate failure.
 - Check the selected defers in execution order. Reject duplicate destruction, later uses and moves that strand a deferred use. A failure-only defer can coexist with a successful terminal return of the owner.
 - Track availability across reachable branches. A terminating predecessor contributes no continuation. Discharge each obligation on every managed exit, including failed propagation and loop edges. Neither stage emits owner flags or implicit destruction. Python assumes valid paths.
 

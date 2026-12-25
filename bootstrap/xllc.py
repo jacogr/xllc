@@ -646,9 +646,9 @@ def collect(source, types):
 				raise ValueError(f"conflicting extension attributes for {item['name']!r}")
 			calls[item["name"]] = item
 	for item in items:
-		# Forward hooks are visible only after collecting the entire module.
-		if item.get("owned") and (not item["eligible"] or item["result"].source not in types.destructors):
-			raise ValueError("owning result requires a concrete type with a destroy hook")
+		# Ownership changes the source contract only, never the physical ABI.
+		if item.get("owned") and not item["eligible"]:
+			raise ValueError("owning result requires a supported concrete signature")
 	return items, fields, calls
 
 
@@ -1822,15 +1822,6 @@ class Function:
 		# A compact body can end immediately after the final operand.
 		self.terminate(b"\n\tbr label %" + label)
 
-	def acquire(self, name):
-		"""Require a registered role without scheduling a call."""
-		receiver = self.storage[name][0].source
-		target = self.types.destructors.get(receiver)
-		if not target:
-			# An ordinary function name alone confers no cleanup role.
-			raise ValueError(f"missing destroy hook for {receiver!r}")
-		self.owners.add(name)
-
 	def owner_destination(self, text, parts, equal, info, origin):
 		"""Accept an inferred or matching typed fresh local for a transfer."""
 		name = text[parts[0]]
@@ -1848,7 +1839,7 @@ class Function:
 		slot = self.allocate(info)
 		self.body.append(self.store(slot, value))
 		self.storage[name] = slot
-		self.acquire(name)
+		self.owners.add(name)
 
 	def move_local(self, text, parts, equal):
 		"""Transfer a whole concrete owner without requiring an inert representation."""
@@ -2051,6 +2042,16 @@ class Function:
 				# Blocks and control transfers cannot be replayed as ordinary calls.
 				raise ValueError("expected a direct or receiver call after &defer")
 			self.defer(site, when)
+		elif op == b"&release":
+			# Native checking proves availability and validates the control-flow join.
+			if len(parts) < 2 or text[parts[1]] not in self.owners:
+				raise ValueError("expected a whole owner after &release")
+			if len(parts) > 2:
+				# Translate the last store with ordinary assignment rules.
+				if len(parts) < 4 or text[parts[2]] != b"=":
+					raise ValueError("expected &release ~owner = value")
+				rhs = text[parts[3].start:]
+				self.body.append(self.assign(self.storage[text[parts[1]]], rhs, try_site(rhs)))
 		elif op == b"&owned":
 			# A marked call goes through the same single acquisition as an inferred one.
 			words = [text[part] for part in parts]
@@ -2059,14 +2060,14 @@ class Function:
 				return
 			# Explicit adoption still requires a fresh, explicitly typed zero state.
 			if (len(words) != 6 or not re.fullmatch(rb"~\w+", words[1]) or words[2] != b":" or
-					not words[3].startswith(b"%") or words[4:] != [b"=", b"zeroinitializer"]):
+					words[4:] != [b"=", b"zeroinitializer"]):
 				raise ValueError("expected &owned ~name: %Type = zeroinitializer")
 			name = words[1]
 			if name in self.storage:
 				# Rebinding could overwrite a pending cleanup's receiver.
 				raise ValueError(f"duplicate local {name!r}")
 			self.body.append(self.statement(text, parts[1:]))
-			self.acquire(name)
+			self.owners.add(name)
 		elif op == b"&scope":
 			# A lexical body has no condition or alternative.
 			if len(parts) != 2 or not text[parts[1]].startswith(b"{"):

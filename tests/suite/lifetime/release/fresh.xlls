@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Acquire an independent handle.
+define &owned i32 @take() {
+	&owned ~item: i32 = 42
+	&ret &move ~item
+}
+
+; Both arms discharge before a new acquisition reuses the slot.
+define i32 @main() {
+	~fd = @take()
+	&if true { &release ~fd } &else { &release ~fd = 0 }
+	~fd = @take()
+	&release ~fd
+	&ret 42
+}

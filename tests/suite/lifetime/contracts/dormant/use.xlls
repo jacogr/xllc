@@ -3,5 +3,5 @@
 
 &import "../../traits/contracts.xlls" { %Buffer }
 
-; This unused definition would drop the parameter at return.
+; Checking this unused body exposes the unaccounted parameter.
 define void @use(&owned %Buffer ~b) { &ret }

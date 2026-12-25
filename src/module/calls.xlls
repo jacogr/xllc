@@ -1097,7 +1097,7 @@ define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	&if icmp ne ptr ~call/dispatch, null {
 		~destroy = icmp eq ptr ~call/dispatch[]/bound[]/trait, ~work/inputs/module[]/destroy_trait
 	} &else {
-		~destroy = or i1 &(icmp eq ptr ~owner[]/call/fn, ~call/fn), &(icmp ne i64 ~call/fn[]/destroy/end, 0)
+		~destroy = or i1 &(icmp eq ptr ~owner[]/hook, ~call/fn), &(icmp ne i64 ~call/fn[]/destroy/end, 0)
 	}
 	; Registration captures the target. Replay is accounted for at the selected exit.
 	&if or i1 ~work/replaying, &(xor i1 ~destroy, true) { &ret true }
