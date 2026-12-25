@@ -21,13 +21,19 @@ define private void @refs.enclose(&ref %Module ~module) {
 	; Provider candidates retain their source spans even without an output slot.
 	&while icmp ult i64 ~id, ~module/candidates/len {
 		&ref ~item: %Decl = @candidate.origin(~module, ~id)
+		~start: %Span = ~item/full
+		~scope: ptr(%Generics) = ~item/scope
+		; Both function and implementation bounds precede the declaration.
+		&if icmp ne ptr ~item/function, null { ~scope = ~item/function[]/signature/generics }
+		; Include the generic prefix when attaching bound references.
+		&if icmp ne ptr ~scope, null { ~start = ~scope[]/site }
 		~lo: i64 = 0
 		~hi: i64 = ~uses/len
 		; Find the first site at or after this declaration's start.
 		&while icmp ult i64 ~lo, ~hi {
 			%mid = add i64 ~lo, &(lshr i64 &(sub i64 ~hi, ~lo), 1)
 			; Earlier sites cannot belong to this declaration.
-			&if @refs.before(~uses/data[%mid]/site, ~item/full) {
+			&if @refs.before(~uses/data[%mid]/site, ~start) {
 				~lo = add i64 %mid, 1
 			} &else {
 				; Keep the first possible match.
@@ -101,7 +107,7 @@ define internal i1 @refs.order(&ref %Module ~module) {
 	}
 	&ref ~target: %Decl = @candidate.origin(~module, ~uses/filter[]/candidate)
 	; Semantic annotations precede the enclosing declaration inventory.
-	&if icmp eq i32 ~target/kind, &Decl::Type {
+	&if or i1 &(icmp eq i32 ~target/kind, &Decl::Type), &(icmp ne ptr ~target/trait, null) {
 		@refs.enclose(~module)
 		~i: i64 = 0
 		; Do not expose an unresolved owner to either renderer.

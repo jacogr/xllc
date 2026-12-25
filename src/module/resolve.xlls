@@ -799,11 +799,15 @@ define internal i1 @module.interfaces(&ref %Context ~ctx) {
 		%name = @lexical.local(~ctx/module/focus/query)
 		; Collected type declarations already have stable ordinary candidate IDs.
 		&if icmp eq i8 %name/data[0], '%' {
-			%target = @module.find_type(~ctx/module, %name)
+			%id = @module.find(~ctx/module, %name)
 			; Leave unknown targets for the shared post-resolution diagnostic.
-			&if icmp ne ptr %target, null {
-				~ctx/module/focus/candidate = %target[]/decl
-				~uses/arena = &addr(~ctx/arena)
+			&if icmp ne i64 %id, -1 {
+				&ref ~item: %Decl = ~ctx/module/data[%id]
+				; Traits share the type namespace but have no layout identity.
+				&if or i1 &(icmp eq i32 ~item/kind, &Decl::Type), &(icmp ne ptr ~item/trait, null) {
+					~ctx/module/focus/candidate = %id
+					~uses/arena = &addr(~ctx/arena)
+				}
 			}
 		}
 	}

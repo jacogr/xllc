@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "model.xlls"
+&import "extension.xlls" as unrelated
+
+&impl %Read for %Box { read = @local }
+
+; A different namespace must not shadow the reachable implementation.
+define private i32 @local(%Box %box) { &ret %box/n }
+
+; The receiver belongs to the included model.
+define i32 @main() {
+	~box: %Box = zeroinitializer
+	~box/n = 42
+	&ret ~box.read()
+}

@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "access.xlls"
+&include "usage.xlls"
 &include "module.xlls"
 &include "functions.xlls"
 &include "diagnostics.xlls"
@@ -24,7 +25,14 @@ define internal i1 @trait.lookup(&ref %Type.Parser ~parser, &ref %Module ~module
 	; Only a dedicated trait declaration can occupy a constraint.
 	&if icmp ne i64 ~id, -1 {
 		; A named object is not a behaviour contract.
-		&if icmp ne ptr ~module/data[~id]/trait, null { &ret @access.require(~module, ~parser/diagnostics[], %site, ~id, -1) }
+		&if icmp ne ptr ~module/data[~id]/trait, null {
+			&try @access.require(~module, ~parser/diagnostics[], %site, ~id, -1)
+			; The enclosing declaration is attached after candidate collection.
+			&if icmp ne ptr ~module/usage/filter, null {
+				&ret @usage.record(~module/usage, %site, ~id, -1, &UsageSource::Ordinary, -1, false, zeroinitializer)
+			}
+			&ret true
+		}
 	}
 	&ret @diagnostics.error(~parser/diagnostics[], %site, &s"unknown_trait", &s"unknown trait", &s"declare the named trait in this module")
 }

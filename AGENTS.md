@@ -57,6 +57,8 @@ In a native `?T` producer, use `&try` on a `?U` call to propagate absence. Inspe
 
 Use `&owned` for ownership. Only a parameter of a fallible function can use `&owned(success)` to delay transfer until success. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Return a matching local with `&ret &move ~owner` from a concrete `&owned %Type` or `&owned !%Type` producer. Bind the result to fresh storage, using `&try` for the fallible form. Check move validity with the native compiler.
 
+For concrete receiver lookup, run `make test TEST=lifetime/traits/concrete`. Inspect `build/xllc inspect tests/suite/lifetime/traits/concrete/client.xlls --symbol @main --json` and compare the public method with `target.implementation.target`.
+
 For domain delegation, name scalar targets explicitly in `&impl`. Only `&const Self` inputs can use the underlying integer. Run `make test TEST=lifetime/traits/delegation` to check the public trait calls and the private adapter targets.
 
 Register a destructor with `&hook destroy` on the function. For native generic cleanup, require `&generic T: &hook destroy`. Inspect the bound and its call sites with `build/xllc inspect tests/suite/lifetime/traits/provider.xlls --symbol @provider --json`.

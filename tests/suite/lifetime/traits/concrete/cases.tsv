@@ -1,0 +1,66 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+client	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@main","--json"]
+client	json	stdout	/symbol/calls	[{"range":[278,282],"kind":"trait","target":{"name":"@read","trait":"%Read","slot":0,"parameters":[{"mode":"&const","type":{"spelling":"Self"}}],"implementation":{"source":2,"range":[108,128],"target":{"name":"@box.read","source":2,"name_range":[203,212]}}}}]
+client	run	["{xllc}","inspect","{dir}/client.xlls","--usage","--json"]
+client	json	stdout	/behavior	[{"source":0,"range":[278,282],"provider_source":2,"provider_range":[108,128],"kind":"implementation","name":"%Read"}]
+client	run	["{xllc}","inspect","{dir}/client.xlls","--refs","@box.read","--json"]
+client	json	stdout	/references	[{"source":0,"range":[278,282],"kind":"call"}]
+client	run	["{xllc}","inspect","{dir}/client.xlls","--refs","%Read","--json"]
+client	json	stdout	/references	[{"source":0,"range":[278,282],"kind":"reference"},{"source":2,"range":[114,119],"kind":"reference"}]
+client	run	["{xllc}","build","{dir}/client.xlls","-o","client.bc"]
+client	run	["{lli}","client.bc"]
+client	exit	42
+
+shadow	run	["{xllc}","inspect","{dir}/shadow.xlls","--symbol","@main","--json"]
+shadow	json	stdout	/symbol/calls	[{"kind":"receiver","target":{"name":"@box.hash"}},{"kind":"direct","target":{"name":"@bound"}}]
+shadow	run	["{xllc}","inspect","{dir}/shadow.xlls","--refs","%Key","--json"]
+shadow	json	stdout	/references	[{"source":0,"range":[174,178],"enclosing":8},{"source":0,"range":[235,239],"enclosing":8},{"source":1,"range":[248,252]}]
+shadow	run	["{xllc}","build","{dir}/shadow.xlls","-o","shadow.bc"]
+shadow	run	["{lli}","shadow.bc"]
+shadow	exit	42
+
+delegated	run	["{xllc}","build","{dir}/delegated.xlls","-o","delegated.bc"]
+delegated	run	["{lli}","delegated.bc"]
+delegated	exit	42
+
+namespace	run	["{xllc}","build","{dir}/namespace.xlls","-o","namespace.bc"]
+namespace	run	["{lli}","namespace.bc"]
+namespace	exit	42
+
+capture	run	["{xllc}","build","{dir}/capture.xlls","-o","capture.bc"]
+capture	run	["{lli}","capture.bc"]
+capture	exit	42
+
+hook	run	["{xllc}","build","{dir}/hook.xlls","-o","hook.bc"]
+hook	run	["{lli}","hook.bc"]
+hook	exit	42
+
+ambiguous	run	["{xllc}","check","{dir}/ambiguous.xlls","--json"]
+ambiguous	exit	1
+ambiguous	json	stdout	/diagnostics	[{"code":"ambiguous_trait_method","location":{"range":[431,435]}}]
+
+incompatible	run	["{xllc}","check","{dir}/incompatible.xlls","--json"]
+incompatible	exit	1
+incompatible	json	stdout	/diagnostics	[{"code":"incompatible_receiver","location":{"range":[350,355]}}]
+
+private	run	["{xllc}","check","{dir}/private.xlls","--json"]
+private	exit	1
+private	json	stdout	/diagnostics	[{"code":"private_access","location":{"range":[226,235]}}]
+
+sibling	run	["{xllc}","check","{dir}/sibling.xlls","--json"]
+sibling	exit	1
+sibling	json	stdout	/diagnostics	[{"code":"private_access","location":{"range":[205,209]}}]
+
+unbound	run	["{xllc}","check","{dir}/unbound.xlls","--json"]
+unbound	exit	1
+unbound	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"range":[235,239]}}]
+
+wrong	run	["{xllc}","check","{dir}/wrong.xlls","--json"]
+wrong	exit	1
+wrong	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[252,254]}}]
+
+readonly	run	["{xllc}","check","{dir}/readonly.xlls","--json"]
+readonly	exit	1
+readonly	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[392,396]}}]

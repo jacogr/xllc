@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../delegation/keys.xlls"
+
+; The scalar target cannot change the type of the second argument.
+define i1 @test(&const %Slot ~a, &const i32 ~b) { &ret ~a.equal(~b) }

@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../delegation/keys.xlls"
+
+; Both arguments retain the nominal identity through the adapter.
+define i32 @main() {
+	~a: %Slot = 42
+	~b: %Index = 42
+	; The equal slot accepts two domain values.
+	&if !~a.equal(~b) { &ret 1 }
+	&ret ~a.hash()
+}

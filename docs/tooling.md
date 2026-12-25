@@ -64,7 +64,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report cross-file uses, behaviour dependencies and import suggestions without running LLVM |
 | `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
-| `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type and symbolic literal references and enclosing declarations |
+| `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type, trait and symbolic literal references and enclosing declarations |
 
 Use `xllc --help` for options and `xllc --version` for the installed version. Human diagnostics go to stderr. A zero exit status indicates success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -238,6 +238,8 @@ Run `build/xllc inspect tests/suite/callbacks/callback_calls.xlls --symbol @main
 Run `build/xllc inspect tests/suite/callbacks/callback_paths.xlls --symbol @indexed --json` to see the entire `%callbacks[@next.index()]` selection as one indirect site. Its range encloses the separate direct call to `@next.index`. Use `build/xllc inspect tests/suite/callbacks/callback_paths.xlls --refs @next.index --json` to find that static reference.
 
 A selected definition also has a `calls` array of outgoing sites in source order. Each row gives the callee’s `range` and `spelling`, its `kind` (`direct`, `receiver`, `trait`, `native` or `indirect`), its result `use` (`ordinary`, `condition`, `guard` or `propagate`) and a `deferred` flag. Receiver ranges select the operation alone. A deferred expression appears once even when several exits run it. Known function targets include a `target` object with the original declaration source, name, ranges and inline signature. Authored trait methods identify the declaring `trait` and zero-based `slot`. For a generic hook call, `kind` is `trait` and `target` gives the bound’s `source`, `range`, `name` (`&hook destroy`) and `slot` (0). The bound has no authored method signature. Callee bodies are never traversed recursively. Use `--refs` for inbound references.
+
+For a concrete trait call, `target` describes the public method. Its `implementation` object gives the registration’s `source` and `range`, with the physical function under `implementation.target`. Use `--usage` to see the implementation provider in `behavior`. In the [concrete receiver example](../tests/suite/lifetime/traits/concrete/client.xlls), `--refs %Read` includes the implementation and the call. Trait references also include generic bounds and calls through those bounds. `--refs @box.read` includes the concrete call even though the function is private.
 
 Native recognition looks for a named global or SSA operand followed by an argument list at the nesting level of `call`, `invoke` or `callbr`, within 64 significant tokens. Address arguments do not add calls. Indirect SSA operands and unresolved global names omit `target`. This bounded scan does not resolve inline assembly or arbitrary constant-expression callees.
 
