@@ -1,9 +1,10 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
 &include "../../../src/lib/array.xlls"
 &include "../../../src/module/bindings.xlls"
-&import <stdlib.h> { @free }
+&include "../../../src/lib/heap.xlls"
 
 ; Keep both concrete production headers available for a side-by-side comparison.
 %Pilot.Bindings = &alias %Array(%Binding)
@@ -89,10 +90,10 @@ define internal i32 @pilot.reserve() {
 	~sharedDefs: %Pilot.Definitions = zeroinitializer
 	%concrete = @pilot.concrete(&addr(~bindings), &addr(~defs))
 	%shared = @pilot.shared(&addr(~sharedBindings), &addr(~sharedDefs))
-	@free(~bindings/data)
-	@free(~defs/data)
-	@free(~sharedBindings/data)
-	@free(~sharedDefs/data)
+	@heap.release(~bindings/data)
+	@heap.release(~defs/data)
+	@heap.release(~sharedBindings/data)
+	@heap.release(~sharedDefs/data)
 	; Distinguish a failed baseline from a failed shared helper.
 	&if !%concrete { &ret 1 }
 	; The aliased path must independently preserve its records.

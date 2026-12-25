@@ -1,15 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/bytes.xlls" { @bytes.equal, @bytes.find_byte, @bytes.hash }
-
-; Borrow len readable bytes for the lifetime of the view. Empty views may use null.
-%Str = &struct { data: ptr(i8), len: i64 }
-
-; Compare the full payload, including any embedded zero bytes.
-define internal i1 @str.equal(%Str %left, %Str %right) {
-	&ret @bytes.equal(%left/data, %left/len, %right/data, %right/len)
-}
+&import "../../vendor/xllc-lib/lib/bytes.xlls" { @bytes.find_byte, @bytes.hash }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 
 ; Borrow [start, end). The caller must ensure 0 <= start <= end <= text.len.
 define internal %Str @str.slice(%Str %text, i64 %start, i64 %end) {

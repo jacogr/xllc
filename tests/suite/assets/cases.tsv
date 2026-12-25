@@ -12,6 +12,6 @@ native	contains	out.d	"/binary"
 native	contains	out.d	"/empty"
 
 # Both the alias spelling and the projected parameter must survive scratch cleanup.
-projection	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","%Bytes","--json"]
+projection	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","%AssetBytes","--json"]
 projection	json	stdout	/symbol/canonical	"%Slice(i8)"
-projection	json	stdout	/symbol/operations/0	{"name":"@slice.empty","specialized":{"return":"i1","parameters":["%Slice(i8)"]}}
+projection	json	stdout	/symbol/operations/1	{"name":"@slice.empty","specialized":{"return":"i1","parameters":["%Slice(i8)"]}}

@@ -465,8 +465,11 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 
 Git source archives omit submodule contents. Extract the
 [xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/e8a3bdc3a8422ebd0e42c6b87b19106ea5cb19a3.tar.gz)
-into `vendor/xllc-lib` so `vendor/xllc-lib/lib/bytes.xlls` exists. The compiler
-imports byte equality, search and hashing directly from that source.
+into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/slice.xlls` and `lib/str.xlls` intact.
+The compiler imports `%Str` and `@str.equal` from the string module. The string
+borrows a read-only byte slice. Byte search and hashing use the bytes module.
+The compiler's `@str.slice` still takes an exclusive end index, while the
+library's `@slice.sub` takes a count.
 Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/e84086026a4c83c35ecd6882149f9f58cc345851.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
