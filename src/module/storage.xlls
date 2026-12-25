@@ -20,7 +20,7 @@
 
 ; A direct operand can lack a source annotation. Storage always has one.
 ; A known address retains the authored declaration through operand prefixes.
-%Value = &struct { evidence: ptr(&const %PathState), address_of: i1, captured: %StorageSelection, type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner), selection: %StorageSelection }
+%Value = &struct { deferred: ptr(%BorrowEvent), evidence: ptr(&const %PathState), address_of: i1, captured: %StorageSelection, type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner), selection: %StorageSelection }
 
 &include "path.xlls"
 &include "moves.xlls"

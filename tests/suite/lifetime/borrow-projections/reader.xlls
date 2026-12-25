@@ -128,3 +128,62 @@ define i8 @indirect(&ref %Reader ~r) {
 	@change(~r/input)
 	&ret %p[0]
 }
+
+declare void @pass(ptr(i8), &ref(invalidate) %Bytes ~b)
+
+; A direct backing address overlaps its owner's invalidation.
+define void @immediate(&ref %Reader ~r) {
+	@pass(&addr(~r/input/data[0]), ~r/input)
+	&ret
+}
+
+; Giving the pointer a name must preserve that same overlap.
+define void @savedarg(&ref %Reader ~r) {
+	%p = &addr(~r/input/data[0])
+	@pass(%p, ~r/input)
+	&ret
+}
+
+; An embedded array address names physical storage.
+define void @inlinearg(&ref %Reader ~r) {
+	@pass(&addr(~r/input/inline[0]), ~r/input)
+	&ret
+}
+
+; A pointer element can also overlap an externally tracked source.
+define void @inheritedarg(&ref %Reader ~r, &ref %Bytes ~ext) {
+	~r/input/data = @external(~ext)
+	@pass(&addr(~r/input/data[0]), ~ext)
+	&ret
+}
+
+; Registration precedes the assignment providing the backing owner.
+define void @deferred(&ref %Reader ~r, &ref %Bytes ~ext) {
+	&defer @consume(~r.view(), ~ext)
+	~r/input/data = @external(~ext)
+	&ret
+}
+
+; The original external dependency no longer reaches cleanup.
+define void @cleared(&ref %Reader ~r, &ref %Bytes ~ext) {
+	~r/input/data = @external(~ext)
+	&defer @consume(~r.view(), ~ext)
+	~r/input/data = &addr(~r/input/inline[0])
+	&ret
+}
+
+; A later exit regenerates the same nested call with fresh evidence.
+define void @regen(&ref %Reader ~r, &ref %Bytes ~ext, i1 %early) {
+	&defer @consume(~r.view(), ~ext)
+	; The cached exit has no external dependency.
+	&if %early { &ret }
+	~r/input/data = @external(~ext)
+	&ret
+}
+
+; A deferred element address also follows the last reaching assignment.
+define void @deferredarg(&ref %Reader ~r, &ref %Bytes ~ext) {
+	&defer @pass(&addr(~r/input/data[0]), ~ext)
+	~r/input/data = @external(~ext)
+	&ret
+}

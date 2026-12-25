@@ -5,16 +5,16 @@
 &include "storage.xlls"
 
 ; Argument records and paths are arena-owned, even after lexical lookup ends.
-define internal void @borrow.stage(&ref %FunctionEmitter ~work, i32 %kind, ptr(%StoragePath) %path, %Span %site, ptr(%BorrowActual) %arg) {
+define internal ptr(%BorrowEvent) @borrow.event(&ref %FunctionEmitter ~work, i32 %kind, ptr(%StoragePath) %path, %Span %site, ptr(%BorrowActual) %arg) {
 	%entry = ~work/registering
 	%event = @arena.create<%BorrowEvent>(~work/arena)
 	; Missing analysis evidence cannot suppress the cleanup itself.
-	&if icmp eq ptr %event, null { &ret }
+	&if icmp eq ptr %event, null { &ret null }
+	%event[] = zeroinitializer
 	%event[]/kind = %kind
 	%event[]/path = %path
 	%event[]/site = %site
 	%event[]/arg = %arg
-	%event[]/next = null
 	; Each cleanup has its own forward sequence within the LIFO chain.
 	&if icmp eq ptr %entry[]/events, null {
 		%entry[]/events = %event
@@ -22,6 +22,12 @@ define internal void @borrow.stage(&ref %FunctionEmitter ~work, i32 %kind, ptr(%
 		%entry[]/last_event[]/next = %event
 	}
 	%entry[]/last_event = %event
+	&ret %event
+}
+
+; Most observations have no consumer to bind after registration.
+define internal void @borrow.stage(&ref %FunctionEmitter ~work, i32 %kind, ptr(%StoragePath) %path, %Span %site, ptr(%BorrowActual) %arg) {
+	%event = @borrow.event(~work, %kind, %path, %site, %arg)
 	&ret
 }
 
@@ -68,12 +74,12 @@ define internal ptr(&const %PathState) @borrow.value(&ref %Value ~value) {
 	&if ~value/address_of { &ret null }
 	; A loaded element is independent of the address that supplied it.
 	&if icmp eq i32 ~value/selection/kind, &StorageSelection::Backing { &ret null }
-	&ret @borrow.origin(~value)
+	&ret @borrow.origin(~value/selection/path, ~value/type)
 }
 
-; Look through descriptor metadata only for values carrying addresses.
-define private ptr(&const %PathState) @borrow.origin(&ref %Value ~value) {
-	~path = ~value/selection/path
+; Element addresses always follow backing. Other values supply their
+; written type so only pointers can inherit from a descriptor.
+define private ptr(&const %PathState) @borrow.origin(ptr(%StoragePath) ~path, ptr(%Type) %written) {
 	; A pointer field can carry the enclosing view's backing. A copied
 	; length or a loaded byte is independent of future replacement.
 	&while icmp ne ptr ~path, null {
@@ -83,9 +89,10 @@ define private ptr(&const %PathState) @borrow.origin(&ref %Value ~value) {
 			&if icmp ne i64 %state[]/len, 0 { &ret %state }
 		}
 		; Only pointer loads or addresses into backing inherit from parents.
-		&if icmp eq ptr ~value/type, null { &ret null }
-		%type = @type.canonical(~value/type[])
-		&if icmp ne i32 %type[]/kind, &Type::Pointer { &ret null }
+		&if icmp ne ptr %written, null {
+			%type = @type.canonical(%written[])
+			&if icmp ne i32 %type[]/kind, &Type::Pointer { &ret null }
+		}
 		~path = ~path[]/parent
 	}
 	&ret null
@@ -97,7 +104,11 @@ define internal ptr(&const %PathState) @borrow.stored(&ref %FunctionEmitter ~wor
 	; A pointer element address follows known backing, unlike its descriptor.
 	%backing = icmp eq i32 ~value/selection/kind, &StorageSelection::Backing
 	&if !~value/address_of { &ret @borrow.value(~value) }
-	%path = ~value/selection/path
+	&ret @borrow.address(~work, ~value/selection/path, %backing, %site)
+}
+
+; A pointer element can be saved, passed directly or evaluated at cleanup.
+define internal ptr(&const %PathState) @borrow.address(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i1 %backing, %Span %site) {
 	; An unnamed address cannot identify physical storage.
 	&if icmp eq ptr %path, null { &ret null }
 	~dep: %Dependency = zeroinitializer
@@ -107,7 +118,8 @@ define internal ptr(&const %PathState) @borrow.stored(&ref %FunctionEmitter ~wor
 	; A backing address retains both its pointer path and any known owner.
 	; Even a pointer currently aimed at inline bytes may be replaced.
 	&if %backing {
-		%state = @borrow.origin(~value)
+		%state = @borrow.origin(%path, null)
+		; A known owner augments the pointer path without replacing it.
 		&if icmp ne ptr %state, null {
 			~set: %BorrowUnion = zeroinitializer
 			~set/known = true
@@ -473,6 +485,14 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
 			~event[]/arg[]/state = ~event[]/path[]/state
 			@borrow.capture_fields(~work, ~event[]/path, ~event[]/arg[]/fields)
+		} &elif icmp eq i32 %kind, &BorrowAction::Element {
+			; The pointer's owner may have changed since registration.
+			~event[]/arg[]/state = @borrow.address(~work, ~event[]/path, true, ~event[]/site)
+		} &elif icmp eq i32 %kind, &BorrowAction::Result {
+			; Resolve nested calls in emission order, after their input captures.
+			%state = @call.result(~work, ~event[]/signature[], ~event[]/arg, ~event[]/site)
+			; A discarded result still counts as an acquisition.
+			&if icmp ne ptr ~event[]/recipient, null { ~event[]/recipient[]/state = %state }
 		} &elif icmp eq i32 %kind, &BorrowAction::Conflict {
 			@borrow.conflict(~work, ~event[]/arg[], ~event[]/path, ~event[]/site)
 		} &elif icmp eq i32 %kind, &BorrowAction::Mutate {

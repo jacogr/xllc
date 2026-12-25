@@ -75,3 +75,23 @@ conflict	json	stdout	/diagnostics	[{"code":"conflicting_function_signatures","lo
 conflict	run	["python3","{bootstrap}","build","{dir}/conflict.xlls","-o","bad.bc"]
 conflict	exit	1
 conflict	contains	stderr	"conflicting borrowed sources"
+
+# Direct and saved addresses expose the same backing at the call.
+immediate	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@immediate","--json"]
+immediate	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~r/input/data"},"location":{"line":136}}]
+savedarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@savedarg","--json"]
+savedarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~r/input/data","value":"%p"},"related":{"location":{"line":142}}}]
+inlinearg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@inlinearg","--json"]
+inlinearg	absent	stdout	"\"findings\":["
+inheritedarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@inheritedarg","--json"]
+inheritedarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"related":{"location":{"line":155}}}]
+
+# Resolve both nested result calls and element addresses at cleanup.
+deferred	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@deferred","--json"]
+deferred	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":162},"related":{"location":{"line":163}}}]
+cleared	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@cleared","--json"]
+cleared	absent	stdout	"\"findings\":["
+regen	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@regen","--json"]
+regen	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":177},"related":{"location":{"line":180}}}]
+deferredarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@deferredarg","--json"]
+deferredarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":186},"related":{"location":{"line":187}}}]

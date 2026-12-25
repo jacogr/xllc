@@ -206,6 +206,7 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		&try @storage.store(~work, ~slot, ~value/value, %site)
 		; Retain non-owning pointer evidence through the generic spill.
 		~snapshot/evidence = @borrow.value(~value)
+		~snapshot/deferred = ~value/deferred
 		~snapshot/selection = ~value/selection
 		~snapshot/origin = ~value/origin
 		~snapshot/borrowed = ~value/borrowed
@@ -347,6 +348,9 @@ define private void @call.effects(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 ; A later sibling call can invalidate an already materialized operand.
 ; Keep its backing separate from any subsequent writes to the original.
 define private void @call.capture(&ref %FunctionEmitter ~work, &ref %BorrowActual ~arg, ptr(%BorrowSource) ~source, i64 %ordinal) {
+	; Deferred operands receive their state on the selected exit. Never
+	; pin a registration-time snapshot over that later capture.
+	&if icmp ne ptr ~work/registering, null { &ret }
 	; No result can inherit evidence from an untracked operand.
 	&if icmp eq ptr ~arg/state, null { &ret }
 	; Initialization evidence alone has no backing to invalidate.
@@ -426,7 +430,25 @@ define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUn
 
 ; Bind declared source ordinals only after lowering the successful result.
 define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref %Value ~out) {
-	&ref ~sig: %Signature = @call.signature(~call)
+	%sig = @call.signature(~call)
+	; A call with only invalidating arguments has no result contract.
+	&if icmp eq ptr %sig[]/borrowed, null { &ret }
+	; Cache the computation, never the dependencies at registration.
+	&if icmp ne ptr ~work/registering, null {
+		%event = @borrow.event(~work, &BorrowAction::Result, null, ~call/site, %args)
+		; Analysis allocation must not block cleanup emission.
+		&if icmp ne ptr %event, null {
+			%event[]/signature = %sig
+			~out/deferred = %event
+		}
+	} &else {
+		~out/evidence = @call.result(~work, %sig[], %args, ~call/site)
+	}
+	&ret
+}
+
+; Use the same source union on immediate, cached and regenerated calls.
+define internal ptr(&const %PathState) @call.result(&ref %FunctionEmitter ~work, &ref %Signature ~sig, ptr(%BorrowActual) %args, %Span %site) {
 	~set: %BorrowUnion = zeroinitializer
 	~set/known = true
 	; Both passes visit sources in the same declared order.
@@ -436,24 +458,23 @@ define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall
 		&while icmp ne ptr ~source, null {
 			%i = ~source[]/ordinal
 			; Never freeze a truncated dependency set.
-			&if !@call.dependencies(~work, ~set, ~source[], %args[%i], ~sig/args[%i]/mode, ~call/site) {
+			&if !@call.dependencies(~work, ~set, ~source[], %args[%i], ~sig/args[%i]/mode, %site) {
 				@borrow.count(~work, &BorrowAction::Unknown)
-				&ret
+				&ret null
 			}
 			~source = ~source[]/next
 		}
 		; Ordinary calls and fully unknown results have no scan entry.
-		&if icmp eq i64 ~set/len, 0 { &ret }
+		&if icmp eq i64 ~set/len, 0 { &ret null }
 		; A nonempty second pass has filled the reserved slice.
 		&if icmp ne ptr ~set/items, null { &break }
 		~set/items = @arena.alloc(~work/arena, ~set/len)
 		; Missing analysis storage never blocks lowering.
-		&if icmp eq ptr ~set/items, null { &ret }
+		&if icmp eq ptr ~set/items, null { &ret null }
 		~set/len = 0
 	}
 	@borrow.count(~work, &BorrowAction::Acquire)
-	~out/evidence = @path_state.freeze(~work/arena, ~set/items, ~set/len, &Initialization::Inherit, ~set/known)
-	&ret
+	&ret @path_state.freeze(~work/arena, ~set/items, ~set/len, &Initialization::Inherit, ~set/known)
 }
 
 ; Materialize a complete argument before appending its stable replacement.
@@ -519,6 +540,18 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; An indexed selection does not prove a unique local source.
 			&if icmp ne i32 ~value/selection/kind, &StorageSelection::Named { %args[~i]/path = null }
 			%args[~i]/state = @borrow.value(~value)
+			; An indexed address can depend on backing without uniquely naming
+			; a mutable slot. Preserve the prefix for the overlap check only.
+			&if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Backing) {
+				; Resolve inherited owners at this operand's execution point.
+				&if icmp ne ptr ~work/registering, null {
+					@borrow.stage(~work, &BorrowAction::Element, ~value/selection/path, ~arg, &addr(%args[~i]))
+				} &else {
+					%args[~i]/state = @borrow.address(~work, ~value/selection/path, true, ~arg)
+				}
+			}
+			; A nested call finishes before later sibling arguments run.
+			&if icmp ne ptr ~value/deferred, null { ~value/deferred[]/recipient = &addr(%args[~i]) }
 			; The input descriptor itself may carry an overlapping view.
 			&if %input { %args[~i]/state = %captured/path[]/state }
 			%args[~i]/site = ~arg
