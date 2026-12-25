@@ -273,7 +273,7 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	&try @value.materialize(~work, ~site, null, zeroinitializer, ~value)
 	; Only a writable native instruction can change the addressed slot.
 	&if and i1 %address, ~edits/writable {
-		@initialization.escape(~work, ~value/selection, ~edits/escapes)
+		@initialization.escape(~work, ~value/captured, ~edits/escapes)
 	}
 	&ret @edits.replace(~edits, ~site, ~value/value)
 }

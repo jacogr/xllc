@@ -22,12 +22,12 @@ focus	absent	stdout	"\"findings\""
 
 # A native writer can fill this slot. Preserve the uncertainty in coverage.
 escape	run	["{xllc}","check","{dir}/escape.xlls","--report","escape.json"]
-escape	json	escape.json	/stats/analysis	{"findings":0,"unknowns":2}
+escape	json	escape.json	/stats/analysis	{"findings":0,"unknowns":3}
 escape	absent	escape.json	"\"findings\":["
 
 # All arguments execute before the call. A store also follows its RHS.
 order	run	["{xllc}","check","{dir}/order.xlls","--report","order.json"]
-order	json	order.json	/findings	[{"code":"init_uninitialized","location":{"range":[184,186]},"data":{"function":"@native"}},{"code":"init_uninitialized","location":{"range":[249,251]},"data":{"function":"@managed"}},{"code":"init_uninitialized","location":{"range":[308,310]},"data":{"function":"@update"}},{"code":"init_uninitialized","location":{"range":[421,423]},"data":{"function":"@readonly"}}]
+order	json	order.json	/findings	[{"code":"init_uninitialized","location":{"range":[184,186]},"data":{"function":"@native"}},{"code":"init_uninitialized","location":{"range":[249,251]},"data":{"function":"@managed"}},{"code":"init_uninitialized","location":{"range":[308,310]},"data":{"function":"@update"}},{"code":"init_uninitialized","location":{"range":[411,413]},"data":{"function":"@readonly"}}]
 
 # Findings and a genuine expansion error can coexist in one report.
 error	run	["{xllc}","check","{dir}/error.xlls","--json","--report","error.json"]
@@ -35,3 +35,7 @@ error	exit	1
 error	json	stdout		{"success":false,"diagnostics":[{"code":"unknown_binding","location":{"range":[146,154]}}]}
 error	absent	stdout	"\"findings\""
 error	json	error.json		{"success":false,"diagnostics":[{"code":"unknown_binding"}],"findings":[{"code":"init_uninitialized","location":{"range":[134,136]},"data":{"function":"@broken"}}]}
+
+# Registration is not a read. Both cached and replayed exits evaluate operands.
+cleanup	run	["{xllc}","check","{dir}/cleanup.xlls","--report","cleanup.json"]
+cleanup	json	cleanup.json	/findings	[{"code":"init_uninitialized","location":{"range":[231,233]},"data":{"function":"@first"}},{"code":"init_uninitialized","location":{"range":[303,305]},"data":{"function":"@replayed"}},{"code":"init_uninitialized","location":{"range":[403,407]},"data":{"function":"@captured"}}]

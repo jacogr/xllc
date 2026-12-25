@@ -79,20 +79,21 @@ define internal void @initialization.write(&ref %FunctionEmitter ~work, &ref %St
 %InitializationEscape = &struct { path: ptr(%StoragePath), next: ptr(%InitializationEscape) }
 
 ; Queue only writable addresses whose initialization is still in question.
-define internal void @initialization.escape(&ref %FunctionEmitter ~work, &ref %StorageSelection ~selection, &ref ptr(%InitializationEscape) ~head) {
+define internal void @initialization.escape(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, &ref ptr(%InitializationEscape) ~head) {
 	; Registration only records a deferred action.
 	&if icmp ne ptr ~work/registering, null { &ret }
-	; A pointer into backing storage cannot initialize its own slot.
-	&if !@initialization.tracked(~selection) { &ret }
+	; Only a captured address of a named local identifies a slot.
+	&if icmp eq ptr %path, null { &ret }
+	&if !%path[]/di_tracked { &ret }
 	; No loss of initialization evidence for an already supplied value.
-	&if icmp ne i32 &(@path_state.initialization(~selection/path)), &Initialization::Uninitialized { &ret }
+	&if icmp ne i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized { &ret }
 	%entry = @arena.create<%InitializationEscape>(~work/arena)
 	; An unavailable queue loses evidence without affecting the instruction.
 	&if icmp eq ptr %entry, null {
 		~work/path_gaps = add i64 ~work/path_gaps, 1
 		&ret
 	}
-	%entry[]/path = ~selection/path
+	%entry[]/path = %path
 	%entry[]/next = ~head
 	~head = %entry
 	&ret

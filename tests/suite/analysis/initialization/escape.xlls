@@ -16,3 +16,10 @@ define i32 @reference() {
 	@put(~n)
 	&ret ~n
 }
+
+define i32 @captured() {
+	~n: i32
+	%p = &addr(~n)
+	@fill(%p)
+	&ret ~n
+}

@@ -1,0 +1,33 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @consume(i32)
+
+define void @late() {
+	~n: i32
+	&defer @consume(~n)
+	~n = 4
+	&ret
+}
+
+define void @first() {
+	~n: i32
+	&defer @consume(~n)
+	&ret
+}
+
+define void @replayed(i1 %set) {
+	~n: i32
+	&defer @consume(~n)
+	&if %set {
+		~n = 4
+		&ret
+	}
+	&ret
+}
+
+define i32 @captured() {
+	~n: i32
+	%p = &addr(~n)
+	&ret %p[]
+}
