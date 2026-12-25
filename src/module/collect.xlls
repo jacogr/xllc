@@ -512,6 +512,15 @@ define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 		~site: %Span = ~parts/last
 		~name: %Str = @span.bytes(~ctx/sources, ~site)
 		~width: i64 = 3
+		; Access preservation is a binder property without a witness table.
+		&if and i1 &(icmp eq i64 ~parts/len, 3), &(@str.equal(~name, &s"&const")) {
+			; Keep this marker distinct from trait and hook lists.
+			&if icmp ne ptr ~param/bounds, null { &break }
+			&if !@str.equal(@span.bytes(~ctx/sources, ~separator), &s":") { &break }
+			~param/preserves = true
+			~param/span = ~parts/first[0]
+			&ret true
+		}
 		; Both tokens belong to one bound even with intervening whitespace.
 		&if @str.equal(@span.bytes(~ctx/sources, ~parts/previous), &s"&hook") {
 			; The binder and separator must precede the request.
@@ -572,6 +581,7 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 		; Preserve each trimmed name for diagnostics and inspection.
 		&try @scanner.element(~scan, ~param/span)
 		~param/bounds = null
+		~param/preserves = false
 		; A suffix introduces ordered constraints on this variable alone.
 		&try @collect.bounds(~ctx, ~param)
 		~param/name = @span.bytes(~ctx/sources, ~param/span)

@@ -56,7 +56,7 @@ define internal i1 @lifetime.capture(&ref %FunctionEmitter ~work, %Span %site, &
 ; A pointer into borrowed or tracked storage cannot assert an independent lifetime.
 define internal i1 @lifetime.check(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~slot) {
 	; A pointer's element permissions apply in both transfer directions.
-	&if ~slot/readonly {
+	&if @storage.protected(~slot) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"readonly_lifetime", &s"lifetime operation requires writable storage", &s"use a pointer to a writable backing slot")
 	}
 	; Inline arrays and addresses of managed objects retain their lifetime.

@@ -1,0 +1,100 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Inference, projection, receiver forwarding and explicit protection share one ABI.
+use	run	["{xllc}","build","{dir}/use.xlls","-o","views.bc"]
+use	run	["{lli}","views.bc"]
+use	exit	42
+use	run	["{opt}","-O2","views.bc","-o","opt.bc"]
+use	run	["{lli}","opt.bc"]
+use	exit	42
+use	run	["{xllc}","inspect","{dir}/use.xlls","--symbol","@main","--json"]
+use	json	stdout	/symbol/locals	[{"type":"i32"},{"type":"%Slice(i32)"},{"type":"ptr(i32)"},{"type":"%Window(i32)"},{"type":"%Slice(&const i32)"},{"type":"ptr(&const i32)"}]
+use	run	["{xllc}","inspect","{dir}/use.xlls","--symbol","@read","--json"]
+use	json	stdout	/symbol/parameters/0/type/arguments/0	{"qualified":true,"spelling":"i32"}
+use	json	stdout	/symbol/locals	[{"type":"ptr(&const i32)"}]
+
+# A fixed qualifier does not require the reader to infer variable permissions.
+fixed	run	["{xllc}","build","{dir}/fixed.xlls","-o","fixed.bc"]
+fixed	run	["{lli}","fixed.bc"]
+fixed	exit	42
+fixed	run	["{xllc}","inspect","{dir}/fixed.xlls","--symbol","%Read","--json"]
+fixed	json	stdout	/symbol/operations/0	{"name":"@slice.first","generics":[{"name":"T","preserves_access":true}],"specialized":{"return":"ptr(&const i32)","parameters":["%Slice(&const i32)"]}}
+
+# Protect the pointer slot without changing access through a loaded pointer.
+shallow	run	["{xllc}","build","{dir}/shallow.xlls","-o","slots.bc"]
+shallow	run	["{lli}","slots.bc"]
+shallow	exit	42
+
+# Repeated evidence includes access even when both LLVM types are identical.
+conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
+conflict	exit	1
+conflict	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from i32 and &const i32","location":{"range":[295,297]},"related":{"location":{"range":[291,293]}}}]
+
+alias-write	run	["{xllc}","check","{dir}/alias-write.xlls","--json"]
+alias-write	exit	1
+alias-write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[308,312]}}]
+
+array	run	["{xllc}","check","{dir}/array.xlls","--json"]
+array	exit	1
+array	json	stdout	/diagnostics	[{"code":"invalid_qualified_argument","location":{"range":[249,252]}}]
+
+bare	run	["{xllc}","check","{dir}/bare.xlls","--json"]
+bare	exit	1
+bare	json	stdout	/diagnostics	[{"code":"argument_type_mismatch","location":{"range":[251,253]}}]
+
+borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
+borrow	exit	1
+borrow	json	stdout	/diagnostics	[{"code":"readonly_reference","location":{"range":[242,244]}}]
+
+descriptor	run	["{xllc}","check","{dir}/descriptor.xlls","--json"]
+descriptor	exit	1
+descriptor	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[266,275]}}]
+
+explicit	run	["{xllc}","check","{dir}/explicit.xlls","--json"]
+explicit	exit	1
+explicit	json	stdout	/diagnostics	[{"code":"argument_type_mismatch","location":{"range":[233,235]}}]
+
+indirect	run	["{xllc}","check","{dir}/indirect.xlls","--json"]
+indirect	exit	1
+indirect	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"range":[260,262]}}]
+
+invariant	run	["{xllc}","check","{dir}/invariant.xlls","--json"]
+invariant	exit	1
+invariant	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"range":[306,308]}}]
+
+naked	run	["{xllc}","check","{dir}/naked.xlls","--json"]
+naked	exit	1
+naked	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[207,208]}}]
+
+nested	run	["{xllc}","check","{dir}/nested.xlls","--json"]
+nested	exit	1
+nested	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"range":[247,252]}}]
+
+outer	run	["{xllc}","check","{dir}/outer.xlls","--json"]
+outer	exit	1
+outer	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[236,237]}}]
+
+readonly-slot	run	["{xllc}","check","{dir}/readonly-slot.xlls","--json"]
+readonly-slot	exit	1
+readonly-slot	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[248,257]}}]
+
+reverse	run	["{xllc}","check","{dir}/reverse.xlls","--json"]
+reverse	exit	1
+reverse	json	stdout	/diagnostics	[{"code":"return_type_mismatch","location":{"range":[229,231]}}]
+
+strengthen	run	["{xllc}","check","{dir}/strengthen.xlls","--json"]
+strengthen	exit	1
+strengthen	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[254,258]}}]
+
+unsafe	run	["{xllc}","check","{dir}/unsafe.xlls","--json"]
+unsafe	exit	1
+unsafe	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[214,215]}}]
+
+unsound-alias	run	["{xllc}","check","{dir}/unsound-alias.xlls","--json"]
+unsound-alias	exit	1
+unsound-alias	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[210,211]}}]
+
+write	run	["{xllc}","check","{dir}/write.xlls","--json"]
+write	exit	1
+write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[233,242]}}]

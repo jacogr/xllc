@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&generic T: &const
+%Slice = &struct { data: ptr(T), len: i64 }
+&generic T: &const
+%View = &alias %Slice(T)
+&generic T: &const
+%Window = &struct { part: %View(T) }
+
+; The inferred element carries the incoming pointer access.
+&generic T: &const
+define internal %View(T) @view(ptr(T) %p) {
+	~s: %Slice(T) = zeroinitializer
+	~s/data = %p
+	~s/len = 1
+	&ret ~s
+}
+
+; The receiver and the forwarded result use independent binder scopes.
+&generic T: &const
+define internal ptr(T) @slice.first(%Slice(T) %s) {
+	&ret &addr(%s/data[0])
+}
+
+; An inferred argument survives alias expansion and receiver lookup.
+&generic U: &const
+define internal ptr(U) @forward(%View(U) %v) {
+	&ret %v.first()
+}

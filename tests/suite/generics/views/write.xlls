@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+; A generic body must be valid for a protected instantiation.
+&generic T: &const
+define void @bad(%Slice(T) %s, T ~value) {
+	%s/data[] = ~value
+	&ret
+}

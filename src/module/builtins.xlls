@@ -126,6 +126,12 @@ define private i1 @builtin.bind(&ref %RoleMatch ~match, ptr(%Generic) %variable,
 ; Structural matching is invariant below the named receiver. During registration
 ; both patterns may bind, including complementary concrete and generic positions.
 define private i1 @builtin.match(&ref %RoleMatch ~match, ptr(%Type) ~left, ptr(%Type) ~right) {
+	; Role selection must never match a writable specialization to a protected view.
+	&if icmp ne i1 ~left[]/qualified, ~right[]/qualified {
+		; Only a preserving variable can cover both permissions.
+		%flexible = or i1 &(@type.preserves(~left[])), &(and i1 ~match/overlap, &(@type.preserves(~right[])))
+		&try %flexible
+	}
 	; At a call site only the registered pattern can supply a binding.
 	&if !~match/overlap {
 		; Repeated variables must equal their original rigid caller subtree.

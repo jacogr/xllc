@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+; A nested descriptor cannot strengthen its element permission.
+define %Window(i32) @bad(%Window(&const i32) %s) {
+	&ret %s
+}

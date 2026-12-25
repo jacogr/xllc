@@ -34,6 +34,13 @@ define internal i1 @alias.prepare(&ref %Type.Parser ~parser, &ref %Module ~modul
 	~parser/generics = %outer
 	; Do not expose a failed target to a later use.
 	&try %ok
+	&ref ~target: %Type = @type.canonical(~def/target[])
+	; A naked alias cannot represent access independently of the object.
+	&if @type.preserves(~target) {
+		&ret @diagnostics.error(~parser/diagnostics[], ~def/rhs, &s"unsafe_view", &s"alias discards element access", &s"forward the variable through a pointer or preserving view")
+	}
+	; A transparent alias cannot hide a writable pointer slot.
+	&try @type.safe_view(~parser/diagnostics[], ~target, false)
 	~def/state = &Alias::Resolved
 	&ret true
 }
@@ -87,6 +94,7 @@ define internal i1 @alias.wrapper(&ref %Type.Parser ~parser, &ref %Type ~typ) {
 	&while icmp ult i64 ~i, ~typ/len {
 		&ref ~child: %Type = @type.canonical(~typ/children[~i])
 		~root[]/children[~i] = ~child
+		~root[]/children[~i]/qualified = ~typ/children[~i]/qualified
 		~i = add i64 ~i, 1
 	}
 	~typ/canonical = ~root

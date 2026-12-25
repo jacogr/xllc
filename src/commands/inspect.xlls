@@ -69,7 +69,8 @@ define private i1 @inspect.generics(&ref %Buffer ~out, &ref %Sources ~files, ptr
 		; Point at the name rather than the whole directive.
 		&try @inspect.position(~out, ~files, ~param/span, true)
 		; Keep the original spelling even on a renamed definition.
-		&try icmp eq i32 &(@fmt.write1(~out, &s"generic {}\0A", ~param/name)), &Fmt::Ok
+		%format = select i1 ~param/preserves, %Str &s"generic {}: &const\0A", %Str &s"generic {}\0A"
+		&try icmp eq i32 &(@fmt.write1(~out, %format, ~param/name)), &Fmt::Ok
 		~bound: ptr(%Bound) = ~param/bounds
 		; Print each ordered constraint at its own source site.
 		&while icmp ne ptr ~bound, null {

@@ -15,7 +15,7 @@
 
 ; Each binder lives at a stable address in its declaration's ordered array.
 %Bound = &struct { name: %Str, site: %Span, argument: %Str, trait: ptr(%Trait), next: ptr(%Bound) }
-%Generic = &struct { bounds: ptr(%Bound), name: %Str, span: %Span, ordinal: i64 }
+%Generic = &struct { preserves: i1, bounds: ptr(%Bound), name: %Str, span: %Span, ordinal: i64 }
 %Generics = &struct { data: ptr(%Generic), len: i64, site: %Span }
 
 ; Only the initialized prefix participates in duplicate checks and lookup.
@@ -49,7 +49,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 &enum Type { Unknown, Native, Pointer, Array, Named, Aggregate, Packed, Vector, Variable, Substitution, Function }
 %Type = &struct {
 	provider: %Span,
-	kind: i32, readonly: i1, has_variables: i1, partial: i1, scalable: i1, variable: ptr(%Generic), signature: ptr(%Signature), span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
+	kind: i32, readonly: i1, qualified: i1, has_variables: i1, partial: i1, scalable: i1, variable: ptr(%Generic), signature: ptr(%Signature), span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
@@ -69,10 +69,58 @@ define internal ptr(%Type) @type.canonical(&ref %Type ~typ) {
 	&ret &addr(~typ)
 }
 
+; An uninstantiated preserving variable may denote a protected element.
+define internal i1 @type.preserves(&ref %Type ~typ) {
+	&try icmp eq i32 ~typ/kind, &Type::Variable
+	&ret ~typ/variable[]/preserves
+}
+
+; An element pointer can carry access which is unknown until instantiation.
+define internal i1 @type.dependent_pointer(&ref %Type ~typ) {
+	&try icmp eq i32 ~typ/kind, &Type::Pointer
+	&try icmp ne i64 ~typ/len, 0
+	&ret @type.preserves(~typ/children[])
+}
+
+; A writable layer may point directly at T, but must never expose a
+; replaceable pointer or descriptor whose own access depends on T.
+define internal i1 @type.safe_view(&ref %Diagnostics ~items, &ref %Type ~typ, i1 %invariant) {
+	; Fixed siblings do not participate in qualification changes.
+	&if !~typ/has_variables { &ret true }
+	; A writable slot above this occurrence would permit strengthening.
+	&if @type.preserves(~typ) {
+		&if !%invariant { &ret true }
+		&ret @diagnostics.error(~items, ~typ/span, &s"unsafe_view", &s"qualified element behind a writable slot", &s"store the view by value or protect the enclosing slot")
+	}
+	; A callback can both accept and return pointers. Keep it invariant.
+	&if icmp eq i32 ~typ/kind, &Type::Function {
+		&try @type.safe_view(~items, @type.canonical(~typ/signature[]/result), true)
+		~p: i64 = 0
+		; Include parameter types even for a declaration without a body.
+		&while icmp ult i64 ~p, ~typ/signature[]/count {
+			&try @type.safe_view(~items, @type.canonical(~typ/signature[]/args[~p]/typ), true)
+			~p = add i64 ~p, 1
+		}
+	}
+	%slot = and i1 &(icmp eq i32 ~typ/kind, &Type::Pointer), &(xor i1 ~typ/readonly, true)
+	~i: i64 = 0
+	; Named views validate their own fields once, including recursive records.
+	&while icmp ult i64 ~i, ~typ/len {
+		&ref ~child: %Type = ~typ/children[~i]
+		; A constructor may itself place its element behind a pointer. Only
+		; direct forwarding to another preserving binder is covariant.
+		%application = icmp eq i32 ~typ/kind, &Type::Named
+		%nested = and i1 &(or i1 %slot, %application), &(icmp ne i32 ~child/kind, &Type::Variable)
+		&try @type.safe_view(~items, ~child, &(or i1 %invariant, %nested))
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Keep argument use sites separate from the captured type's declaration span.
 %Layout = &struct { size: %Str, alignment: %Str }
 %TypeArgument = &struct {
-	typ: ptr(%Type), origin: %Span, provisional: i1, conflict: ptr(%Type), other: %Span, layout: %Layout
+	typ: ptr(%Type), origin: %Span, provisional: i1, qualified: i1, other_qualified: i1, conflict: ptr(%Type), other: %Span, layout: %Layout
 }
 
 ; Reference parameters and storage addresses borrow the same stable object
@@ -291,7 +339,20 @@ define internal i1 @type.fixed_member(&ref %Type.Parser ~parser, &ref %Type ~typ
 	&ret true
 }
 
-; Inline members and constructor arguments share an ordered, balanced list.
+; Split a generic access marker from the type without changing nested pointers.
+define internal i1 @type.argument(&ref %Type.Parser ~parser, &ref %Span ~member, &ref i1 ~qualified) {
+	~parts: %Type.Parts
+	; A qualifier belongs to this argument alone, outside the element type.
+	&try @type.parts(~parser, ~member, ~parts)
+	; Leave an empty argument to the ordinary parser.
+	&if icmp eq i64 ~parts/len, 0 { &ret true }
+	~qualified = @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&const")
+	; Preserve the element's own spelling and source origin.
+	&if ~qualified { ~member/start = ~parts/first[0]/end }
+	&ret true
+}
+
+; Collect inline fields or the arguments of a registered constructor.
 define internal i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &ref %Scanner ~scan) {
 	; Nested aggregates remain single members on both traversals.
 	&try @type.count_list(~scan, ~out/len)
@@ -306,8 +367,12 @@ define internal i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &re
 	&while icmp ult i64 ~i, ~out/len {
 		; Revisit the same bounded range as the counting pass.
 		&try @scanner.element(~scan, ~member)
+		~qualified: i1 = false
+		; Inline fields cannot carry a generic argument qualifier.
+		&if icmp eq i32 ~out/kind, &Type::Named { &try @type.argument(~parser, ~member, ~qualified) }
 		; Resolve the complete member before advancing.
 		&try @type.parse(~parser, ~member, ~out/children[~i])
+		~out/children[~i]/qualified = ~qualified
 		; Constructor arguments describe a layout without occupying inline storage.
 		&if icmp eq i32 ~out/kind, &Type::Aggregate {
 			; Inline fields must preserve the layout of the aggregate.
@@ -655,12 +720,13 @@ define internal %Str @type.normal_count(%Str %digits) {
 
 ; Direct templates expose variables through invariant positions. Keep the
 ; first candidate and first disagreement until every argument has been seen.
-define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, %Span %origin, i1 %provisional) {
+define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, %Span %origin, i1 %provisional, i1 %qualified) {
 	; Established argument evidence supersedes every competing default.
 	&if and i1 ~arg/provisional, &(xor i1 %provisional, true) { ~arg = zeroinitializer }
 	; The entire actual subtree is evidence, including a bare opaque pointer.
 	&if icmp eq ptr ~arg/typ, null {
 		~arg/typ = &addr(~actual)
+		~arg/qualified = %qualified
 		~arg/provisional = %provisional
 		~arg/origin = %origin
 		ret void
@@ -670,8 +736,9 @@ define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, 
 	; Later arguments must not overwrite either side of the first conflict.
 	&if icmp ne ptr ~arg/conflict, null { ret void }
 	; Assignment's outer pointer relaxation never applies within a captured type.
-	&if !@type.equal(~arg/typ[], ~actual) {
+	&if or i1 &(icmp ne i1 ~arg/qualified, %qualified), &(xor i1 &(@type.equal(~arg/typ[], ~actual)), true) {
 		~arg/conflict = &addr(~actual)
+		~arg/other_qualified = %qualified
 		~arg/other = %origin
 	}
 	ret void
@@ -719,7 +786,7 @@ define private i1 @type.slot(ptr(%Type) ~left, ptr(%Type) ~right, ptr(%Generics)
 			~right = ~right[]/children
 		}
 	}
-	&ret @type.walk(~left[], ~right[], ~a, ~b, ~args, %origin, %provisional, false)
+	&ret @type.walk(~left[], ~right[], ~a, ~b, ~args, %origin, %provisional, false, false)
 }
 
 ; A callback has no binders of its own. Pair its slots in their outer
@@ -762,7 +829,7 @@ define internal i1 @type.contract(&ref %Signature ~formal, &ref %Signature ~actu
 }
 
 ; One structural walk handles exact types, paired interfaces and argument evidence.
-define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional, i1 %weaken) {
+define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%TypeArgument) ~args, %Span %origin, i1 %provisional, i1 %weaken, i1 %qualified) {
 	; An unresolved projected leaf contributes nothing, even inside a constructor.
 	&if and i1 ~right/partial, &(icmp eq i32 ~right/kind, &Type::Unknown) { &ret true }
 	; Capture before comparing constructors so a variable can bind any subtree.
@@ -771,7 +838,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 		&try @generic.owns(~a, ~left/variable[])
 		; A whole subtree must be complete before a variable can capture it.
 		&if ~right/partial { &ret true }
-		@type.capture(~args[~left/variable[]/ordinal], ~right, %origin, %provisional)
+		@type.capture(~args[~left/variable[]/ordinal], ~right, %origin, %provisional, %qualified)
 		&ret true
 	}
 	; Distinct constructors cannot represent the same annotation.
@@ -793,13 +860,17 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 	; Both roots are now known to have the same non-variable kind.
 	&try @type.shape(~left, ~right)
 	~i: i64 = 0
-	; Only a read-only pointer can safely weaken its child. Named applications
-	; remain invariant, including when nested below a protected slot.
+	; Only an immediate preserving variable can infer the pointer's access.
 	~nested: i1 = false
+	~access: i1 = false
 	; Exact interface comparison cannot change any permission.
 	&if icmp eq i32 ~left/kind, &Type::Pointer {
+		; During inference a protected pointer supplies qualified evidence.
+		&if icmp ne ptr ~args, null {
+			~access = and i1 ~right/readonly, &(@type.dependent_pointer(~left))
+		}
 		; Converting writable access to protected access is directional.
-		&if icmp ne i1 ~left/readonly, ~right/readonly {
+		&if and i1 &(icmp ne i1 ~left/readonly, ~right/readonly), &(xor i1 ~access, true) {
 			; Never permit strengthening or replacing a writable child.
 			&try and i1 %weaken, ~left/readonly
 		}
@@ -807,8 +878,21 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 	}
 	; Member comparison never relaxes the opaque pointer rule.
 	&while icmp ult i64 ~i, ~left/len {
-		; Preserve hidden annotations even if LLVM prints the same aggregate.
-		&try @type.walk(~left/children[~i], ~right/children[~i], ~a, ~b, ~args, %origin, %provisional, ~nested)
+		&ref ~formal: %Type = ~left/children[~i]
+		&ref ~actual: %Type = ~right/children[~i]
+		; Only a copied view can weaken its immediate element permission.
+		&if icmp eq i32 ~left/kind, &Type::Named {
+			; A fixed qualifier on an ordinary binder supplies no variable access.
+			%infer = and i1 &(icmp ne ptr ~args, null), &(@type.preserves(~formal))
+			~access = and i1 %infer, ~actual/qualified
+			; Validate concrete slots after substitution, without relaxing nested types.
+			&if and i1 &(icmp ne i1 ~formal/qualified, ~actual/qualified), &(xor i1 %infer, true) {
+				&try and i1 %weaken, ~formal/qualified
+			}
+		}
+		; A pointer to a descriptor never converts the descriptor by value.
+		%relax = and i1 ~nested, &(icmp ne i32 ~formal/kind, &Type::Named)
+		&try @type.walk(~formal, ~actual, ~a, ~b, ~args, %origin, %provisional, %relax, ~access)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -816,7 +900,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 
 ; Interface comparison can rename binders but cannot collect evidence.
 define internal i1 @type.match(&ref %Type ~left, &ref %Type ~right, ptr(%Generics) ~a, ptr(%Generics) ~b) {
-	&ret @type.walk(@type.canonical(~left), @type.canonical(~right), ~a, ~b, null, zeroinitializer, false, false)
+	&ret @type.walk(@type.canonical(~left), @type.canonical(~right), ~a, ~b, null, zeroinitializer, false, false, false)
 }
 
 ; Callable flows may weaken access but cannot infer a missing pointee or
@@ -833,7 +917,7 @@ define internal i1 @type.flows(&ref %Type ~actual, &ref %Type ~formal, ptr(%Gene
 		&try or i1 ~dest/readonly, &(xor i1 ~source/readonly, true)
 		&ret xor i1 &(@type.protected_children(~source)), true
 	}
-	&ret @type.walk(~dest, ~source, ~b, ~a, null, zeroinitializer, false, true)
+	&ret @type.walk(~dest, ~source, ~b, ~a, null, zeroinitializer, false, true, false)
 }
 
 ; Exact comparison has no declaration correspondence.
@@ -911,6 +995,8 @@ define internal i1 @type.scalar(%Str %word) {
 ; Consult the resolved field summary rather than recursively expanding a
 ; nominal type. Its own application arguments may add further restrictions.
 define internal i1 @type.protected(&ref %Type ~typ) {
+	; Erasure must retain access carried by a generic argument.
+	&if or i1 ~typ/qualified, &(@type.preserves(~typ)) { &ret true }
 	; A qualified pointer protects its immediate pointee.
 	&if ~typ/readonly { &ret true }
 	; Only a resolved named type can own a managed field table.
@@ -968,7 +1054,12 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 	; Never permit an opaque pointer to match a known non-pointer.
 	&if %pointers {
 		; An opaque boundary may refine shape but cannot recover write access.
-		&if and i1 ~right/readonly, &(xor i1 ~left/readonly, true) { &ret false }
+		&if and i1 ~right/readonly, &(xor i1 ~left/readonly, true) {
+			; Only inference for a direct preserving binder can consume this access.
+			&try icmp ne ptr ~args, null
+			&try icmp ne i64 ~right/len, 0
+			&try @type.dependent_pointer(~left)
+		}
 		; Erasing a pointee must preserve every protected slot beneath it.
 		&if icmp eq i64 ~left/len, 0 { &ret xor i1 &(@type.protected_children(~right)), true }
 		; A writable opaque slot must not be used to install protected pointers.
@@ -994,7 +1085,7 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 		; Even a copied bare header can expose shared collection storage.
 		&ret xor i1 &(@type.protected_children(~right)), true
 	}
-	&ret @type.walk(~left, ~right, ~scope, null, ~args, %origin, %provisional, true)
+	&ret @type.walk(~left, ~right, ~scope, null, ~args, %origin, %provisional, true, false)
 }
 
 ; Ordinary assignment and final validation never change selected bindings.
@@ -1050,6 +1141,8 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 		; An occurrence with a replacement has an alias-free canonical root.
 		&if icmp ne ptr ~typ/canonical, null { &ret @type.describe(~out, ~files, ~typ/canonical[], true) }
 	}
+	; An argument qualifier is independent of pointer target access.
+	&if ~typ/qualified { &try @buffer.append(~out, &s"&const ") }
 	; An unresolved sibling has no source spelling to slice.
 	&if icmp eq i32 ~typ/kind, &Type::Unknown { &ret @buffer.append(~out, &s"?") }
 	; Render canonical nested type spellings independently of source trivia.

@@ -153,7 +153,8 @@ access      = "/" name | "[" [ [integerType] operand ] "]"
 namedPath   = mutable { access } | local access { access }
 path        = namedPath | "(" type (local | namedPath) ")" access { access }
 address     = "&addr" "(" storage ")"
-typeArgs    = "<" type { "," type } [ "," ] ">"
+typeArg     = [ "&const" ] type
+typeArgs    = "<" typeArg { "," typeArg } [ "," ] ">"
 receiver    = (namedPath | local) "." name
 callHead    = (global | qualified | receiver) [ typeArgs ] | local | mutable
 call        = callHead "(" [ argument { "," argument } [ "," ] ] ")"
@@ -236,6 +237,19 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 A `&struct` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
 
 Declare a fixed generic header with `&generic T` before a named `&struct`. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
+
+Native XLLC can preserve element access on a generic header, alias or function. Mark each participating binder with `&generic T: &const`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
+
+```llvm
+&generic T: &const
+%Slice = &struct { data: ptr(T), len: i64 }
+&generic T: &const
+%View = &alias %Slice(T)
+```
+
+A `%Slice(i32)` has a `ptr(i32)` field. A `%Slice(&const i32)` has a `ptr(&const i32)` field. The LLVM layout stays the same. A call such as `@view(%p)` infers the access of the incoming pointer. Repeated arguments must agree. Use `@view<&const i32>(%p)` to request a protected view of writable elements. Forward the marked binder through aliases, nested headers and receiver calls. A generic body may read an element or forward its address with the same access. It cannot write through a potentially protected pointer or bind the element as a writable reference.
+
+Copying a descriptor by value can weaken access from `%Slice(T)` to `%Slice(&const T)`. Writable references and pointer slots keep the exact descriptor type. A header such as `%Array(T)` with an ordinary binder stays invariant. A preserving declaration cannot expose `ptr(ptr(T))` or `ptr(%Slice(T))` because those slots could accept a protected replacement. A `%Slice(&const ptr(i32))` protects the slot itself. A pointer read from that slot can still write its integer.
 
 A module-level `%Word = &alias i32` gives a type another spelling. Place `&generic` before an alias to declare a template. Supply all template arguments, even when the target is a header that supports bare use.
 
