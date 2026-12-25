@@ -70,3 +70,16 @@ define i1 @complete(&init %Pair ~out, i1 %first) {
 	}
 	&ret true
 }
+
+; The selected cleanup completes the output on the true edge only.
+define i1 @filtered(&init i32 ~out, i1 %flag) {
+	&defer(success) @fill(~out)
+	&ret %flag
+}
+
+; An inverted loop condition exits on the producer's success.
+define i32 @retry() {
+	~n: i32
+	&while !@test(~n) { &continue }
+	&ret ~n
+}
