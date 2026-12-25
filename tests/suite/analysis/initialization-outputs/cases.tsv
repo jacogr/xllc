@@ -14,11 +14,11 @@ client	contains	stdout	"define i1 @build(ptr %xllc.arg.0, i1 %ok)"
 hidden	run	["{xllc}","build","{dir}/hidden.xlls","-o","native.bc"]
 hidden	run	["{lli}","native.bc"]
 hidden	run	["{dis}","native.bc","-o","-"]
-hidden	contains	stdout	"define i1 @make(ptr"
+hidden	contains	stdout	"define i1 @make(ptr %xllc.out.0, ptr %xllc.arg.0, i1 %ok)"
 hidden	run	["python3","{bootstrap}","build","{dir}/hidden.xlls","-o","bootstrap.bc"]
 hidden	run	["{lli}","bootstrap.bc"]
 hidden	run	["{dis}","bootstrap.bc","-o","-"]
-hidden	contains	stdout	"define i1 @make(ptr"
+hidden	contains	stdout	"define i1 @make(ptr %xllc.out.0, ptr %xllc.arg.0, i1 %ok)"
 
 # Inspection preserves the source mode independently of pointer lowering.
 inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@build","--json"]
@@ -30,7 +30,7 @@ inspect	contains	stdout	"param &init %Pair ~out"
 exits	run	["{xllc}","check","{dir}/exits.xlls","--report","exits.json","--json"]
 exits	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
 exits	eq	stderr	""
-exits	json	exits.json	/stats/analysis	{"findings":10,"unknowns":1}
+exits	json	exits.json	/stats/analysis	{"findings":12,"unknowns":1}
 exits	json	exits.json	/findings/0	{"code":"init_incomplete","data":{"function":"@partial","field":"~out/b","operation":"return"},"location":{"line":11},"related":{"location":{"line":8}},"secondary":{"location":{"line":4}}}
 exits	json	exits.json	/findings/1	{"code":"init_uninitialized","data":{"function":"@read","operation":"read"}}
 exits	json	exits.json	/findings/2	{"code":"init_incomplete","data":{"function":"@unknown","operation":"return"}}
@@ -41,6 +41,8 @@ exits	json	exits.json	/findings/6	{"code":"init_incomplete","data":{"function":"
 exits	json	exits.json	/findings/7	{"code":"init_incomplete","data":{"function":"@fallible"},"location":{"line":36}}
 exits	json	exits.json	/findings/8	{"code":"init_incomplete","data":{"function":"@optional"},"location":{"line":41}}
 exits	json	exits.json	/findings/9	{"code":"init_incomplete","data":{"function":"@native"},"location":{"line":45}}
+exits	json	exits.json	/findings/10	{"code":"init_incomplete","data":{"function":"@payload"},"location":{"line":60}}
+exits	json	exits.json	/findings/11	{"code":"init_incomplete","data":{"function":"@lost","field":"~out/a"},"location":{"line":68}}
 
 # Every failure use requires a new proof even on reuse of an initialized slot.
 edges	run	["{xllc}","check","{dir}/edges.xlls","--report","edges.json"]
@@ -73,3 +75,11 @@ owner	json	stdout		{"success":false,"diagnostics":[{"code":"owned_output"}]}
 mismatch	run	["{xllc}","check","{dir}/mismatch.xlls","--json"]
 mismatch	exit	1
 mismatch	json	stdout		{"success":false,"diagnostics":[{"code":"conflicting_function_signatures"}]}
+
+# A repeated pointer operand is provably identical. Distinct pointers are unknown.
+pointer	run	["{xllc}","check","{dir}/pointer.xlls","--json"]
+pointer	exit	1
+pointer	json	stdout		{"success":false,"diagnostics":[{"code":"overlapping_outputs"}]}
+
+independent	run	["{xllc}","check","{dir}/independent.xlls","--report","independent.json"]
+independent	json	independent.json	/stats/analysis	{"findings":0,"unknowns":2}

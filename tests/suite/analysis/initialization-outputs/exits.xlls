@@ -54,3 +54,16 @@ define void @deferred(&init i32 ~out, i1 %early) {
 	&if %early { &ret }
 	&ret
 }
+
+; A false payload is still a successful fallible result.
+define !i1 @payload(&init i32 ~out) {
+	&ret false
+}
+
+; An ignored result removes even a previously established aggregate proof.
+declare i1 @test(&init i32)
+define void @lost(&init %Pair ~out) {
+	~out = zeroinitializer
+	%ok = @test(~out/a)
+	&ret
+}
