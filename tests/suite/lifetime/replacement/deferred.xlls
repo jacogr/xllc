@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = null) ptr(i8) @resize(&owned(success) ptr(i8))
+declare void @drop(&owned ptr(i8))
+declare void @inspect(&ref ptr(i8))
+
+; Only a deferred read of the original name qualifies for renewal.
+define i1 @wrong(&owned ptr(i8) ~p) {
+	&ref ~view: ptr(i8) = ~p
+	&defer @drop(~p)
+	&defer @inspect(~view)
+	~p = &try @resize(~p)
+	&ret true
+}

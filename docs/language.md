@@ -756,7 +756,7 @@ After manual cleanup or publication, write `&release ~resource` to acknowledge t
 
 Release only a live whole owner. A borrow, a field, a provisional parameter and an owner needed by a pending defer cannot be released. Even after a reset, reading the binding is invalid. A fresh acquisition can reuse the mutable slot.
 
-Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call a consuming function on the whole owner, directly or through `&defer`, transfer it elsewhere or finish manual cleanup with `&release`. A method name alone cannot discharge it. Discarded owning results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or overwrite a live owner. The native compiler supports [conditional replacement](#conditional-replacement) in the original slot. Call a consuming function on the whole owner, directly or through `&defer`, transfer it elsewhere or finish manual cleanup with `&release`. A method name alone cannot discharge it. Discarded owning results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
 
@@ -774,6 +774,27 @@ Use `&move ~name` as a complete initializer or owning return value to transfer a
 A moved binding can receive another owned result or move. Successful reinitialization creates a fresh obligation. Here failure destroys only `~second`. Success destroys the new `~first` and transfers `~second` to the caller.
 
 After a conditional, only arms reaching the continuation contribute to availability. A missing else contributes the unchanged state. If only some paths moved a binding, restore it on those paths before the join. A loop must preserve the availability of outer owners on every continue and fallthrough edge. Breaks contribute to the exit along with possible condition failure.
+
+### Conditional replacement
+
+A native assignment can replace a live mutable owner when the outer call takes that same whole binding with `&owned(success)` and returns a compatible owned value. Use the call as the entire propagated right-hand side.
+
+```llvm
+; This provider rejects zero before asking the allocator for storage.
+declare &owned(failure = null) ptr @resize(&owned(success) ptr, i64)
+declare void @drop(&owned ptr)
+
+; Both paths discharge the current allocation exactly once.
+define i1 @renew(&owned ptr ~p, i64 %size) {
+	&defer @drop(~p)
+	~p = &try @resize(~p, %size)
+	&ret true
+}
+```
+
+If argument preparation or the call fails, the defer reads the original value. On success the store publishes the new value immediately, even when its address is unchanged. The same defer reads the updated slot. Finish competing borrows before the call. Discard addresses into the old allocation on success. A field, local alias or nested transfer cannot establish this replacement.
+
+A writable `&ref ptr(T) ~data` parameter can also receive the replacement of its own pointer. The caller retains cleanup responsibility. Update dependent metadata only after the store succeeds. See the [growth comparison](../tests/suite/lifetime/replacement/growth.xlls). Keep raw `realloc` unmanaged because a zero-size request need not preserve the old allocation on a null return.
 
 ### External failure sentinels
 

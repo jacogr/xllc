@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Exercise the library's actual calls with deterministic provider symbols.
+&binding c <stdlib.h>
+declare ptr @probe(ptr, i64)
+declare void @drop(ptr)
+&export @probe as @realloc
+&export @drop as @free

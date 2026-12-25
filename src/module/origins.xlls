@@ -8,8 +8,8 @@
 &include "bindings.xlls"
 &include "emitter.xlls"
 
-; A function without lifetime assertions shares one immutable address marker.
-@origin.marker = private constant &typeof(%Origin) { ptr null, ptr null, i1 false, i1 true }
+; Addresses without individual slot evidence share an immutable marker.
+@origin.marker = private constant &typeof(%Origin) { ptr null, ptr null, i1 false, i1 true, &typeof(%Str) zeroinitializer }
 
 ; Test the captured value, not its alias root or a slot it may point into.
 define internal i1 @origin.borrowed(ptr(%Origin) %cell) {
@@ -174,15 +174,39 @@ define internal void @origin.merge(ptr(%Origin) ~left, ptr(%Origin) ~right) {
 	unreachable
 }
 
+; A whole reference may use an SSA address distinct from its slot root.
+; Resolve only named captures, leaving the emitted address unchanged.
+define private %Str @origin.capture(&ref %Bindings ~bindings, %Str %address) {
+	~i: i64 = ~bindings/len
+	; Each reference already carries the root of its entire binding chain.
+	&while icmp ne i64 ~i, 0 {
+		~i = sub i64 ~i, 1
+		&ref ~binding: %Binding = ~bindings/data[~i]
+		; Compare storage addresses, never pointer contents or element types.
+		&if @str.equal(~binding/storage/address, %address) { &ret ~binding/root }
+	}
+	; A projected address has no whole binding of its own.
+	&ret %address
+}
+
 ; Taking an address creates a pointer whose next step selects this exact cell.
-define internal i1 @origin.address(&ref %FunctionEmitter ~work, &ref %Storage ~slot, &ref ptr(%Origin) ~out) {
+define internal i1 @origin.address(&ref %FunctionEmitter ~work, &ref %Storage ~slot, i1 %named, &ref ptr(%Origin) ~out) {
 	; Re-addressing a dereference must retain any loop-carried pointer changes.
 	&if ~slot/external {
 		~out = ~slot/base
 		&ret true
 	}
-	; Local addresses cannot be adopted even when their storage is untracked.
-	&try @origin.mark(~work, ~out)
+	; A named address of a managed slot must retain its identity even when
+	; the function needs no projection graph for lifetime assertions.
+	&if and i1 %named, ~slot/managed {
+		~out = null
+		&try @origin.ensure(~work, ~out)
+		~out[]/nonowning = true
+		~out[]/captured = @origin.capture(~work/bindings, ~slot/address)
+	} &else {
+		; Other local addresses need only the ordinary adoption check.
+		&try @origin.mark(~work, ~out)
+	}
 	; Only lifetime assertions need a link to the addressed cell.
 	&if !~work/tracking { &ret true }
 	~out[]/borrowed = ~slot/managed

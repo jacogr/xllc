@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = null) ptr @resize(&owned(success) ptr, &owned(success) ptr)
+
+; A borrowed slot also provides only one conditional input.
+define i1 @wrong(&ref ptr ~p) {
+	%addr = &addr(~p)
+	~p = &try @resize(%addr[], ~p)
+	&ret true
+}

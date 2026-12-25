@@ -91,6 +91,10 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 ; Declaration identity survives reacquisition.
 %Owner = &struct { action: i64, provisional: i1, ssa: i1, reserved: %Span, state: %MoveState, object: %Storage, site: %Span }
 
+; A whole propagated call can renew one slot. Only its own conditional
+; argument can identify the old value, never a nested call.
+%SlotReplacement = &struct { call: %Span, name: %Str, source: %Span, address: %Str, conflict: %Span }
+
 ; Prepared moves are private to the pending call, including nested calls.
 %Transfer = &struct { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
 
@@ -118,7 +122,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), replaying: i1, moving: ptr(%Owner), move_site: %Span,
 	; Only nested fallible operands of a plain boolean return can reject it.
 	boolean_return: i1,
-	acquisition: %Span, acquired: i1, propagation: %Span, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
+	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }

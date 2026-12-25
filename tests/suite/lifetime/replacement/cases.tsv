@@ -1,0 +1,110 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Cleanup prints 1 for the original allocation and 2 for the replacement.
+# Zero, same address, relocation, failed preparation, then relocation and failure.
+cleanup	run	["{xllc}","build","{dir}/provider.xlls","-O0","-o","provider.bc"]
+cleanup	run	["{xllc}","build","{dir}/client.xlls","-O0","-o","client.bc"]
+cleanup	run	["{lli}","--extra-module=provider.bc","client.bc"]
+cleanup	eq	stdout	"1S1M21MF2"
+cleanup	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@renew","--json"]
+cleanup	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner"},{"id":2,"kind":"defer","target":"@drop"}]
+cleanup	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_take","action":1},{"kind":"try_failure","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1},{"kind":"accept_success","action":1},{"kind":"reactivate","action":1},{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1}]
+
+# Both slot strategies produce initial, same, moved, failed. The arena asks
+# for a fresh block twice and releases only the first after rejection.
+growth	run	["{xllc}","build","{dir}/provider.xlls","-O0","-o","provider.bc"]
+growth	run	["{xllc}","build","{dir}/growth.xlls","-I","{dir}/catalogue.xlls","-O0","-o","growth.bc"]
+growth	run	["{lli}","--extra-module=provider.bc","growth.bc"]
+growth	eq	stdout	"ISMFISMFAF1"
+
+# The reference ABI needs one load and no hidden slot or activation flag.
+abi	run	["{xllc}","expand","{dir}/growth.xlls","-I","{dir}/catalogue.xlls","--function","@grow"]
+abi	absent	stdout	"alloca "
+abi	count	stdout	1	"load ptr"
+abi	count	stdout	1	"call ptr @resize(ptr "
+abi	count	stdout	1	"icmp ne ptr"
+abi	count	stdout	1	"br i1"
+abi	count	stdout	1	"store ptr"
+abi	count	stdout	1	"store i64"
+abi	absent	stdout	"store i1 "
+
+wrong-slot	run	["{xllc}","expand","{dir}/wrong-slot.xlls"]
+wrong-slot	exit	1
+wrong-slot	contains	stderr	":10:2: error[live_owner_assignment]"
+wrong-slot	contains	stderr	":8:29: note: owner established here"
+
+unconditional	run	["{xllc}","expand","{dir}/unconditional.xlls"]
+unconditional	exit	1
+unconditional	contains	stderr	":10:21: error[deferred_move]"
+
+nested	run	["{xllc}","expand","{dir}/nested.xlls"]
+nested	exit	1
+nested	contains	stderr	":9:12: error[unbound_owner]"
+
+unrelated	run	["{xllc}","expand","{dir}/unrelated.xlls"]
+unrelated	exit	1
+unrelated	contains	stderr	":8:12: error[unbound_owner]"
+
+alias	run	["{xllc}","expand","{dir}/alias.xlls"]
+alias	exit	1
+alias	contains	stderr	":9:2: error[live_owner_assignment]"
+
+borrow	run	["{xllc}","expand","{dir}/borrow.xlls"]
+borrow	exit	1
+borrow	contains	stderr	":8:24: error[borrowed_move]"
+
+duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls"]
+duplicate	exit	1
+duplicate	contains	stderr	":8:24: error[borrowed_move]"
+
+deferred	run	["{xllc}","expand","{dir}/deferred.xlls"]
+deferred	exit	1
+deferred	contains	stderr	":13:20: error[deferred_move]"
+deferred	contains	stderr	":12:18: note: deferred use here"
+
+incompatible	run	["{xllc}","expand","{dir}/incompatible.xlls"]
+incompatible	exit	1
+incompatible	contains	stderr	":10:12: error[storage_type_mismatch]"
+
+# The same reservation and publication rules apply to a hidden output.
+status	run	["{xllc}","build","{dir}/status.xlls","-O0","-o","status.bc"]
+status	run	["{lli}","status.bc"]
+status	eq	stdout	"AB"
+
+# A managed SSA address still names its original slot, in either order.
+captured-owner	run	["{xllc}","expand","{dir}/captured-owner.xlls"]
+captured-owner	exit	1
+captured-owner	contains	stderr	":11:24: error[borrowed_move]"
+captured-owner	contains	stderr	":11:20: note: conditional transfer here"
+
+captured-slot	run	["{xllc}","expand","{dir}/captured-slot.xlls"]
+captured-slot	exit	1
+captured-slot	contains	stderr	":9:20: error[borrowed_move]"
+captured-slot	contains	stderr	":9:29: note: conditional transfer here"
+
+captured-first	run	["{xllc}","expand","{dir}/captured-first.xlls"]
+captured-first	exit	1
+captured-first	contains	stderr	":11:20: error[borrowed_move]"
+
+captured-last	run	["{xllc}","expand","{dir}/captured-last.xlls"]
+captured-last	exit	1
+captured-last	contains	stderr	":9:24: error[borrowed_move]"
+
+captured-alias	run	["{xllc}","expand","{dir}/captured-alias.xlls"]
+captured-alias	exit	1
+captured-alias	contains	stderr	":10:24: error[borrowed_move]"
+
+independent	run	["{xllc}","check","{dir}/independent.xlls"]
+
+recaptured-owner	run	["{xllc}","expand","{dir}/recaptured-owner.xlls"]
+recaptured-owner	exit	1
+recaptured-owner	contains	stderr	":13:24: error[borrowed_move]"
+
+recaptured-slot	run	["{xllc}","expand","{dir}/recaptured-slot.xlls"]
+recaptured-slot	exit	1
+recaptured-slot	contains	stderr	":11:24: error[borrowed_move]"
+
+chained-slot	run	["{xllc}","expand","{dir}/chained-slot.xlls"]
+chained-slot	exit	1
+chained-slot	contains	stderr	":11:24: error[borrowed_move]"

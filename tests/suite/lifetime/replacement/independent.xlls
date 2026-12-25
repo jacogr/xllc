@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = null) ptr @resize(&owned(success) ptr, &ref ptr)
+declare void @drop(&owned ptr)
+
+; The second address has the same type but names independent storage.
+define i1 @valid(&owned ptr ~p, &ref ptr ~other) {
+	&defer @drop(~p)
+	%addr = &addr(~other)
+	&ref ~q: ptr = %addr
+	&ref ~r: ptr = ~q
+	%via = &addr(~r)
+	~p = &try @resize(~p, %via)
+	&ret true
+}
