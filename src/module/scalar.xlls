@@ -570,7 +570,8 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	; A local borrow cannot recover writes or hide nested protection.
 	&if icmp ne ptr ~address/type, null {
 		; Access through the captured pointer limits the new binding.
-		&if and i1 ~address/type[]/readonly, &(xor i1 ~stmt/readonly, true) {
+		%protected = or i1 ~address/type[]/readonly, &(@type.dependent_pointer(~address/type[]))
+		&if and i1 %protected, &(xor i1 ~stmt/readonly, true) {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/rhs, &s"readonly_reference", &s"cannot borrow protected storage for writing", &s"use &const for a read-only reference")
 		}
 		; Check the borrowed object type at every pointer depth.
@@ -785,7 +786,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			}
 		}
 		; Reject protected stores before either concrete or erased assignment.
-		&if ~target/readonly {
+		&if @storage.protected(~target) {
 			~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 			~path: %Type.Parts
 			; Exclude whitespace between the final path token and the equals sign.

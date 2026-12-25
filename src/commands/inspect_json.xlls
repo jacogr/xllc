@@ -60,6 +60,8 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		; Retain inline syntax and source annotations before erasure.
 		&try @json.field.string(~out, &s"spelling", %raw)
 	}
+	; Argument access is independent of the pointer stored in that slot.
+	&if ~typ/qualified { &try @json.field.boolean(~out, &s"qualified", true) }
 	; Only qualified pointer layers carry an access flag.
 	&if ~typ/readonly {
 		; Preserve the full authored spelling and the nested element range.
@@ -142,6 +144,8 @@ define private i1 @inspect.json.generics(&ref %Json ~out, ptr(%Generics) ~scope)
 		&try @json.object(~out)
 		; Preserve the spelling from this declaration.
 		&try @json.field.string(~out, &s"name", ~param/name)
+		; Access preservation needs no hidden witness table.
+		&if ~param/preserves { &try @json.field.boolean(~out, &s"preserves_access", true) }
 		; The name alone is the editable range.
 		&try @json.range(~out, &s"range", ~param/span)
 		~bound: ptr(%Bound) = ~param/bounds

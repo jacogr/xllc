@@ -1,0 +1,20 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+%Read = &alias %View(&const i32)
+
+; The formal fixes access while its ordinary binder infers just the object.
+&generic T
+define internal ptr(&const T) @peek(%Slice(&const T) %s) {
+	&ret %s/data
+}
+
+; Pass an alias with the access already fixed.
+define i32 @main() {
+	~n: i32 = 42
+	%s: %Read = @view(&addr(~n))
+	%p = @peek(%s)
+	&ret %p[]
+}

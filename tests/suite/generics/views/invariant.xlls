@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+&generic T
+%Array = &struct { data: ptr(T) }
+
+; An invariant collection cannot convert even when its elements are views.
+define void @bad(%Array(%Slice(i32)) %a) {
+	%b: %Array(%Slice(&const i32)) = %a
+	&ret
+}

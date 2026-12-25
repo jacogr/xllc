@@ -68,6 +68,8 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 				}
 				~out = ~arg/typ[]
 			}
+			; An element value is a copy. Its parent restores any slot qualifier.
+			~out/qualified = false
 			&ret true
 		}
 		~out = ~source
@@ -114,6 +116,28 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 	&while icmp ult i64 ~i, ~source/len {
 		; Each child independently chooses sharing or reconstruction.
 		&try @substitution.copy(%arena, %items, ~env, ~source/children[~i], ~out/children[~i], &(add i64 %depth, 1))
+		&ref ~slot: %Type = ~source/children[~i]
+		; Consume a qualifier at exactly one pointer or application boundary.
+		&if icmp eq i32 ~slot/kind, &Type::Variable {
+			; Project only the binders owned by this substitution.
+			&if @generic.owns(~env/scope, ~slot/variable[]) {
+				%ordinal = ~slot/variable[]/ordinal
+				~access: i1
+				; A field uses header arguments. A call uses captured evidence.
+				&if icmp ne ptr ~env/header, null {
+					~access = ~env/header[]/children[%ordinal]/qualified
+				} &else {
+					~access = ~env/args[%ordinal]/qualified
+				}
+				; A pointer protects the selected slot. A named view forwards access.
+				&if icmp eq i32 ~source/kind, &Type::Pointer {
+					~out/readonly = or i1 ~source/readonly, ~access
+					~out/children[~i]/qualified = false
+				} &else {
+					~out/children[~i]/qualified = or i1 ~slot/qualified, ~access
+				}
+			}
+		}
 		~out/partial = or i1 ~out/partial, ~out/children[~i]/partial
 		~out/has_variables = or i1 ~out/has_variables, ~out/children[~i]/has_variables
 		~i = add i64 ~i, 1
@@ -147,6 +171,8 @@ define private i1 @signature.changes(&ref %Substitution ~env, &ref %Type ~typ) {
 	&if icmp eq i32 ~typ/kind, &Type::Variable {
 		; Ordinals from an enclosing scope do not belong to this substitution.
 		&if !@generic.owns(~env/scope, ~typ/variable[]) { &ret false }
+		; A recursive call may explicitly protect its own variable.
+		&if ~env/args[~typ/variable[]/ordinal]/qualified { &ret true }
 		&ret xor i1 &(@type.equal(~typ, ~env/args[~typ/variable[]/ordinal]/typ[])), true
 	}
 	~i: i64 = 0

@@ -25,6 +25,16 @@
 &include "moves.xlls"
 &include "origins.xlls"
 
+; Keep the exact pointer for address projection. Only a write needs to
+; exclude a possibly protected element selected through a generic pointer.
+define internal i1 @storage.protected(&ref %Storage ~slot) {
+	&if ~slot/readonly { &ret true }
+	; A private copy has storage independent of the original element.
+	&try ~slot/external
+	&try icmp ne ptr ~slot/type, null
+	&ret @type.preserves(~slot/type[])
+}
+
 ; Start a storage path at an active mutable binding.
 define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
 	%name = @span.bytes(~work/inputs/sources[], %site)

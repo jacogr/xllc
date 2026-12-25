@@ -9,6 +9,8 @@ define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 	~i: i64 = 0
 	; The caller already compared generic arities.
 	&while icmp ult i64 ~i, ~a/len {
+		; Erased layout pairs do not describe the binder's access contract.
+		&try icmp eq i1 ~a/data[~i]/preserves, ~b/data[~i]/preserves
 		~left: ptr(%Bound) = ~a/data[~i]/bounds
 		~right: ptr(%Bound) = ~b/data[~i]/bounds
 		; Compare ordered table identities within the corresponding binder.

@@ -295,6 +295,18 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 	&while icmp ult i64 ~i, ~typ/len {
 		; Resolve every annotation even when the member ABI is already known.
 		&try @resolve.type(~parser, ~module, ~typ/children[~i])
+		; A preserving parameter may only flow into another preserving binder.
+		&if icmp eq i32 ~typ/kind, &Type::Named {
+			&ref ~binder: %Generic = ~typ/identity[]/generics[]/data[~i]
+			; The entire type argument is a single slot, regardless of its shape.
+			&if !~binder/preserves {
+				&ref ~child: %Type = ~typ/children[~i]
+				; Aliases may hide a variable from the source spelling.
+				&if or i1 ~child/qualified, &(@type.preserves(@type.canonical(~child))) {
+					&ret @resolve.conflict(~parser/diagnostics[], ~child/span, ~binder/span, &s"invalid_qualified_argument", &s"type parameter does not preserve access", &s"use a parameter declared with T: &const")
+				}
+			}
+		}
 		; Aliases cannot smuggle a variable-sized object into inline storage.
 		&if %inline {
 			; Validate the resolved member while retaining its use-site range.
@@ -346,6 +358,12 @@ define private i1 @resolve.parameter(&ref %Type.Parser ~parser, &ref %Parameter 
 	&if icmp ne ptr ~arg/typ/canonical, null {
 		; Validation and the ABI must agree on direct versus indirect values.
 		&try @function.interface(~parser, ~arg, %definition)
+	}
+	; A writable reference must never infer a protected element as writable.
+	&if icmp eq i32 ~arg/mode, &Parameter::Reference {
+		&if @type.preserves(@type.canonical(~arg/typ)) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"unsafe_view", &s"writable reference to a potentially protected element", &s"use &const T or a pointer preserving element access")
+		}
 	}
 	; Synthesized reference roots predate resolution of forward applications.
 	&if icmp eq i32 ~arg/passing, &Passing::Reference { ~arg/expected[]/has_variables = ~arg/typ/has_variables }
@@ -615,6 +633,8 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		&while icmp ult i64 ~i, ~def/count {
 			; Preserve the field descriptor's inline address.
 			&try @resolve.type(~parser, ~module, ~def/fields[~i]/typ)
+			; Inspect canonical fields before permitting a copied view to weaken.
+			&try @type.safe_view(~parser/diagnostics[], @type.canonical(~def/fields[~i]/typ), false)
 			; A transparent alias must obey the same fixed field rule as its target.
 			&try @type.fixed_member(~parser, ~def/fields[~i]/typ)
 			~i = add i64 ~i, 1

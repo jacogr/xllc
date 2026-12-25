@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+declare void @replace(&ref %Slice(&const i32))
+
+; Reference parameters can replace the caller's descriptor.
+define void @bad(&ref %Slice(i32) ~s) {
+	@replace(&addr(~s))
+	&ret
+}

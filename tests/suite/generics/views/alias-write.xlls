@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+%Word = &alias i32
+&generic T
+%Frozen = &alias %View(&const T)
+
+; The fixed qualifier survives two aliases and canonicalization of the element.
+define void @bad(%Frozen(%Word) %s) {
+	%p = %s.first()
+	%p[] = 1
+	&ret
+}

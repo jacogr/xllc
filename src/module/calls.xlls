@@ -127,9 +127,13 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 		; Retain the supplied type as the origin of both layout scalars.
 		&try @scanner.element(~scan, ~span)
 		&ref ~arg: %TypeArgument = ~env/args[~i]
+		~arg/origin = ~span
+		~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+		&defer @type.destroy(~parser)
+		; Strip access before resolving the explicit element type.
+		&try @type.argument(~parser, ~span, ~arg/qualified)
 		; Resolve counts, named identities and nested pointer annotations.
 		&try @annotation.type(~work, ~span, ~arg/typ)
-		~arg/origin = ~span
 		~i = add i64 ~i, 1
 	}
 	&ret true

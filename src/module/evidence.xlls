@@ -176,7 +176,7 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 			}
 			; A literal never chooses the owner or parameters of a named record.
 			&if icmp eq i32 ~formal[]/kind, &Type::Variable {
-				@type.capture(~env/args[~formal[]/variable[]/ordinal], ~actual[], ~site, true)
+				@type.capture(~env/args[~formal[]/variable[]/ordinal], ~actual[], ~site, true, false)
 			}
 			&continue
 		}
@@ -251,10 +251,14 @@ define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgu
 	&try @buffer.append(~work/scratch, %name)
 	; Present the first constraint before the conflicting one.
 	&try @buffer.append(~work/scratch, &s" from ")
+	; Pointer inference carries its qualifier separately from the child type.
+	&if and i1 ~arg/qualified, &(xor i1 ~arg/typ[]/qualified, true) { &try @buffer.append(~work/scratch, &s"&const ") }
 	; Retain nested source annotations in the first type.
 	&try @call.describe(~work, ~arg/typ[])
 	; Separate the competing candidates.
 	&try @buffer.append(~work/scratch, &s" and ")
+	; Distinguish an access conflict even when both LLVM types coincide.
+	&if and i1 ~arg/other_qualified, &(xor i1 ~arg/conflict[]/qualified, true) { &try @buffer.append(~work/scratch, &s"&const ") }
 	; Show the conflicting source type before erasure.
 	&try @call.describe(~work, ~arg/conflict[])
 	~item: %Diagnostic = zeroinitializer
@@ -303,6 +307,13 @@ define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substit
 			; Use the callee's name even if a caller reuses the same letter.
 			&try @buffer.append(~work/scratch, ~param/name)
 			&ret @call.error(~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(~work/scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
+		}
+		; An ordinary binder cannot recover writable access by forwarding.
+		&if !~env/scope[]/data[~i]/preserves {
+			; The caller may itself have an unresolved access parameter.
+			&if or i1 ~arg/qualified, &(@type.preserves(~arg/typ[])) {
+				&ret @call.error(~work, ~arg/origin, ~env/scope[]/data[~i]/span, &s"invalid_qualified_argument", &s"type parameter does not preserve access", &s"use a parameter declared with T: &const")
+			}
 		}
 		; Bound variables forward runtime pairs. Fixed wrappers use target layout.
 		&try @type.layout(~work, ~arg/typ[], ~arg/origin, &addr(~arg/layout/size), &addr(~arg/layout/alignment), zeroinitializer)

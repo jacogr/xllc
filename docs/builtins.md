@@ -26,11 +26,11 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access. |
+| `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access and accepts `&const` on arguments to preserving type parameters. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. |
-| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits and request `&hook destroy`. |
+| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits and request `&hook destroy`. Use `&generic T: &const` to [preserve element access](language.md#types-fields-and-indexing). |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. |
 | `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. |
 | `&ref` | Both | `&ref T ~x` borrows writable storage in a parameter. `&ref ~x: T = %p` binds a local reference. |

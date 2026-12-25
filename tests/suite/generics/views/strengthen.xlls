@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+; Inference from a protected pointer must survive both generic calls.
+define void @bad(ptr(&const i32) %source) {
+	%p = @forward(@view(%source))
+	%p[] = 9
+	&ret
+}

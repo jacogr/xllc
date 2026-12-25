@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "slice.xlls"
+
+; A local reference cannot claim an element before access is known.
+&generic T: &const
+define void @bad(ptr(T) %p) {
+	&ref ~item: T = %p
+	&ret
+}
