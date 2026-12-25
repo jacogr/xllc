@@ -6,22 +6,41 @@
 &include "emitter.xlls"
 &include "storage_paths.xlls"
 
+; A compacted alternative has at most one final snapshot for each path.
+define internal ptr(%PathChange) @path_state.find(ptr(%PathChange) ~changes, ptr(%StoragePath) %path) {
+	; An absent path still has its incoming value.
+	&while icmp ne ptr ~changes, null {
+		; Compare arena identities, including for fields of shadowed bindings.
+		&if icmp eq ptr ~changes[]/path, %path { &ret ~changes }
+		~changes = ~changes[]/previous
+	}
+	&ret null
+}
+
 ; Read overrides at use time. Rewinding a parent also restores the effective
 ; state of every inheriting child, including children discovered later.
-define internal i32 @path_state.initialization(ptr(%StoragePath) ~path) {
+define internal i32 @path_state.effective(ptr(%StoragePath) ~path, ptr(%PathChange) %changes) {
 	; Stop at the nearest explicit override, including a root default.
 	&while icmp ne ptr ~path, null {
-		%state = ~path[]/state
+		~state: ptr(&const %PathState) = ~path[]/state
+		%entry = @path_state.find(%changes, ~path)
+		; A detached arm can override any ancestor independently.
+		&if icmp ne ptr %entry, null { ~state = %entry[]/after }
 		; Untouched paths have no allocated state.
-		&if icmp ne ptr %state, null {
+		&if icmp ne ptr ~state, null {
 			; A dependency-only change need not override initialization.
-			&if icmp ne i32 %state[]/initialization, &Initialization::Inherit {
-				&ret %state[]/initialization
+			&if icmp ne i32 ~state[]/initialization, &Initialization::Inherit {
+				&ret ~state[]/initialization
 			}
 		}
 		~path = ~path[]/parent
 	}
 	&ret &Initialization::Inherit
+}
+
+; The active path needs no detached alternative.
+define internal i32 @path_state.initialization(ptr(%StoragePath) %path) {
+	&ret @path_state.effective(%path, null)
 }
 
 ; Copy only when evidence first changes. Invalidation can then fill in
@@ -40,7 +59,7 @@ define private ptr(%Dependency) @path_state.clone(&ref %Arena ~arena, ptr(&const
 }
 
 ; Publish only completed arena slices. Later copies share this snapshot.
-define private ptr(&const %PathState) @path_state.freeze(&ref %Arena ~arena, ptr(%Dependency) ~items, i64 %len, i32 %initialization, i1 %known) {
+define internal ptr(&const %PathState) @path_state.freeze(&ref %Arena ~arena, ptr(%Dependency) ~items, i64 %len, i32 %initialization, i1 %known) {
 	~state: ptr(%PathState) = @arena.create(~arena)
 	; Never publish a partial snapshot.
 	&if icmp eq ptr ~state, null { &ret null }

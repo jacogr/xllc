@@ -1,0 +1,160 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/module/emit.xlls"
+&include "../../../src/module/prepare.xlls"
+
+; Keep each acquisition, invalidation and reason distinguishable across arms.
+define private ptr(&const %PathState) @witness(&ref %Arena ~arena, ptr(%StoragePath) %source, i1 %backing, i64 %start, i8 %reason) {
+	~dep: %Dependency = zeroinitializer
+	~dep/source = %source
+	~dep/backing = %backing
+	~dep/acquired/start = %start
+	~dep/reason = %reason
+	; A fresh edge has no invalidation site.
+	&if icmp ne i8 %reason, &Invalidation::None { ~dep/invalidated/start = add i64 %start, 1 }
+	&ret @path_state.create(~arena, &addr(~dep), 1, &Initialization::Initialized, true)
+}
+
+; Fold three alternatives plus an unchanged edge with unknown coverage.
+define private i1 @witnesses(&ref %FunctionEmitter ~work) {
+	~source: %StoragePath = zeroinitializer
+	~view: %StoragePath = zeroinitializer
+	%fresh = @witness(~work/arena, &addr(~source), true, 10, &Invalidation::None)
+	%stale = @witness(~work/arena, &addr(~source), true, 20, &Invalidation::Move)
+	%later = @witness(~work/arena, &addr(~source), true, 30, &Invalidation::Release)
+	~join: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~join)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	@path_join.arm(~work, ~join, true)
+	&try icmp eq ptr ~view/state, null
+	&try @path_state.record(~work, &addr(~view), %stale, true)
+	@path_join.arm(~work, ~join, true)
+	&try @path_state.record(~work, &addr(~view), %later, true)
+	@path_join.arm(~work, ~join, true)
+	@path_join.finish(~work, ~join, true)
+	; The missing else prevents definite replacement but cannot erase evidence.
+	&try !~work/path_changes[]/replaced
+	&try !~view/state[]/known
+	&try icmp eq i64 ~view/state[]/len, 1
+	%selected = ~view/state[]/data[0]
+	&try icmp eq i64 %selected/acquired/start, 20
+	&try icmp eq i64 %selected/invalidated/start, 21
+	&try icmp eq i8 %selected/reason, &Invalidation::Move
+	; Repair on just one arm cannot erase the incoming stale witness.
+	~partial: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~partial)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	@path_join.arm(~work, ~partial, true)
+	@path_join.finish(~work, ~partial, true)
+	&try !~work/path_changes[]/replaced
+	&try icmp eq i64 ~view/state[]/data[0]/acquired/start, 20
+	&try icmp eq i8 ~view/state[]/data[0]/reason, &Invalidation::Move
+	; A definite repair replaces earlier evidence even when the other arm
+	; returns with a stale value. An equal rewrite must still count.
+	~repair: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~repair)
+	&try @path_state.record(~work, &addr(~view), %later, true)
+	@path_join.arm(~work, ~repair, false)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	&try @path_state.record(~work, &addr(~view), %fresh, true)
+	@path_join.arm(~work, ~repair, true)
+	@path_join.finish(~work, ~repair, false)
+	&try icmp eq ptr ~view/state, %fresh
+	&try ~work/path_changes[]/replaced
+	&try icmp eq ptr ~work/path_changes[]/previous, ~repair/mark
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; The outer true arm contains a nested choice. A write followed by
+; invalidation is still a replacement along that entire sequence.
+define private i1 @nested(&ref %FunctionEmitter ~work) {
+	~source: %StoragePath = zeroinitializer
+	~view: %StoragePath = zeroinitializer
+	%slot = @witness(~work/arena, &addr(~source), false, 40, &Invalidation::None)
+	%backing = @witness(~work/arena, &addr(~source), true, 50, &Invalidation::None)
+	&try @path_state.record(~work, &addr(~view), %slot, true)
+	%base = ~work/path_changes
+	~outer: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~outer)
+	&try @path_state.record(~work, &addr(~view), %backing, true)
+	%mark = ~work/path_changes
+	~inner: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~inner)
+	~site: %Span = zeroinitializer
+	~site/start = 51
+	&try @path_state.invalidate(~work, &addr(~view), &addr(~source), true, ~site, &Invalidation::Mutate)
+	@path_join.arm(~work, ~inner, true)
+	@path_join.finish(~work, ~inner, true)
+	&try !~work/path_changes[]/replaced
+	&try icmp eq ptr ~work/path_changes[]/previous, %mark
+	@path_join.arm(~work, ~outer, true)
+	; The sibling sees the original slot, including its incoming log prefix.
+	&try icmp eq ptr ~work/path_changes, %base
+	&try icmp eq ptr ~view/state, %slot
+	&try @path_state.record(~work, &addr(~view), %slot, true)
+	@path_join.arm(~work, ~outer, true)
+	@path_join.finish(~work, ~outer, false)
+	&try ~work/path_changes[]/replaced
+	&try icmp eq ptr ~work/path_changes[]/previous, %base
+	&try icmp eq i64 ~view/state[]/len, 2
+	&try ~view/state[]/data[0]/backing
+	&try icmp eq i8 ~view/state[]/data[0]/reason, &Invalidation::Mutate
+	&try !~view/state[]/data[1]/backing
+	@path_state.rewind(~work, %base)
+	&try icmp eq ptr ~view/state, %slot
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; Write the parent on one arm and a child on the other. The child's
+; effective initialization holds on both arms even though its parent differs.
+define private i1 @fields(&ref %FunctionEmitter ~work) {
+	~root: %StoragePath = zeroinitializer
+	~child: %StoragePath = zeroinitializer
+	~child/parent = &addr(~root)
+	%empty = @path_state.create(~work/arena, null, 0, &Initialization::Uninitialized, true)
+	%ready = @path_state.create(~work/arena, null, 0, &Initialization::Initialized, true)
+	&try @path_state.record(~work, &addr(~root), %empty, true)
+	~join: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~join)
+	&try @path_state.record(~work, &addr(~root), %ready, true)
+	@path_join.arm(~work, ~join, true)
+	&try @path_state.record(~work, &addr(~child), %ready, true)
+	@path_join.arm(~work, ~join, true)
+	@path_join.finish(~work, ~join, false)
+	&try icmp eq i32 &(@path_state.initialization(&addr(~root))), &Initialization::Uninitialized
+	&try icmp eq i32 &(@path_state.initialization(&addr(~child))), &Initialization::Initialized
+	; The parent write covers the child, while the child write leaves siblings alone.
+	%part = @path_state.find(~work/path_changes, &addr(~child))
+	%whole = @path_state.find(~work/path_changes, &addr(~root))
+	&try %part[]/replaced
+	&try !%whole[]/replaced
+	; A later elif test changes only the pending false edge. An empty first
+	; arm reaches the continuation with the preceding initialized child.
+	~chain: %PathJoin = zeroinitializer
+	@path_join.tested(~work, ~chain)
+	@path_join.arm(~work, ~chain, true)
+	&try @path_state.record(~work, &addr(~child), %empty, true)
+	@path_join.tested(~work, ~chain)
+	@path_join.arm(~work, ~chain, false)
+	@path_join.finish(~work, ~chain, true)
+	&try !~work/path_changes[]/replaced
+	&try icmp eq i32 &(@path_state.initialization(&addr(~child))), &Initialization::Uninitialized
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; Run the three independent histories against a single function arena.
+define i32 @main() {
+	~work: %FunctionEmitter = zeroinitializer
+	&defer @emitter.release(~work)
+	; Each exit identifies the first broken contract.
+	&if !@witnesses(~work) { &ret 1 }
+	; A nested join must leave the outer mark alive.
+	&if !@nested(~work) { &ret 2 }
+	; Initialization must account for inherited state on either arm.
+	&if !@fields(~work) { &ret 3 }
+	&ret 0
+}
