@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "cell.xlls"
+
+; The destination has already been destroyed at the close.
+define i32 @main() {
+	&owned ~outer: %Cell = zeroinitializer
+	&scope { ~inner = &move ~outer }
+	&ret ~outer/digit
+}

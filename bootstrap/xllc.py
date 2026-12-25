@@ -1921,7 +1921,7 @@ class Function:
 		self.terminate(b"br i1 " + value + b", label %" + yes + b", label %" + no)
 
 	def scope(self, text, group, loop=None):
-		"""Expand one arm or loop body with its own mutable binding lifetime."""
+		"""Expand one lexical body with its own mutable binding lifetime."""
 		mark = len(self.storage)
 		pending = len(self.deferred)
 		self.blocks.append((loop, pending))
@@ -2035,6 +2035,12 @@ class Function:
 				raise ValueError(f"duplicate local {name!r}")
 			self.body.append(self.statement(text, parts[1:]))
 			self.acquire(name)
+		elif op == b"&scope":
+			# A lexical body has no condition or alternative.
+			if len(parts) != 2 or not text[parts[1]].startswith(b"{"):
+				raise ValueError("expected &scope { ... }")
+			# Leave loop exits targeting the enclosing loop's cleanup mark.
+			self.scope(text, parts[1])
 		elif op == b"&if":
 			# All elif and else arms share the same logical statement.
 			self.conditional(text, parts)

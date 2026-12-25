@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "cell.xlls"
+
+; Skipping the move would leave the outer owner active.
+define i32 @main() {
+	&owned ~outer: %Cell = zeroinitializer
+	br label %after
+before:
+	&scope { ~inner = &move ~outer }
+after:
+	&ret 42
+}

@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; An adjacent scope cannot become the body of the preceding test.
+define i32 @main() {
+	&if true {} &scope {}
+}

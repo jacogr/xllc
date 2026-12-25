@@ -1278,7 +1278,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				; Registration retains a complete call and forbids nested propagation.
 				~deferred = @str.equal(%directive, &s"defer")
 				; The recursive worker owns the entire balanced statement.
-				&if or i1 ~deferred, &(@operand.member(%directive, &s"if while break continue try")) {
+				&if or i1 ~deferred, &(@operand.member(%directive, &s"if while scope break continue try")) {
 					~stmt/structured = true
 					~stmt/extended = true
 					&continue

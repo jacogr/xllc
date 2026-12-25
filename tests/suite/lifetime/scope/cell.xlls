@@ -1,0 +1,18 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { digit: i32 }
+declare i32 @putchar(i32)
+
+; Interleave cleanup digits with ordinary defers.
+define internal void @mark(i32 %digit) {
+	%ignored = call i32 @putchar(i32 &(add i32 %digit, 48))
+	&ret
+}
+
+; Zero denotes a real identity and must print exactly once per acquisition.
+&hook destroy
+define internal void @release(&ref %Cell ~cell) {
+	@mark(~cell/digit)
+	&ret
+}
