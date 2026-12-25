@@ -463,16 +463,16 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	; A failed preparation never crossed the process boundary.
 	&if icmp ne i64 ~run/compile/count, 0 {
 		%cwd = @realpath(&z".", null)
+		&defer @free(%cwd)
 		~duration: %Duration = ~ctx/timing/compile
 		; Verification discards output and has a separate duration.
 		&if @str.equal(~run/compile/stage, &"check") { ~duration = ~ctx/timing/check }
-		~ok: i1 = @machine.tool(~out, ~run/compile, ~duration, %cwd)
+		; Both invocations borrow the same optional working directory.
+		&try @machine.tool(~out, ~run/compile, ~duration, %cwd)
 		; Only a completed object can lead to a separate link attempt.
-		&if and i1 ~ok, &(icmp ne i64 ~run/link/count, 0) {
-			~ok = @machine.tool(~out, ~run/link, ~ctx/timing/link, %cwd)
+		&if icmp ne i64 ~run/link/count, 0 {
+			&try @machine.tool(~out, ~run/link, ~ctx/timing/link, %cwd)
 		}
-		@free(%cwd)
-		&try ~ok
 	}
 	; End ordered tool metadata before command totals.
 	&try @json.end_array(~out)

@@ -43,3 +43,15 @@ report-write	exit	1
 report-write	json	stdout		{"success":true,"diagnostics":[]}
 report-write	contains	stderr	"error[report_write_failed]"
 report-write	missing	missing/report.json
+
+# A resolved report may be replaced. A regular file in a parent position
+# must preserve the previous report and fail before publication.
+existing	run	["cp","{dir}/../answer.v1.xlls","report.json"]
+existing	run	["{xllc}","check","{dir}/../answer.v1.xlls","--report","report.json"]
+existing	json	report.json		{"success":true,"command":"check","invocations":[{"stage":"check","exit_code":0}]}
+existing	run	["cp","report.json","saved.json"]
+existing	run	["{xllc}","check","{dir}/../answer.v1.xlls","--report","report.json/child","--json"]
+existing	exit	1
+existing	json	stdout		{"success":true,"diagnostics":[]}
+existing	contains	stderr	"error[report_write_failed]"
+existing	same	report.json	saved.json
