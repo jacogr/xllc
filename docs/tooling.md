@@ -135,6 +135,13 @@ backing bytes. A reborrow keeps the original acquisition and invalidation
 locations. When a loop changes backing sources, the single-pass analysis
 counts a gap in `unknowns` if an incoming read may depend on the new source.
 
+For statically named fields, borrowed-view findings identify the full
+destination in `data.value` and the original backing owner in `data.source`.
+For example, after a shallow copy, `~copy/item/message` can still depend on
+`~src/text`. Inspect `@owner` in the
+[field examples](../tests/suite/lifetime/borrow-fields/records.xlls)
+to see the copy's use alongside the original acquisition and mutation.
+
 Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate source, memory and emission counts on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.
 
 ## Native executables

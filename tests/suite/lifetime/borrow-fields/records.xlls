@@ -1,0 +1,182 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&include "../../../../src/diagnostics/diagnostic.xlls"
+&include "../../../../src/lib/buffer.xlls"
+
+%Envelope = &struct { item: %Diagnostic, sibling: %Diagnostic }
+
+declare void @publish(%Diagnostic)
+declare void @inspect(&const %Envelope ~e)
+
+; A field read consumes the descriptor's backing bytes.
+define i1 @backing(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	&try ~b.append(&s"x")
+	&ret icmp eq i8 ~e/item/message/data[0], 0
+}
+
+; The whole-view contract also observes a scalar length read.
+define i1 @scalar(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	&try ~b.append(&s"x")
+	&ret icmp eq i64 ~e/item/message/len, 0
+}
+
+; Neither a sibling record nor another member consumes the message.
+define i1 @sibling(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	&try ~b.append(&s"x")
+	@publish(~e/sibling)
+	%slot = &addr(~e/item/message)
+	&ret icmp eq i64 ~e/item/code/len, 0
+}
+
+; Passing the selected record consumes the stale nested field.
+define i1 @whole(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	&try ~b.append(&s"x")
+	@publish(~e/item)
+	&ret true
+}
+
+; A shallow SSA copy survives replacement of the original field.
+define i1 @saved(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	%copy = ~e
+	~e/item/message = &s"new"
+	&try ~b.append(&s"x")
+	@inspect(~e)
+	&ret icmp eq i8 %copy/item/message/data[0], 0
+}
+
+; Copy between different prefixes, then replace only the original record.
+define i1 @rebase(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	~e/sibling = ~e/item
+	~e/item = zeroinitializer
+	&try ~b.append(&s"x")
+	@publish(~e/item)
+	@publish(~e/sibling)
+	&ret true
+}
+
+; Whole replacement clears earlier destination fields, including absent ones.
+define i1 @replace(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	~e/sibling/note = ~b.view()
+	&try ~b.append(&s"x")
+	~e = zeroinitializer
+	@inspect(~e)
+	&ret true
+}
+
+; One unrepaired branch reaches the aggregate reference.
+define i1 @branch(&ref %Buffer ~b, i1 %repair) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	&try ~b.append(&s"x")
+	; The alternative keeps the incoming message.
+	&if %repair { ~e/item = zeroinitializer }
+	@inspect(~e)
+	&ret true
+}
+
+; Replacing the message leaves the second view in the copy untouched.
+define i1 @second(&ref %Buffer ~a, &ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~a.view()
+	~e/item/note = ~b.view()
+	~copy = ~e
+	~copy/item/message = &s"new"
+	&try ~a.append(&s"x")
+	@inspect(~copy)
+	&try ~b.append(&s"x")
+	@inspect(~copy)
+	&ret true
+}
+
+; A whole assignment from SSA replaces prior fields and imports new ones.
+define i1 @from_ssa(&ref %Buffer ~a, &ref %Buffer ~b) {
+	~item: %Diagnostic = zeroinitializer
+	~item/note = ~b.view()
+	%copy = ~item
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~a.view()
+	~e/item = %copy
+	&try ~a.append(&s"x")
+	@inspect(~e)
+	&try ~b.append(&s"x")
+	@publish(~e/item)
+	&ret true
+}
+
+; A self-assignment retains both witnesses when the source becomes stale.
+define i1 @self(&ref %Buffer ~b) {
+	~item: %Diagnostic = zeroinitializer
+	~item/message = ~b.view()
+	~item = ~item
+	&try ~b.append(&s"x")
+	@publish(~item)
+	&ret true
+}
+
+; Stale evidence travels through a copy even if the source is repaired.
+define i1 @already_stale(&ref %Buffer ~b) {
+	~item: %Diagnostic = zeroinitializer
+	~item/message = ~b.view()
+	&try ~b.append(&s"x")
+	~saved = ~item
+	~item/message = &s"new"
+	@publish(~item)
+	@publish(~saved)
+	&ret true
+}
+
+; Returning an aggregate consumes its nested fields.
+define %Envelope @returned(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	; The success arm invalidates the borrowed bytes.
+	&if ~b.append(&s"x") { &ret ~e }
+	&ret zeroinitializer
+}
+
+%MessageSource = &struct { text: %Buffer, item: %Diagnostic }
+
+; A destination copy cannot redirect a dependency to its own buffer field.
+define i1 @owner(&ref %MessageSource ~src) {
+	~src/item/message = ~src/text.view()
+	~copy = ~src
+	&try ~src/text.append(&s"x")
+	@publish(~copy/item)
+	&ret true
+}
+
+; Each stale destination retains a distinct identity at a shared read.
+define i1 @pair(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	~e/sibling = ~e/item
+	&try ~b.append(&s"x")
+	@inspect(~e)
+	&ret true
+}
+
+; Reading unrelated SSA fields does not consume the whole snapshot.
+define i1 @ssa_sibling(&ref %Buffer ~b) {
+	~e: %Envelope = zeroinitializer
+	~e/item/message = ~b.view()
+	%copy = ~e
+	&try ~b.append(&s"x")
+	@publish(%copy/sibling)
+	&ret icmp eq i64 %copy/item/help/len, 0
+}

@@ -908,6 +908,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	}
 	; An existing ordinary destination cannot adopt an implicit transfer.
 	&try @move.target(~work, ~target/type, &(or i1 ~stmt/initialize, &(or i1 ~declare, &(icmp ne ptr ~restore, null))))
+	~fields: ptr(%StoragePath) = null
 	~evidence: ptr(&const %PathState) = null
 	~handled: i1 = false
 	; Only a declared array supplies the context for a list initializer.
@@ -956,13 +957,14 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			}
 			~origin = ~value/origin
 			~evidence = @borrow.value(~value)
+			~fields = @borrow.fields(~value)
 			; The final write remains at the original execution point.
 			&try @storage.store(~work, ~target, ~value/value, ~stmt/span)
 		}
 	}
 	; A completed write repairs only its own destination.
 	&if and i1 &(xor i1 ~declare, true), &(icmp eq i32 ~target/selection/kind, &StorageSelection::Named) {
-		@borrow.assign(~work, ~target/selection/path, ~evidence)
+		@borrow.store(~work, ~target/selection/path, ~evidence, ~fields)
 		@initialization.write(~work, ~target/selection)
 	}
 	; Nested calls preserve this borrow until the captured address is no longer needed.
@@ -979,9 +981,9 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Seed the published binding so its first lookup reuses the same root.
 		@initialization.declare(~work, ~binding[], &(icmp ne i64 ~stmt/equal/end, 0))
 		; Keep ordinary independent locals sparse.
-		&if icmp ne ptr ~evidence, null {
+		&if or i1 &(icmp ne ptr ~evidence, null), &(icmp ne ptr ~fields, null) {
 			@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)
-			@borrow.assign(~work, ~binding[]/storage/selection/path, ~evidence)
+			@borrow.store(~work, ~binding[]/storage/selection/path, ~evidence, ~fields)
 		}
 	} &elif icmp ne ptr ~restore, null {
 		; Ordinary values do not carry a fresh obligation.
@@ -1123,10 +1125,11 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 	}
 	&ref ~def: %Definition = ~work/definitions/data[%index]
 	%evidence = @borrow.value(~value)
+	%fields = @borrow.fields(~value)
 	; The destination keeps the snapshot even if its source is overwritten.
-	&if icmp ne ptr %evidence, null {
+	&if or i1 &(icmp ne ptr %evidence, null), &(icmp ne ptr %fields, null) {
 		@storage_path.root(~work/arena, ~work/inputs/sources[], ~def/site, ~def/path)
-		@borrow.assign(~work, ~def/path, %evidence)
+		@borrow.store(~work, ~def/path, %evidence, %fields)
 	}
 	~def/captured = ~value/captured
 	~def/origin = ~value/origin

@@ -1,0 +1,48 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only the first use dereferences backing bytes. Both consume a whole view.
+backing	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@backing","--json"]
+backing	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/item/message","source":"~b"},"location":{"line":18},"related":{"location":{"line":16}},"secondary":{"location":{"line":17}}}]
+scalar	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@scalar","--json"]
+scalar	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/item/message","source":"~b"},"location":{"line":26},"related":{"location":{"line":24}},"secondary":{"location":{"line":25}}}]
+
+# Direct projection, address-taking and whole replacement controls.
+sibling	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@sibling","--json"]
+sibling	absent	stdout	"\"findings\":["
+ssa-sibling	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@ssa_sibling","--json"]
+ssa-sibling	absent	stdout	"\"findings\":["
+replace	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@replace","--json"]
+replace	absent	stdout	"\"findings\":["
+
+# By-value consumption, shallow copies, reaching merges and return.
+whole	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@whole","--json"]
+whole	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/item/message"},"location":{"line":44}}]
+saved	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@saved","--json"]
+saved	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"%copy/item/message","source":"~b"},"location":{"line":56},"related":{"location":{"line":51}},"secondary":{"location":{"line":54}}}]
+rebase	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@rebase","--json"]
+rebase	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/sibling/message","source":"~b"},"location":{"line":67}}]
+branch	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@branch","--json"]
+branch	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/item/message"},"location":{"line":89},"related":{"location":{"line":85}},"secondary":{"location":{"line":86}}}]
+second	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@second","--json"]
+second	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~copy/item/note","source":"~b"},"location":{"line":103},"secondary":{"location":{"line":102}}}]
+from-ssa	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@from_ssa","--json"]
+from-ssa	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/item/note","source":"~b"},"location":{"line":118},"related":{"location":{"line":110}}}]
+self	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@self","--json"]
+self	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~item/message"},"location":{"line":128},"related":{"location":{"line":125}}}]
+already-stale	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@already_stale","--json"]
+already-stale	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~item/message"},"location":{"line":137}},{"code":"borrow_invalidated","data":{"value":"~saved/message"},"location":{"line":140},"related":{"location":{"line":135}},"secondary":{"location":{"line":136}}}]
+returned	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@returned","--json"]
+returned	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/item/message"},"location":{"line":149}}]
+owner	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@owner","--json"]
+owner	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~copy/item/message","source":"~src/text"},"location":{"line":160}}]
+pair	run	["{xllc}","inspect","{dir}/records.xlls","-I","{bindings}","--symbol","@pair","--json"]
+pair	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~e/sibling/message"},"location":{"line":170}},{"code":"borrow_invalidated","data":{"value":"~e/item/message"},"location":{"line":170}}]
+
+# Exercise the real diagnostic arena independently of analysis coverage.
+publication	run	["{xllc}","inspect","{dir}/publication.xlls","-I","{bindings}","--symbol","@publish","--json"]
+publication	absent	stdout	"\"findings\":["
+publication	run	["{xllc}","build","{dir}/publication.xlls","-I","{bindings}","-o","publication.bc"]
+publication	run	["{lli}","publication.bc"]
+publication	eq	stdout	""
+publication	eq	stderr	""

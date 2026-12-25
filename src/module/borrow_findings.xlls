@@ -1,8 +1,30 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "emitter.xlls"
+&include "../lib/buffer.xlls"
 &include "../diagnostics/diagnostic.xlls"
+
+; Render the selected path only for a finding. Identically named fields
+; in the original and a shallow copy have different destinations.
+define private i1 @borrow.path(&ref %Buffer ~text, ptr(%StoragePath) %path) {
+	; The root already includes its local sigil.
+	&if icmp ne ptr %path[]/parent, null {
+		&try @borrow.path(~text, %path[]/parent)
+		&try @buffer.append(~text, &s"/")
+	}
+	&ret @buffer.append(~text, %path[]/name)
+}
+
+; Plain names need no formatting. A missing buffer cannot suppress a finding.
+define private %Str @borrow.name(&ref %Buffer ~text, ptr(%StoragePath) %path) {
+	; Only nested selections need a qualified spelling.
+	&if icmp eq ptr %path[]/parent, null { &ret %path[]/name }
+	; Keep the leaf name if retaining the whole selection failed.
+	&if !@borrow.path(~text, %path) { &ret %path[]/name }
+	&ret @buffer.view(~text)
+}
 
 ; First use wins, even when a replay or a later iteration observes the
 ; same invalidation again. Conflict sites belong to individual calls.
@@ -49,9 +71,14 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	}
 	@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
 	@diagnostic.string(~item, &s"reason", &s"mutate")
+	; The context retains both names before these buffers are released.
+	~value: %Buffer = zeroinitializer
+	~source: %Buffer = zeroinitializer
+	&defer @buffer.reset(~value)
+	&defer @buffer.reset(~source)
 	; Nested call results need not have their own binding.
-	&if icmp ne ptr %path, null { @diagnostic.string(~item, &s"value", %path[]/name) }
-	@diagnostic.string(~item, &s"source", %dep/source[]/name)
+	&if icmp ne ptr %path, null { @diagnostic.string(~item, &s"value", @borrow.name(~value, %path)) }
+	@diagnostic.string(~item, &s"source", @borrow.name(~source, %dep/source))
 	@context.finding(%ctx[], ~item)
 	&ret
 }
