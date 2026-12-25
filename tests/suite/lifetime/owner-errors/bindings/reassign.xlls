@@ -7,7 +7,7 @@ declare void @drop(&ref %R)
 
 ; Reassignment must not overwrite an outstanding cleanup obligation.
 define void @test() {
-	&own ~r: %R = zeroinitializer
+	&owned ~r: %R = zeroinitializer
 	~r = zeroinitializer
 	&ret
 }

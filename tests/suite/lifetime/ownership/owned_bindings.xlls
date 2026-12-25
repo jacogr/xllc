@@ -8,10 +8,10 @@ define internal i32 @local() {
 	~ordinary: %Resource = zeroinitializer
 	~ordinary/digit = 9
 	&defer @record(1)
-	&own ~first: %Alias = zeroinitializer
+	&owned ~first: %Alias = zeroinitializer
 	~first/digit = 2
 	&defer @record(3)
-	&own ~box: %Box(i32) = zeroinitializer
+	&owned ~box: %Box(i32) = zeroinitializer
 	~second = @create(5)
 	; The return read precedes destruction, which clears the field.
 	&ret ~second/digit
@@ -61,7 +61,7 @@ define internal void @loop(i32 %limit, i1 %stop) {
 ; A rigid owner must call the incoming destroy slot, retaining its context.
 &generic T: &hook destroy
 define internal void @generic(T ~object) {
-	&own ~item = ~object
+	&owned ~item = ~object
 	&ret
 }
 
@@ -75,7 +75,7 @@ define internal !void @prepare(i1 %ok) {
 ; Adopt an untracked result only inside a successful conditional.
 define internal void @adopt(i1 %present) {
 	; A skipped body never acquires the optional payload.
-	&if &own ~r = @plain(%present) {
+	&if &owned ~r = @plain(%present) {
 		&defer @record(7)
 	}
 	&ret

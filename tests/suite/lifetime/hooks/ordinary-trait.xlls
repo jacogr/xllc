@@ -8,6 +8,6 @@ declare void @cell.destroy(&ref %Cell)
 
 ; Matching names on an ordinary trait do not register a cleanup hook.
 define void @test() {
-	&own ~cell: %Cell = zeroinitializer
+	&owned ~cell: %Cell = zeroinitializer
 	&ret
 }

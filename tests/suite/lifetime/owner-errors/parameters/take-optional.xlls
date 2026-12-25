@@ -6,4 +6,4 @@
 declare void @drop(&ref %R)
 
 ; An optional result cannot report failure of a provisional transfer.
-declare ?%R @bad(&take %R)
+declare ?%R @bad(&owned(success) %R)

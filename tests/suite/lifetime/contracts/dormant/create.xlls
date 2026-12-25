@@ -3,4 +3,4 @@
 
 ; The type parameter lacks a destroy constraint.
 &generic V
-declare &own V @create()
+declare &owned V @create()

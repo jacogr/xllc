@@ -6,7 +6,7 @@
 declare void @drop(&ref %R)
 
 ; Failure would leave the caller responsible for an already consumed value.
-define !void @test(&take %R ~r) {
+define !void @test(&owned(success) %R ~r) {
 	~a = &move ~r
 	&fail
 }

@@ -17,7 +17,7 @@ define internal void @overwrite(ptr(%Resource) %src) {
 }
 
 ; Fixed direct results must survive mutation during cleanup.
-define internal &own %Resource @remove(ptr(%Resource) %src) {
+define internal &owned %Resource @remove(ptr(%Resource) %src) {
 	&defer @overwrite(%src)
 	&ret &extract %src[]
 }
@@ -36,7 +36,7 @@ define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 
 ; Provisional acceptance is irreversible only after installing the value.
 &generic T: &hook destroy
-define internal !void @slots.install(&ref %Slots(T) ~slots, &take T ~r, i1 %ready) {
+define internal !void @slots.install(&ref %Slots(T) ~slots, &owned(success) T ~r, i1 %ready) {
 	; The rejected caller keeps the original value.
 	&try %ready
 	&init ~slots/data[0] = &move ~r
@@ -53,7 +53,7 @@ define internal void @poison(ptr(T) %slot) {
 
 ; An erased relocation needs no owner or destructor on abandoned storage.
 &generic T: &hook destroy
-define internal &own ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
+define internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
 	&if !%present { &none }
 	&init ~slots/data[1] = &extract ~slots/data[0]

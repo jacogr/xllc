@@ -4,7 +4,7 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
+declare &owned %R @make()
 declare void @see(&const %R)
 
 ; Only the branch that moved the value reaches the final borrow.

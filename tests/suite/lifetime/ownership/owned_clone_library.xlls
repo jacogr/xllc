@@ -7,7 +7,7 @@
 %Matrix = &alias %OwnedArray(%Row)
 
 ; Acquire an independent resource before simulating a late producer failure.
-define internal &own !%Resource @clone_resource(&const %Resource ~source, i32 %fail) {
+define internal &owned !%Resource @clone_resource(&const %Resource ~source, i32 %fail) {
 	~pending = @create(~source/digit)
 	; Reject after acquisition so even the failed producer owes cleanup.
 	&try @permit(@producer_fault)
@@ -17,8 +17,8 @@ define internal &own !%Resource @clone_resource(&const %Resource ~source, i32 %f
 }
 
 ; Each completed clone transfers to the row only on successful append.
-define internal &own !%Row @clone_row(&const %Row ~source, i32 %fail) {
-	&own ~row: %Row = zeroinitializer
+define internal &owned !%Row @clone_row(&const %Row ~source, i32 %fail) {
+	&owned ~row: %Row = zeroinitializer
 	; A failed producer leaves only the completed prefix for reverse destruction.
 	&while icmp ult i64 ~row/len, ~source/len {
 		; Borrow the next source element only during its clone.
@@ -30,8 +30,8 @@ define internal &own !%Row @clone_row(&const %Row ~source, i32 %fail) {
 }
 
 ; Clone nested storage without borrowing through any destination mutation.
-define internal &own !%Matrix @clone_matrix(&const %Matrix ~source, i32 %fail, i64 %reject) {
-	&own ~matrix: %Matrix = zeroinitializer
+define internal &owned !%Matrix @clone_matrix(&const %Matrix ~source, i32 %fail, i64 %reject) {
+	&owned ~matrix: %Matrix = zeroinitializer
 	; The outer owner covers only fully cloned and accepted rows.
 	&while icmp ult i64 ~matrix/len, ~source/len {
 		; Propagate a failed row after its own partial cleanup.

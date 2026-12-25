@@ -7,6 +7,6 @@ declare void @drop(&ref %R)
 
 ; A native return would bypass destruction of the local owner.
 define void @test() {
-	&own ~r: %R = zeroinitializer
+	&owned ~r: %R = zeroinitializer
 	ret void
 }

@@ -78,7 +78,7 @@ define internal i1 @lifetime.check(&ref %FunctionEmitter ~work, %Span %site, &re
 
 ; Extraction delivers an obligation only to a supported whole-expression consumer.
 define internal i1 @lifetime.invalid(&ref %FunctionEmitter ~work, %Span %site) {
-	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extraction", &s"extraction requires an owning destination", &s"initialize a fresh mutable binding, return an &own result or relocate with &init")
+	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extraction", &s"extraction requires an owning destination", &s"initialize a fresh mutable binding, return an &owned result or relocate with &init")
 }
 
 ; Resolve the source exactly once after the destination has been captured.

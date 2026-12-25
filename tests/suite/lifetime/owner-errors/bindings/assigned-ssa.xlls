@@ -4,7 +4,7 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
+declare &owned %R @make()
 
 ; An SSA result cannot register cleanup for the acquired owner.
 define void @test() {

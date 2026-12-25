@@ -145,7 +145,7 @@ define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signat
 ; Reconstruct a function type from source modes and canonical child shapes.
 define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref %Signature ~signature, i1 %canonical) {
 	; Retain the source conventions that an erased pointer would otherwise hide.
-	&if ~signature/owned { &try @buffer.append(~out, &s"&own ") }
+	&if ~signature/owned { &try @buffer.append(~out, &s"&owned ") }
 	; A status result must remain distinct from an ordinary payload.
 	&if icmp ne i32 ~signature/outcome, &Outcome::Ordinary {
 		%marker = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), i8 '!', i8 '?'

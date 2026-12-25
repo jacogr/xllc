@@ -174,7 +174,7 @@ define internal i1 @move.target(&ref %FunctionEmitter ~work, ptr(%Type) %typ, i1
 		; Type aliases preserve the original destructor.
 		&if @type.equal(@type.canonical(%typ), @type.canonical(~work/moving[]/object/type[])) { &ret true }
 	}
-	&ret @diagnostics.error(~work/inputs/diagnostics[], ~work/move_site, &s"invalid_move_target", &s"move requires a matching owning destination", &s"initialize a fresh local, restore a moved owner or return an &own result")
+	&ret @diagnostics.error(~work/inputs/diagnostics[], ~work/move_site, &s"invalid_move_target", &s"move requires a matching owning destination", &s"initialize a fresh local, restore a moved owner or return an &owned result")
 }
 
 ; Transfer only after the value is captured and before any exit cleanup.

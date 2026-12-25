@@ -95,7 +95,7 @@ define internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
 
 ; Accept a separate caller-owned value only after all fallible work.
 &generic T: &hook destroy
-define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~value) {
+define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(success) T ~value) {
 	; A rejected append leaves the caller responsible for the original owner.
 	&try ~items.reserve()
 	&init ~items/data[~items/len] = &move ~value
@@ -105,7 +105,7 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~va
 
 ; Transfer the final element without shrinking backing storage.
 &generic T: &hook destroy
-define internal &own ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
+define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
 	; An empty prefix has no owner to transfer.
 	&if icmp eq i64 ~items/len, 0 { &none }
 	~items/len = sub i64 ~items/len, 1
@@ -114,7 +114,7 @@ define internal &own ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
 
 ; Close the hole before any cleanup can observe the shortened prefix.
 &generic T: &hook destroy
-define internal &own ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %index) {
+define internal &owned ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %index) {
 	; Reject invalid indices before extracting anything.
 	&if icmp uge i64 %index, ~items/len { &none }
 	%last = sub i64 ~items/len, 1

@@ -6,7 +6,7 @@
 &include "owner_rollback.xlls"
 
 ; Preparation of a destination index has its own independent transfer.
-define internal i64 @consume(&own %Resource ~r) {
+define internal i64 @consume(&owned %Resource ~r) {
 	&ret 0
 }
 
@@ -114,9 +114,9 @@ define internal void @release_pointers(&ref %Pointers ~p) {
 
 ; Restoring a descriptor with an external pointer must keep the slot usable.
 define internal void @restore(ptr(%Resource) %base) {
-	&own ~src: %Pointers = zeroinitializer
+	&owned ~src: %Pointers = zeroinitializer
 	~src/external = %base
-	&own ~dest: %Pointers = zeroinitializer
+	&owned ~dest: %Pointers = zeroinitializer
 	~prev = &move ~dest
 	~dest = &move ~src
 	&init ~dest/external[] = @create(4)

@@ -4,10 +4,10 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
+declare &owned %R @make()
 
 ; Explicit ownership requires a mutable binding.
 define void @test() {
-	&own %x = @make()
+	&owned %x = @make()
 	&ret
 }

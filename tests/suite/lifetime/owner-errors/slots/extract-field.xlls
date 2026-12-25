@@ -10,7 +10,7 @@ declare void @release(&ref %Holder)
 
 ; An inline field shares the lifetime of its holder.
 define void @test() {
-	&own ~h: %Holder = zeroinitializer
+	&owned ~h: %Holder = zeroinitializer
 	~a = &extract ~h/field
 	&ret
 }

@@ -73,7 +73,7 @@ Compare observable call order and argument values for Python-built and native-bu
 
 Python `build` accepts `&hook destroy` immediately before an ordinary, non-generic `void` declaration or definition with one writable `&ref` parameter of a concrete named type. The translator collects hooks before expanding bodies. Aliases resolve to the same receiver, so a second registration conflicts even under another spelling.
 
-The only accepted owning local is `&own ~name: %Type = zeroinitializer`. Its resolved type must have a hook. The ordinary initializer runs first. The translator then registers a direct call with the same captured slot as an explicit `&defer @finish(~name)`. An early return before the declaration owes no cleanup. A failed `&try` after it runs the hook in reverse order with other reached defers. Ordinary storage of the same type stays unowned.
+The only accepted owning local is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. The ordinary initializer runs first. The translator then registers a direct call with the same captured slot as an explicit `&defer @finish(~name)`. An early return before the declaration owes no cleanup. A failed `&try` after it runs the hook in reverse order with other reached defers. Ordinary storage of the same type stays unowned.
 
 The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. This subset has no ownership checker or activation flags. Keep transfers, inferred owners, other initializers, owning parameters and results, generic hooks and trait lookup outside bootstrap sources. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
 

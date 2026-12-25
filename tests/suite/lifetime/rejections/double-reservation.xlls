@@ -4,8 +4,8 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
-declare void @pair(&own %R, &own %R)
+declare &owned %R @make()
+declare void @pair(&owned %R, &owned %R)
 
 ; Preparing a second argument cannot reserve the same owner again.
 define void @test() {

@@ -1002,7 +1002,7 @@ define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		~work/acquired = true
 		&ret true
 	}
-	&ret @call.error(~work, ~call/site, ~signature/return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &own function")
+	&ret @call.error(~work, ~call/site, ~signature/return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &owned function")
 }
 
 ; Reject an explicit second destruction of a still tracked object.

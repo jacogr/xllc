@@ -6,4 +6,4 @@
 declare void @drop(&ref %R)
 
 ; A definition must bind its incoming owner for cleanup.
-define void @bad(&own %R) { &ret }
+define void @bad(&owned %R) { &ret }

@@ -4,4 +4,4 @@
 &import "../../traits/contracts.xlls" { %Buffer }
 
 ; The receiving declaration assumes ownership.
-declare void @consume(&own %Buffer)
+declare void @consume(&owned %Buffer)

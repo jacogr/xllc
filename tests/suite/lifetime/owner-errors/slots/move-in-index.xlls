@@ -4,8 +4,8 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
-declare i64 @eat(&own %R)
+declare &owned %R @make()
+declare i64 @eat(&owned %R)
 
 ; The index consumes the owner before the initializer can move it again.
 define void @test(ptr(%R) %p) {

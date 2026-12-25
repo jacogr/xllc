@@ -44,7 +44,7 @@ define internal i1 @ledger.controls() {
 
 ; All four equal payloads must retain distinct identities through relocation and reuse.
 define internal !void @identity.exercise() {
-	&own ~row: %Row = zeroinitializer
+	&owned ~row: %Row = zeroinitializer
 	~first = @create(7)
 	~moved = &move ~first
 	; A move changes the binding but does not acquire a second resource.

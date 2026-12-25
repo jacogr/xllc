@@ -327,6 +327,20 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 	; A failed lexical unit must never be delivered as a partial token.
 	&try @scanner.read(~scan, ~token, %first)
 	~token/span/end = ~scan/pos
+	; Match complete directives only after shielding comments, quotes and longer names.
+	&if icmp eq i8 %first, '&' {
+		~word: %Str
+		~word/data = &addr(~scan/data[~token/span/start])
+		~word/len = sub i64 ~scan/pos, ~token/span/start
+		; Unconditional ownership has one spelling in all positions.
+		&if @str.equal(~word, &s"&own") {
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_own", &s"removed &own directive", &s"use &owned")
+		}
+		; Provisional transfer is a qualified parameter contract.
+		&if @str.equal(~word, &s"&take") {
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_take", &s"removed &take directive", &s"use &owned(success)")
+		}
+	}
 	&ret true
 }
 

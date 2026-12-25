@@ -41,10 +41,10 @@ define internal i1 @outcome.header(&ref %FunctionEmitter ~work, %Span ~condition
 	; Explicit adoption uses the same successful binding as an owning producer.
 	&if icmp eq i8 %text/data[0], '&' {
 		; Other directives and wrapped calls retain ordinary boolean semantics.
-		&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&own") { &ret true }
+		&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&owned") { &ret true }
 		; Ownership requires the complete mutable name, equals sign and call.
 		&if or i1 &(icmp ult i64 ~parts/len, 4), &(xor i1 &(@str.equal(@span.bytes(~parser/sources[], ~parts/first[2]), &s"=")), true) {
-			&ret @diagnostics.error(~parser/diagnostics[], ~condition, &s"invalid_owner", &s"expected a success binding", &s"write &own ~name = @produce()")
+			&ret @diagnostics.error(~parser/diagnostics[], ~condition, &s"invalid_owner", &s"expected a success binding", &s"write &owned ~name = @produce()")
 		}
 		~test/owned = true
 		~test/name = ~parts/first[1]
@@ -89,7 +89,7 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 		~declaration/end = ~test/call/end
 		~mode: %Str = select i1 &(icmp eq i8 %name/data[0], '~'), %Str &s"mutable", %Str &s"ssa"
 		; A successful owner binds writable storage with a cleanup obligation.
-		&if ~test/owned { ~mode = &s"&own" }
+		&if ~test/owned { ~mode = &s"&owned" }
 		; The result slot retains its resolved payload type.
 		&try @emitter.local(~work, ~test/name, ~declaration, %body, ~mode, ~test/slot/type[], true)
 	}

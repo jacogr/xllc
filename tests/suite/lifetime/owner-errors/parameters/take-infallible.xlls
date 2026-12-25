@@ -6,4 +6,4 @@
 declare void @drop(&ref %R)
 
 ; An infallible function has no failure path for a provisional transfer.
-declare void @bad(&take %R)
+declare void @bad(&owned(success) %R)

@@ -50,13 +50,13 @@ define internal void @explicit(&ref %Slice(T) ~items) {
 
 ; Forward the original table to a definitely live owner.
 &generic T: &hook destroy
-define internal void @consume(&own T ~item) {
+define internal void @consume(&owned T ~item) {
 	&ret
 }
 
 ; A conditional transfer leaves one possible drop before the older defer.
 &generic T: &hook destroy
-define internal void @automatic(&own T ~item, i1 %move) {
+define internal void @automatic(&owned T ~item, i1 %move) {
 	&defer @record(4)
 	~local = &move ~item
 	; Only this arm passes ownership to the callee.
@@ -67,7 +67,7 @@ define internal void @automatic(&own T ~item, i1 %move) {
 
 ; A rejected provisional argument remains the caller's responsibility.
 &generic T: &hook destroy
-define internal !void @reject(&take T ~item) {
+define internal !void @reject(&owned(success) T ~item) {
 	&fail
 }
 

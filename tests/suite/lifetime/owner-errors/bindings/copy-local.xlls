@@ -7,7 +7,7 @@ declare void @drop(&ref %R)
 
 ; An inferred local must not copy a live owner.
 define void @test() {
-	&own ~r: %R = zeroinitializer
+	&owned ~r: %R = zeroinitializer
 	~copy = ~r
 	&ret
 }

@@ -7,6 +7,6 @@ declare void @drop(&ref %R)
 
 ; An explicit type cannot replace the initial acquisition.
 define void @test() {
-	&own ~r: %R
+	&owned ~r: %R
 	&ret
 }

@@ -5,64 +5,64 @@ accepted-use	run	["{xllc}","expand","{dir}/accepted-use.xlls","--report","report
 accepted-use	exit	1
 accepted-use	eq	stdout	""
 accepted-use	contains	stderr	"help: "
-accepted-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":16,"column":8,"range":[397,399]},"related":{"location":{"line":15,"column":15,"range":[380,388]}}}]
+accepted-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":16,"column":8,"range":[409,411]},"related":{"location":{"line":15,"column":15,"range":[392,400]}}}]
 
 copy-owner	run	["{xllc}","expand","{dir}/copy-owner.xlls","--report","report.json"]
 copy-owner	exit	1
 copy-owner	eq	stdout	""
 copy-owner	contains	stderr	"help: "
-copy-owner	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":13,"column":7,"range":[309,311]},"related":{"location":{"line":12,"column":2,"range":[290,292]}}}]
+copy-owner	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":13,"column":7,"range":[313,315]},"related":{"location":{"line":12,"column":2,"range":[294,296]}}}]
 
 deferred-transfer	run	["{xllc}","expand","{dir}/deferred-transfer.xlls","--report","report.json"]
 deferred-transfer	exit	1
 deferred-transfer	eq	stdout	""
 deferred-transfer	contains	stderr	"help: "
-deferred-transfer	json	report.json	/diagnostics	[{"code":"deferred_transfer","location":{"line":13,"column":14,"range":[314,322]}}]
+deferred-transfer	json	report.json	/diagnostics	[{"code":"deferred_transfer","location":{"line":13,"column":14,"range":[318,326]}}]
 
 entered-use	run	["{xllc}","expand","{dir}/entered-use.xlls","--report","report.json"]
 entered-use	exit	1
 entered-use	eq	stdout	""
 entered-use	contains	stderr	"help: "
-entered-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":19,"column":9,"range":[475,477]},"related":{"location":{"line":14,"column":13,"range":[345,353]}}}]
+entered-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":19,"column":9,"range":[479,481]},"related":{"location":{"line":14,"column":13,"range":[349,357]}}}]
 
 missing-transfer	run	["{xllc}","expand","{dir}/missing-transfer.xlls","--report","report.json"]
 missing-transfer	exit	1
 missing-transfer	eq	stdout	""
 missing-transfer	contains	stderr	"help: "
-missing-transfer	json	report.json	/diagnostics	[{"code":"missing_transfer","location":{"line":11,"column":7,"range":[267,282]}}]
+missing-transfer	json	report.json	/diagnostics	[{"code":"missing_transfer","location":{"line":11,"column":7,"range":[269,284]}}]
 
 own-pointer	run	["{xllc}","expand","{dir}/own-pointer.xlls","--report","report.json"]
 own-pointer	exit	1
 own-pointer	eq	stdout	""
 own-pointer	contains	stderr	"help: "
-own-pointer	json	report.json	/diagnostics	[{"code":"invalid_transfer_type","location":{"line":5,"column":19,"range":[163,171]}}]
+own-pointer	json	report.json	/diagnostics	[{"code":"invalid_transfer_type","location":{"line":5,"column":19,"range":[163,173]}}]
 
 ssa-owner	run	["{xllc}","expand","{dir}/ssa-owner.xlls","--report","report.json"]
 ssa-owner	exit	1
 ssa-owner	eq	stdout	""
 ssa-owner	contains	stderr	"help: "
-ssa-owner	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":9,"column":26,"range":[226,228]}}]
+ssa-owner	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":9,"column":28,"range":[228,230]}}]
 
 take-infallible	run	["{xllc}","expand","{dir}/take-infallible.xlls","--report","report.json"]
 take-infallible	exit	1
 take-infallible	eq	stdout	""
 take-infallible	contains	stderr	"help: "
-take-infallible	json	report.json	/diagnostics	[{"code":"invalid_take","location":{"line":9,"column":19,"range":[243,251]}}]
+take-infallible	json	report.json	/diagnostics	[{"code":"invalid_take","location":{"line":9,"column":19,"range":[243,261]}}]
 
 take-optional	run	["{xllc}","expand","{dir}/take-optional.xlls","--report","report.json"]
 take-optional	exit	1
 take-optional	eq	stdout	""
 take-optional	contains	stderr	"help: "
-take-optional	json	report.json	/diagnostics	[{"code":"invalid_take","location":{"line":9,"column":18,"range":[239,247]}}]
+take-optional	json	report.json	/diagnostics	[{"code":"invalid_take","location":{"line":9,"column":18,"range":[239,257]}}]
 
 take-temporary	run	["{xllc}","expand","{dir}/take-temporary.xlls","--report","report.json"]
 take-temporary	exit	1
 take-temporary	eq	stdout	""
 take-temporary	contains	stderr	"help: "
-take-temporary	json	report.json	/diagnostics	[{"code":"take_requires_move","location":{"line":12,"column":15,"range":[308,315]}}]
+take-temporary	json	report.json	/diagnostics	[{"code":"take_requires_move","location":{"line":12,"column":15,"range":[320,327]}}]
 
 unnamed-owner	run	["{xllc}","expand","{dir}/unnamed-owner.xlls","--report","report.json"]
 unnamed-owner	exit	1
 unnamed-owner	eq	stdout	""
 unnamed-owner	contains	stderr	"help: "
-unnamed-owner	json	report.json	/diagnostics	[{"code":"missing_parameter_binding","location":{"line":9,"column":18,"range":[226,233]}}]
+unnamed-owner	json	report.json	/diagnostics	[{"code":"missing_parameter_binding","location":{"line":9,"column":18,"range":[226,235]}}]

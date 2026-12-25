@@ -3,15 +3,15 @@
 
 # Both reservations can be retried on rejection. Only acceptance consumes them.
 retry	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/owner_parameters.xlls","--symbol","@retry","--json"]
-retry	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","range":[1539,1541],"target":"@\"release resource\""},{"id":2,"kind":"owner","range":[1556,1558],"target":"@\"release resource\""},{"id":3,"kind":"defer","filter":"always","target":"@record"}]
-retry	json	stdout	/symbol/cleanup/events/0	{"kind":"reserve_take","action":1,"range":[1666,1674]}
-retry	json	stdout	/symbol/cleanup/events/1	{"kind":"reserve_take","action":2,"range":[1676,1684]}
+retry	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","range":[1581,1583],"target":"@\"release resource\""},{"id":2,"kind":"owner","range":[1598,1600],"target":"@\"release resource\""},{"id":3,"kind":"defer","filter":"always","target":"@record"}]
+retry	json	stdout	/symbol/cleanup/events/0	{"kind":"reserve_take","action":1,"range":[1708,1716]}
+retry	json	stdout	/symbol/cleanup/events/1	{"kind":"reserve_take","action":2,"range":[1718,1726]}
 retry	json	stdout	/symbol/cleanup/events/2	{"kind":"accept_success","action":2}
 retry	json	stdout	/symbol/cleanup/events/3	{"kind":"accept_success","action":1}
 retry	json	stdout	/symbol/cleanup/events/4	{"kind":"return","outcome":"success","steps":[{"action":3,"state":"direct"},{"action":2,"state":"moved"},{"action":1,"state":"moved"}]}
-retry	json	stdout	/symbol/cleanup/events/5	{"kind":"reserve_take","action":1,"range":[1803,1811]}
-retry	json	stdout	/symbol/cleanup/events/6	{"kind":"reserve_take","action":2,"range":[1813,1821]}
-retry	json	stdout	/symbol/cleanup/events/7	{"kind":"try_failure","outcome":"failure","range":[1792,1831],"steps":[{"action":3,"state":"direct"},{"action":2,"state":"available"},{"action":1,"state":"available"}]}
+retry	json	stdout	/symbol/cleanup/events/5	{"kind":"reserve_take","action":1,"range":[1845,1853]}
+retry	json	stdout	/symbol/cleanup/events/6	{"kind":"reserve_take","action":2,"range":[1855,1863]}
+retry	json	stdout	/symbol/cleanup/events/7	{"kind":"try_failure","outcome":"failure","range":[1834,1873],"steps":[{"action":3,"state":"direct"},{"action":2,"state":"available"},{"action":1,"state":"available"}]}
 retry	json	stdout	/symbol/cleanup/events/8	{"kind":"accept_success","action":2}
 retry	json	stdout	/symbol/cleanup/events/9	{"kind":"accept_success","action":1}
 retry	json	stdout	/symbol/cleanup/events/10	{"kind":"join_moved","action":1}
@@ -19,19 +19,21 @@ retry	json	stdout	/symbol/cleanup/events/11	{"kind":"join_moved","action":2}
 retry	json	stdout	/symbol/cleanup/events/12	{"kind":"return","outcome":"success","steps":[{"action":3,"state":"direct"},{"action":2,"state":"moved"},{"action":1,"state":"moved"}]}
 
 # The deferred call appears once at registration even though several exits replay it.
-retry	json	stdout	/symbol/calls	[{"spelling":"@create"},{"spelling":"@create"},{"spelling":"@record","deferred":true},{"spelling":"@forward","use":"condition","range":[1657,1665]},{"spelling":"@record","deferred":false},{"spelling":"@pair","use":"guard","target":{"outcome":"fallible"}}]
+retry	json	stdout	/symbol/calls	[{"spelling":"@create"},{"spelling":"@create"},{"spelling":"@record","deferred":true},{"spelling":"@forward","use":"condition","range":[1699,1707]},{"spelling":"@record","deferred":false},{"spelling":"@pair","use":"guard","target":{"outcome":"fallible"}}]
 
 # Failing during argument preparation leaves ownership with the caller until entry.
 entry	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/owner_parameters.xlls","--symbol","@prepare","--json"]
-entry	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_own","action":1},{"kind":"try_failure","range":[577,596],"steps":[{"action":2,"state":"direct"},{"action":1,"state":"available"}]},{"kind":"transfer_entry","action":1},{"kind":"try_failure","range":[553,602],"steps":[{"action":2,"state":"direct"},{"action":1,"state":"moved"}]},{"kind":"return","outcome":"success"}]
+entry	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_own","action":1},{"kind":"try_failure","range":[579,598],"steps":[{"action":2,"state":"direct"},{"action":1,"state":"available"}]},{"kind":"transfer_entry","action":1},{"kind":"try_failure","range":[555,604],"steps":[{"action":2,"state":"direct"},{"action":1,"state":"moved"}]},{"kind":"return","outcome":"success"}]
 
 # A callee rejecting both provisional values has nothing to destroy.
 provisional	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/owner_parameters.xlls","--symbol","@pair","--json"]
+provisional	json	stdout	/symbol/parameters/0/mode	"&owned(success)"
 provisional	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"provisional"},{"id":2,"kind":"provisional"},{"id":3,"kind":"owner"},{"id":4,"kind":"owner"}]
 provisional	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[]},{"kind":"move","action":1},{"kind":"move","action":2},{"kind":"return","steps":[{"action":4,"state":"available"},{"action":3,"state":"available"}]}]
 
 # The incoming hook bound supplies the destructor instead of a concrete function.
 witness	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/owner_parameters.xlls","--symbol","@generic","--json"]
+witness	json	stdout	/symbol/parameters/0/mode	"&owned"
 witness	json	stdout	/symbol/cleanup/actions/0	{"id":1,"kind":"owner","target":"&hook destroy","slot":0}
 
 # An owner moved on one arm only requires a live test after the join.
@@ -42,7 +44,7 @@ join	contains	stdout	"\"live_flag\":\"%"
 # One authored return has two cleanup paths. The nested guard can fail earlier.
 filters	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/boolean_defer.xlls","--symbol","@dynamic","--json"]
 filters	json	stdout	/symbol/cleanup/actions	[{"id":1,"filter":"always"},{"id":2,"filter":"success"},{"id":3,"kind":"owner"},{"id":4,"filter":"failure"}]
-filters	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","range":[556,575],"outcome":"failure","steps":[{"action":4},{"action":3},{"action":1}]},{"kind":"return","range":[540,585],"outcome":"success","steps":[{"action":3},{"action":2},{"action":1}]},{"kind":"return","range":[540,585],"outcome":"failure","steps":[{"action":4},{"action":3},{"action":1}]}]
+filters	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","range":[558,577],"outcome":"failure","steps":[{"action":4},{"action":3},{"action":1}]},{"kind":"return","range":[542,587],"outcome":"success","steps":[{"action":3},{"action":2},{"action":1}]},{"kind":"return","range":[542,587],"outcome":"failure","steps":[{"action":4},{"action":3},{"action":1}]}]
 filters	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/boolean_defer.xlls","--symbol","@dynamic"]
 filters	count	stdout	4	"cleanup #"
 filters	contains	stdout	"static return outcome success -> #3 available -> #2 direct -> #1 direct"
@@ -56,3 +58,11 @@ payload	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","outcome":"fai
 # Loop exits replay the inner suffix, leaving the outer defer for return.
 iterations	run	["{xllc}","inspect","{root}/tests/suite/lifetime/cleanup/defer.xlls","--symbol","@iterations","--json"]
 iterations	json	stdout	/symbol/cleanup/events	[{"kind":"continue","steps":[{"action":3},{"action":2}]},{"kind":"break","steps":[{"action":4},{"action":2}]},{"kind":"fallthrough","range":[1941,1942],"steps":[{"action":2}]},{"kind":"return","steps":[{"action":1}]}]
+
+# A fallible owning result is separate from the incoming provisional parameter.
+returning	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/owner_parameters.xlls","--symbol","@returning"]
+returning	contains	stdout	"@returning -> &owned !%Resource"
+returning	contains	stdout	"param &owned(success) %Resource ~r"
+
+adopt	run	["{xllc}","inspect","{root}/tests/suite/lifetime/ownership/owned_bindings.xlls","--symbol","@adopt","--json"]
+adopt	json	stdout	/symbol/locals/0	{"name":"~r","mode":"&owned","inferred":true}

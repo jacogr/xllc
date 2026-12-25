@@ -5,4 +5,4 @@
 
 ; Neither box can establish destruction for V.
 &generic V
-declare &own %Box(%Box(V)) @make()
+declare &owned %Box(%Box(V)) @make()

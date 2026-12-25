@@ -25,6 +25,12 @@ def units(source, start, end):
 		# Only the outermost opener and matching closer belong to this depth.
 		left, right = match.span()
 		text = match[0]
+		if text == b"&own":
+			# Whole scanner units exclude comments, strings and longer identifiers.
+			raise ValueError(f"removed &own at byte {left}, use &owned")
+		if text == b"&take":
+			# Name the native replacement even though bootstrap rejects transfers.
+			raise ValueError(f"removed &take at byte {left}, use &owned(success)")
 		if text == b"&" and source[right:right + 1] in (b"~", b"%"):
 			# Quoted text and comments are already complete scanner units.
 			raise ValueError(f"removed address shorthand at byte {left}, use &addr(path)")
@@ -390,7 +396,7 @@ def parameter(source, span, ordinal, types):
 	"""Separate the incoming ABI from the binding needed at function entry."""
 	parts = pieces(source, span.start, span.stop)
 	mode = b"ssa"
-	if source[parts[0]] in (b"&own", b"&take"):
+	if source[parts[0]] == b"&owned":
 		# The bootstrap cannot transfer ownership into a parameter.
 		raise ValueError("unsupported owning parameter")
 	if source[parts[0]] == b"&unpack":
@@ -441,7 +447,7 @@ def collect_signature(source, item, types):
 	if i < 2 or i + 1 == len(parts) or not source[parts[i + 1]].startswith(b"("):
 		# Avoid interpreting unrelated groups as parameter lists.
 		raise ValueError(f"incomplete signature at byte {header.start}")
-	if any(source[part] == b"&own" for part in parts[:i]):
+	if any(source[part] == b"&owned" for part in parts[:i]):
 		# An owning result would need caller-side adoption.
 		raise ValueError("unsupported owning result")
 	params = parts[i + 1]
@@ -1891,12 +1897,12 @@ class Function:
 				# Blocks and control transfers cannot be replayed as ordinary calls.
 				raise ValueError("expected a direct or receiver call after &defer")
 			self.defer(site, when)
-		elif op == b"&own":
+		elif op == b"&owned":
 			# Only a fresh, explicitly typed zero state has unconditional cleanup.
 			words = [text[part] for part in parts]
 			if (len(words) != 6 or not re.fullmatch(rb"~\w+", words[1]) or words[2] != b":" or
 					not words[3].startswith(b"%") or words[4:] != [b"=", b"zeroinitializer"]):
-				raise ValueError("expected &own ~name: %Type = zeroinitializer")
+				raise ValueError("expected &owned ~name: %Type = zeroinitializer")
 			name = words[1]
 			if name in self.storage:
 				# Rebinding could overwrite a pending cleanup's receiver.

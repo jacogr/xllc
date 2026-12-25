@@ -5,6 +5,6 @@
 
 ; A record with no destroy association cannot be owned.
 define void @test() {
-	&own ~x: %Plain = zeroinitializer
+	&owned ~x: %Plain = zeroinitializer
 	&ret
 }

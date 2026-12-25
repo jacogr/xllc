@@ -19,7 +19,7 @@ define internal void @drop(&ref T ~item) {
 
 ; Exercise both automatic and indirect destruction.
 define i32 @main() {
-	&own ~owned: %Handle = zeroinitializer
+	&owned ~owned: %Handle = zeroinitializer
 	~alias: %Alias = zeroinitializer
 	@drop(&addr(~alias))
 	&ret 0
