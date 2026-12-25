@@ -1,0 +1,56 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The bypass retains stale backing in @backing and @scalar but exits in @repaired.
+refresh	run	["{xllc}","check","{dir}/refresh.xlls","-I","{bindings}","--report","r.json"]
+refresh	eq	stdout	""
+refresh	eq	stderr	""
+refresh	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":12,"dropped":0}}}
+refresh	json	r.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@backing","source":"~b","value":"~v"},"location":{"line":25},"related":{"location":{"line":21}},"secondary":{"location":{"line":22}}}
+refresh	json	r.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@scalar","source":"~b","value":"~v"},"location":{"line":35},"related":{"location":{"line":31}},"secondary":{"location":{"line":32}}}
+refresh	json	r.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@aliases","source":"~left","value":"%copy"},"location":{"line":55},"related":{"location":{"line":49}},"secondary":{"location":{"line":53}}}
+refresh	json	r.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@aliases","source":"~left","value":"%sub"},"location":{"line":56},"related":{"location":{"line":49}},"secondary":{"location":{"line":53}}}
+refresh	json	r.json	/findings/4	{"code":"borrow_invalidated","data":{"function":"@owners","source":"~a"},"location":{"line":66},"related":{"location":{"line":63}},"secondary":{"location":{"line":65}}}
+refresh	json	r.json	/findings/5	{"code":"borrow_invalidated","data":{"function":"@second","source":"~b"},"location":{"line":73},"related":{"location":{"line":71}},"secondary":{"location":{"line":72}}}
+refresh	json	r.json	/findings/6	{"code":"borrow_invalidated","data":{"function":"@stale","value":"%v"},"location":{"line":80}}
+refresh	json	r.json	/findings/7	{"code":"borrow_invalidated","data":{"function":"@stale","value":"%sub","source":"~b"},"location":{"line":81},"related":{"location":{"line":78}},"secondary":{"location":{"line":79}}}
+refresh	json	r.json	/findings/8	{"code":"borrow_invalidated","data":{"function":"@partial","source":"~b"},"location":{"line":90}}
+refresh	json	r.json	/findings/9	{"code":"borrow_invalidated","data":{"function":"@shared","value":"%old"},"location":{"line":97}}
+refresh	json	r.json	/findings/10	{"code":"borrow_invalidated","data":{"function":"@shared","value":"%v"},"location":{"line":98},"related":{"location":{"line":95}},"secondary":{"location":{"line":96}}}
+refresh	json	r.json	/findings/11	{"code":"borrow_invalidated","data":{"function":"@reference","value":"%v","source":"~b"},"location":{"line":111},"related":{"location":{"line":108}},"secondary":{"location":{"line":110}}}
+
+# Equal replacement exposes the stale RHS alone. @always refreshes before use.
+loops	run	["{xllc}","check","{dir}/loops.xlls","-I","{bindings}","--report","r.json"]
+loops	eq	stdout	""
+loops	eq	stderr	""
+loops	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":4,"dropped":0}}}
+loops	json	r.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@zero","value":"~v"},"location":{"line":16},"related":{"location":{"line":9}},"secondary":{"location":{"line":10}}}
+loops	json	r.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@nested","value":"~v"},"location":{"line":32},"related":{"location":{"line":21}},"secondary":{"location":{"line":27}}}
+loops	json	r.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@equal","value":"%source"},"location":{"line":44},"related":{"location":{"line":40}},"secondary":{"location":{"line":46}}}
+loops	json	r.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@late","value":"~v","source":"~b"},"location":{"line":80},"related":{"location":{"line":81}},"secondary":{"location":{"line":82}}}
+
+# Isolate view gaps from initialization checks in the imported library.
+partial	run	["{xllc}","inspect","{dir}/refresh.xlls","-I","{bindings}","--symbol","@partial","--json","--report","r.json"]
+partial	json	r.json	/stats/analysis	{"findings":1,"unknowns":1,"dropped":0}
+late	run	["{xllc}","inspect","{dir}/loops.xlls","-I","{bindings}","--symbol","@late","--json","--report","r.json"]
+late	json	r.json	/stats/analysis	{"findings":1,"unknowns":1,"dropped":0}
+
+# A changed source alone is a coverage gap in the single-pass loop check.
+changed	run	["{xllc}","inspect","{dir}/loops.xlls","-I","{bindings}","--symbol","@changed","--json","--report","r.json"]
+changed	json	r.json	/stats/analysis	{"findings":0,"unknowns":1,"dropped":0}
+changed	absent	stdout	"\"findings\":["
+
+# A plain replacement still kills the incoming read before first acquisition.
+overwrite	run	["{xllc}","inspect","{dir}/evaluation.xlls","-I","{bindings}","--symbol","@overwrite","--json","--report","r.json"]
+overwrite	json	r.json	/stats/analysis	{"findings":0,"unknowns":0,"dropped":0}
+both	run	["{xllc}","inspect","{dir}/evaluation.xlls","-I","{bindings}","--symbol","@both","--json","--report","r.json"]
+both	json	r.json	/stats/analysis	{"findings":0,"unknowns":0,"dropped":0}
+
+# Sibling calls can affect captured backing. @other changes a different owner.
+evaluation	run	["{xllc}","check","{dir}/evaluation.xlls","-I","{bindings}","--report","r.json"]
+evaluation	eq	stdout	""
+evaluation	eq	stderr	""
+evaluation	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":3,"dropped":0}}}
+evaluation	json	r.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@between","value":"%sub","source":"~b"},"location":{"line":45},"related":{"location":{"line":43}},"secondary":{"location":{"line":44}}}
+evaluation	json	r.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@named","value":"%sub","source":"~b"},"location":{"line":52},"related":{"location":{"line":50}},"secondary":{"location":{"line":51}}}
+evaluation	json	r.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@anonymous","value":"%sub","source":"~b"},"location":{"line":58},"related":{"location":{"line":57,"column":16}},"secondary":{"location":{"line":57,"column":35}}}

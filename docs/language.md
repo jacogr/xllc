@@ -833,6 +833,11 @@ managed use after a declared invalidation. The [Buffer examples](../tests/suite/
 show acquisition, refresh and failure preservation. This pilot does not
 prove the lifetime of a returned view or follow arbitrary pointer aliases.
 
+Reassigning a view replaces its dependencies on the paths that reach the
+assignment. Earlier copies and declared reborrows retain their original
+backing sources. A [conditional refresh](../tests/suite/lifetime/borrow-refresh/refresh.xlls)
+can leave a stale view if an unrefreshed path reaches the read.
+
 ```llvm
 declare &borrowed ptr @first(ptr)
 declare &borrowed(%dst, failure = null) ptr @lookup(i1, ptr %dst)

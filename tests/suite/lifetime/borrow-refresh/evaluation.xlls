@@ -1,0 +1,66 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../../../../src/lib/buffer.xlls"
+
+declare i1 @change(&ref(invalidate) %Buffer ~b)
+
+; The result keeps the bytes selected before the flag was evaluated.
+define internal &borrowed %Str @slice(%Str %v, i1 %flag) {
+	&ret %v
+}
+
+; An ordinary replacement shields the projection before first acquisition.
+define i1 @overwrite(&ref %Buffer ~b, %Str %part, i1 %run) {
+	~v = %part
+	; No trip consumes the stale incoming descriptor.
+	&while %run {
+		~v = %part
+		%seen = ~v/len
+		~v = ~b.view()
+		%ok = @change(~b)
+	}
+	&ret true
+}
+
+; Both arms kill the incoming view even with no initial dependencies.
+define i1 @both(&ref %Buffer ~b, %Str %part, i1 %run, i1 %cond) {
+	~v = %part
+	; Every path reaching the read has replaced the descriptor.
+	&while %run {
+		; Keep both writes explicit to exercise the reaching merge.
+		&if %cond { ~v = %part } &else { ~v = %part }
+		%seen = ~v/data[0]
+		~v = ~b.view()
+		%ok = @change(~b)
+	}
+	&ret true
+}
+
+; A saved status cannot protect the result of the earlier argument.
+define i8 @between(&ref %Buffer ~b, %Str %part) {
+	~v = ~b.view()
+	%sub = @slice(~v, ~b.append(%part))
+	&ret %sub/data[0]
+}
+
+; Preserve the named source's witness through an unconditional change.
+define i64 @named(&ref %Buffer ~b) {
+	~v = ~b.view()
+	%sub = @slice(~v, @change(~b))
+	&ret %sub/len
+}
+
+; No intermediate binding exists for this descriptor.
+define i64 @anonymous(&ref %Buffer ~b) {
+	%sub = @slice(~b.view(), @change(~b))
+	&ret %sub/len
+}
+
+; A sibling mutation leaves unrelated backing alone.
+define i8 @other(&ref %Buffer ~b, &ref %Buffer ~c) {
+	~v = ~b.view()
+	%sub = @slice(~v, @change(~c))
+	&ret %sub/data[0]
+}

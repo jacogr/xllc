@@ -1,0 +1,112 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../../../../src/lib/buffer.xlls"
+
+; A reborrow keeps the input's backing even after the input is rebound.
+define internal &borrowed %Str @slice(%Str %part) {
+	&ret %part
+}
+
+; Either parameter can supply the returned bytes.
+define internal &borrowed(%x, %y) %Str @either(%Str %x, %Str %y, i1 %first) {
+	; Each return selects a complete descriptor.
+	&if %first { &ret %x }
+	&ret %y
+}
+
+; Refresh on one arm only. The bypass can read the previous allocation.
+define i1 @backing(&ref %Buffer ~b, %Str %part, i1 %refresh) {
+	~v = ~b.view()
+	&try ~b.append(%part)
+	; The success continuation has at least one byte for a nonempty append.
+	&if %refresh { ~v = ~b.view() }
+	&ret icmp eq i8 ~v/data[0], 0
+}
+
+; Same control flow, scalar descriptor read only. The whole-view pilot
+; observes this contract use without proving a backing dereference.
+define i1 @scalar(&ref %Buffer ~b, %Str %part, i1 %refresh) {
+	~v = ~b.view()
+	&try ~b.append(%part)
+	; Retain the old length on the bypass.
+	&if %refresh { ~v = ~b.view() }
+	&ret icmp eq i64 ~v/len, 0
+}
+
+; No path reaching the read retains the old allocation.
+define i1 @repaired(&ref %Buffer ~b, %Str %part, i1 %refresh) {
+	~v = ~b.view()
+	&try ~b.append(%part)
+	; The alternative returns without reaching the use.
+	&if %refresh { ~v = ~b.view() } &else { &ret false }
+	&ret icmp eq i8 ~v/data[0], 0
+}
+
+; The destination now tracks right. Both copies still depend on left.
+define i1 @aliases(&ref %Buffer ~left, &ref %Buffer ~right, %Str %part) {
+	~v = ~left.view()
+	%copy = ~v
+	%sub = @slice(~v)
+	~v = ~right.view()
+	&try ~left.append(%part)
+	%fresh = ~v/data[0]
+	%old = %copy/data[0]
+	%also = %sub/data[0]
+	&ret icmp eq i8 %fresh, %old
+}
+
+; A nested result has no intermediate name to use as an owner. Flatten
+; both possible sources even when there are more roots than parameters.
+define i1 @owners(&ref %Buffer ~a, &ref %Buffer ~b, %Str %part, i1 %first) {
+	%v = @slice(@either(~a.view(), ~b.view(), %first))
+	; Either mutation can reach the same read.
+	&if %first { &try ~a.append(%part) } &else { &try ~b.append(%part) }
+	&ret icmp eq i8 %v/data[0], 0
+}
+
+; The second owner must still be represented when the first stays live.
+define i1 @second(&ref %Buffer ~a, &ref %Buffer ~b, %Str %part, i1 %first) {
+	%v = @slice(@either(~a.view(), ~b.view(), %first))
+	&try ~b.append(%part)
+	&ret icmp eq i8 %v/data[0], 0
+}
+
+; A reborrow of a stale view must not manufacture a fresh guarantee.
+define i1 @stale(&ref %Buffer ~b, %Str %part) {
+	%v = ~b.view()
+	&try ~b.append(%part)
+	%sub = @slice(%v)
+	&ret icmp eq i8 %sub/data[0], 0
+}
+
+declare %Str @opaque()
+
+; An unknown alternative cannot erase a known backing dependency.
+define i1 @partial(&ref %Buffer ~b, %Str %part, i1 %first) {
+	%v = @slice(@either(@opaque(), ~b.view(), %first))
+	&try ~b.append(%part)
+	&ret icmp eq i8 %v/data[0], 0
+}
+
+; Both inputs name b. Keep the stale acquisition even though fresh is first.
+define i1 @shared(&ref %Buffer ~b, %Str %part, i1 %first) {
+	%old = ~b.view()
+	&try ~b.append(%part)
+	%v = @either(~b.view(), %old, %first)
+	&ret icmp eq i8 %v/data[0], 0
+}
+
+; References to the descriptor can also supply a reborrow.
+define internal &borrowed %Str @project(&ref %Str ~part) {
+	&ret ~part
+}
+
+; The owner's mutation affects the result without changing the descriptor.
+define i1 @reference(&ref %Buffer ~b, %Str %part) {
+	~view = ~b.view()
+	%v = @project(~view)
+	&try ~b.append(%part)
+	&ret icmp eq i8 %v/data[0], 0
+}

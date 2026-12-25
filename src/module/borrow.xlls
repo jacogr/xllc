@@ -58,12 +58,18 @@ define internal void @borrow.assign(&ref %FunctionEmitter ~work, ptr(%StoragePat
 	; Unknown or unselected targets cannot acquire an invented identity.
 	&if icmp eq ptr %path, null { &ret }
 	%old = %path[]/state
-	; A write without any old or new evidence needs no log.
+	; The initialization hook handles empty tracked slots separately.
+	; Inside a loop even an empty write shields subsequent reads from
+	; a view first acquired later in the body.
 	&if icmp eq ptr ~state, null {
-		; An untouched path has no dependencies.
-		&if icmp eq ptr %old, null { &ret }
-		; The store hook records initialization changes separately.
-		&if and i1 %path[]/di_tracked, &(icmp eq i64 %old[]/len, 0) { &ret }
+		~empty: i1 = icmp eq ptr %old, null
+		; An initialization override must survive this replacement.
+		&if !~empty { ~empty = and i1 %path[]/di_tracked, &(icmp eq i64 %old[]/len, 0) }
+		&if ~empty {
+			; Only a backedge can introduce evidence at an earlier use.
+			&if icmp ne ptr ~work/path_loop, null { @path_state.record(~work, %path, %old, true) }
+			&ret
+		}
 	}
 	~initial: i32 = &Initialization::Inherit
 	; Initialization belongs to the destination.
@@ -81,6 +87,8 @@ define internal void @borrow.assign(&ref %FunctionEmitter ~work, ptr(%StoragePat
 		}
 		; Reassignments reuse their original scan position.
 		&if !%path[]/participating {
+			; A prior field use may consume this view on the next trip.
+			&if icmp ne ptr ~work/path_loop, null { @path_loop.acquire(~work, %path) }
 			%path[]/participating = true
 			%path[]/destination = ~work/destinations
 			~work/destinations = %path
@@ -140,9 +148,20 @@ define internal void @borrow.mutate(&ref %FunctionEmitter ~work, ptr(%StoragePat
 		@borrow.stage(~work, &BorrowAction::Mutate, %source, %site, null)
 		&ret
 	}
-	~path: ptr(%StoragePath) = ~work/destinations
-	~count: i64 = 0
 	~work/scans/scans = add i64 ~work/scans/scans, 1
+	; Captured operands remain live only through later argument evaluation.
+	%named = @borrow.scan(~work, ~work/destinations, %source, %site)
+	%pending = @borrow.scan(~work, ~work/captures, %source, %site)
+	%count = add i64 %named, %pending
+	~work/scans/visits = add i64 ~work/scans/visits, %count
+	; Keep the largest single query separate from total work.
+	&if icmp ugt i64 %count, ~work/scans/peak_visits { ~work/scans/peak_visits = %count }
+	&ret
+}
+
+; Named and temporary destinations share the reversible invalidation log.
+define private i64 @borrow.scan(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~path, ptr(%StoragePath) %source, %Span %site) {
+	~count: i64 = 0
 	; A sibling rewind may reactivate a currently empty destination.
 	&while icmp ne ptr ~path, null {
 		~count = add i64 ~count, 1
@@ -155,10 +174,7 @@ define internal void @borrow.mutate(&ref %FunctionEmitter ~work, ptr(%StoragePat
 		&if icmp ne ptr %before, ~path[]/state { ~work/scans/invalidations = add i64 ~work/scans/invalidations, 1 }
 		~path = ~path[]/destination
 	}
-	~work/scans/visits = add i64 ~work/scans/visits, ~count
-	; Keep the largest single query separate from total work.
-	&if icmp ugt i64 ~count, ~work/scans/peak_visits { ~work/scans/peak_visits = ~count }
-	&ret
+	&ret ~count
 }
 
 ; Delay an effect until its particular test successor becomes active.
