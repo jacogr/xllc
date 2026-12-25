@@ -188,9 +188,8 @@ define private i1 @sidecar.stream(ptr %resolved, i32 %fd) {
 	}
 	; Anonymous streams have no filesystem entry to replace.
 	&if icmp eq ptr ~path, null { &ret false }
-	%same = icmp eq i32 &(@strcmp(~path, %resolved)), 0
-	@free(~path)
-	&ret %same
+	&defer @free(~path)
+	&ret icmp eq i32 &(@strcmp(~path, %resolved)), 0
 }
 
 ; Check the requested destination against published snapshots and command paths.
@@ -300,9 +299,8 @@ define internal i1 @sidecar.allowed(&ref %Context ~ctx, ptr %destination) {
 		; An inaccessible path is not a safe new name.
 		&try icmp eq i32 &(@system.errno()), &ENOENT
 	}
-	%safe = @sidecar.safe(~ctx, %path, %resolved)
-	@free(%resolved)
-	&ret %safe
+	&defer @free(%resolved)
+	&ret @sidecar.safe(~ctx, %path, %resolved)
 }
 
 ; Publish the shared report bytes only after checking the explicit destination.
