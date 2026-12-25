@@ -20,7 +20,7 @@
 
 ; A direct operand can lack a source annotation. Storage always has one.
 ; A known address retains the authored declaration through operand prefixes.
-%Value = &struct { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1 }
+%Value = &struct { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner) }
 
 &include "path.xlls"
 &include "moves.xlls"
@@ -45,6 +45,8 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
 	}
 	~out = ~binding[]/storage
+	; Borrowing a pointee does not extend the lifetime of the SSA handle.
+	&if icmp ne ptr ~out/via, null { &try @move.use(~work, ~out/via, %site) }
 	~owner: ptr(%Owner) = @owner.find(~work, ~binding[]/root)
 	~out/external = false
 	~out/managed = or i1 ~binding[]/reference, &(icmp ne ptr ~owner, null)
@@ -144,6 +146,11 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	~out/borrowed = ~object/borrowed
 	; A pointer to a cell and the contents of that cell are distinct values.
 	&if %address {
+		; A derived address can borrow the handle, never consume it again.
+		&if icmp ne ptr ~object/via, null {
+			~out/owner = ~object/via
+			~out/borrowed = true
+		}
 		; Preserve indirect aliases even when the pointer itself is untracked.
 		&try @origin.address(~work, ~object, ~out/origin)
 	}

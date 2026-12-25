@@ -18,6 +18,11 @@ define internal ptr(%Owner) @owner.find(&ref %FunctionEmitter ~work, %Str %addre
 	&while icmp ne ptr ~entry, null {
 		; An explicit defer carries no ownership obligation.
 		&if icmp ne ptr ~entry[]/owner, null {
+			; An immutable handle never identifies the slot it points into.
+			&if ~entry[]/owner[]/ssa {
+				~entry = ~entry[]/next
+				&continue
+			}
 			; Storage addresses and pending SSA results have unique names.
 			&if @str.equal(~entry[]/owner[]/object/address, %address) { &ret ~entry[]/owner }
 		}

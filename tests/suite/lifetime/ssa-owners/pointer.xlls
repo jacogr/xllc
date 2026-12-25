@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The handle is immutable. Its pointee remains writable.
+define internal i32 @write(ptr(i32) %raw) {
+	&owned %p: ptr(i32) = %raw
+	%p[] = 42
+	%n = %p[]
+	&release %p
+	&ret %n
+}
+
+; A pointer supplied by an unmanaged caller remains a normal operand.
+define i32 @main() {
+	~n: i32 = 0
+	&ret @write(&addr(~n))
+}

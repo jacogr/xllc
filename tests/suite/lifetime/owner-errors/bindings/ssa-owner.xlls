@@ -4,7 +4,7 @@
 %R = &struct { n: i32 }
 declare &owned %R @make()
 
-; Explicit ownership requires a mutable binding.
+; An explicitly adopted SSA result remains live at return.
 define void @test() {
 	&owned %x = @make()
 	&ret

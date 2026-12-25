@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned !i32 @open()
+declare void @close(&owned i32)
+
+; Acquisition happens only after the producer succeeds.
+define !void @run(i1 %ok) {
+	%fd = &try @open()
+	&defer(failure) @close(%fd)
+	&defer(success) @close(%fd)
+	&try %ok
+	&ret
+}

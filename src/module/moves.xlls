@@ -24,16 +24,18 @@ define internal i1 @move.available(&ref %FunctionEmitter ~work, ptr(%Owner) ~own
 	}
 	; Every incoming path still owns the object.
 	&if icmp eq i64 ~owner[]/state/site/end, 0 { &ret true }
+	%reuse = select i1 ~owner[]/ssa, &typeof(%Str) &s"use a fresh SSA name for another acquisition", &typeof(%Str) &s"acquire a new owned value before using this binding"
 	; Mixed paths permit neither a read nor unconditional replacement.
 	&if ~owner[]/state/maybe {
 		%note = select i1 ~owner[]/state/released, &typeof(%Str) &s"released on this path", &typeof(%Str) &s"moved on this path"
-		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, %note, &s"possibly_moved", &s"owner may be unavailable", &s"restore the owner on every discharged path before the join", %exit, %outcome)
+		%help = select i1 ~owner[]/ssa, &typeof(%Str) &s"finish all uses before consuming the handle on either path", &typeof(%Str) &s"restore the owner on every discharged path before the join"
+		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, %note, &s"possibly_moved", &s"owner may be unavailable", %help, %exit, %outcome)
 	}
 	; A reset does not make the stored representation available for reuse.
 	&if ~owner[]/state/released {
-		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, &s"released here", &s"use_after_release", &s"owner was released", &s"acquire a new owned value before using this binding", %exit, %outcome)
+		&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, &s"released here", &s"use_after_release", &s"owner was released", %reuse, %exit, %outcome)
 	}
-	&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, &s"moved here", &s"use_after_move", &s"owner was moved", &s"acquire a new owned value before using this binding", %exit, %outcome)
+	&ret @obligation.conflict(~work, ~owner[], %site, ~owner[]/state/site, &s"moved here", &s"use_after_move", &s"owner was moved", %reuse, %exit, %outcome)
 }
 
 ; Record roots during defer validation, including field and address operands.
@@ -55,7 +57,7 @@ define internal i1 @move.use(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %S
 }
 
 ; Share stable owner records between deferred uses and staged borrows.
-define private i1 @move.remember(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site, &ref ptr(%DeferredUse) ~head) {
+define internal i1 @move.remember(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site, &ref ptr(%DeferredUse) ~head) {
 	~use: ptr(%DeferredUse) = @arena.create(~work/arena)
 	; Keep uses alive with their cleanup entry.
 	&try icmp ne ptr ~use, null

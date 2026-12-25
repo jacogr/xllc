@@ -137,7 +137,7 @@ field       = name ":" type
 result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = type (local | mutable) | ("&ref" | "&const" | "&owned" [ "(" "success" ")" | "&ref" ]) type mutable
-declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" mutable [ ":" type ] "=" rhs
+declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" (mutable | local) [ ":" type ] "=" rhs
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
 reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
@@ -563,7 +563,7 @@ The compiler substitutes all parameters simultaneously. A caller variable forwar
 
 Bare calls are supported as standalone statements, initializers, assignments, conditions, returns and nested arguments. Lookup determines the return type and each argument's LLVM type, including integer width, character width and the named type for a slice. Evaluate arguments left to right. Calls may consume an ordinary SSA value with no local annotation. Bind a named SSA result to the callee's return annotation. A standalone call can discard an ordinary unowned non-void result while preserving its true call type. Assign every discarded direct non-void result a fresh named temporary so it consumes no numeric SSA ID.
 
-In direct and typed indirect calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
+In direct and typed indirect calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. Ordinary parameters do not implicitly transfer ownership. [Consuming parameters](#transferring-arguments) transfer a whole owner according to their contract. Calls add no implicit integer conversions, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
 In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Check the conventional function in the receiver’s provider and the caller’s visible names. A signature or borrow error ends lookup. Native calls and dotted SSA operands retain their LLVM meaning.
 
@@ -734,7 +734,7 @@ Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Defe
 
 **Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves), [concrete owning results](bootstrap.md#ms5b-concrete-owning-results) and unconditional concrete consuming parameters. Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](ownership.md) for validation limits.
 
-Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding infers ownership from the successful result. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
+Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding or a native SSA local infers ownership from the successful result. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
 ```llvm
 ; A failed acquisition runs only the earlier defer.
@@ -754,7 +754,7 @@ After manual cleanup or publication, write `&release ~resource` to acknowledge t
 
 Release only a live whole owner. A borrow, a field, a provisional parameter and an owner needed by a pending defer cannot be released. Even after a reset, reading the binding is invalid. A fresh acquisition can reuse the mutable slot.
 
-Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call a consuming function on the whole owner, directly or through `&defer`, transfer it elsewhere or finish manual cleanup with `&release`. A method name alone cannot discharge it. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call a consuming function on the whole owner, directly or through `&defer`, transfer it elsewhere or finish manual cleanup with `&release`. A method name alone cannot discharge it. Discarded owning results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
 
@@ -772,6 +772,29 @@ Use `&move ~name` as a complete initializer or owning return value to transfer a
 A moved binding can receive another owned result or move. Successful reinitialization creates a fresh obligation. Here failure destroys only `~second`. Success destroys the new `~first` and transfers `~second` to the caller.
 
 After a conditional, only arms reaching the continuation contribute to availability. A missing else contributes the unchanged state. If only some paths moved a binding, restore it on those paths before the join. A loop must preserve the availability of outer owners on every continue and fallthrough edge. Breaks contribute to the exit along with possible condition failure.
+
+### Local SSA owners
+
+Native XLLC can hold a directly representable owner in an immutable register. Adopt a checked ordinary value with `&owned %handle: i32 = %valid` or name an owning call result directly. A successful `&try` acquires its handle only after the status check. Keep runtime-sized erased values in mutable storage.
+
+```llvm
+declare &owned i32 @open()
+declare void @close(&owned i32)
+declare void @observe(i32)
+
+define void @run() {
+    %fd = @open()
+    &defer @close(%fd)
+    @observe(%fd)
+    &ret
+}
+```
+
+A direct producer defines the requested LLVM name. Adoption of a bare operand uses a constant-true `select` to define a real register. Neither requires an ownership slot or activation flag. A fallible call still uses its ordinary output ABI. See the [unoptimized IR checks](../tests/suite/lifetime/ssa-owners/cases.tsv).
+
+After manual cleanup or publication, `&release %handle` ends the obligation without emitting instructions. A register cannot be reset, reactivated, copied into another owner or borrowed as a writable slot. An owned pointer can still designate writable storage. Use `%p[]` according to the pointee's access, or pass the address to a matching borrowing parameter. Managed uses, including deferred reads and dereferences, require a live handle in its lexical scope. Native LLVM operands keep their original names and remain the programmer's responsibility.
+
+Pass a local SSA owner directly to a consuming value parameter. Keep explicit moves, owning parameters, owning returns and success-arm owner bindings in the mutable form. Avoid general SSA renaming.
 
 ### Transferring arguments
 

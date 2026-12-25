@@ -205,6 +205,7 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		; Retain non-owning pointer evidence through the generic spill.
 		~snapshot/origin = ~value/origin
 		~snapshot/borrowed = ~value/borrowed
+		~snapshot/owner = ~value/owner
 	}
 	~snapshot/value = ~slot/address
 	&ret @section.synthetic(~work/body, &s"\0A\09")
@@ -233,7 +234,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; Substitute the normalized address shape for references.
 			&try @type.substitute(~work, ~env, ~param/expected[], ~expected)
 		}
-		~value: %Value
+		~value: %Value = zeroinitializer
 		; Transfer preparation retains caller ownership through later arguments.
 		&if @parameter.transfers(~param/mode) {
 			; Capture a named source or protect a fresh result until entry.
@@ -253,6 +254,13 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; Compare against the finalized pointer expectation for a reference.
 			&if !@call.matches(~expected[], ~value) {
 				&ret @call.argument_error(~work, ~param, ~arg, ~expected, ~value)
+			}
+		}
+		; A preceding argument still needs its SSA handle at call entry.
+		&if icmp ne ptr ~value/owner, null {
+			; The consuming argument already reserved its own source.
+			&if !@parameter.transfers(~param/mode) {
+				&try @move.remember(~work, ~value/owner, ~arg, ~work/borrowed)
 			}
 		}
 		; Nested calls have already restored their own marks.
@@ -843,6 +851,8 @@ define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~par
 		; Native instructions may define an SSA result with no annotation.
 		&if icmp ne ptr ~def, null {
 			&try @outcome.visible(~work, ~def[], ~site)
+			; Save only the stable record. Earlier arguments may still consume it.
+			~call/callback_owner = ~def[]/owner
 			~typ = ~def[]/typ
 		}
 	}
@@ -1034,7 +1044,7 @@ define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		~work/acquired = true
 		&ret true
 	}
-	&ret @call.error(~work, ~call/site, ~signature/return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &owned function")
+	&ret @call.error(~work, ~call/site, ~signature/return_span, &s"unbound_owner", &s"owned result requires a fresh binding", &s"initialize a new ~name or %name or forward the result from an &owned function")
 }
 
 ; Materialize the chosen call once, unwinding the replacement stack on failure.
@@ -1072,6 +1082,12 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	%preparing = ~work/preparing
 	%borrowed = ~work/borrowed
 	~work/preparing = true
+	; Calling an SSA handle is a managed use even without a path load.
+	&if and i1 ~ok, &(icmp ne ptr ~call/callback_owner, null) {
+		~ok = @move.use(~work, ~call/callback_owner, ~parts/first[0])
+		; Keep the callee live while evaluating nested arguments.
+		&if ~ok { ~ok = @move.remember(~work, ~call/callback_owner, ~parts/first[0], ~work/borrowed) }
+	}
 	; Never index the parameter array after a failed arity check.
 	&if ~ok { ~ok = @call.arguments(~work, ~call, ~scan) }
 	~work/preparing = %preparing

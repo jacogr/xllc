@@ -87,7 +87,7 @@ Compare observable call order and argument values for Python-built and native-bu
 
 ## MS4a local cleanup
 
-Explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the consumer in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the function by its declared function name. Python looks up receiver calls by convention.
+Native [local SSA owners](language.md#local-ssa-owners) remain outside the bootstrap subset. In shared code, explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the consumer in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the function by its declared function name. Python looks up receiver calls by convention.
 
 The [trace fixture](../tests/suite/lifetime/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/bootstrap`.
 

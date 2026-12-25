@@ -38,7 +38,7 @@
 ; declaration identity remain on the permanent method.
 %Dispatch = &struct { implementation: ptr(%Impl), bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
-	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_site: %Span,
+	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_owner: ptr(%Owner), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, rejection: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
@@ -89,7 +89,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 %OwnerJoin = &struct { owner: ptr(%Owner), before: %MoveState, after: %MoveState, seen: i1, next: ptr(%OwnerJoin) }
 %DeferredUse = &struct { owner: ptr(%Owner), site: %Span, next: ptr(%DeferredUse) }
 ; Declaration identity survives reacquisition.
-%Owner = &struct { action: i64, provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, site: %Span }
+%Owner = &struct { action: i64, provisional: i1, ssa: i1, reserved: %Span, state: %MoveState, object: %Storage, site: %Span }
 
 ; Prepared moves are private to the pending call, including nested calls.
 %Transfer = &struct { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }

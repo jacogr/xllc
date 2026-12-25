@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned i32 @open()
+declare void @read(i32)
+
+; One predecessor has already discharged the handle.
+define void @test(i1 %done) {
+	%fd = @open()
+	&if %done { &release %fd }
+	@read(%fd)
+	&release %fd
+	&ret
+}
