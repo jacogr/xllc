@@ -31,5 +31,5 @@ arrays	json	list.json	/stats/analysis	{"findings":0,"unknowns":0}
 
 # Skip unknown siblings. A deferred or repeated whole read reports only the first missing leaf.
 escape	run	["{xllc}","check","{dir}/escape.xlls","--report","escape.json"]
-escape	json	escape.json	/stats/analysis	{"unknowns":3,"findings":4}
+escape	json	escape.json	/stats/analysis	{"unknowns":4,"findings":4}
 escape	json	escape.json	/findings	[{"code":"init_incomplete","data":{"function":"@sibling","field":"~p/second"}},{"code":"init_incomplete","data":{"function":"@late","field":"~p/second"}},{"code":"init_incomplete","data":{"function":"@single","field":"~p/first"}},{"code":"init_incomplete","data":{"function":"@ordered","field":"~p/first"}}]

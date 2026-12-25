@@ -54,3 +54,13 @@ define %Pair @ordered() {
 	%b = &addr(~p/second)
 	&ret ~p
 }
+
+; The partial sibling exits before the read. Only the writer reaches it.
+define i32 @immediate(i1 %flag) {
+	~p: %Pair
+	&if %flag {
+		~p/first = 1
+		&ret 0
+	} &else { @fill(~p) }
+	&ret ~p/second
+}

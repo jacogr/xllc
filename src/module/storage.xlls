@@ -157,7 +157,7 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	&if !%address {
 		; Both extracted and loaded values can read incoming storage.
 		~out/selection = ~object/selection
-		@managed.read(~work, ~object/selection/path, ~site)
+		@managed.selection(~work, ~object/selection/path, ~site, ~object/selection/kind)
 		; Storage paths still need their final load.
 		&if icmp ne ptr ~out/type, null { &ret true }
 	}
@@ -273,7 +273,7 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 	&try @value.materialize(~work, ~site, null, zeroinitializer, ~value)
 	; Only a writable native instruction can change the addressed slot.
 	&if and i1 %address, ~edits/writable {
-		@initialization.escape(~work, ~value/captured, ~edits/escapes)
+		@initialization.argument(~work, ~value, ~edits/escapes)
 	}
 	&ret @edits.replace(~edits, ~site, ~value/value)
 }

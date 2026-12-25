@@ -528,8 +528,8 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			}
 		}
 		; A writable pointer can receive the address of a pending local.
-		&if and i1 &(icmp ne ptr ~value/captured, null), &(xor i1 ~expected[]/readonly, true) {
-			@initialization.escape(~work, ~value/captured, ~edits/escapes)
+		&if !~expected[]/readonly {
+			@initialization.argument(~work, ~value, ~edits/escapes)
 		}
 		; Ordinary references contribute no effect to the focused call.
 		&if and i1 &(icmp ne ptr ~call/observed, null), &(icmp ne i32 ~param/invalidation, &InvalidateWhen::None) {

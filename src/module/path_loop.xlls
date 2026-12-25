@@ -46,10 +46,10 @@ define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~fram
 	&if icmp eq ptr ~use, null { &ret }
 	~use[] = zeroinitializer
 	~use[]/path = %path
-	; An escape before this use obscures the incoming initialization
-	; without replacing the value for borrow analysis.
+	; A direct read checks unresolved defaults and preserves escape gaps.
 	&if %path[]/di_tracked {
-		~use[]/di_unknown = icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Unknown
+		; Only a ready input needs rechecking on the back edge.
+		~use[]/di_checked = icmp ne i32 &(@path_state.initialization(%path)), &Initialization::Initialized
 	}
 	~use[]/children = %path[]/children
 	~use[]/site = %site
@@ -175,7 +175,7 @@ define private i1 @path_loop.contains(ptr(&const %PathState) %incoming, %Depende
 define private void @path_loop.validate(&ref %FunctionEmitter ~work, &ref %LoopUse ~use, ptr(%PathChange) %changes) {
 	; An earlier continue can bypass the escape but cannot bypass it
 	; on a trip that reaches the recorded read.
-	&if !~use/di_unknown {
+	&if !~use/di_checked {
 		~use/uninitialized = icmp eq i32 &(@path_state.effective(~use/path, %changes)), &Initialization::Uninitialized
 	}
 	%entry = @path_state.find(%changes, ~use/path)

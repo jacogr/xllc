@@ -206,13 +206,41 @@ define private void @borrow.read(&ref %FunctionEmitter ~work, ptr(%StoragePath) 
 ; Managed reads share loop registration. A field projection can consume
 ; a view stored as a whole, even if the field has no state of its own.
 define internal void @managed.read(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~path, %Span %site) {
+	@managed.consume(~work, ~path, %site, &BorrowAction::Read)
+	&ret
+}
+
+; An indexed operand can still use a borrowed backing. Its initialization
+; cannot be inferred from a particular element in the current pilot.
+define internal void @managed.selection(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site, i32 %kind) {
+	; A pointer step has already checked its source. Retain the backing
+	; observation for borrow analysis without reading the whole source again.
+	&if icmp eq i32 %kind, &StorageSelection::Backing {
+		@managed.consume(~work, %path, %site, &BorrowAction::BackingRead)
+	} &elif icmp eq i32 %kind, &StorageSelection::Inline {
+		@managed.consume(~work, %path, %site, &BorrowAction::IndexedRead)
+	} &else {
+		@managed.read(~work, %path, %site)
+	}
+	&ret
+}
+
+; Direct and cached reads share the same selection semantics.
+define private void @managed.consume(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~path, %Span %site, i32 %kind) {
 	; Cached operands are evaluated only at a selected exit.
 	&if icmp ne ptr ~work/registering, null {
 		; An operand without an identity cannot supply a managed read.
-		&if icmp ne ptr ~path, null { @borrow.stage(~work, &BorrowAction::Read, ~path, %site, null) }
+		&if icmp ne ptr ~path, null {
+			@borrow.stage(~work, %kind, ~path, %site, null)
+		}
 		&ret
 	}
-	@initialization.read(~work, ~path, %site)
+	; A projected element and a whole array have different proof requirements.
+	&if icmp eq i32 %kind, &BorrowAction::IndexedRead {
+		@initialization.element(~work, ~path)
+	} &elif icmp eq i32 %kind, &BorrowAction::Read {
+		@initialization.read(~work, ~path, %site)
+	}
 	; Registration is independent of evidence on the first iteration.
 	&if icmp ne ptr ~work/path_loop, null { @path_loop.read(~work, ~path, %site) }
 	; Most functions have no tracked destinations.
@@ -365,6 +393,8 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 		; Reads consult the destination after all preceding cleanups.
 		&if icmp eq i32 %kind, &BorrowAction::Read {
 			@managed.read(~work, ~event[]/path, ~event[]/site)
+		} &elif or i1 &(icmp eq i32 %kind, &BorrowAction::IndexedRead), &(icmp eq i32 %kind, &BorrowAction::BackingRead) {
+			@managed.consume(~work, ~event[]/path, ~event[]/site, %kind)
 		} &elif icmp eq i32 %kind, &BorrowAction::Escape {
 			; The selected exit supplies the current initialization state.
 			@initialization.apply(~work, ~event[]/path)
