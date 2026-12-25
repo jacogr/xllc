@@ -20,7 +20,7 @@
 
 ; A missing failure arm must point back to the call even at the end of a chain.
 define internal i1 @outcome.missing(&ref %FunctionEmitter ~work, %Span %call, &ref %Storage ~error) {
-	%help = select i1 &(icmp ne ptr ~error/type, null), %Str &s"add &else %err { ... } immediately after the successful arm", %Str &s"add &else { ... } immediately after the successful arm"
+	%help = select i1 &(icmp ne ptr ~error/type, null), &typeof(%Str) &s"add &else %err { ... } immediately after the successful arm", &typeof(%Str) &s"add &else { ... } immediately after the successful arm"
 	&ret @diagnostics.error(~work/inputs/diagnostics[], %call, &s"missing_failure_arm", &s"fallible condition requires an explicit failure arm", %help)
 }
 
@@ -88,7 +88,7 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 	&if icmp ne ptr ~work/inspection, null {
 		~declaration: %Span = ~test/name
 		~declaration/end = ~test/call/end
-		~mode: %Str = select i1 &(icmp eq i8 %name/data[0], '~'), %Str &s"mutable", %Str &s"ssa"
+		~mode: %Str = select i1 &(icmp eq i8 %name/data[0], '~'), &typeof(%Str) &s"mutable", &typeof(%Str) &s"ssa"
 		; A successful owner binds writable storage with a cleanup obligation.
 		&if ~test/owned { ~mode = &s"&owned" }
 		; The result slot retains its resolved payload type.

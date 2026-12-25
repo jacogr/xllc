@@ -159,12 +159,12 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	&try icmp ne ptr ~actual, null
 	; Positive and negative integers share the same fallback.
 	&if %number {
-		@default.native(~actual[], &(select i1 &(icmp eq i32 %kind, &Default::Character), %Str &s"i8", %Str &s"i64"), %site)
+		@default.native(~actual[], &(select i1 &(icmp eq i32 %kind, &Default::Character), &typeof(%Str) &s"i8", &typeof(%Str) &s"i64"), %site)
 		&ret true
 	}
 	; Booleans have a fixed width and ordinary decimal floats default to double.
 	&if or i1 &(icmp eq i32 %kind, &Default::Boolean), &(icmp eq i32 %kind, &Default::Float) {
-		@default.native(~actual[], &(select i1 &(icmp eq i32 %kind, &Default::Boolean), %Str &s"i1", %Str &s"double"), %site)
+		@default.native(~actual[], &(select i1 &(icmp eq i32 %kind, &Default::Boolean), &typeof(%Str) &s"i1", &typeof(%Str) &s"double"), %site)
 		&ret true
 	}
 	@default.native(~actual[], &s"i8", %site)

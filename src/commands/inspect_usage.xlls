@@ -357,11 +357,11 @@ define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&while icmp ne ptr ~group, null {
 		%source = ~ctx/sources/data[~group[]/source]/path
 		%include = @str.equal(~group[]/kind, &s"include")
-		%form = select i1 %include, %Str &s"include", %Str &s"import"
+		%form = select i1 %include, &typeof(%Str) &s"include", &typeof(%Str) &s"import"
 		; Group the names under the legal provider path.
 		&try icmp eq i32 &(@fmt.write3(~out, &s"  {} &{} \22{}\22 ", %source, %form, ~group[]/path)), &Fmt::Ok
 		; Internal names explain why the include is needed.
-		&try @buffer.append(~out, &(select i1 %include, %Str &s"for ", %Str &s"{ "))
+		&try @buffer.append(~out, &(select i1 %include, &typeof(%Str) &s"for ", &typeof(%Str) &s"{ "))
 		~entry: ptr(%UsageName) = ~group[]/names
 		; Follow stable first observation order.
 		&while icmp ne ptr ~entry, null {
@@ -375,7 +375,7 @@ define internal i1 @usage.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 			}
 		}
 		; Only public selections have a closing brace.
-		&try @buffer.append(~out, &(select i1 %include, %Str &s"\0A", %Str &s" }\0A"))
+		&try @buffer.append(~out, &(select i1 %include, &typeof(%Str) &s"\0A", &typeof(%Str) &s" }\0A"))
 		~group = ~group[]/next
 	}
 	~dep: ptr(%UsageBehavior) = ~uses/behavior

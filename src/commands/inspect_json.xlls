@@ -200,7 +200,7 @@ define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files,
 	; Keep ordinary inventories unchanged and distinguish the authored
 	; convention from the successful payload and its own narrower range.
 	&if icmp ne i32 ~signature/outcome, &Outcome::Ordinary {
-		%outcome = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), %Str &s"fallible", %Str &s"optional"
+		%outcome = select i1 &(icmp eq i32 ~signature/outcome, &Outcome::Fallible), &typeof(%Str) &s"fallible", &typeof(%Str) &s"optional"
 		; Source consumers must distinguish absence from failure.
 		&try @json.field.string(~out, &s"outcome", %outcome)
 		; Expose the authored error occurrence and its resolved integer domain.

@@ -102,7 +102,7 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 		&try @move.backedge(~work, ~loop[]/join, ~site)
 	}
 	; Both transfers leave this iteration but retain the outer registrations.
-	&try @cleanup.exit(~work, ~loop[]/cleanup, ~site, &(select i1 %exit, %Str &s"break", %Str &s"continue"), &CleanupWhen::Success)
+	&try @cleanup.exit(~work, ~loop[]/cleanup, ~site, &(select i1 %exit, &typeof(%Str) &s"break", &typeof(%Str) &s"continue"), &CleanupWhen::Success)
 	; Only break bypasses the next condition evaluation.
 	&if %exit { &ret @block.jump(~work, ~loop[]/exit, ~site) }
 	&ret @block.jump(~work, ~loop[]/header, ~site)

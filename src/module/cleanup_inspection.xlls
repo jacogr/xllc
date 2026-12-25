@@ -16,7 +16,7 @@ define private %Str @observation.when(i32 %when) {
 	&if icmp eq i32 %when, &CleanupWhen::Always { &ret &s"always" }
 	; No branch is emitted for a dynamic result with only unfiltered actions.
 	&if icmp eq i32 %when, &CleanupWhen::Either { &ret &s"either" }
-	&ret select i1 &(icmp eq i32 %when, &CleanupWhen::Success), %Str &s"success", %Str &s"failure"
+	&ret select i1 &(icmp eq i32 %when, &CleanupWhen::Success), &typeof(%Str) &s"success", &typeof(%Str) &s"failure"
 }
 
 ; Observe a committed registration without retaining the worker's lexical chain.
@@ -42,7 +42,7 @@ define internal i1 @observation.register(&ref %FunctionEmitter ~work, &ref %Clea
 	} &else {
 		&ref ~owner: %Owner = &addr(~entry/owner[])
 		~owner/action = ~row[]/id
-		~row[]/kind = select i1 ~owner/provisional, %Str &s"provisional", %Str &s"owner"
+		~row[]/kind = select i1 ~owner/provisional, &typeof(%Str) &s"provisional", &typeof(%Str) &s"owner"
 		; Retain the declaring trait and slot independently of worker storage.
 		&if icmp ne ptr ~owner/call/dispatch, null {
 			&ref ~method: %Method = ~owner/call/dispatch[]/method[]
@@ -116,7 +116,7 @@ define internal i1 @observation.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) 
 				~entry = ~entry[]/next
 				&continue
 			}
-			~state = select i1 &(icmp eq i64 ~owner/state/site/end, 0), %Str &s"available", %Str &s"moved"
+			~state = select i1 &(icmp eq i64 ~owner/state/site/end, 0), &typeof(%Str) &s"available", &typeof(%Str) &s"moved"
 			; A join can retain both live and released predecessors.
 			&if ~owner/state/maybe { ~state = &s"possibly_moved" }
 		}

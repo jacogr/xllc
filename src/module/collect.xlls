@@ -437,7 +437,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 			&if ~valid { ~valid = icmp ne i8 %width/data[1], '0' }
 			; An invalid target must never enter nominal matching.
 			&if !~valid {
-				%code = select i1 %enum, %Str &s"invalid_enum_type", %Str &s"invalid_alias"
+				%code = select i1 %enum, &typeof(%Str) &s"invalid_enum_type", &typeof(%Str) &s"invalid_alias"
 				&ret @diagnostics.error(~ctx/diagnostics, ~alias/rhs, %code, &s"expected an integer width", &s"use a literal integer type such as i32")
 			}
 			~alias/domain = ~ctx/module/data[%id]/name

@@ -86,7 +86,7 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 	; A later argument can still fail before the reserved owner is released.
 	&if icmp ne ptr ~work/inspection, null {
 		; Conditional arguments remain with the caller on rejection.
-		&try @observation.change(~work, ~source[], %site, &(select i1 %take, %Str &s"reserve_take", %Str &s"reserve_own"))
+		&try @observation.change(~work, ~source[], %site, &(select i1 %take, &typeof(%Str) &s"reserve_take", &typeof(%Str) &s"reserve_own"))
 	}
 	~source[]/reserved = %site
 	~pending: ptr(%Transfer) = @arena.create(~work/arena)
