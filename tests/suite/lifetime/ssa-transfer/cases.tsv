@@ -1,0 +1,57 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only the fallible output and the explicit mutable handoff need slots.
+trace	run	["{xllc}","build","{dir}/trace.xlls","-O0","-o","trace.bc"]
+trace	run	["{lli}","trace.bc"]
+trace	exit	42
+trace	run	["{dis}","trace.bc","-o","-"]
+trace	count	stdout	2	"alloca "
+trace	contains	stdout	"define i32 @forward(i32 %\"raw fd\")"
+trace	contains	stdout	"ret i32 %\"raw fd\""
+trace	contains	stdout	"%next = add i32 %tens, %fd"
+trace	contains	stdout	"call void @close(i32 %result)"
+trace	run	["{xllc}","inspect","{dir}/trace.xlls","--symbol","@accept","--json"]
+trace	json	stdout	/symbol/parameters/0	{"name":"%fd","mode":"&owned(success)"}
+trace	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"provisional"}]
+trace	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[]},{"kind":"move","action":1},{"kind":"return","steps":[]}]
+
+loop	run	["{xllc}","build","{dir}/loop.xlls","-O0","-o","loop.bc"]
+loop	run	["{dis}","loop.bc","-o","-"]
+loop	count	stdout	1	"alloca "
+loop	count	stdout	1	"%item = load i32"
+loop	count	stdout	1	"call void @close(i32 %item)"
+
+# A reserved argument still belongs to the caller until entry.
+prepare	run	["{xllc}","expand","{dir}/prepare.xlls","--report","report.json"]
+prepare	exit	1
+prepare	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"line":9,"column":13},"related":{"location":{"line":8,"column":34}},"data":{"owner":"%fd","exit":"try_failure","outcome":"failure"}}]
+prepare	contains	stderr	":9:8: note: transfer pending here"
+
+stale	run	["{xllc}","expand","{dir}/stale.xlls","--report","report.json"]
+stale	exit	1
+stale	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":11,"column":12},"related":{"message":"moved here","location":{"line":9,"column":24}}}]
+
+late	run	["{xllc}","expand","{dir}/late.xlls","--report","report.json"]
+late	exit	1
+late	json	report.json	/diagnostics	[{"code":"failure_after_take","location":{"line":9},"related":{"message":"committed here","location":{"line":8}}}]
+
+scope	run	["{xllc}","expand","{dir}/scope.xlls","--report","report.json"]
+scope	exit	1
+scope	json	report.json	/diagnostics	[{"code":"owner_scope","location":{"line":10},"related":{"location":{"line":9}}}]
+
+copy	run	["{xllc}","expand","{dir}/copy.xlls"]
+copy	exit	1
+copy	contains	stderr	":9:7: error[owned_copy]"
+
+rename	run	["{xllc}","expand","{dir}/rename.xlls"]
+rename	exit	1
+rename	contains	stderr	":6:11: error[invalid_move_target]"
+
+reference	run	["{xllc}","expand","{dir}/reference.xlls"]
+reference	exit	1
+reference	contains	stderr	":5:35: error[invalid_owner]"
+
+erased	run	["{xllc}","expand","{dir}/erased.xlls"]
+erased	exit	1
+erased	contains	stderr	":6:19: error[erased_ssa_parameter]"

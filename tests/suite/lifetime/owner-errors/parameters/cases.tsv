@@ -20,7 +20,7 @@ ssa-owner	run	["{xllc}","expand","{dir}/ssa-owner.xlls","--report","report.json"
 ssa-owner	exit	1
 ssa-owner	eq	stdout	""
 ssa-owner	contains	stderr	"help: "
-ssa-owner	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":7,"column":28,"range":[186,188]}}]
+ssa-owner	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"line":7,"column":34,"range":[202,206]},"related":{"location":{"range":[196,198]}},"data":{"owner":"%r","exit":"return"}}]
 
 take-infallible	run	["{xllc}","expand","{dir}/take-infallible.xlls","--report","report.json"]
 take-infallible	exit	1

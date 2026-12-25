@@ -1,0 +1,48 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Consume the original register once.
+define internal void @close(&owned i32 %fd) {
+	%old = load i32, ptr @trace
+	%tens = mul i32 %old, 10
+	%next = add i32 %tens, %fd
+	store i32 %next, ptr @trace
+	&release %fd
+	&ret
+}
+
+; Direct forwarding preserves the quoted register.
+define &owned i32 @forward(&owned i32 %"raw fd") {
+	&ret &move %"raw fd"
+}
+
+; Reject before committing the transfer.
+define internal &owned !i32 @accept(&owned(success) i32 %fd, i1 %ready) {
+	&try %ready
+	&ret &move %fd
+}
+
+; Rejection keeps the incoming handle available for a mutable handoff.
+define internal void @use(&owned i32 %fd, i1 %ready) {
+	; Only success creates a new obligation.
+	&if %result = @accept(&move %fd, %ready) {
+		&defer @close(%result)
+	} &else {
+		~again = &move %fd
+		@close(&move ~again)
+	}
+	&ret
+}
+
+@trace = internal global i32 0
+
+; Both paths close exactly once in order.
+define i32 @main() {
+	&owned %first: i32 = 4
+	%a = @forward(%first)
+	@use(&move %a, true)
+	&owned %second: i32 = 2
+	@use(%second, false)
+	%result = load i32, ptr @trace
+	&ret %result
+}

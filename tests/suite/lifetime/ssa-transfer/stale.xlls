@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned !i32 @accept(&owned(success) i32)
+
+; Success transfers the input even when the returned value has identical bits.
+define void @test(&owned i32 %fd) {
+	; The original name is valid only on rejection.
+	&if %result = @accept(%fd) {
+		&release %result
+		&release %fd
+	} &else {
+		&release %fd
+	}
+	&ret
+}

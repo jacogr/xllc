@@ -104,9 +104,12 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 		&if %reference {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_owner", &s"an SSA handle has no writable owner slot", &s"pass it by value or use a mutable owner")
 		}
-		~source = ~value/owner
-		&try @move.prepare(~work, ~source, %site, %site, false)
-		&try @move.target(~work, ~expected, true)
+		; An explicit move has already checked the same owner and target.
+		&if icmp eq ptr ~source, null {
+			~source = ~value/owner
+			&try @move.prepare(~work, ~source, %site, %site, false)
+			&try @move.target(~work, ~expected, true)
+		}
 	}
 	%fresh = ~work/acquired
 	~work/acquisition = %outer

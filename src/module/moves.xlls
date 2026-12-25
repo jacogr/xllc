@@ -129,15 +129,42 @@ define internal ptr(%Owner) @move.binding(&ref %FunctionEmitter ~work, %Str %nam
 	&ret null
 }
 
+; Resolve the original binding for explicit release or transfer.
+define internal i1 @move.named(&ref %FunctionEmitter ~work, %Span %site, &ref ptr(%Owner) ~owner) {
+	%name = @span.bytes(~work/inputs/sources[], %site)
+	~owner = null
+	; Mutable aliases have no independent obligation.
+	&if icmp eq i8 %name/data[0], '~' {
+		~owner = @move.binding(~work, %name)
+		&ret true
+	}
+	~key: %Str
+	; Quoted and numeric SSA names use the ordinary definition lookup.
+	&try @module.key(~work/arena, %name, ~key)
+	~def: ptr(%Definition) = @definitions.find(~work/definitions, ~key)
+	; A re-addressed pointee cannot transfer its source.
+	&if icmp ne ptr ~def, null {
+		&try @outcome.visible(~work, ~def[], %site)
+		; Only the original definition can discharge this obligation.
+		&if !~def[]/borrowed { ~owner = ~def[]/owner }
+	}
+	&ret true
+}
+
 ; Normalize only a complete move so ordinary evidence and loading see the name.
 define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~rhs, i1 %returning) {
 	%name = @span.bytes(~work/inputs/sources[], ~parts/last)
-	%bare = and i1 &(icmp eq i64 ~parts/len, 2), &(icmp eq i8 %name/data[0], '~')
-	; Field, index and dereference paths cannot transfer a whole obligation.
-	&if or i1 &(xor i1 %bare, true), &(xor i1 &(@lexical.storage_name(@str.slice(%name, 1, %name/len))), true) {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~rhs, &s"invalid_move", &s"move requires one whole binding", &s"write &move ~name as a complete initializer, transfer argument or owning return")
+	~bare: i1 = icmp eq i8 %name/data[0], '%'
+	; A mutable name cannot contain a field or operation suffix.
+	&if icmp eq i8 %name/data[0], '~' {
+		~bare = @lexical.storage_name(@str.slice(%name, 1, %name/len))
 	}
-	~owner: ptr(%Owner) = @move.binding(~work, %name)
+	; Field, index and dereference paths cannot transfer a whole obligation.
+	&if or i1 &(icmp ne i64 ~parts/len, 2), &(xor i1 ~bare, true) {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~rhs, &s"invalid_move", &s"move requires one whole binding", &s"write &move ~name or &move %name as a complete initializer, transfer argument or owning return")
+	}
+	~owner: ptr(%Owner) = null
+	&try @move.named(~work, ~parts/last, ~owner)
 	; A shallow value or borrow cannot donate responsibility.
 	&if icmp eq ptr ~owner, null {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/last, &s"not_owner", &s"move source is not an owner", &s"move the original owning local")
@@ -205,7 +232,7 @@ define internal i1 @move.target(&ref %FunctionEmitter ~work, ptr(%Type) %typ, i1
 		; Type aliases preserve the original storage type.
 		&if @type.equal(@type.canonical(%typ), @type.canonical(~work/moving[]/object/type[])) { &ret true }
 	}
-	&ret @diagnostics.error(~work/inputs/diagnostics[], ~work/move_site, &s"invalid_move_target", &s"move requires a matching owning destination", &s"initialize a fresh local, restore a moved owner or return an &owned result")
+	&ret @diagnostics.error(~work/inputs/diagnostics[], ~work/move_site, &s"invalid_move_target", &s"move requires a matching owning destination", &s"initialize a fresh ~local, restore a moved owner or return an &owned result")
 }
 
 ; Transfer only after the value is captured and before any exit cleanup.

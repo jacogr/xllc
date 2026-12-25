@@ -11,7 +11,7 @@ conditional-ssa	run	["{xllc}","expand","{dir}/conditional-ssa.xlls","--report","
 conditional-ssa	exit	1
 conditional-ssa	eq	stdout	""
 conditional-ssa	contains	stderr	"help: "
-conditional-ssa	json	report.json	/diagnostics	[{"code":"invalid_owner","location":{"line":10,"column":6,"range":[277,279]}}]
+conditional-ssa	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"line":10,"column":20,"range":[301,302]},"related":{"location":{"range":[287,289]}},"data":{"owner":"%x","exit":"fallthrough"}}]
 
 copy-argument	run	["{xllc}","expand","{dir}/copy-argument.xlls","--report","report.json"]
 copy-argument	exit	1

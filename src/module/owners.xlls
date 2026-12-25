@@ -41,6 +41,20 @@ define internal i1 @owner.copy(&ref %FunctionEmitter ~work, %Str %address, %Span
 	&ret @flow.error(~work, %site, ~owner[]/state/acquired, &s"owner established here", &s"owned_copy", &s"cannot copy a live owner", &s"borrow its address with &const or &ref or construct an independent value")
 }
 
+; An SSA definition carries a stable obligation without an address or spill.
+define internal i1 @owner.ssa(&ref %FunctionEmitter ~work, &ref %Definition ~def, %Span %scope, i1 %provisional) {
+	~object: %Storage = zeroinitializer
+	~object/type = ~def/typ
+	; Share exit checking and transfer decisions with mutable bindings.
+	&try @owner.register(~work, ~def/site, ~object, %provisional)
+	~def/borrowed = false
+	~def/owner = ~work/cleanup[]/owner
+	~def/owner[]/ssa = true
+	~def/scope = %scope
+	~work/definitions/scoped = true
+	&ret true
+}
+
 ; Only successful initialization establishes an obligation.
 define internal i1 @owner.activate(&ref %FunctionEmitter ~work, %Span %site, %Storage ~object) {
 	&ret @owner.register(~work, %site, ~object, false)

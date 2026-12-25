@@ -632,7 +632,7 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	&try @emit.span(~work/inputs, ~work/header, ~item/header, null, &addr(~item))
 	~work/tracking = @origin.needed(@span.bytes(~work/inputs/sources[], ~item/body))
 	; Parameter definitions precede even an explicit entry label.
-	&try @parameters.emit(~work)
+	&try @parameters.emit(~work, ~item/body)
 	~rest: %Span = @type.interior(~item/body)
 	; Do not publish a partial entry after a scanner failure.
 	&try @emit.entry(~work, ~rest)

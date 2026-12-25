@@ -622,7 +622,7 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 ; A storage copy of a handle or its address view could be consumed again.
 define private i1 @scalar.copyable(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value) {
 	; Managed address views retain the original SSA owner.
-	&if icmp ne ptr ~value/owner, null {
+	&if and i1 &(icmp ne ptr ~value/owner, null), &(icmp ne ptr ~value/owner, ~work/moving) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"owned_copy", &s"cannot copy an SSA owner into storage", &s"use the original handle or borrow its pointee")
 	}
 	&ret true
@@ -924,23 +924,10 @@ define private i1 @scalar.release(&ref %FunctionEmitter ~work, &ref %Statement ~
 	}
 	~owner: ptr(%Owner) = null
 	; An SSA handle has no writable slot for a final store.
-	&if %ssa {
-		&if icmp ne i64 ~stmt/equal/end, 0 {
-			&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"ssa_release_reset", &s"cannot reset an SSA owner", &s"omit the reset or use mutable storage")
-		}
-		~key: %Str
-		&try @module.key(~work/arena, %name, ~key)
-		~def: ptr(%Definition) = @definitions.find(~work/definitions, ~key)
-		; Keep quoted and numeric spellings under the existing SSA lookup rules.
-		&if icmp ne ptr ~def, null {
-			&try @outcome.visible(~work, ~def[], ~parts/last)
-			; A re-addressed pointee can only borrow the original owner.
-			&if !~def[]/borrowed { ~owner = ~def[]/owner }
-		}
-	} &else {
-		; Only the original mutable binding can discharge its owner.
-		~owner = @move.binding(~work, %name)
+	&if and i1 %ssa, &(icmp ne i64 ~stmt/equal/end, 0) {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"ssa_release_reset", &s"cannot reset an SSA owner", &s"omit the reset or use mutable storage")
 	}
+	&try @move.named(~work, ~parts/last, ~owner)
 	; A borrow cannot acknowledge another binding's responsibility.
 	&if icmp eq ptr ~owner, null {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"not_owner", &s"release target is not an owner", &s"name the original owning binding")
@@ -1044,13 +1031,7 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 	~def/scope = %scope
 	; The sparse row points to the stable obligation, never to a stack slot.
 	&if %owned {
-		~object: %Storage = zeroinitializer
-		~object/type = ~expected
-		&try @owner.activate(~work, ~stmt/first, ~object)
-		~def/borrowed = false
-		~def/owner = ~work/cleanup[]/owner
-		~def/owner[]/ssa = true
-		~work/definitions/scoped = true
+		&try @owner.ssa(~work, ~def, %scope, false)
 		@region.enter(~work, ~stmt/first)
 	}
 	; Ordinary SSA annotations continue to describe the entire function.
@@ -1415,8 +1396,8 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				~stmt/alias = true
 				&continue
 			}
-			; A propagated SSA definition can contain no other extended operand.
-			&if @str.equal(%text, &s"&try") { ~stmt/extended = true }
+			; Route moves through destination checking even without mutable operands.
+			&if or i1 &(@str.equal(%text, &s"&try")), &(@str.equal(%text, &s"&move")) { ~stmt/extended = true }
 			; Only a leading type can annotate an SSA-producing load, call or wrapper.
 			~stmt/typed_rhs = @type.operand_start(%text)
 			; Typed calls can be the sole extension of the statement.

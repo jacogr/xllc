@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare ?i32 @next()
+declare void @close(&owned i32)
+
+; Each successful iteration adopts one ordinary handle.
+define void @drain() {
+	; Exhaustion bypasses the consuming defer.
+	&while &owned %item = @next() {
+		&defer @close(%item)
+	}
+	&ret
+}

@@ -4,7 +4,7 @@
 %R = &struct { n: i32 }
 declare &owned ?%R @next()
 
-; A successful optional acquisition needs mutable storage.
+; An acquired SSA payload must be discharged before leaving its arm.
 define void @test() {
 	; The success arm would need to destroy the payload.
 	&if %x = @next() {}
