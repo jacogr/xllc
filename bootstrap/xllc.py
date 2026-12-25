@@ -16,7 +16,7 @@ from typing import NamedTuple, Optional
 # LLVM uses hex escapes for quote bytes, so only a literal matching quote ends text.
 _atom = re.compile(rb""";[^\n]*|\n|(?:[@%]|&[sz]?)?"[^"]*"|'[^']*'|~\w+|[./]\w+|&[A-Z][\w.]*::\w+|[@%&]?[-\w.$]+|\S""")
 _pairs = {b"(": b")", b"[": b"]", b"<": b">", b"{": b"}"}
-_references = (b"&ref", b"&const")
+_references = (b"&ref", b"&const", b"&init")
 
 
 def units(source, start, end):
@@ -415,7 +415,7 @@ def parameter(source, span, ordinal, types, status):
 			if [source[p] for p in pieces(source, group.start + 1, group.stop - 1)] == [b"success"]:
 				parts.pop(0)
 				provisional = True
-		if not parts or source[parts[0]].startswith((b"(", b"&const")):
+		if not parts or source[parts[0]].startswith((b"(", b"&const", b"&init")):
 			raise ValueError("unsupported owning parameter")
 	if source[parts[0]] == b"&unpack":
 		# Keep the ordinary by-value aggregate and select fields at each use.
