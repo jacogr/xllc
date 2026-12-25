@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Buffer = &struct { n: i32 }
+declare void @consume(&owned %Buffer)
+
+; An explicit type still denotes the borrowed object.
+define void @test(&const %Buffer ~buf) {
+	@consume(%Buffer ~buf)
+	&ret
+}

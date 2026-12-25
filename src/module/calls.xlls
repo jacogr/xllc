@@ -180,7 +180,7 @@ define internal i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~par
 
 ; The declared ABI requires a private copy even when the caller can load T.
 ; Finish that copy before evaluating the next argument, which may mutate it.
-define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Str ~address) {
+define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~snapshot) {
 	~slot: %Storage
 	; Allocate independently of every result, local and other argument.
 	&try @storage.temporary(~work, %expected, %site, ~slot)
@@ -201,8 +201,10 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		}
 		; Use the substituted type for literals and known SSA values alike.
 		&try @storage.store(~work, ~slot, ~value/value, %site)
+		; Retain non-owning pointer evidence through the generic spill.
+		~snapshot/origin = ~value/origin
 	}
-	~address = ~slot/address
+	~snapshot/value = ~slot/address
 	&ret @section.synthetic(~work/body, &s"\0A\09")
 }
 
@@ -236,7 +238,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&try @transfer.argument(~work, ~call, ~param, ~arg, ~expected, ~value)
 		} &elif icmp eq i32 ~param/passing, &Passing::Indirect {
 			; Retain the completed copy's address across later argument evaluation.
-			&try @call.snapshot(~work, ~param, ~arg, ~expected, ~value/value)
+			&try @call.snapshot(~work, ~param, ~arg, ~expected, ~value)
 		} &else {
 			; Borrow only a storage receiver selected for a reference formal.
 			&if and i1 %receiver, ~call/receiver/borrow {

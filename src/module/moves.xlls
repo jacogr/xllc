@@ -49,7 +49,8 @@ define internal i1 @move.use(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %S
 	&try @move.available(~work, ~owner, %site, zeroinitializer, &CleanupWhen::Always)
 	; A deferred operand needs a record for the entire lexical scope.
 	&if icmp ne ptr ~work/registering, null {
-		&ret @move.remember(~work, ~owner, %site, ~work/registering[]/uses)
+		; Retain the exit use as well as any borrow within this call.
+		&try @move.remember(~work, ~owner, %site, ~work/registering[]/uses)
 	}
 	; A staged argument or assignment address must survive until its final use.
 	&if and i1 ~work/preparing, &(icmp eq i64 ~work/borrow_site/start, %site/start) {
@@ -145,11 +146,17 @@ define internal i1 @move.source(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/last, &s"not_owner", &s"move source is not an owner", &s"move the original owning local")
 	}
 	; Reject a second transfer before inspecting its destination.
-	&try @move.available(~work, ~owner, ~parts/last, zeroinitializer, &CleanupWhen::Always)
-	&try @move.pending(~work, ~owner, ~rhs, %returning)
-	~work/moving = ~owner
-	~work/move_site = ~rhs
+	&try @move.prepare(~work, ~owner, ~parts/last, ~rhs, %returning)
 	~rhs = ~parts/last
+	&ret true
+}
+
+; Implicit and explicit moves reserve the same whole owner.
+define internal i1 @move.prepare(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %name, %Span %site, i1 %returning) {
+	&try @move.available(~work, ~owner, %name, zeroinitializer, &CleanupWhen::Always)
+	&try @move.pending(~work, ~owner, %site, %returning)
+	~work/moving = ~owner
+	~work/move_site = %site
 	&ret true
 }
 
@@ -164,6 +171,8 @@ define internal i1 @move.pending(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 		}
 		~borrow = ~borrow[]/next
 	}
+	; Deferred arguments are checked in actual execution order at each exit.
+	&if or i1 ~work/replaying, &(icmp ne ptr ~work/registering, null) { &ret true }
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Completed scopes are absent from this chain.
 	&while icmp ne ptr ~entry, null {

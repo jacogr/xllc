@@ -22,6 +22,7 @@ Access controls operations through a path. Ownership assigns responsibility for 
 | `&const T ~v` | Borrowed address | Read-only object |
 | `&ref T ~v` | Borrowed address | Writable object |
 | `&owned T ~v` | Transferred value | Callee owns from entry |
+| `&owned &ref T ~v` | Writable caller storage | Callee owns from entry |
 | `&owned(success) T ~v` | Provisional value | Caller retains ownership on failure |
 
 Raw pointers carry no implicit ownership. Borrowed access does not imply exclusivity or prevent escape through other aliases. Defer a separate `&borrow` until lifetime semantics are defined. Do not infer LLVM `readonly`, `noalias` or similar promises from source modes.
@@ -131,7 +132,7 @@ define internal &owned !%Buffer @buffer.create(i64 %capacity) {
 
 The hook supplies a capability. A particular binding acquires cleanup responsibility through an explicitly owning return, a successful move or explicit local adoption. Inferred and typed fresh locals both preserve that responsibility. Ordinary untracked values retain shallow copy semantics. A zero-initialized owned local requires a valid destructible zero state. Defer uninitialized owners, automatic replacement of live owners and owned SSA aggregates. Raw pointers have no inferred destructor for their pointees.
 
-- Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
+- Use `&move ~name` for local moves and owning returns. Resolved consuming parameters transfer whole owners implicitly. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
 - Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved binding can be reinitialized after a successful new acquisition. Account for each acquisition separately.
 - Call the resolved hook directly or schedule it with an ordinary defer. A generic hook call on `T` requires a `T: &hook destroy` bound. Forwarding an owner requires no such bound. Destructors return void and must not propagate failure.
 - Check the selected defers in execution order. Reject duplicate destruction, later uses and moves that strand a deferred use. A failure-only defer can coexist with a successful terminal return of the owner.
@@ -139,7 +140,7 @@ The hook supplies a capability. A particular binding acquires cleanup responsibi
 
 ### Unconditional and conditional transfer
 
-Both modes use ordinary value or indirect snapshot passing. Prepare arguments left to right, reserving pending move sources against conflicting uses. Evaluate all arguments before committing transfers. If argument preparation fails, the outer callee never acquires anything. Bind a fresh result to a local when a later argument could strand it. Conditional acceptance always requires a named owner.
+By-value transfers use ordinary value or indirect snapshot passing. An unconditional consuming reference passes the original writable address. Prepare arguments left to right, reserving pending move sources against conflicting uses. Evaluate all arguments before committing transfers. If argument preparation fails, the outer callee never acquires anything. Bind a fresh result to a local when a later argument could strand it. Conditional acceptance requires a recoverable source. Unmanaged inputs remain the programmer’s responsibility.
 
 | Point | `&owned` | `&owned(success)` |
 |---|---|---|
@@ -147,7 +148,7 @@ Both modes use ordinary value or indirect snapshot passing. Prepare arguments le
 | Success | Callee accounts for resource even if it did not move it onward | Commit all transfers together on the success edge |
 | Failure | Callee cleans up anything it still owns | Caller retains original resources for retry or cleanup |
 
-Restrict `&owned(success)` initially to explicitly fallible calls with handled status. A provisional parameter may be inspected or forwarded to another conditional consumer. Do all fallible preparation before irreversibly consuming or publishing it. Do not destroy, mutate the resource through aliases or pass it to an unrestricted writer while failure remains possible. Require successful paths to account for every provisional value. All transfers commit together. A descriptor copy cannot reverse side effects. The Python bootstrap subset omits these parameter modes. Native validation rejects failure after commitment and identifies the earlier move.
+Restrict `&owned(success)` initially to explicitly fallible calls with handled status. A provisional parameter may be inspected or forwarded to another conditional consumer. Do all fallible preparation before irreversibly consuming or publishing it. Do not destroy, mutate the resource through aliases or pass it to an unrestricted writer while failure remains possible. Require successful paths to account for every provisional value. All transfers commit together. A descriptor copy cannot reverse side effects. The Python bootstrap supports unconditional concrete consumers. Native validation rejects failure after commitment and identifies the earlier move.
 
 ```llvm
 ; The two collections accept ownership only on success.

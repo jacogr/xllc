@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @consume(&owned i32)
+
+; An unconditional defer would consume even when rejecting the transfer.
+define !void @test(&owned(success) i32 ~fd, i1 %ok) {
+	&defer @consume(~fd)
+	&try %ok
+	&ret
+}

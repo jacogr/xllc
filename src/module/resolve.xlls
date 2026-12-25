@@ -362,7 +362,7 @@ define private i1 @resolve.parameter(&ref %Type.Parser ~parser, &ref %Parameter 
 		&try @function.interface(~parser, ~arg, %definition)
 	}
 	; A writable reference must never infer a protected element as writable.
-	&if icmp eq i32 ~arg/mode, &Parameter::Reference {
+	&if or i1 &(icmp eq i32 ~arg/mode, &Parameter::Reference), &(icmp eq i32 ~arg/mode, &Parameter::OwnRef) {
 		&if @type.preserves(@type.canonical(~arg/typ)) {
 			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"unsafe_view", &s"writable reference to a potentially protected element", &s"use &const T or a pointer preserving element access")
 		}

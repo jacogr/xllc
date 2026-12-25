@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @close(&owned i32)
+
+; Reusing a discharged owner cannot fall back to unmanaged input.
+define void @test() {
+	&owned ~fd: i32 = 0
+	@close(~fd)
+	@close(~fd)
+	&ret
+}

@@ -7,7 +7,7 @@ declare void @drop(&ref %R)
 declare &owned %R @make()
 declare void @use(&owned %R)
 
-; A deferred action cannot reserve a transfer until cleanup.
+; An explicit move in a defer commits on execution.
 define !void @test() {
 	~a = @make()
 	&defer @use(&move ~a)

@@ -78,9 +78,9 @@ The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports concrete destru
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. In a native [generic bound](language.md#traits-and-constrained-calls) it requests evidence for that type. Scalars and pointer values supply [trivial evidence](hook-bounds.md#which-elements-need-work). |
-| `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` creates an obligation to account for the local. Schedule cleanup explicitly with `&defer ~r.destroy()`. Both stages infer ownership from a concrete owning result. A native parameter `&owned(success) %Resource ~r` transfers ownership on success. |
+| `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` creates an obligation to account for the local. Schedule cleanup explicitly with `&defer ~r.destroy()`. Both stages infer ownership from a concrete owning result. Both accept concrete `&owned T` by value and `&owned &ref T` through caller storage. A native parameter `&owned(success) %Resource ~r` transfers ownership on success. |
 | `&release` | Both | After manual cleanup or publication, `&release ~r` ends responsibility without generating code. `&release ~r = zeroinitializer` stores first. |
-| `&move` | Both | `~next = &move ~r` transfers a whole owner to a fresh local. Both stages support returning a whole local owner. Native also supports reactivation and owning arguments. |
+| `&move` | Both | `~next = &move ~r` transfers a whole owner to a fresh local. Both stages support returning a whole local owner and asserting ownership of a consuming argument. Native also supports reactivation. |
 | `&init` | Native | `&init %slot[] = &move ~r` starts a lifetime in external storage. |
 | `&extract` | Native | `~r = &extract %slot[]` removes the live owner from external storage. |
 

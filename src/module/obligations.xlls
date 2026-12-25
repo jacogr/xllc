@@ -59,6 +59,13 @@ define private ptr(%Cleanup) @obligation.scheduled(&ref %FunctionEmitter ~work, 
 	; Use the resolved target, never a spelling match on a method name.
 	&while icmp ne ptr ~entry, null {
 		&if icmp eq ptr ~entry[]/release, &addr(~owner) { &ret ~entry }
+		~transfer: ptr(%Transfer) = ~entry[]/transfers
+		; A deferred consumer can account for several independent owners.
+		&while icmp ne ptr ~transfer, null {
+			; Identify the skipped call using the original obligation.
+			&if icmp eq ptr ~transfer[]/owner, &addr(~owner) { &ret ~entry }
+			~transfer = ~transfer[]/next
+		}
 		~entry = ~entry[]/next
 	}
 	&ret null

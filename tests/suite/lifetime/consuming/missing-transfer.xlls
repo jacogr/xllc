@@ -4,12 +4,10 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &owned %R @make()
 declare void @use(&owned %R)
 
-; An owning parameter needs a transfer from an existing owner.
+; An unmanaged initializer establishes no caller obligation.
 define !void @test() {
-	~a = @make()
-	@use(~a)
+	@use(zeroinitializer)
 	&ret
 }

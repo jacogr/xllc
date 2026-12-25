@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @consume(&owned i32)
+
+; Moving before a scheduled consumer would strand its late use.
+define void @test() {
+	&owned ~fd: i32 = 1
+	&defer @consume(~fd)
+	@consume(~fd)
+	&ret
+}

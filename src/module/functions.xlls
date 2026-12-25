@@ -14,7 +14,7 @@
 &import <string.h> { @memcpy }
 
 ; Expected can point into this very record. Never move a populated parameter.
-&enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take }
+&enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take, OwnRef }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
 %Parameter = &struct {
@@ -23,6 +23,8 @@
 }
 ; Ownership is part of the source contract even for a by-value ABI.
 define internal i1 @parameter.transfers(i32 %mode) {
+	; A consuming reference changes the ABI independently of commitment.
+	&if icmp eq i32 %mode, &Parameter::OwnRef { &ret true }
 	&ret or i1 &(icmp eq i32 %mode, &Parameter::Own), &(icmp eq i32 %mode, &Parameter::Take)
 }
 
@@ -335,8 +337,9 @@ define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Paramete
 	}
 	; A shallow input protects the borrowed object, leaving its type unchanged.
 	%input = icmp eq i32 ~arg/mode, &Parameter::Input
-	; Both borrow modes use the original address.
-	&if and i1 &(xor i1 %input, true), &(icmp ne i32 ~arg/mode, &Parameter::Reference) {
+	; A consuming reference also retains the caller's address.
+	%reference = or i1 %input, &(icmp eq i32 ~arg/mode, &Parameter::Reference)
+	&if and i1 &(xor i1 %reference, true), &(icmp ne i32 ~arg/mode, &Parameter::OwnRef) {
 		~arg/passing = &Passing::Direct
 		~arg/abi = ~arg/typ/llvm
 		; Bare values arrive in independent caller-owned snapshot storage.
@@ -389,6 +392,11 @@ define private i1 @function.ownership(&ref %Type.Parser ~parser, &ref %Function 
 	&if icmp eq i64 ~parts/len, 1 { &ret true }
 	%selector = ~parts/first[1]
 	%next = @span.bytes(~parser/sources[], %selector)
+	; Only unconditional consumption can take writable caller storage.
+	&if @str.equal(%next, &s"&ref") {
+		~arg/mode = &Parameter::OwnRef
+		&ret true
+	}
 	; An unqualified owner starts directly with its incoming type.
 	&if icmp ne i8 %next/data[0], '(' { &ret true }
 	~filter: %Type.Parts
@@ -431,8 +439,8 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		&try @function.ownership(~parser, ~fn, ~arg, ~parts)
 	}
 	~index: i64 = zext i1 &(icmp ne i32 ~arg/mode, &Parameter::Ordinary) to i64
-	; Only provisional transfer consumes a selector before the type.
-	&if icmp eq i32 ~arg/mode, &Parameter::Take { ~index = 2 }
+	; A consuming reference and a provisional transfer each have two prefixes.
+	&if or i1 &(icmp eq i32 ~arg/mode, &Parameter::OwnRef), &(icmp eq i32 ~arg/mode, &Parameter::Take) { ~index = 2 }
 	; A bare directive cannot determine an incoming type.
 	&if icmp eq i64 ~index, ~parts/len {
 		&ret @diagnostics.error(~parser/diagnostics[], %span, &s"missing_parameter_type", &s"missing parameter type", &s"add a type after the directive")
@@ -739,6 +747,8 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 
 ; Name the source binding mode independently of its erased call operand.
 define internal %Str @parameter.mode(i32 %mode) {
+	; Keep consumption distinct from an ordinary borrow in inspection.
+	&if icmp eq i32 %mode, &Parameter::OwnRef { &ret &s"&owned &ref" }
 	; Distinguish the two commitments despite identical LLVM signatures.
 	&if icmp eq i32 %mode, &Parameter::Own { &ret &s"&owned" }
 	; A conditional transfer remains provisional until success.
