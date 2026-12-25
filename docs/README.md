@@ -56,6 +56,7 @@ The current native language and CLI references above describe the shipped compil
 | Driver and targets | [Clang migration, Wasm and general target selection](clang-plan.md) |
 | Compiler delivery | [Original milestones](implementation.md), [native delivery and adoption](native-plan.md) |
 | Syntax and modules | [Syntax migrations](syntax.md), [Y17–Y23](syntax.md#y17y23), [module adoption](module-plan.md), [embedded bindings](bindings-plan.md) |
+| Domain types and optional libraries | [Compiler and xllc-lib delivery plan](domain-library-plan.md) |
 | Types and ABI | [Extension design](extensions.md), [storage migration](storage-operands.md), [callable signatures](callable-plan.md) |
 | Generic pilots | [Allocation](g4-pilot.md), [collection headers](g6-pilot.md), [append and inference](g9-pilot.md) |
 | Cleanup pilots | [Incoming parameters](r7-pilot.md), [failure returns](p4-failure-returns.md), [cleanup tails](p5-cleanup-tails.md) |
