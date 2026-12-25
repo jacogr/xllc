@@ -448,9 +448,7 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 ; Borrow the original source for each selected body and always release scanner scratch.
 define private i1 @include.range(%Inclusion %walk, %Span %range, %Str %base, i64 %depth) {
 	~scan = @scanner.init(%walk/files, %walk/items, %range)
-	%ok = @include.expand(%walk, ~scan, %base, %depth)
-	@scanner.destroy(~scan)
-	&ret %ok
+	&ret @include.expand(%walk, ~scan, %base, %depth)
 }
 
 ; Split at complete module statements only. The scanner and directory borrow

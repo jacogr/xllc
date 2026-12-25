@@ -183,9 +183,8 @@ define internal i1 @operand.misplaced(&ref %Diagnostics ~items, %Span %site) {
 	&ret @diagnostics.error(~items, %site, &s"invalid_typed_placement", &s"typed operand requires a native instruction in a function", &s"use &operand(value) in a native instruction or supply the operand directly in a managed expression")
 }
 
-; A typed operand supplies both halves of a native type/value pair. Discover
-; its own type without evaluating indices or borrowing an opcode's context.
-define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
+; Release the inner delimiter stack before resolving or evaluating the operand.
+define private i1 @operand.single(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Span ~site, &ref %Span ~expr) {
 	; Bound the request before inspecting any nested operand.
 	&if icmp ne i8 &(@path.follow(~scan, true)), '(' {
 		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"missing typed operand", &s"write &operand(value)")
@@ -194,18 +193,24 @@ define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edit
 	; The outer scanner must never revisit the operand during replay.
 	&try @path.group(~scan, ~group)
 	~site/end = ~group/end
-	~inner: %Scanner = @scanner.init(~work/inputs/sources[], ~scan/diagnostics[], @type.interior(~group))
-	~expr: %Span
-	%ok = @scanner.element(~inner, ~expr)
+	~inner = @scanner.init(~work/inputs/sources[], ~scan/diagnostics[], @type.interior(~group))
+	; Preserve lexical errors before diagnosing an empty group.
+	&try @scanner.element(~inner, ~expr)
 	; A top-level separator ends the first element, even at the last byte.
 	%extra = or i1 &(icmp ne i64 ~inner/pos, ~inner/end), &(icmp eq i8 ~scan/data[&(sub i64 ~inner/pos, 1)], ',')
-	@scanner.destroy(~inner)
-	; Preserve lexical errors before diagnosing an empty group.
-	&try %ok
 	; Keep commas inside nested calls and aggregates opaque.
 	&if or i1 %extra, &(icmp eq i64 ~expr/start, ~expr/end) {
 		&ret @diagnostics.error(~scan/diagnostics[], ~site, &s"invalid_typed_operand", &s"expected one typed operand", &s"write &operand(value) for each argument")
 	}
+	&ret true
+}
+
+; A typed operand supplies both halves of a native type/value pair. Discover
+; its own type without evaluating indices or borrowing an opcode's context.
+define internal i1 @operand.typed(&ref %FunctionEmitter ~work, &ref %Edits ~edits, &ref %Scanner ~scan, %Span ~site) {
+	~expr: %Span
+	; Keep the exact replacement extent through the closing delimiter.
+	&try @operand.single(~work, ~scan, ~site, ~expr)
 	~value: %Value
 	~fallback: i1 = false
 	; A literal may choose its default, while a generic call retains its decision.

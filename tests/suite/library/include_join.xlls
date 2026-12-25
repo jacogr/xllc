@@ -1,0 +1,42 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/buffer.xlls"
+&include "../../../src/lib/str.xlls"
+
+; Mirror the three appends from include.input's path builder in a fallible producer.
+define private &owned !%Buffer @include.join(%Str %directory, %Str %path) {
+	&owned ~name: %Buffer = zeroinitializer
+	&try ~name.append(%directory)
+	&try ~name.append(%path)
+	&try ~name.append_byte(0)
+	&ret &move ~name
+}
+
+; Mark acquisition only after checking every byte, including the terminator.
+define internal !void @check_join(%Str %path, i1 %finish, &ref i32 ~visits) {
+	~name = &try @include.join(&s"dir/", %path)
+	&try @str.equal(@buffer.view(~name), &s"dir/file\00")
+	~visits = add i32 ~visits, 1
+	&try %finish
+	&ret
+}
+
+; Exercise rejection before and after the transfer and a successful return.
+define i32 @main() {
+	~visits: i32 = 0
+	; Adding this length to the directory overflows before reading any path bytes.
+	%partial = call i1 @check_join(%Str { ptr null, i64 9223372036854775807 }, i1 true, ptr &addr(~visits))
+	; A partial path must never reach the caller.
+	&if %partial { &ret 1 }
+	&if icmp ne i32 ~visits, 0 { &ret 2 }
+	%failed = call i1 @check_join(%Str &s"file", i1 false, ptr &addr(~visits))
+	; A later failure must follow a complete acquisition.
+	&if %failed { &ret 3 }
+	&if icmp ne i32 ~visits, 1 { &ret 4 }
+	%ok = call i1 @check_join(%Str &s"file", i1 true, ptr &addr(~visits))
+	; The next caller must receive its own complete value.
+	&if !%ok { &ret 5 }
+	&if icmp ne i32 ~visits, 2 { &ret 6 }
+	&ret 42
+}

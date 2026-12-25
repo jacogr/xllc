@@ -443,10 +443,8 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 define internal i1 @literal.enumeration(&ref %Context ~ctx, ptr(%Literal) %owner, %Str %prefix, %Span ~body) {
 	~body/start = add i64 ~body/start, 1
 	~body/end = sub i64 ~body/end, 1
-	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~body)
-	%ok = @literal.members(~ctx, %owner, %prefix, ~scan)
-	@scanner.destroy(~scan)
-	&ret %ok
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~body)
+	&ret @literal.members(~ctx, %owner, %prefix, ~scan)
 }
 
 ; Consume the full positive bit pattern or the signed negative range.

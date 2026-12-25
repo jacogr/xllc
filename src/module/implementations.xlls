@@ -160,11 +160,9 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 	~impl/slots[]/target = %derived
 	; Only explicit implementations can have a source override list.
 	&if icmp ne i64 ~body/end, 0 {
-		~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~body))
-		%ok = @impl.overrides(~parser, ~ctx, ~impl, ~scan)
-		@scanner.destroy(~scan)
+		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~body))
 		; Failure cannot fall through to convention.
-		&try %ok
+		&try @impl.overrides(~parser, ~ctx, ~impl, ~scan)
 	}
 	; The private payload is common to all method slots.
 	&try @context.shape(~parser, ~impl)

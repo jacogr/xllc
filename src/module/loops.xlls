@@ -212,7 +212,7 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %op, &s"control_depth", &s"structured nesting is too deep", &s"move inner arms or loops into a helper function")
 	}
 	~work/flow/depth = add i64 ~work/flow/depth, 1
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %site)
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %site)
 	~ok: i1
 	; A loop owns new targets, while each conditional arm borrows its caller's.
 	&if @str.equal(%word, &s"&while") {
@@ -221,7 +221,6 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 		; Retain the outer loop through every alternate and nested test.
 		~ok = @control.chain(~work, ~scan, %site, %loop)
 	}
-	@scanner.destroy(~scan)
 	~work/flow/depth = sub i64 ~work/flow/depth, 1
 	&ret ~ok
 }

@@ -488,11 +488,9 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		~attrs/start = ~range/end
 		; Exclude the one permitted final binding from the attribute region.
 		&if icmp ne i64 ~arg/name/len, 0 { ~attrs/end = ~arg/name_span/start }
-		~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], ~attrs)
-		%ok = @function.attributes(~scan)
-		@scanner.destroy(~scan)
+		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], ~attrs)
 		; Never publish a signature that silently dropped another binding.
-		&try %ok
+		&try @function.attributes(~scan)
 	}
 	~parser/managed = icmp ne i32 ~arg/mode, &Parameter::Ordinary
 	; Resolve the parameter object independently of its passing mode.
@@ -541,11 +539,17 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	&ret true
 }
 
+; Share the bounded scan between function types and declarations.
+define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function ~fn) {
+	%range = @type.interior(~fn/signature/parameters)
+	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], %range)
+	&ret @function.fixed(~parser, ~fn, ~scan, %range)
+}
+
 ; Measure the fixed prefix before assigning any self-referential pointers.
-define private i1 @function.arguments(&ref %Type.Parser ~parser, &ref %Function ~fn, &ref %Scanner ~scan) {
+define private i1 @function.fixed(&ref %Type.Parser ~parser, &ref %Function ~fn, &ref %Scanner ~scan, %Span ~tail) {
 	%start = ~scan/pos
 	~span: %Span
-	~tail: %Span = @type.interior(~fn/signature/parameters)
 	~fn/layout_start = ~tail/end
 	; Count only fixed arguments and remember the end of the last spelling.
 	&while true {
@@ -600,11 +604,9 @@ define internal i1 @function.type(&ref %Type.Parser ~parser, &ref %Type.Parts ~p
 	; The result can itself carry a pointer annotation.
 	&try @type.parse(~parser, ~result, ~fn/signature/result)
 	~fn/signature/return_span = ~result
-	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~parts/last))
 	%managed = ~parser/managed
-	%ok = @function.arguments(~parser, ~fn, ~scan)
+	%ok = @function.arguments(~parser, ~fn)
 	~parser/managed = %managed
-	@scanner.destroy(~scan)
 	; Keep ordinary parameter diagnostics such as a misplaced ellipsis.
 	&try %ok
 	~i: i64 = 0
@@ -689,9 +691,7 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 			~fn/eligible = false
 		}
 	}
-	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~fn/signature/parameters))
-	%ok = @function.arguments(~parser, ~fn, ~scan)
-	@scanner.destroy(~scan)
+	%ok = @function.arguments(~parser, ~fn)
 	; Limit extensions to direct fixed interfaces without hidden conventions.
 	&if ~fn/extended {
 		%indirect = or i1 ~fn/method, ~fn/signature/variadic

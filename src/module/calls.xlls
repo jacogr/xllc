@@ -543,11 +543,9 @@ define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 	&try @type.provenance(~work/arena, ~call/provider, ~call/result)
 	; Only calls that discovered nested decisions need to rescan their lists.
 	&if icmp ne i64 ~call/group/end, 0 {
-		~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~call/group))
-		%ok = @call.children(~work, ~call, ~scan)
-		@scanner.destroy(~scan)
+		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~call/group))
 		; Preserve the innermost failure without emitting the parent.
-		&try %ok
+		&try @call.children(~work, ~call, ~scan)
 	}
 	~call/state = &CallState::Complete
 	&ret true
@@ -819,6 +817,17 @@ define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~par
 	&ret true
 }
 
+; Release the argument scanner before recursively completing nested calls.
+define private i1 @call.discover(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %group, %Span %site) {
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%group))
+	%before = ~work/calls
+	; Never publish a failed discovery.
+	&try @call.prepare(~work, ~call, ~scan, %site)
+	; A changed list head means at least one child needs completion.
+	&if icmp ne ptr %before, ~work/calls { ~call/group = %group }
+	&ret true
+}
+
 ; A nested call discovered by its parent must reuse the exact same bindings.
 define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, ptr(ptr(%Type)) ~defaults, &ref %ResolvedCall ~call) {
 	~saved: ptr(%ResolvedCall) = @call.find(~work, %site)
@@ -946,11 +955,9 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; Resolve every supplied type in the current caller's scope.
 		&if %explicit {
 			~env/site = ~parts/previous
-			~types: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~env/site))
-			%bound = @call.explicit(~work, ~env, ~types)
-			@scanner.destroy(~types)
-			; Release the delimiter stack even after a failed type lookup.
-			&try %bound
+			~types = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~env/site))
+			; Resolve the explicit arguments before inferring the others.
+			&try @call.explicit(~work, ~env, ~types)
 		}
 	} &elif %explicit {
 		; Even an empty type list is unexpected on an ordinary function.
@@ -963,14 +970,8 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~call/result = @type.canonical(~signature/result)
 	; Ordinary results are independent of their operands and need no record.
 	&if icmp eq ptr ~env/scope, null { &ret @type.provenance(~work/arena, ~call/provider, ~call/result) }
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~parts/last))
-	%before = ~work/calls
-	%ok = @call.prepare(~work, ~call, ~scan, %site)
-	@scanner.destroy(~scan)
-	; Never publish a failed discovery.
-	&try %ok
-	; A changed list head means at least one child needs completion.
-	&if icmp ne ptr %before, ~work/calls { ~call/group = ~parts/last }
+	; Prepare the list once before projecting or completing the result.
+	&try @call.discover(~work, ~call, ~parts/last, %site)
 	; A parent requests projections. Root expressions can commit immediately.
 	&if icmp ne ptr ~defaults, null {
 		; Keep missing evidence local until the parent supplies its expectation.
@@ -1047,7 +1048,7 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 		&ret @call.error(~work, %site, ~signature/result/span, &s"incompatible_erased_copy", &s"call does not return an erased object", &s"use a call returning the same type variable as the destination")
 	}
 	%mark = ~work/replacements/len
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~parts/last))
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~parts/last))
 	~ok: i1 = true
 	; Generic arity was checked when the decision was made.
 	&if icmp eq ptr ~call/env/scope, null {
@@ -1068,7 +1069,6 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if ~ok { ~ok = @call.arguments(~work, ~call, ~scan) }
 	~work/preparing = %preparing
 	~work/borrowed = %borrowed
-	@scanner.destroy(~scan)
 	; Compare completed operand addresses before committing an explicit call.
 	&if and i1 ~ok, &(icmp ne ptr ~work/cleanup, null) { ~ok = @call.live(~work, ~call, %mark) }
 	; Commit only after every argument and the call itself have been validated.

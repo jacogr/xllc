@@ -451,11 +451,9 @@ define private i1 @imports.required(&ref %Context ~ctx) {
 	}
 	; Every retained fragment contributes references, including native gaps.
 	&while icmp ult i64 ~i, ~ctx/fragments/len {
-		~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~ctx/fragments/data[~i])
-		%ok = @imports.operands(~ctx, ~scan, ~skip)
-		@scanner.destroy(~scan)
-		; Release scanner scratch on diagnostic paths as well.
-		&try %ok
+		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~ctx/fragments/data[~i])
+		; Stop at the first fragment with invalid operands.
+		&try @imports.operands(~ctx, ~scan, ~skip)
 		~i = add i64 ~i, 1
 	}
 	&ret true

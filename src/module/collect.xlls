@@ -617,8 +617,7 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 	~tail: %Span = ~site
 	~tail/start = ~scan/pos
 	~tail/end = ~scan/end
-	~look: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~tail)
-	&defer @scanner.destroy(~look)
+	~look = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~tail)
 	~literal: %Span = zeroinitializer
 	~triple: i1
 	&try @header.target(~ctx, ~look, ~site, ~triple, ~literal)
@@ -878,11 +877,9 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			~pending[]/site = ~head/full
 			~names: %Span = ~head/full
 			~names/start = ~head/first[0]/end
-			~list: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~names)
-			%valid = @collect.binders(~ctx, ~list, ~pending[])
-			@scanner.destroy(~list)
-			; Release the list scanner on both success and failure.
-			&try %valid
+			~list = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~names)
+			; Limit the binder scan to this declaration.
+			&try @collect.binders(~ctx, ~list, ~pending[])
 			&continue
 		}
 		; Imported bodies and storage definitions always participate.
@@ -914,13 +911,11 @@ define private i1 @collect.parts(&ref %Context ~ctx, i64 ~i, i64 %prefix) {
 	&try @literal.requests(~ctx)
 	; Includes split files only between complete module constructs.
 	&while icmp ult i64 ~i, ~ctx/fragments/len {
-		~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~ctx/fragments/data[~i])
+		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~ctx/fragments/data[~i])
 		~lastOmitted: ptr(%Omission) = ~ctx/imports/end
 		~ctx/imports/keep = false
-		%ok = @collect.fragment(~ctx, ~scan, %prefix)
-		@scanner.destroy(~scan)
-		; Release the delimiter stack before propagating failure.
-		&try %ok
+		; Finish scanning before committing fragment omissions.
+		&try @collect.fragment(~ctx, ~scan, %prefix)
 		; Header-only imports contribute no surrounding trivia to the output.
 		&if and i1 ~ctx/imports/adding, &(xor i1 ~ctx/imports/keep, true) {
 			~ctx/fragments/data[~i]/end = ~ctx/fragments/data[~i]/start

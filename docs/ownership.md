@@ -111,7 +111,7 @@ The hook gives the operation its meaning. The single writable reference identifi
 
 Review whole-local moves separately, followed by unconditional transfers and then transfers on success. No borrow checker or guard allocation redesign is part of MS4.
 
-See [Y24 and MS5](ms5.md) for the ownership spelling migration, whole-local moves and the concrete result pilot.
+See [Y24 and MS5](ms5.md) for the ownership spelling migration, whole-local moves, scanner ownership and the isolated fallible path fixture.
 
 ## Owning a binding
 

@@ -100,12 +100,11 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 		~typ/llvm = @span.bytes(~parser/sources[], ~typ/span)
 		&ret true
 	}
-	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~parts/last))
+	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~parts/last))
 	%outer = ~parser/managed
 	~parser/managed = true
 	%ok = @type.members(~parser, ~typ, ~scan)
 	~parser/managed = %outer
-	@scanner.destroy(~scan)
 	; The use site's binder scope is independent of the constructor's scope.
 	&try %ok
 	; Only a completely bare name can intentionally erase all arguments.
@@ -602,10 +601,8 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	}
 	; Parse slots only after collecting every type and function name.
 	&if icmp ne ptr ~item/trait, null {
-		~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~item/body))
-		%valid = @trait.methods(~parser, ~module, ~item/trait[], ~scan)
-		@scanner.destroy(~scan)
-		&ret %valid
+		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~item/body))
+		&ret @trait.methods(~parser, ~module, ~item/trait[], ~scan)
 	}
 	; Each field is a root, independent of uses of this definition elsewhere.
 	&if icmp eq i32 ~item/kind, &Decl::Type {

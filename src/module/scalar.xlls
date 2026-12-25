@@ -694,10 +694,8 @@ define private i1 @scalar.array(&ref %FunctionEmitter ~work, &ref %Storage ~arra
 	; Count outer units without interpreting LLVM constant expressions.
 	&try @type.parts(~parser, %rhs, ~parts)
 	&if icmp ne i64 ~parts/len, 1 { &ret true }
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%rhs))
-	%ok = @scalar.elements(~work, ~scan, ~array, %rhs, ~handled, ~origin)
-	@scanner.destroy(~scan)
-	&ret %ok
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%rhs))
+	&ret @scalar.elements(~work, ~scan, ~array, %rhs, ~handled, ~origin)
 }
 
 ; Register a declaration only once its initializer has finished successfully.
@@ -1497,8 +1495,6 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 
 ; Release the logical-line delimiter stack even after a failed declaration.
 define internal i1 @scalar.sequence(&ref %FunctionEmitter ~work, %Span %range, ptr(%Loop) %loop) {
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
-	%ok = @scalar.walk(~work, ~scan, %range, %loop)
-	@scanner.destroy(~scan)
-	&ret %ok
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
+	&ret @scalar.walk(~work, ~scan, %range, %loop)
 }

@@ -225,8 +225,6 @@ define internal i1 @outcome.verify(&ref %FunctionEmitter ~work, %Span %body) {
 		}
 		~i = add i64 ~i, 1
 	}
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
-	%ok = @outcome.scan(~work, ~scan)
-	@scanner.destroy(~scan)
-	&ret %ok
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
+	&ret @outcome.scan(~work, ~scan)
 }

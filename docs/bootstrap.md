@@ -112,7 +112,7 @@ A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` when the re
 
 The resolved result signature establishes ownership. A fresh mutable binding may infer the type or name a matching type. An explicit `&owned` marker on the binding is redundant. A failed `&try` leaves the destination unregistered. The caller destroys earlier acquisitions on that path.
 
-An ordinary result stays ordinary even if it has the same type. Python rejects explicit adoption of ordinary calls, discarded or nested owning results, optional results and generic owning producers. Use the [result trace](../tests/suite/lifetime/hooks/bootstrap/results.xlls) to compare both stages with `make test TEST=lifetime/hooks/bootstrap/result` before [compiler adoption](ms5.md).
+An ordinary result stays ordinary even if it has the same type. Python rejects explicit adoption of ordinary calls, discarded or nested owning results, optional results and generic owning producers. Use the [result trace](../tests/suite/lifetime/hooks/bootstrap/results.xlls) to compare both stages with `make test TEST=lifetime/hooks/bootstrap/result`. See the [scanner pilot and isolated fallible fixture](ms5.md).
 
 ## Conditional cleanup
 
