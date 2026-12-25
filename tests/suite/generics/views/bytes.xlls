@@ -1,0 +1,42 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Borrow len elements without taking ownership of their storage.
+&generic T: &const
+%Slice = &struct { data: ptr(T), len: i64 }
+
+; A byte view protects the underlying bytes even when copied by value.
+%Bytes = &alias %Slice(&const i8)
+
+; The caller supplies a live range of len elements. Empty ranges may use null.
+&generic T: &const
+define %Slice(T) @slice.from(ptr(T) %data, i64 %len) {
+	~view: %Slice(T) = zeroinitializer
+	~view/data = %data
+	~view/len = %len
+	&ret ~view
+}
+
+; An empty view may still point to the end of another view.
+&generic T: &const
+define i1 @slice.empty(%Slice(T) %view) {
+	&ret icmp eq i64 %view/len, 0
+}
+
+; Forward the caller's layout while protecting a borrowed element.
+&generic U: &const
+define internal %Slice(&const U) @protect(ptr(U) %p) {
+	&ret @slice.from<&const U>(%p, 1)
+}
+
+; Both inferred and explicit constructors return the same byte header.
+define i32 @main() {
+	~n: i8 = 42
+	%bytes: %Bytes = @protect(&addr(~n))
+	; Resolve the method through the alias.
+	&if %bytes.empty() { &ret 1 }
+	%empty = @slice.from<&const i8>(null, 0)
+	; A zero length is valid even with no backing storage.
+	&if !%empty.empty() { &ret 2 }
+	&ret zext i8 %bytes/data[0] to i32
+}

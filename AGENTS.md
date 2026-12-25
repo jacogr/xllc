@@ -69,7 +69,7 @@ Declare managed records with `%Name = &struct { field: Type }`.
 
 Use `&typeof(X)` for type substitution or native value discovery. For a bare name shared by a type and an SSA value, rename the value or use a distinct type alias.
 
-Use `&generic T: &const` in native view headers and forwarding functions to preserve element access. Check `build/xllc inspect tests/suite/generics/views/fixed.xlls --symbol %Read --json` for the protected receiver result. Run `make test TEST=generics/views` to exercise view conversions.
+Use `&generic T: &const` in view headers and forwarding functions. Both stages translate the slice subset. Use native checking to enforce element access. Check `build/xllc inspect tests/suite/generics/views/fixed.xlls --symbol %Read --json` for the protected receiver result. Run `make test TEST=generics/views` to exercise view conversions.
 
 Write `%Name = &alias Type` at module and function scope. For a native integer domain, declare `%Slot = &alias(distinct) i32` at module scope. Convert known values explicitly with `%Slot %word` or `i32 ~slot`. Native `%Opcode = &enum i8 { Trap }` adds typed members. Keep `&enum Opcode { Trap }` for untyped constants.
 
