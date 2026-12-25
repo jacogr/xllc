@@ -1,0 +1,38 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &borrowed(%value, failure = null) ptr @lookup(i1, ptr %value)
+declare &borrowed ptr @first(ptr)
+
+; Preserve source order independently of the physical parameter order.
+define &borrowed(~b, %a) ptr @choose(ptr %a, ptr ~b) {
+	&ret ~b
+}
+
+; Bind a successful direct result without acquiring its storage.
+define internal i1 @present(i1 %ok, ptr %value) {
+	&if %view = @lookup(%ok, %value) {
+		&ret icmp eq ptr %view, %value
+	}
+	&ret xor i1 %ok, true
+}
+
+; Propagation also names the direct result without a hidden output.
+define internal i1 @propagate(i1 %ok, ptr %value) {
+	%result = &try @lookup(%ok, %value)
+	&ret icmp eq ptr %result, %value
+}
+
+; Absence has no payload and the borrowed pointer needs no cleanup.
+define i32 @main() {
+	~cell: i8 = 42
+	; An absent result must skip the success arm.
+	&if !@present(false, &addr(~cell)) { &ret 1 }
+	; A successful call must preserve the supplied address.
+	&if !@present(true, &addr(~cell)) { &ret 2 }
+	; A missing pointer propagates false to the caller.
+	&if @propagate(false, &addr(~cell)) { &ret 3 }
+	; The success continuation can read the original register.
+	&if !@propagate(true, &addr(~cell)) { &ret 4 }
+	&ret 0
+}

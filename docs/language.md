@@ -796,6 +796,34 @@ If argument preparation or the call fails, the defer reads the original value. O
 
 A writable `&ref ptr(T) ~data` parameter can also receive the replacement of its own pointer. The caller retains cleanup responsibility. Update dependent metadata only after the store succeeds. See the [growth comparison](../tests/suite/lifetime/replacement/growth.xlls). Keep raw `realloc` unmanaged because a zero-size request need not preserve the old allocation on a null return.
 
+### Borrowed results
+
+`&borrowed` relates the successful result to one or more fixed source
+parameters. The pilot checks the declaration and exposes the relationship
+through [inspection](tooling.md#inspection-json). It does not check the
+lifetime of a returned view or diagnose later invalidation.
+
+```llvm
+declare &borrowed ptr @first(ptr)
+declare &borrowed(%dst, failure = null) ptr @lookup(i1, ptr %dst)
+define &borrowed(~b, %a) ptr @choose(ptr %a, ptr ~b) {
+    &ret ~b
+}
+```
+
+The bare form selects the first parameter, even if unnamed. A receiver call
+uses the receiver as that argument. An explicit list must name at least one
+whole parameter. Use its declared `%` or `~` name once. Field paths, unknown
+names and duplicates are rejected. The contract is part of the signature.
+Corresponding parameter names can differ if their positions agree.
+
+Put the qualifier before the result type or status marker, as in
+`&borrowed(%value) ?ptr`. A fixed external declaration may instead end
+its source list with a [failure sentinel](#external-failure-sentinels).
+The physical result stays direct. In `&if %view = @lookup(%ok, %p)` the
+present arm receives the borrowed pointer without a cleanup obligation.
+Null supplies no payload. Borrowing and owning results are mutually exclusive.
+
 ### External failure sentinels
 
 On a fixed, nongeneric external declaration, `&owned(failure = ...)` identifies a single result value that means no resource was acquired. Write `null` for a pointer or a decimal integer that fits the return width. An `i8` accepts -128 through 255. Repeated declarations must agree on the sentinel spelling. Omit the `!` and `?` markers. A managed call evaluates the arguments and call once, then compares the direct ABI result once. Native LLVM calls retain the original value and require manual handling.

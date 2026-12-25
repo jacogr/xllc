@@ -193,6 +193,21 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Signature ~signature, i1 %scoped) {
 	; The variadic tail has no corresponding fixed argument.
 	&try @json.field.boolean(~out, &s"variadic", ~signature/variadic)
+	; Source ordinals include the receiver and exclude synthesized ABI operands.
+	&if icmp ne ptr ~signature/borrowed, null {
+		&try @json.field.array(~out, &s"borrowed_sources")
+		~source = ~signature/borrowed
+		; Keep the declared order for multi-source views.
+		&while icmp ne ptr ~source, null {
+			&try @json.unsigned(~out, ~source[]/ordinal)
+			~source = ~source[]/next
+		}
+		&try @json.end_array(~out)
+		; Status results already publish their complete return range below.
+		&if icmp eq i32 ~signature/outcome, &Outcome::Ordinary {
+			&try @json.range(~out, &s"return_range", ~signature/return_span)
+		}
+	}
 	; Preserve wide integer spellings and distinguish direct optional results.
 	&if icmp ne i64 ~signature/sentinel/len, 0 {
 		&try @json.field.string(~out, &s"failure_sentinel", ~signature/sentinel)

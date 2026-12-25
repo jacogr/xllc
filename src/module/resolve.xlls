@@ -398,6 +398,10 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 		%unsupported = or i1 &(icmp ne ptr ~fn/signature/generics, null), &(xor i1 ~fn/signature/ordinary_abi, true)
 		; Reject unsupported interfaces even when no shorthand calls use them.
 		&if or i1 %local, %unsupported {
+			; Distinguish borrowed failures from ownership diagnostics.
+			&if icmp ne ptr ~fn/signature/borrowed, null {
+				&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_borrowed_result", &s"failure sentinel requires a fixed external declaration", &s"use a concrete nonvariadic declare")
+			}
 			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_owned_result", &s"failure sentinel requires a fixed external declaration", &s"use a concrete nonvariadic declare")
 		}
 		%word = ~fn/signature/sentinel
@@ -411,6 +415,14 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 		; No other value has a defined direct presence comparison.
 		&if !~valid {
 			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_failure_sentinel", &s"failure sentinel does not match the result", &s"use null for a pointer or a representable decimal integer for an integer")
+		}
+	}
+	; A borrowed result must have a successful payload to relate to its sources.
+	&if icmp ne ptr ~fn/signature/borrowed, null {
+		&ref ~view: %Type = @type.canonical(~fn/signature/result)
+		; Void and bare function results have no borrowed payload.
+		&if !@type.storable(~view) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_borrowed_result", &s"expected a borrowed object result", &s"return a storable value or remove &borrowed")
 		}
 	}
 	; An owning result must carry a value, including through an erased slot.
@@ -468,7 +480,8 @@ define internal i1 @resolve.plain_external(&ref %Function ~fn) {
 	&try @str.equal(~fn/linkage, &s"external")
 	; Generic signatures may require layout or trait arguments.
 	&try icmp eq ptr ~fn/signature/generics, null
-	; Ownership and status are part of the source contract.
+	; Bare external ABI equality cannot erase a source contract.
+	&try icmp eq ptr ~fn/signature/borrowed, null
 	&try xor i1 ~fn/signature/owned, true
 	; A status result may introduce another output argument.
 	&try icmp eq i32 ~fn/signature/outcome, &Outcome::Ordinary

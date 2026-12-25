@@ -110,6 +110,12 @@ A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&own
 
 ## External failure sentinels
 
+The bootstrap erases [borrowed source lists](language.md#borrowed-results)
+after checking the fixed parameter names. A borrowed external sentinel still
+requires the direct call and presence comparison. Its successful SSA binding
+needs no release. Run `make test TEST=lifetime/borrowed/abi` to exercise both
+edges against the same physical provider in both compilers.
+
 The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in an unowned `i1` or non-owning optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
 
 For local handling, `&if %stream = @fopen(%path, %mode)` binds the direct result on success. Use a consuming call such as `@fclose(%stream)` there, directly or deferred. After publishing an allocation into caller storage, `&release %data` ends the obligation without a reset. The native compiler checks ownership and provisional transfers. Use native compilation for typed rejection. See [heap publication](../src/lib/heap.xlls) and run `make test TEST=library/acquisition`.

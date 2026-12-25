@@ -450,9 +450,8 @@ def parameter(source, span, ordinal, types):
 		spelling=spelling, span=span)
 
 
-def failure_sentinel(source, group, llvm):
+def failure_sentinel(parts, llvm):
 	"""Check one literal against the physical result before emitting a comparison."""
-	parts = [source[p] for p in pieces(source, group.start + 1, group.stop - 1)]
 	if len(parts) != 3 or parts[:2] != [b"failure", b"="]:
 		raise ValueError("expected one failure sentinel")
 	word = parts[2]
@@ -501,17 +500,31 @@ def collect_signature(source, item, types):
 	if outcome:
 		# Consume the marker with the result, keeping the payload type for callers.
 		first -= 1
-	sentinel = None
-	if first >= 3 and marker.startswith(b"(") and source[parts[first - 2]] == b"&owned":
-		# Only concrete foreign declarations retain the direct ABI.
-		if item["kind"] != b"declare":
-			raise ValueError("failure sentinel requires an external declaration")
-		sentinel = failure_sentinel(source, parts[first - 1], result.llvm)
+	sentinel = selectors = None
+	if first >= 3 and source[parts[first - 1]].startswith(b"(") and source[parts[first - 2]] in (b"&owned", b"&borrowed"):
+		# Borrow sources share the group with an optional final failure selector.
+		group = parts[first - 1]
+		selectors = [[source[p] for p in pieces(source, s.start, s.stop)]
+			for s in spans(source, group.start + 1, group.stop - 1, b",")]
 		first -= 1
 	owned = source[parts[first - 1]] == b"&owned"
-	if owned:
-		# Ownership precedes the optional status marker and changes no ABI slot.
+	borrowed = source[parts[first - 1]] == b"&borrowed"
+	if selectors is not None:
+		# A sentinel keeps its native result and comparison after qualifier erasure.
+		if selectors and selectors[-1][0] == b"failure":
+			# A second status convention would require a different ABI.
+			if item["kind"] != b"declare" or outcome or item["layouts"]:
+				raise ValueError("failure sentinel requires a fixed external declaration")
+			sentinel = failure_sentinel(selectors.pop(), result.llvm)
+		if owned and (selectors or not sentinel):
+			# Ownership permits no source list.
+			raise ValueError("expected one failure sentinel")
+	if owned or borrowed:
+		# Neither qualifier adds a physical argument.
 		first -= 1
+	if borrowed and (result.llvm == b"void" or any(source[p] in (b"&owned", b"&borrowed") for p in parts[:first])):
+		# A borrow qualifies exactly one value-producing result.
+		raise ValueError("invalid borrowed result")
 	if owned and outcome == b"?":
 		# Optional acquisition would require conditional owner registration.
 		raise ValueError("owning optional results are unsupported")
@@ -572,6 +585,21 @@ def collect_signature(source, item, types):
 				# Unnamed declaration arguments must stay unnamed.
 				output.append(b" " + arg["incoming"])
 			cursor = span.stop
+	if sentinel and args and args[-1]["spelling"] == b"...":
+		# A variadic boundary cannot carry a checked external result.
+		raise ValueError("failure sentinel requires a fixed external declaration")
+	if borrowed:
+		# Validate against fixed source names before erasing the borrow metadata.
+		names = [arg["name"] for arg in args if arg["spelling"] != b"..."]
+		if not names or selectors == []:
+			# Only a bare qualifier defaults to the first fixed parameter.
+			raise ValueError("missing borrowed source")
+		seen = set()
+		for entry in selectors or ():
+			# Whole parameters only. Field projections require native path resolution.
+			if len(entry) != 1 or entry[0] not in names or entry[0] in seen:
+				raise ValueError("invalid borrowed source")
+			seen.add(entry[0])
 	if args:
 		# Remove only the final separator, preserving surrounding comments.
 		last = args[-1]["span"].stop
@@ -657,7 +685,7 @@ def collect(source, types):
 			if prior and (any(prior["transfers"]) or any(item["transfers"])) and (
 					prior["transfers"] != item["transfers"]):
 				raise ValueError(f"conflicting parameter ownership for {item['name']!r}")
-			if prior and (prior["owned"] or item["owned"]) and (
+			if prior and (prior["owned"] or item["owned"] or prior["sentinel"] or item["sentinel"]) and (
 					prior["owned"] != item["owned"] or prior["outcome"] != item["outcome"] or
 					prior["sentinel"] != item["sentinel"] or prior["result"].source != item["result"].source):
 				# Declaration order must never determine whether a caller adopts.
@@ -1557,15 +1585,15 @@ class Function:
 			result = signature["extensions"][0] + b" " + result
 		line = b"call " + result + b" " + name + b"(" + b", ".join(values) + b")"
 		if sentinel:
-			# A local guard compares the same register that the success arm consumes.
-			value = self.emit(line, bind, info)
-			if direct:
+			# Both a guard and an SSA &try compare the register visible on success.
+			value = self.emit(line, bind or dest, info)
+			if bind or dest:
 				# Explicit destinations normally end a statement.
 				self.body.append(b"\n\t")
 			status = self.emit(b"icmp ne " + info.llvm + b" " + value + b", " + sentinel)
 			if direct:
 				# The surrounding conditional owns both edges. There is no payload slot.
-				return status, None
+				return status, None, signature["owned"]
 			resume, failure = self.label(), self.label()
 			self.terminate(b"br i1 " + status + b", label %" + resume + b", label %" + failure)
 			self.continue_try(resume, failure)
@@ -1575,7 +1603,7 @@ class Function:
 			status = self.emit(line)
 			if bind:
 				# Delay access to the private slot until the present edge.
-				return status, (info, address)
+				return status, (info, address), False
 			if guard:
 				# The surrounding guard owns both edges.
 				return status
@@ -1830,7 +1858,7 @@ class Function:
 			slot = self.resolve(text[:parts[equal - 1].stop])
 			return self.assign(slot, rhs, attempt)
 		if attempt:
-			# The successful load itself defines the requested SSA name.
+			# Either the direct call or a successful load defines the SSA name.
 			self.call(attempt, name, expected=info, propagate=True)
 			return b""
 		if info and rhs in self.ssa and info.kind == "pointer":
@@ -1969,8 +1997,11 @@ class Function:
 				site = bare_call(text[parts[2].start:])
 				if not site:
 					raise ValueError("expected an optional call")
-				status, slot = self.call(site, bind=text[parts[0]])
+				status, slot, owned = self.call(site, bind=text[parts[0]])
 				self.terminate(b"br i1 " + status + b", label %" + yes + b", label %" + no)
+				if slot is None and not owned:
+					# A direct borrowed register needs neither a load nor an owner.
+					return None
 				return text[parts[0]], slot
 		site = bare_call(text) if guard else None
 		if guard and self.outcome == b"?" and not site:
