@@ -180,13 +180,11 @@ define internal i1 @adapter.emit(&ref %Section ~out, &ref %Module ~module) {
 	&while icmp ne ptr ~entry, null {
 		; Unused implementations have already passed interface checks.
 		&if ~entry[]/used {
-			~text: %Buffer = zeroinitializer
-			~ok: i1 = @adapter.table(~text, ~module, ~entry[])
+			&owned ~text: %Buffer = zeroinitializer
+			; Finish every wrapper before publishing this implementation.
+			&try @adapter.table(~text, ~module, ~entry[])
 			; Keep the table and all its wrappers at the association site.
-			&if ~ok { ~ok = @section.generated(~out, @buffer.view(~text), ~entry[]/site) }
-			@buffer.destroy(~text)
-			; Release the temporary even on failure.
-			&try ~ok
+			&try @section.generated(~out, @buffer.view(~text), ~entry[]/site)
 		}
 		~entry = ~entry[]/next
 	}

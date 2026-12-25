@@ -112,10 +112,7 @@ define private i1 @asset.write(&ref %ModuleEmitter ~out, &ref %Buffer ~name, &re
 define internal i1 @asset.finish(&ref %ModuleEmitter ~out) {
 	; Source-only compilation needs no additional inventory walk.
 	&if icmp eq ptr ~out/assets, null { &ret true }
-	~name: %Buffer = zeroinitializer
-	~buf: %Buffer = zeroinitializer
-	%ok = @asset.write(~out, ~name, ~buf)
-	@buffer.destroy(~buf)
-	@buffer.destroy(~name)
-	&ret %ok
+	&owned ~name: %Buffer = zeroinitializer
+	&owned ~buf: %Buffer = zeroinitializer
+	&ret @asset.write(~out, ~name, ~buf)
 }
