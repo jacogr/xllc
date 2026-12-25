@@ -44,3 +44,29 @@ loop-try	exit	42
 shared-failure	run	["{xllc}","build","{dir}/shared_failure.xlls","-o","program.bc"]
 shared-failure	run	["{lli}","program.bc"]
 shared-failure	exit	42
+
+# Presence controls cleanup even for false and zero payloads.
+presence	run	["python3","{bootstrap}","build","{dir}/presence.xlls","-o","bootstrap.bc"]
+presence	run	["{lli}","bootstrap.bc"]
+presence	exit	42
+presence	eq	stdout	"2110141313"
+presence	run	["{xllc}","build","{dir}/presence.xlls","-o","native.bc"]
+presence	run	["{lli}","native.bc"]
+presence	exit	42
+presence	eq	stdout	"2110141313"
+
+# The same library calls return an aggregate and a pointer.
+views	run	["python3","{bootstrap}","build","{dir}/views.xlls","-o","bootstrap.bc"]
+views	run	["{lli}","bootstrap.bc"]
+views	exit	42
+views	run	["{xllc}","build","{dir}/views.xlls","-o","native.bc"]
+views	run	["{lli}","native.bc"]
+views	exit	42
+
+bootstrap-guard	run	["python3","{bootstrap}","build","{dir}/../rejections/optional-guard.xlls","-o","bad.bc"]
+bootstrap-guard	exit	1
+bootstrap-guard	contains	stderr	"expected an optional call"
+
+bootstrap-channel	run	["python3","{bootstrap}","build","{dir}/../rejections/optional-fallible.xlls","-o","bad.bc"]
+bootstrap-channel	exit	1
+bootstrap-channel	contains	stderr	"unhandled or incompatible result"

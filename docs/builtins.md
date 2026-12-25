@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 30 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 7 additional operations available in the native compiler.
+XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 31 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 6 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -57,16 +57,16 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&scope` | Both | `&scope { … }` executes once in the current block and runs local cleanup on exit. |
-| `&if` | Both | `&if !%valid { … }` branches on a condition. Native code can also bind an outcome. |
+| `&if` | Both | `&if !%valid { … }` branches on a condition. Both stages can bind a present [optional result](bootstrap.md#optional-results). |
 | `&elif` | Both | `&elif %ready { … }` tests another condition in the same chain. |
 | `&else` | Both | `&else { … }` handles the remaining path. Native typed failures require `&else %err { … }`. |
 | `&while` | Both | `&while %more { … }` tests before each iteration. |
 | `&break` | Both | Exit the nearest loop. |
 | `&continue` | Both | Return to the nearest loop test. |
 | `&ret` | Both | `&ret ~result` returns a value or publishes a successful payload. Use `&ret` alone for void. |
-| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Native optional producers can propagate absence. Typed failures propagate within the same error domain. Native `&try(code)` maps absence or a false guard to a [typed failure](language.md#typed-failure). |
+| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Optional producers can propagate absence. Typed failures propagate within the same error domain. Native `&try(code)` maps absence or a false guard to a [typed failure](language.md#typed-failure). |
 | `&fail` | Both | Return failure from a fallible producer. Native `!(E)T` requires `&fail code`. |
-| `&none` | Native | Return absence from an optional producer. |
+| `&none` | Both | Return absence from an optional producer. |
 | `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome in [both stages](bootstrap.md#conditional-cleanup). |
 
 See [control flow](language.md#structured-control-flow), [fallible and optional results](language.md#fallible-and-optional-producers) and [lexical cleanup](language.md#lexical-cleanup). In particular, a successful false payload differs from a failed call.

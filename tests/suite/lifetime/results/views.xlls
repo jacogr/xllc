@@ -1,0 +1,39 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/slice.xlls" { %Slice, %Bytes, @slice.from, @slice.at, @slice.sub, @slice.empty }
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+
+; Propagate absence from either the aggregate or the pointer result.
+define internal ?i8 @byte(%Bytes %input, i64 %start, i64 %count) {
+	%part = &try %input.sub(%start, %count)
+	%p = &try %part.at(0)
+	&ret %p[0]
+}
+
+; Exercise the pinned read-only views with an embedded zero.
+define i32 @main() {
+	~data: [2 x i8] = [i8 42, i8 0]
+	%bytes = @slice.from<&const i8>(&addr(~data[0]), 2)
+	; The entire range is also a counted string.
+	&if %all = %bytes.sub(0, 2) {
+		&if !@str.equal(%all, %bytes) { &ret 1 }
+	} &else {
+		&ret 2
+	}
+	; The empty tail exists but has no first byte.
+	&if %tail = %bytes.sub(2, 0) {
+		&if !%tail.empty() { &ret 3 }
+	} &else {
+		&ret 4
+	}
+	; Reject a missing element and an invalid range independently.
+	&if %end = @byte(%bytes, 2, 0) { &ret 5 }
+	&if %over = @byte(%bytes, 1, 2) { &ret 6 }
+	; A zero byte is present at the nonzero offset.
+	&if %zero = @byte(%bytes, 1, 1) {
+		&if icmp ne i8 %zero, 0 { &ret 7 }
+		&ret zext i8 %bytes/data[0] to i32
+	}
+	&ret 8
+}

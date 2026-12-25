@@ -112,7 +112,7 @@ unmoved	contains	stderr	"owning return requires &move"
 
 optional-result	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/conditional-ssa.xlls","-o","out.bc"]
 optional-result	exit	1
-optional-result	contains	stderr	"optional results are unsupported"
+optional-result	contains	stderr	"owning optional results are unsupported"
 
 generic-result	run	["python3","{bootstrap}","build","{dir}/../../contracts/dormant/create.xlls","-o","out.bc"]
 generic-result	exit	1
