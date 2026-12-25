@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned ?i32 @next()
+
+; Native operands retain the lexical restriction of condition bindings.
+define void @test() {
+	; Only success defines the register.
+	&if %fd = @next() { &release %fd }
+	%bad = add i32 %fd, 1
+	&ret
+}

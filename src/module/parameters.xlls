@@ -80,7 +80,7 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 }
 
 ; Register parameters in source order so diagnostics identify the later site.
-define internal i1 @parameters.emit(&ref %FunctionEmitter ~work) {
+define internal i1 @parameters.emit(&ref %FunctionEmitter ~work, %Span %body) {
 	~i: i64 = 0
 	; Unnamed ordinary arguments have no source-visible binding.
 	&while icmp ult i64 ~i, ~work/fn[]/signature/count {
@@ -96,8 +96,16 @@ define internal i1 @parameters.emit(&ref %FunctionEmitter ~work) {
 			&continue
 		}
 		; Preserve the incoming annotation for on-demand field selection.
+		%index = ~work/definitions/len
 		&try @ssa.define(~work, ~arg/name, @type.canonical(~arg/typ), ~arg/name_span, &Definition::Typed)
-
+		; Only a consuming parameter owns the incoming register.
+		&if @parameter.transfers(~arg/mode) {
+			; Never attach responsibility to an earlier parameter with the same name.
+			&if icmp eq i64 ~work/definitions/len, %index {
+				&ret @diagnostics.error(~work/inputs/diagnostics[], ~arg/name_span, &s"duplicate_owner", &s"owner requires a fresh SSA definition", &s"use a fresh SSA name")
+			}
+			&try @owner.ssa(~work, ~work/definitions/data[%index], %body, &(icmp eq i32 ~arg/mode, &Parameter::Take))
+		}
 	}
 	&ret true
 }

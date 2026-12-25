@@ -328,8 +328,11 @@ define internal i1 @parameter.expect(&ref %Arena ~arena, &ref %Parameter ~arg, %
 
 ; Separate the emitted operand spelling from the source argument constraint.
 define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Parameter ~arg, i1 %definition) {
+	~ssa: i1 = icmp eq i32 ~arg/mode, &Parameter::Ordinary
+	; A named transfer may use a register only for a directly represented value.
+	&if icmp ne i64 ~arg/name/len, 0 { ~ssa = icmp eq i8 ~arg/name/data[0], '%' }
 	; Erased values cannot supply an immutable LLVM register.
-	&if and i1 &(icmp eq i32 ~arg/mode, &Parameter::Ordinary), &(@type.runtime_sized(~arg/typ)) {
+	&if and i1 ~ssa, &(@type.runtime_sized(~arg/typ)) {
 		; An unnamed prototype still communicates indirect passing.
 		&if or i1 %definition, &(icmp ne i64 ~arg/name/len, 0) {
 			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"erased_ssa_parameter", &s"bare type variable requires an addressable parameter", &s"use T ~value for a private copy or &ref T ~value to borrow storage")
@@ -532,19 +535,9 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; Resolve the parameter object independently of its passing mode.
 	&try @type.parse(~parser, ~range, ~arg/typ)
 	%transfer = @parameter.transfers(~arg/mode)
-	; Definitions need a cleanup slot and named prototypes must agree.
-	&if %transfer {
-		%name = ~arg/name
-		; Unnamed declarations retain only the source mode.
-		&if icmp eq i64 %name/len, 0 {
-			; The callee must be able to account for every resource.
-			&if ~fn/definition {
-				&ret @diagnostics.error(~parser/diagnostics[], %span, &s"missing_parameter_binding", &s"missing transfer binding", &s"name the parameter with ~name")
-			}
-		} &elif icmp ne i8 %name/data[0], '~' {
-			; SSA values cannot carry a movable registration.
-			&ret @diagnostics.error(~parser/diagnostics[], ~arg/name_span, &s"invalid_owner", &s"transfer requires mutable storage", &s"use a ~name parameter")
-		}
+	; A consuming definition must name the obligation it receives.
+	&if and i1 %transfer, &(and i1 ~fn/definition, &(icmp eq i64 ~arg/name/len, 0)) {
+		&ret @diagnostics.error(~parser/diagnostics[], %span, &s"missing_parameter_binding", &s"missing transfer binding", &s"name the parameter with ~name or use %name for a direct value")
 	}
 	; Declarations can describe an interface without naming its arguments.
 	&if icmp eq i64 ~arg/name/len, 0 {
@@ -554,6 +547,10 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		}
 	} &else {
 		%storage = icmp eq i8 ~arg/name/data[0], '~'
+		; A consuming reference needs writable caller storage even for a scalar.
+		&if and i1 &(icmp eq i32 ~arg/mode, &Parameter::OwnRef), &(xor i1 %storage, true) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/name_span, &s"invalid_owner", &s"consuming reference requires mutable storage", &s"use a ~name parameter")
+		}
 		; Storage names use the mutable sigil even for direct bindings.
 		&if and i1 %ref, &(xor i1 %storage, true) {
 			; The storage sigil identifies an address even when writes are forbidden.

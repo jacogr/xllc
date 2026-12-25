@@ -44,9 +44,14 @@ define internal i1 @outcome.header(&ref %FunctionEmitter ~work, %Span ~condition
 	&if icmp eq i8 %text/data[0], '&' {
 		; Other directives and wrapped calls retain ordinary boolean semantics.
 		&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&owned") { &ret true }
-		; Ownership requires the complete mutable name, equals sign and call.
+		; Ownership requires the complete name, equals sign and call.
 		&if or i1 &(icmp ult i64 ~parts/len, 4), &(xor i1 &(@str.equal(@span.bytes(~parser/sources[], ~parts/first[2]), &s"=")), true) {
-			&ret @diagnostics.error(~parser/diagnostics[], ~condition, &s"invalid_owner", &s"expected a success binding", &s"write &owned ~name = @produce()")
+			&ret @diagnostics.error(~parser/diagnostics[], ~condition, &s"invalid_owner", &s"expected a success binding", &s"write &owned ~name = @produce() or &owned %name = @produce()")
+		}
+		; Explicit adoption must introduce a real storage or register name.
+		%binding = @span.bytes(~parser/sources[], ~parts/first[1])
+		&if icmp eq i64 &(@str.find_byte(&s"~%", %binding/data[0])), -1 {
+			&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[1], &s"invalid_owner", &s"expected an owning binding", &s"use ~name or %name")
 		}
 		~test/owned = true
 		~test/name = ~parts/first[1]
@@ -90,7 +95,7 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 		~declaration: %Span = ~test/name
 		~declaration/end = ~test/call/end
 		~mode: %Str = select i1 &(icmp eq i8 %name/data[0], '~'), &typeof(%Str) &s"mutable", &typeof(%Str) &s"ssa"
-		; A successful owner binds writable storage with a cleanup obligation.
+		; Only a successful test establishes responsibility for the payload.
 		&if ~test/owned { ~mode = &s"&owned" }
 		; The result slot retains its resolved payload type.
 		&try @emitter.local(~work, ~test/name, ~declaration, %body, ~mode, ~test/slot/type[], true)
@@ -107,10 +112,6 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 		&if ~test/owned { &ret @owner.activate(~work, ~test/name, ~test/slot) }
 		&ret true
 	}
-	; A successful owner requires a stable writable slot.
-	&if ~test/owned {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~test/name, &s"invalid_owner", &s"owned result requires mutable storage", &s"bind the result to ~name instead of an SSA value")
-	}
 	; Erased values cannot be loaded into a single SSA register.
 	&if @type.runtime_sized(~test/slot/type[]) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~test/name, &s"erased_value", &s"erased result requires mutable storage", &s"use ~name instead of %name for this binding")
@@ -123,6 +124,10 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 	~value: %Value
 	; Only the selected arm can load its independent result into the requested name.
 	&try @storage.finish(~work, ~test/slot, ~test/name, false, %name, ~value)
+	; Neither rejection nor exhaustion enters the binding arm.
+	&if ~test/owned {
+		&try @owner.ssa(~work, ~work/definitions/data[%index], %body, false)
+	}
 	&ret @section.synthetic(~work/body, &s"\0A\09")
 }
 
@@ -199,7 +204,7 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 		; Ignore unknown native operands and nonbinding locals.
 		&if icmp eq ptr ~def, null { &continue }
 		; Keep raw LLVM operands opaque while rejecting a second definition.
-		&if icmp ne ptr ~def[]/owner, null {
+		&if and i1 &(icmp ne ptr ~def[]/owner, null), &(icmp ne i32 ~def[]/kind, &Definition::Outcome) {
 			&if icmp eq i64 ~token/span/start, ~def[]/site/start { &continue }
 			; Native assignments use the same function-wide SSA namespace.
 			&if icmp eq i8 &(@path.follow(~scan, false)), '=' {

@@ -794,11 +794,23 @@ A direct producer defines the requested LLVM name. Adoption of a bare operand us
 
 After manual cleanup or publication, `&release %handle` ends the obligation without emitting instructions. A register cannot be reset, reactivated, copied into another owner or borrowed as a writable slot. An owned pointer can still designate writable storage. Use `%p[]` according to the pointee's access, or pass the address to a matching borrowing parameter. Managed uses, including deferred reads and dereferences, require a live handle in its lexical scope. Native LLVM operands keep their original names and remain the programmer's responsibility.
 
-Pass a local SSA owner directly to a consuming value parameter. Keep explicit moves, owning parameters, owning returns and success-arm owner bindings in the mutable form. Avoid general SSA renaming.
+Name a direct by-value parameter with `&owned i32 %fd` or `&owned(success) i32 %fd`. Pass the handle to a consuming call as `%fd` or `&move %fd`. An owning return of an existing handle requires an explicit move.
+
+```llvm
+; Rejection leaves the caller responsible for the original handle.
+define &owned !i32 @accept(&owned(success) i32 %fd, i1 %ready) {
+	&try %ready
+	&ret &move %fd
+}
+```
+
+With `&if %result = @accept(%fd, %ready)`, success transfers the obligation to `%result` inside the arm. Rejection leaves `%fd` available. A successful `&while` binding acquires a new obligation on each iteration. For an ordinary status result, use `&owned %item = @next()` in the condition to adopt the payload explicitly.
+
+Use `~saved = &move %fd` to transfer into mutable storage. Keep `&owned &ref` parameters mutable. A move alone cannot define a new register, so `%other = &move %fd` is rejected. See the [transfer and rejection examples](../tests/suite/lifetime/ssa-transfer/trace.xlls).
 
 ### Transferring arguments
 
-A resolved call prepares arguments from left to right. A whole tracked owner passed to a consuming parameter transfers automatically, including as a receiver. Write `&move ~name` to require a tracked owner explicitly. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. An assignment also borrows its destination owner until the store completes, including while evaluating indices and nested calls. If preparation fails before entry, the caller remains responsible for named owners. If a later argument could fail and strand a fresh result, bind that result to a named local and handle failure explicitly before passing it on.
+A resolved call prepares arguments from left to right. A whole tracked owner passed to a consuming parameter transfers automatically, including as a receiver. Write `&move ~name` or `&move %name` to require a tracked owner explicitly. Later arguments cannot use that source, and earlier arguments cannot keep a borrow of it. An assignment also borrows its destination owner until the store completes, including while evaluating indices and nested calls. If preparation fails before entry, the caller remains responsible for named owners. If a later argument could fail and strand a fresh result, bind that result to a named local and handle failure explicitly before passing it on.
 
 | Parameter | At entry | On failure | On success |
 |---|---|---|---|

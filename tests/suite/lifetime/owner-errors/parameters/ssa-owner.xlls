@@ -3,5 +3,5 @@
 
 %R = &struct { n: i32 }
 
-; An owning parameter must bind mutable storage.
+; The incoming SSA owner must be discharged before return.
 define void @bad(&owned %R %r) { &ret }

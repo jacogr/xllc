@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A consuming reference needs a writable binding even for a scalar.
+define void @drop(&owned &ref i32 %fd) {
+	&release %fd
+	&ret
+}

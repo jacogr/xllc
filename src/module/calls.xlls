@@ -1284,6 +1284,13 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	&if !@call.matches(@type.canonical(~result), ~value) {
 		&ret @call.mismatch(~work, ~rhs, ~result/span, @type.canonical(~result), ~value, &s"return_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
 	}
+	; A live SSA handle cannot be published as a fresh owner while cleanup still owns it.
+	&if and i1 ~work/fn[]/signature/owned, &(icmp ne ptr ~value/owner, null) {
+		; Only a whole, explicitly moved source commits at the return boundary.
+		&if icmp ne ptr ~value/owner, ~work/moving {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~rhs, &s"owned_copy", &s"cannot copy an SSA owner into an owning return", &s"return the original handle with &ret &move %name")
+		}
+	}
 	; Publish only after evaluating and validating the entire successful RHS.
 	&if %status {
 		; A false boolean payload is distinct from the following success bit.
