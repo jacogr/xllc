@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/file.xlls"
+
+; Opening the file for writing needs no permission to edit its path.
+define private i1 @roundtrip(ptr(&const i8) %path) {
+	~data: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~data)
+	&try icmp eq i32 &(@file.write(%path, &s"a\00b")), &File::Ok
+	&try icmp eq i32 &(@file.read(%path, ~data)), &File::Ok
+	&ret @str.equal(@buffer.view(~data), &s"a\00b")
+}
+
+; Exercise both helpers with a single borrowed NUL-terminated spelling.
+define i32 @main() {
+	&if !@roundtrip(&z"borrowed.bin") { &ret 1 }
+	&ret 0
+}

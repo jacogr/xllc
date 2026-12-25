@@ -76,3 +76,8 @@ include-load	run	["cp","-R","{dir}/../diamond","diamond"]
 include-load	run	["cp","{dir}/../diamond/main.xlls","broken.xlls"]
 include-load	run	["{lli}","probe.bc"]
 include-load	eq	stderr	""
+
+# Read and write through a protected path without erasing its access.
+file-paths	run	["{xllc}","build","{dir}/native_file_paths.xlls","-I","{bindings}","-o","probe.bc"]
+file-paths	run	["{lli}","probe.bc"]
+file-paths	eq	stderr	""
