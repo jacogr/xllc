@@ -1,0 +1,62 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Public calls retain the trait slots. Only the adapters see scalar targets.
+keys	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@check","--json"]
+keys	json	stdout	/symbol/calls	[{"kind":"trait","target":{"name":"@equal"}},{"kind":"trait","target":{"name":"@equal"}},{"kind":"trait","target":{"name":"@hash"}},{"kind":"trait","target":{"name":"@tag"}}]
+keys	run	["{xllc}","expand","{dir}/client.xlls"]
+keys	count	stdout	1	"call i32 @i32.hash(i32 %value0)"
+keys	count	stdout	1	"call i1 @i32.equal(ptr %arg0, i32 %value1)"
+keys	count	stdout	1	"call i32 @slot.tag(ptr %arg0)"
+keys	count	stdout	1	"call i32 @byte.hash(ptr %arg0)"
+keys	count	stdout	1	"call i1 @byte.equal(i8 %value0, ptr %arg1)"
+keys	run	["{xllc}","build","{dir}/client.xlls","-o","keys.bc"]
+keys	run	["{lli}","keys.bc"]
+keys	exit	42
+keys	run	["{opt}","-O2","keys.bc","-o","optimized.bc"]
+keys	run	["{lli}","optimized.bc"]
+keys	exit	42
+
+convention	run	["{xllc}","check","{dir}/convention.xlls","--json"]
+convention	exit	1
+convention	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","location":{"range":[235,245]},"related":{"location":{"range":[134,139]}}}]
+
+destroy	run	["{xllc}","check","{dir}/destroy.xlls","--json"]
+destroy	exit	1
+destroy	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[397,402]},"related":{"location":{"range":[236,249]}}}]
+
+membership	run	["{xllc}","check","{dir}/membership.xlls","--json"]
+membership	exit	1
+membership	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[357,362]},"related":{"location":{"range":[213,217]}}}]
+
+missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics	[{"code":"missing_trait_method","location":{"range":[245,265]},"related":{"location":{"range":[134,139]}}}]
+
+permission	run	["{xllc}","check","{dir}/permission.xlls","--json"]
+permission	exit	1
+permission	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","location":{"range":[233,239]},"related":{"location":{"range":[134,139]}}}]
+
+public	run	["{xllc}","check","{dir}/public.xlls","--json"]
+public	exit	1
+public	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[270,275]},"related":{"location":{"range":[241,252]}}}]
+
+result	run	["{xllc}","check","{dir}/result.xlls","--json"]
+result	exit	1
+result	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","location":{"range":[219,224]},"related":{"location":{"range":[137,142]}}}]
+
+sibling	run	["{xllc}","check","{dir}/sibling.xlls","--json"]
+sibling	exit	1
+sibling	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","location":{"range":[282,290]},"related":{"location":{"range":[163,169]}}}]
+
+unrelated	run	["{xllc}","check","{dir}/unrelated.xlls","--json"]
+unrelated	exit	1
+unrelated	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","location":{"range":[255,260]},"related":{"location":{"range":[137,142]}}}]
+
+width	run	["{xllc}","check","{dir}/width.xlls","--json"]
+width	exit	1
+width	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","location":{"range":[207,212]},"related":{"location":{"range":[134,139]}}}]
+
+writable	run	["{xllc}","check","{dir}/writable.xlls","--json"]
+writable	exit	1
+writable	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","location":{"range":[239,243]},"related":{"location":{"range":[138,142]}}}]

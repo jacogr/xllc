@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Slot = &alias(distinct) i32
+%Copy = &trait { %Slot @copy(&const Self) }
+
+; Delegating an input never delegates a result.
+declare i32 @copy(i32)
+&impl %Copy for %Slot { copy = @copy }

@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Slot = &alias(distinct) i32
+%Lookup = &trait { i32 @find(&const Self, &const %Slot) }
+
+; A fixed parameter stays nominal even when it names the same domain.
+declare i32 @find(i32, i32)
+&impl %Lookup for %Slot { find = @find }

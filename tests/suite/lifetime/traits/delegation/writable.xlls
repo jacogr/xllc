@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Slot = &alias(distinct) i32
+%Update = &trait { void @set(&ref Self, &const Self) }
+
+; A writable Self must retain its original object type.
+declare void @set(&ref i32, i32)
+&impl %Update for %Slot { set = @set }

@@ -1,0 +1,27 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "keys.xlls"
+
+; Every call checks the trait contract and dispatches through the supplied table.
+&generic K: %Key
+define internal i1 @check(&const K ~a, &const K ~b, &const K ~other, i32 %tag) {
+	&try ~a.equal(~b)
+	&try !~a.equal(~other)
+	&try icmp eq i32 &(~a.hash()), 42
+	&ret icmp eq i32 &(~a.tag()), %tag
+}
+
+; A distinct integer and a typed enum share behavior without sharing identity.
+define i32 @main() {
+	~a: %Slot = 42
+	~b: %Index = 42
+	~c: %Slot = 43
+	; The omitted tag must choose the domain method.
+	&if !@check(~a, ~b, ~c, 1) { &ret 1 }
+	~read: %Opcode = &Opcode::Read
+	~write: %Opcode = &Opcode::Write
+	; The enum adapter must use its i8 representation.
+	&if !@check(~read, ~read, ~write, 2) { &ret 2 }
+	&ret 42
+}
