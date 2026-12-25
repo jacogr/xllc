@@ -84,13 +84,16 @@ define internal i8 @directory.kind(%Str %path) {
 	; The root directory has no parent entry.
 	&if icmp eq i64 %path/len, 1 { &ret &DT_DIR }
 	%prefix = @file.directory(%path)
-	~parent: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~parent)
-	; Keep the canonical spelling intact for diagnostics.
-	&if !@buffer.append(~parent, %prefix) { &ret &DT_UNKNOWN }
-	; opendir requires a C string.
-	&if !@buffer.append_byte(~parent, 0) { &ret &DT_UNKNOWN }
-	%dir = @opendir(~parent/data)
+	; Only opendir needs the terminated copy of the parent path.
+	&scope {
+		~parent: %Buffer = zeroinitializer
+		&defer @buffer.destroy(~parent)
+		; Keep the canonical spelling intact for diagnostics.
+		&if !@buffer.append(~parent, %prefix) { &ret &DT_UNKNOWN }
+		; opendir requires a C string.
+		&if !@buffer.append_byte(~parent, 0) { &ret &DT_UNKNOWN }
+		%dir = @opendir(~parent/data)
+	}
 	; A missing parent cannot establish a safe file kind.
 	&if icmp eq ptr %dir, null { &ret &DT_UNKNOWN }
 	&defer @closedir(%dir)
