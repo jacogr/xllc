@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &borrowed(~b/input/data[], ~b/input/len, %a) ptr @project(ptr %a, &const %Reader ~b)
+%Reader = &struct { other: i32, input: %Bytes }
+%Bytes = &struct { data: ptr(i8), len: i64 }
+
+; Projected contracts never materialize loads or hidden arguments.
+define &borrowed(~r/input/data[], ~r/input/len, %fallback) ptr @wrapper(ptr %fallback, &const %Reader ~r) {
+	&ret @project(%fallback, ~r)
+}

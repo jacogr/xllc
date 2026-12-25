@@ -65,6 +65,18 @@
 &enum StorageSelection { Named, Inline, Backing }
 %StorageSelection = &struct { path: ptr(%StoragePath), kind: i32 }
 
+; An ancestor replacement covers a field. The converse would hide reads
+; of unrelated siblings when only one member was refreshed.
+define internal i1 @storage_path.covers(ptr(%StoragePath) %dest, ptr(%StoragePath) ~path) {
+	; Walk toward the root without expanding any field table.
+	&while icmp ne ptr ~path, null {
+		; Compare storage identities, independently of alias evidence.
+		&if icmp eq ptr ~path, %dest { &ret true }
+		~path = ~path[]/parent
+	}
+	&ret false
+}
+
 ; Cache only on the current declaration. Reusing its table position after
 ; scope exit cannot revive an earlier root, even for the same spelling.
 define internal void @storage_path.root(&ref %Arena ~arena, &ref %Sources ~files, %Span %site, &ref ptr(%StoragePath) ~root) {

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 31 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 6 additional operations available in the native compiler.
+XLLC has **38 named operations**. The first column lists each spelling once. **Both** marks the 32 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 6 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -77,6 +77,7 @@ The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports explicitly type
 
 | Name | Stages | Example and effect |
 |---|---|---|
+| `&borrowed` | Both | `&borrowed(~r/input/data[])` relates a [borrowed result](language.md#borrowed-results) to storage behind a pointer. Omit `[]` for the field itself. The bare qualifier selects the first parameter. |
 | `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` creates an obligation to account for the local. Schedule cleanup explicitly with `&defer ~r.destroy()`. Both stages infer ownership from a concrete owning result and support [external failure sentinels](language.md#external-failure-sentinels) such as `declare &owned(failure = null) ptr @allocate(i64)` with a fresh mutable `&try` binding or a guarded `&if %data = @allocate(%size)`. Native [SSA owners](language.md#local-ssa-owners) also support `&owned %fd: i32 = %valid`. Both accept concrete `&owned T` by value and `&owned &ref T` through caller storage. Native value parameters and success bindings can use `%fd`. Both `&owned(success) i32 %fd` and `&owned(success) %Resource ~r` transfer only on success. |
 | `&release` | Both | After manual cleanup or publication, `&release ~r` ends responsibility without generating code. `&release ~r = zeroinitializer` stores first. `&release %fd` accepts no reset. Python supports this for guarded external handles. |
 | `&move` | Both | `~next = &move ~r` transfers a whole owner to a fresh local. Both stages support returning a whole local owner and asserting ownership of a consuming argument. Native also supports mutable reactivation, [conditional replacement](language.md#conditional-replacement) and SSA sources such as `&ret &move %fd`. |

@@ -111,10 +111,12 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.
-&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead }
+&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead, Element, Result }
 %BorrowEvent = &struct {
-	kind: i32, path: ptr(%StoragePath), site: %Span,
-	arg: ptr(%BorrowActual), next: ptr(%BorrowEvent)
+	kind: i32, inherit: i1, path: ptr(%StoragePath), site: %Span,
+	arg: ptr(%BorrowActual), next: ptr(%BorrowEvent),
+	; Only a nested result can populate a later argument during replay.
+	signature: ptr(%Signature), recipient: ptr(%BorrowActual)
 }
 
 ; A lexical mark is a pointer into this stable, newest-first arena chain.

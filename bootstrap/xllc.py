@@ -477,7 +477,7 @@ def failure_sentinel(parts, llvm):
 	raise ValueError("failure sentinel does not match the result")
 
 
-def collect_signature(source, item, types):
+def collect_signature(source, item, types, fields):
 	"""Record a fixed direct interface and rewrite only managed header fragments."""
 	header = item["header"]
 	parts = pieces(source, header.start, header.stop)
@@ -514,8 +514,14 @@ def collect_signature(source, item, types):
 	if first >= 3 and source[parts[first - 1]].startswith(b"(") and source[parts[first - 2]] in (b"&owned", b"&borrowed"):
 		# Borrow sources share the group with an optional final failure selector.
 		group = parts[first - 1]
-		selectors = [[source[p] for p in pieces(source, s.start, s.stop)]
-			for s in spans(source, group.start + 1, group.stop - 1, b",")]
+		selectors = []
+		for span in spans(source, group.start + 1, group.stop - 1, b","):
+			tokens = pieces(source, span.start, span.stop)
+			# A path is contiguous. Only the failure selector has separate words.
+			if tokens and source[tokens[0]] != b"failure" and any(
+					left.stop != right.start for left, right in zip(tokens, tokens[1:])):
+				raise ValueError("invalid borrowed source")
+			selectors.append([source[p] for p in tokens])
 		first -= 1
 	owned = source[parts[first - 1]] == b"&owned"
 	borrowed = source[parts[first - 1]] == b"&borrowed"
@@ -606,12 +612,27 @@ def collect_signature(source, item, types):
 		if not names or selectors == []:
 			# Only a bare qualifier defaults to the first fixed parameter.
 			raise ValueError("missing borrowed source")
-		seen = set()
+		paths = []
 		for entry in selectors or ():
-			# Whole parameters only. Field projections require native path resolution.
-			if len(entry) != 1 or names.count(entry[0]) != 1 or entry[0] in seen:
+			# Select the declared object, before reference ABI lowering.
+			if not entry or names.count(entry[0]) != 1:
 				raise ValueError("invalid borrowed source")
-			seen.add(entry[0])
+			index = names.index(entry[0])
+			info = args[index]["type"]
+			path = (index, *entry[1:])
+			if path in paths:
+				# Distinct fields of one parameter are separate sources.
+				raise ValueError("invalid borrowed source")
+			paths.append(path)
+			for depth, step in enumerate(entry[1:], 1):
+				# A final projection contributes no runtime load or index.
+				if step == b"[]" and depth == len(entry) - 1 and info.llvm == b"ptr":
+					break
+				field = fields.get(info.llvm, {}).get(step[1:])
+				if not step.startswith(b"/") or not field:
+					raise ValueError("invalid borrowed source")
+				info = field["type"]
+		item["borrowed"] = tuple(paths or [(0,)])
 	if args:
 		# Remove only the final separator, preserving surrounding comments.
 		last = args[-1]["span"].stop
@@ -687,10 +708,14 @@ def collect(source, types):
 			# Keep field lookup independent of the order of named type definitions.
 			collect_fields(source, item, types)
 			fields[item["name"]] = item["fields"]
-		elif item["kind"] in (b"declare", b"define"):
-			# Definitions and external declarations share the same call lookup.
-			collect_signature(source, item, types)
+	for item in items:
+		# Field tables must include records declared after the selector.
+		if item["kind"] in (b"declare", b"define"):
+			collect_signature(source, item, types, fields)
 			prior = calls.get(item["name"])
+			# Parameter spelling is local but projection identity is shared.
+			if prior and prior.get("borrowed") != item.get("borrowed"):
+				raise ValueError("conflicting borrowed sources")
 			# Ownership is part of the declaration even when the LLVM types agree.
 			item["transfers"] = [(a["mode"] == b"&ref", a["provisional"], a["type"].source) if a["owned"] else None
 				for a in item["args"]]

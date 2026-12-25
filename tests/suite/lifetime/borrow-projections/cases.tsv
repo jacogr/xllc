@@ -1,0 +1,109 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Forward record definitions and multiple paths from one argument.
+signature	run	["{xllc}","inspect","{dir}/signature.xlls","--symbol","@wrapper","--json"]
+signature	json	stdout	/symbol	{"borrowed_sources":[1,1,0],"borrowed_projections":[{"fields":[1,0],"pointed":true},{"fields":[1,1],"pointed":false},{"fields":[],"pointed":false}]}
+signature	run	["{xllc}","build","{dir}/signature.xlls","-o","native.bc"]
+signature	run	["python3","{bootstrap}","build","{dir}/signature.xlls","-o","boot.bc"]
+signature	run	["{dis}","native.bc","-o","-"]
+signature	contains	stdout	"declare ptr @project(ptr, ptr)"
+signature	count	stdout	1	"call ptr @project(ptr %fallback, ptr "
+signature	absent	stdout	"load "
+signature	run	["{dis}","boot.bc","-o","-"]
+signature	contains	stdout	"declare ptr @project(ptr, ptr)"
+signature	count	stdout	1	"call ptr @project(ptr %fallback, ptr "
+signature	absent	stdout	"load "
+
+# Invalidation must name the actual nested receiver, never its sibling.
+read	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@read","--json"]
+read	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~view","source":"~f/reader/input/data"},"location":{"line":22},"related":{"location":{"line":19}},"secondary":{"location":{"line":21}}}]
+saved	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@saved","--json"]
+saved	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"%ptr","source":"~r/input/data"}}]
+element	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@element","--json"]
+element	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"%p","source":"~r/input/data"}}]
+metadata	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@metadata","--json"]
+metadata	absent	stdout	"\"findings\":["
+late	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@late","--json"]
+late	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~view","source":"~r/input/data"},"location":{"line":114}}]
+whole	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@whole","--json"]
+whole	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~view","source":"~r/input/data"},"location":{"line":46}}]
+overlap	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@overlap","--json"]
+overlap	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~r/input/data"}}]
+
+# Inline storage, a reborrow of external storage and a possible alias.
+physical	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@physical","--json"]
+physical	absent	stdout	"\"findings\":["
+inline	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@inline","--json"]
+inline	absent	stdout	"\"findings\":["
+indirect	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@indirect","--json"]
+indirect	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"%p","source":"~r/input/data"},"related":{"location":{"line":127}}}]
+self	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@self","--json"]
+self	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"source":"~r/input/data"}}]
+inherit	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@inherit","--json"]
+inherit	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"source":"~ext"},"related":{"location":{"line":69}}}]
+hybrid	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@hybrid","--json"]
+hybrid	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"source":"~ext"},"related":{"location":{"line":81}}}]
+independent	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@independent","--json"]
+independent	absent	stdout	"\"findings\":["
+
+# No computed subscripts or intermediate loads in a declaration.
+index	run	["{xllc}","check","{dir}/index.xlls","--json"]
+index	exit	1
+index	json	stdout	/diagnostics	[{"code":"invalid_borrowed_result","location":{"range":[148,159]}}]
+index	run	["python3","{bootstrap}","build","{dir}/index.xlls","-o","bad.bc"]
+index	exit	1
+index	contains	stderr	"invalid borrowed source"
+interior	run	["{xllc}","check","{dir}/interior.xlls","--json"]
+interior	exit	1
+interior	json	stdout	/diagnostics	[{"code":"invalid_borrowed_result","location":{"range":[148,162]}}]
+interior	run	["python3","{bootstrap}","build","{dir}/interior.xlls","-o","bad.bc"]
+interior	exit	1
+interior	contains	stderr	"invalid borrowed source"
+scalar	run	["{xllc}","check","{dir}/scalar.xlls","--json"]
+scalar	exit	1
+scalar	json	stdout	/diagnostics	[{"code":"invalid_borrowed_result","location":{"range":[148,156]}}]
+unknown	run	["{xllc}","check","{dir}/unknown.xlls","--json"]
+unknown	exit	1
+unknown	json	stdout	/diagnostics	[{"code":"invalid_borrowed_result","location":{"range":[148,158]}}]
+duplicate	run	["{xllc}","check","{dir}/duplicate.xlls","--json"]
+duplicate	exit	1
+duplicate	json	stdout	/diagnostics	[{"code":"duplicate_borrow_source","location":{"range":[159,168]}}]
+conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
+conflict	exit	1
+conflict	json	stdout	/diagnostics	[{"code":"conflicting_function_signatures","location":{"range":[226,231]}}]
+conflict	run	["python3","{bootstrap}","build","{dir}/conflict.xlls","-o","bad.bc"]
+conflict	exit	1
+conflict	contains	stderr	"conflicting borrowed sources"
+
+# Direct and saved addresses expose the same backing at the call.
+immediate	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@immediate","--json"]
+immediate	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~r/input/data"},"location":{"line":136}}]
+savedarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@savedarg","--json"]
+savedarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~r/input/data","value":"%p"},"related":{"location":{"line":142}}}]
+inlinearg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@inlinearg","--json"]
+inlinearg	absent	stdout	"\"findings\":["
+inheritedarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@inheritedarg","--json"]
+inheritedarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"related":{"location":{"line":155}}}]
+
+# Resolve both nested result calls and element addresses at cleanup.
+deferred	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@deferred","--json"]
+deferred	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":162},"related":{"location":{"line":163}}}]
+cleared	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@cleared","--json"]
+cleared	absent	stdout	"\"findings\":["
+regen	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@regen","--json"]
+regen	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":177},"related":{"location":{"line":180}}}]
+deferredarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@deferredarg","--json"]
+deferredarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"source":"~ext"},"location":{"line":186},"related":{"location":{"line":187}}}]
+
+# A pointer load inherits the enclosing view at evaluation, a length does not.
+fieldarg	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldarg","--json"]
+fieldarg	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~v/data","source":"~r/input/data"},"related":{"location":{"line":195}}}]
+fielddefer	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fielddefer","--json"]
+fielddefer	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~v/data","source":"~r/input/data"},"related":{"location":{"line":202}}}]
+fieldlate	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldlate","--json"]
+fieldlate	json	stdout	/symbol/findings	[{"code":"borrow_conflict","data":{"value":"~v/data","source":"~r/input/data"},"location":{"line":210},"related":{"location":{"line":211}}}]
+fieldclear	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldclear","--json"]
+fieldclear	absent	stdout	"\"findings\":["
+fieldlength	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@fieldlength","--json"]
+fieldlength	absent	stdout	"\"findings\":["

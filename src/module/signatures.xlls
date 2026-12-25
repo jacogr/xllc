@@ -115,6 +115,8 @@ define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature 
 	&while icmp ne ptr ~left_source, null {
 		&try icmp ne ptr ~right_source, null
 		&try icmp eq i64 ~left_source[]/ordinal, ~right_source[]/ordinal
+		; Field names on matching parameter types bind to the same ordinals.
+		&try @str.equal(~left_source[]/suffix, ~right_source[]/suffix)
 		~left_source = ~left_source[]/next
 		~right_source = ~right_source[]/next
 	}
@@ -197,6 +199,7 @@ define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, 
 		; List source ordinals in the authored order.
 		&while icmp ne ptr ~source, null {
 			&try @buffer.append_decimal(~out, ~source[]/ordinal)
+			&try @buffer.append(~out, ~source[]/suffix)
 			~source = ~source[]/next
 			; Separate adjacent positions without a trailing comma.
 			&if icmp ne ptr ~source, null { &try @buffer.append(~out, &s", ") }

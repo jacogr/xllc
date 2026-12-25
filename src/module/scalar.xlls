@@ -956,7 +956,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				}
 			}
 			~origin = ~value/origin
-			~evidence = @borrow.value(~value)
+			~evidence = @borrow.stored(~work, ~value, ~stmt/rhs)
 			~fields = @borrow.fields(~value)
 			; The final write remains at the original execution point.
 			&try @storage.store(~work, ~target, ~value/value, ~stmt/span)
@@ -1127,7 +1127,7 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/first, &s"duplicate_owner", &s"owner requires a fresh SSA definition", &s"use a fresh SSA name")
 	}
 	&ref ~def: %Definition = ~work/definitions/data[%index]
-	%evidence = @borrow.value(~value)
+	%evidence = @borrow.stored(~work, ~value, ~stmt/rhs)
 	%fields = @borrow.fields(~value)
 	; The destination keeps the snapshot even if its source is overwritten.
 	&if or i1 &(icmp ne ptr %evidence, null), &(icmp ne ptr %fields, null) {

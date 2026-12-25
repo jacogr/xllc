@@ -122,7 +122,7 @@ define internal i1 @path_state.invalidate(&ref %FunctionEmitter ~work, ptr(%Stor
 	; The same source can contribute both a slot and its backing.
 	&while icmp ult i64 ~i, %state[]/len {
 		%dep = %state[]/data[~i]
-		%match = and i1 &(icmp eq ptr %dep/source, %source), &(icmp eq i1 %dep/backing, %backing)
+		%match = and i1 &(@storage_path.covers(%source, %dep/source)), &(icmp eq i1 %dep/backing, %backing)
 		; Stale evidence always retains its original reason and both sites.
 		&if and i1 %match, &(icmp eq i8 %dep/reason, &Invalidation::None) {
 			; Do not allocate for unrelated or already stale slices.

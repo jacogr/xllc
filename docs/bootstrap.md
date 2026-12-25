@@ -118,7 +118,10 @@ guard outcomes and deferred execution in both stages.
 ## External failure sentinels
 
 The bootstrap erases [borrowed source lists](language.md#borrowed-results)
-after checking the fixed parameter names. A borrowed external sentinel still
+after checking fixed parameter names, embedded field paths and an optional
+terminal `[]` on a pointer. Use `make test TEST=lifetime/borrow-projections/signature`
+to compare the erased call in both stages. Use native inspection to follow
+backing dependencies through the function body. A borrowed external sentinel still
 requires the direct call and presence comparison. Its successful SSA binding
 needs no release. Run `make test TEST=lifetime/borrowed/abi` to exercise both
 edges against the same physical provider in both compilers.

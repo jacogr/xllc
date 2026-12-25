@@ -1,0 +1,228 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &struct { len: i64, data: ptr(i8), inline: [8 x i8] }
+%Reader = &struct { input: %Bytes, other: %Bytes }
+%Frame = &struct { reader: %Reader }
+%View = &struct { data: ptr(i8), len: i64 }
+
+declare &borrowed(~r/input/data[]) %View @reader.view(&const %Reader ~r)
+declare &borrowed(~r/input) ptr @descriptor(&const %Reader ~r)
+declare &borrowed(~r/input/data) ptr @slot(&const %Reader ~r)
+declare &borrowed ptr(i8) @external(&const %Bytes ~b)
+declare void @change(&ref(invalidate) %Bytes ~b)
+declare void @consume(%View, &ref(invalidate) %Bytes ~b)
+declare void @publish(%View)
+
+; Compose a receiver with a pre-existing path, ignoring its sibling.
+define i8 @read(&ref %Frame ~f) {
+	~view = ~f/reader.view()
+	@change(~f/reader/other)
+	@change(~f/reader/input)
+	&ret ~view/data[0]
+}
+
+; A pointer saved from the result still reaches the same storage.
+define i8 @saved(&ref %Reader ~r) {
+	%data = ~r.view()
+	%ptr = %data/data
+	@change(~r/input)
+	&ret %ptr[0]
+}
+
+; A saved length and a byte already loaded no longer need the backing.
+define i64 @metadata(&ref %Reader ~r) {
+	~view = ~r.view()
+	%n = ~view/len
+	%byte = ~view/data[0]
+	@change(~r/input)
+	&ret add i64 %n, &(zext i8 %byte to i64)
+}
+
+; Exposing the descriptor consumes the entire view.
+define void @whole(&ref %Reader ~r) {
+	~view = ~r.view()
+	@change(~r/input)
+	@publish(~view)
+	&ret
+}
+
+; These addresses name physical fields, not storage behind the pointer.
+define i1 @physical(&ref %Reader ~r) {
+	%a = @descriptor(~r)
+	%b = @slot(~r)
+	%c = &addr(~r/input/data)
+	@change(~r/input)
+	&ret and i1 &(icmp eq ptr %a, %b), &(icmp eq ptr %b, %c)
+}
+
+; A terminal projection offers no relocation guarantee even for inline bytes.
+define i8 @self(&ref %Reader ~r) {
+	~r/input/data = &addr(~r/input/inline[0])
+	~view = ~r.view()
+	@change(~r/input)
+	&ret ~view/data[0]
+}
+
+; A plain field reborrow must preserve prior backing evidence.
+define ptr @inherit(&ref %Reader ~r, &ref %Bytes ~ext) {
+	~r/input/data = @external(~ext)
+	%p = @slot(~r)
+	@change(~ext)
+	&ret %p
+}
+
+; Both alternatives retain their source identity at the join.
+define i8 @hybrid(&ref %Reader ~r, &ref %Bytes ~ext, i1 %local) {
+	; The external source may still be reachable after this choice.
+	&if %local {
+		~r/input/data = &addr(~r/input/inline[0])
+	} &else {
+		~r/input/data = @external(~ext)
+	}
+	~view = ~r.view()
+	@change(~ext)
+	&ret ~view/data[0]
+}
+
+; Replacing the pointer in the reader leaves independent views intact.
+define i8 @independent(&ref %Reader ~r, &ref %Bytes ~ext) {
+	%p = @external(~ext)
+	~r/input/data = %p
+	@change(~r/input)
+	&ret %p[0]
+}
+
+; Check overlap even when both arguments belong to the same call.
+define void @overlap(&ref %Reader ~r) {
+	@consume(~r.view(), ~r/input)
+	&ret
+}
+
+; An element address still reaches backing even when saved before mutation.
+define i8 @element(&ref %Reader ~r) {
+	~view = ~r.view()
+	%p = &addr(~view/data[0])
+	@change(~r/input)
+	&ret %p[0]
+}
+
+; Reading the length through a stale whole view still consumes the view.
+define i64 @late(&ref %Reader ~r) {
+	~view = ~r.view()
+	@change(~r/input)
+	&ret ~view/len
+}
+
+; Direct addresses into inline storage survive backing changes.
+define i8 @inline(&ref %Reader ~r) {
+	%p = &addr(~r/input/inline[0])
+	@change(~r/input)
+	&ret %p[0]
+}
+
+; Selecting the same element through a pointer also depends on its backing.
+define i8 @indirect(&ref %Reader ~r) {
+	~r/input/data = &addr(~r/input/inline[0])
+	%p = &addr(~r/input/data[0])
+	@change(~r/input)
+	&ret %p[0]
+}
+
+declare void @pass(ptr(i8), &ref(invalidate) %Bytes ~b)
+
+; A direct backing address overlaps its owner's invalidation.
+define void @immediate(&ref %Reader ~r) {
+	@pass(&addr(~r/input/data[0]), ~r/input)
+	&ret
+}
+
+; Giving the pointer a name must preserve that same overlap.
+define void @savedarg(&ref %Reader ~r) {
+	%p = &addr(~r/input/data[0])
+	@pass(%p, ~r/input)
+	&ret
+}
+
+; An embedded array address names physical storage.
+define void @inlinearg(&ref %Reader ~r) {
+	@pass(&addr(~r/input/inline[0]), ~r/input)
+	&ret
+}
+
+; A pointer element can also overlap an externally tracked source.
+define void @inheritedarg(&ref %Reader ~r, &ref %Bytes ~ext) {
+	~r/input/data = @external(~ext)
+	@pass(&addr(~r/input/data[0]), ~ext)
+	&ret
+}
+
+; Registration precedes the assignment providing the backing owner.
+define void @deferred(&ref %Reader ~r, &ref %Bytes ~ext) {
+	&defer @consume(~r.view(), ~ext)
+	~r/input/data = @external(~ext)
+	&ret
+}
+
+; The original external dependency no longer reaches cleanup.
+define void @cleared(&ref %Reader ~r, &ref %Bytes ~ext) {
+	~r/input/data = @external(~ext)
+	&defer @consume(~r.view(), ~ext)
+	~r/input/data = &addr(~r/input/inline[0])
+	&ret
+}
+
+; A later exit regenerates the same nested call with fresh evidence.
+define void @regen(&ref %Reader ~r, &ref %Bytes ~ext, i1 %early) {
+	&defer @consume(~r.view(), ~ext)
+	; The cached exit has no external dependency.
+	&if %early { &ret }
+	~r/input/data = @external(~ext)
+	&ret
+}
+
+; A deferred element address also follows the last reaching assignment.
+define void @deferredarg(&ref %Reader ~r, &ref %Bytes ~ext) {
+	&defer @pass(&addr(~r/input/data[0]), ~ext)
+	~r/input/data = @external(~ext)
+	&ret
+}
+
+declare void @pass_length(i64, &ref(invalidate) %Bytes ~b)
+
+; A pointer loaded from a view carries the same backing into a call.
+define void @fieldarg(&ref %Reader ~r) {
+	~v = ~r.view()
+	@pass(~v/data, ~r/input)
+	&ret
+}
+
+; The first selected cleanup must resolve the enclosing view too.
+define void @fielddefer(&ref %Reader ~r) {
+	~v = ~r.view()
+	&defer @pass(~v/data, ~r/input)
+	&ret
+}
+
+; A pointer field may gain its backing after registration.
+define void @fieldlate(&ref %Reader ~r) {
+	~v: %View = zeroinitializer
+	&defer @pass(~v/data, ~r/input)
+	~v = ~r.view()
+	&ret
+}
+
+; The inverse replacement detaches the pointer before cleanup.
+define void @fieldclear(&ref %Reader ~r) {
+	~v = ~r.view()
+	&defer @pass(~v/data, ~r/input)
+	~v = zeroinitializer
+	&ret
+}
+
+; Loading a length consumes the view but passes an independent scalar.
+define void @fieldlength(&ref %Reader ~r) {
+	~v = ~r.view()
+	&defer @pass_length(~v/len, ~r/input)
+	&ret
+}

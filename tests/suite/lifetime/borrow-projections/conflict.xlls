@@ -1,0 +1,6 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &struct { data: ptr(i8), len: i64 }
+declare &borrowed(~b/data) ptr @pick(&const %Bytes ~b, i64 %i)
+declare &borrowed(~r/data[]) ptr @pick(&const %Bytes ~r, i64 %n)
