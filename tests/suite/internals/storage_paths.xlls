@@ -1,0 +1,133 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&include "../../../src/module/emit.xlls"
+&include "../../../src/module/prepare.xlls"
+
+; Exercise discovery without emitting an instruction. File zero retains the
+; declaration names while file one supplies each independent operand.
+define private i1 @resolve_path(&ref %FunctionEmitter ~work, %Str %text, &ref %StorageSelection ~out) {
+	~work/inputs/sources[]/data[1]/bytes = %text
+	~range: %Span = zeroinitializer
+	~range/file = 1
+	~range/end = %text/len
+	~slot: %Storage = zeroinitializer
+	~value: %Value = zeroinitializer
+	&try @path.resolve(~work, ~range, zeroinitializer, ~slot, false, false, &addr(~value), zeroinitializer)
+	; A pure SSA field bypasses the final storage load.
+	&if icmp ne ptr ~value/type, null {
+		~out = ~value/selection
+	} &else {
+		~out = ~slot/selection
+	}
+	&ret icmp ne ptr ~out/path, null
+}
+
+; Give the resolver a nested record with a pointer and an inline array.
+define private i1 @check_paths(&ref %FunctionEmitter ~work) {
+	~byte: %Type = zeroinitializer
+	~byte/kind = &Type::Native
+	~byte/llvm = &s"i8"
+	~fields: [2 x %Field] = zeroinitializer
+	~fields[0]/name = &s"p"
+	~fields[0]/typ/kind = &Type::Pointer
+	~fields[0]/typ/children = &addr(~byte)
+	~fields[1]/name = &s"a"
+	~fields[1]/ordinal = 1
+	~fields[1]/typ/kind = &Type::Array
+	~fields[1]/typ/children = &addr(~byte)
+	~fields[1]/typ/len = 2
+	~inner: %TypeDef = zeroinitializer
+	~inner/fields = &addr(~fields[0])
+	~inner/count = 2
+	~item: %Field = zeroinitializer
+	~item/name = &s"item"
+	~item/typ/kind = &Type::Named
+	~item/typ/identity = &addr(~inner)
+	~outer: %TypeDef = zeroinitializer
+	~outer/fields = &addr(~item)
+	~outer/count = 1
+	~record: %Type = zeroinitializer
+	~record/kind = &Type::Named
+	~record/identity = &addr(~outer)
+	~slot: %Storage = zeroinitializer
+	~slot/type = &addr(~record)
+	~decl: %Span = zeroinitializer
+	~decl/end = 2
+	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], &s"~v", ~slot, ~decl)
+	~decl/start = 3
+	~decl/end = 7
+	&try @ssa.define(~work, &s"%\22v\22", &addr(~record), ~decl, &Definition::Typed)
+	; Both declarations can share the lightweight address marker without sharing paths.
+	@origin.mark(~work, ~work/bindings/data[0]/origin)
+	~work/definitions/data[0]/origin = ~work/bindings/data[0]/origin
+	&try icmp ne ptr ~work/definitions/data[0]/origin, null
+	&try icmp eq ptr ~work/bindings/data[0]/storage/selection/path, null
+	&try icmp eq ptr ~work/definitions/data[0]/path, null
+	~use: %StorageSelection
+	&try @resolve_path(~work, &s"~v/item/p", ~use)
+	%p = ~use/path
+	%parent = %p[]/parent
+	%root = %parent[]/parent
+	; No sibling exists until it is selected.
+	&try icmp eq ptr %parent[]/children, %p
+	&try icmp eq ptr %p[]/next, null
+	&try icmp eq i32 ~use/kind, &StorageSelection::Named
+	&try @resolve_path(~work, &s"%v/item/p", ~use)
+	%ssa = ~use/path
+	&try icmp ne ptr %ssa[]/parent[]/parent, %root
+	&try @str.equal(%ssa[]/parent[]/parent[]/name, &s"%\22v\22")
+	; Force growth of both tables before resolving the same paths again.
+	&try @array.reserve(~work/bindings/data, ~work/bindings/cap, 1, ~work/bindings/cap)
+	&try @array.reserve(~work/definitions/data, ~work/definitions/cap, 1, ~work/definitions/cap)
+	&try @resolve_path(~work, &s"%v/item/p", ~use)
+	&try icmp eq ptr ~use/path, %ssa
+	; Borrowing the pointer slot and borrowing its backing share only the prefix.
+	&try @resolve_path(~work, &s"&addr(~v/item/p)", ~use)
+	&try icmp eq ptr ~use/path, %p
+	&try icmp eq i32 ~use/kind, &StorageSelection::Named
+	&try @resolve_path(~work, &s"&addr(~v/item/p[])", ~use)
+	&try icmp eq ptr ~use/path, %p
+	&try icmp eq i32 ~use/kind, &StorageSelection::Backing
+	; An inline element stays embedded and cannot alias its pointer sibling.
+	&try @resolve_path(~work, &s"&addr(~v/item/a[0])", ~use)
+	&try icmp eq i32 ~use/kind, &StorageSelection::Inline
+	&try icmp eq ptr ~use/path[]/parent, %parent
+	&try icmp eq i64 ~use/path[]/ordinal, 1
+	&try icmp ne ptr ~use/path, %p
+	&try @resolve_path(~work, &s"~v/item/p", ~use)
+	&try icmp eq ptr ~use/path, %p
+	; A later scope reuses the table slot and spelling, never the first identity.
+	~slot = ~work/bindings/data[0]/storage
+	@bindings.restore(~work/bindings, 0)
+	~decl/start = 8
+	~decl/end = 10
+	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], &s"~v", ~slot, ~decl)
+	&try @resolve_path(~work, &s"~v", ~use)
+	&try icmp ne ptr ~use/path, %root
+	&try icmp eq i64 ~use/path[]/site/start, 8
+	&try icmp eq i64 %root[]/site/start, 0
+	&try @str.equal(%root[]/name, &s"~v")
+	&try @str.equal(%parent[]/name, &s"item")
+	&ret @str.equal(%p[]/name, &s"p")
+}
+
+; Release function allocations separately from the borrowed source descriptors.
+define i32 @main() {
+	~work: %FunctionEmitter = zeroinitializer
+	~module: %Module = zeroinitializer
+	~files: %Sources = zeroinitializer
+	~sources: [2 x %Source] = zeroinitializer
+	~sources[0]/bytes = &s"~v %\22v\22 ~v"
+	~files/data = &addr(~sources[0])
+	~files/len = 2
+	~items: %Diagnostics = zeroinitializer
+	~work/inputs/module = &addr(~module)
+	~work/inputs/sources = &addr(~files)
+	~work/inputs/diagnostics = &addr(~items)
+	%ok = @check_paths(~work)
+	@emitter.release(~work)
+	@diagnostics.destroy(~items)
+	&ret select i1 %ok, i32 0, i32 1
+}

@@ -241,6 +241,12 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	; Only a pointer step selects an independent backing slot. Array
 	; indexing alone cannot assert a new element lifetime.
 	~object/external = %pointer
+	; An inline array step cannot turn a previous pointer access back into storage.
+	&if %pointer {
+		~object/selection/kind = &StorageSelection::Backing
+	} &elif icmp eq i32 ~object/selection/kind, &StorageSelection::Named {
+		~object/selection/kind = &StorageSelection::Inline
+	}
 	; Re-addressing keeps the original value even when a loop merged its root.
 	~object/base = ~object/origin
 	; Only a pointer step starts a new object. Use value evidence in both
@@ -436,6 +442,7 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	~field: ptr(%Field) = @typedef.find(~typ/identity[], %name)
 	; Keep the failed component distinct from earlier successful selections.
 	&if icmp eq ptr ~field, null { &ret @path.unknown(~work, ~typ, ~group, %name) }
+	@storage_path.field(~work/arena, ~object/selection, ~field[])
 	; A stored pointer belongs to this field, independently of neighboring fields.
 	&if ~work/tracking {
 		; The field ordinal is stable even when the GEP gets a fresh name.
@@ -527,6 +534,7 @@ define private i1 @path.typed_root(&ref %FunctionEmitter ~work, &ref %Scanner ~s
 	~object/via = ~value/owner
 	~object/borrowed = ~value/borrowed
 	~object/origin = ~value/origin
+	~object/selection = ~value/selection
 	&ret true
 }
 
@@ -605,6 +613,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		~object/borrowed = ~value/borrowed
 		~object/base = null
 		~object/origin = ~value/origin
+		~object/selection = ~value/selection
 	} &else {
 		; Include explicit address operands even across intervening trivia.
 		&if and i1 %emit, &(icmp eq i8 ~scan/data[%start], '&') { ~work/borrow_site = ~root/span }
@@ -658,6 +667,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			%direct[]/type = ~object/type
 			%direct[]/value = ~object/address
 			%direct[]/origin = ~object/origin
+			%direct[]/selection = ~object/selection
 			; Extracting an inline object preserves the parent SSA borrow.
 			%direct[]/borrowed = ~object/borrowed
 		}

@@ -1,0 +1,62 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../lib/arena.xlls"
+&include "../source/span.xlls"
+&include "type.xlls"
+
+; Only the function arena owns these nodes. Names borrow source bytes, never
+; entries in the active binding tables or cells in the alias graph.
+%StoragePath = &struct {
+	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
+	children: ptr(%StoragePath), next: ptr(%StoragePath)
+}
+
+; An indexed use keeps its last named prefix. Inline elements belong to the
+; enclosing object, while a pointer step depends on the backing allocation.
+&enum StorageSelection { Named, Inline, Backing }
+%StorageSelection = &struct { path: ptr(%StoragePath), kind: i32 }
+
+; Cache only on the current declaration. Reusing its table position after
+; scope exit cannot revive an earlier root, even for the same spelling.
+define internal void @storage_path.root(&ref %Arena ~arena, &ref %Sources ~files, %Span %site, &ref ptr(%StoragePath) ~root) {
+	; Repeated lookups retain the same sparse tree.
+	&if icmp ne ptr ~root, null { &ret }
+	~root = @arena.create(~arena)
+	; The pilot cannot reject an otherwise valid operand for missing evidence.
+	&if icmp eq ptr ~root, null { &ret }
+	~root[] = zeroinitializer
+	~root[]/name = @span.bytes(~files, %site)
+	~root[]/site = %site
+	&ret
+}
+
+; Intern only resolved fields. A projection first seen in a nested scope
+; remains reachable through its parent after the inner bindings disappear.
+define internal void @storage_path.field(&ref %Arena ~arena, &ref %StorageSelection ~use, &ref %Field ~field) {
+	%parent = ~use/path
+	; No exact field identity exists beyond an index or an unknown root.
+	&if or i1 &(icmp eq ptr %parent, null), &(icmp ne i32 ~use/kind, &StorageSelection::Named) { &ret }
+	~child: ptr(%StoragePath) = %parent[]/children
+	; Ordinals are unique within this parent, including generic layouts.
+	&while icmp ne ptr ~child, null {
+		; A hit needs no new allocation or field lookup.
+		&if icmp eq i64 ~child[]/ordinal, ~field/ordinal {
+			~use/path = ~child
+			&ret
+		}
+		~child = ~child[]/next
+	}
+	~use/path = @arena.create(~arena)
+	; Never substitute the parent for a missing child.
+	&if icmp eq ptr ~use/path, null { &ret }
+	~use/path[]/parent = %parent
+	~use/path[]/ordinal = ~field/ordinal
+	~use/path[]/name = ~field/name
+	~use/path[]/site = ~field/name_span
+	~use/path[]/children = null
+	~use/path[]/next = %parent[]/children
+	%parent[]/children = ~use/path
+	&ret
+}
