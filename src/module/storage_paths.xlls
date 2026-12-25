@@ -16,7 +16,9 @@
 
 ; Null state means unknown dependencies and inherited initialization.
 ; A known empty slice instead represents independence from local storage.
-&enum Initialization { Inherit, Uninitialized, Initialized }
+; Unknown is explicit evidence lost to a writable escape. Unlike Inherit,
+; it cannot acquire an ancestor's initialized or uninitialized default.
+&enum Initialization { Inherit, Uninitialized, Initialized, Unknown }
 %PathState = &struct {
 	data: ptr(&const %Dependency), len: i64, initialization: i32, known: i1
 }
@@ -39,7 +41,7 @@
 ; fills in possible next-iteration evidence after the last backedge.
 %LoopUse = &struct {
 	path: ptr(%StoragePath), children: ptr(%StoragePath), site: %Span, next: ptr(%LoopUse),
-	stale: ptr(&const %Dependency), uninitialized: i1, changed_source: i1
+	stale: ptr(&const %Dependency), uninitialized: i1, di_unknown: i1, changed_source: i1
 }
 %PathLoop = &struct {
 	parent: ptr(%PathLoop), uses: ptr(%LoopUse), back: %PathJoin, exits: %PathJoin

@@ -177,7 +177,13 @@ outside the proof.
 
 ## DI — Definite initialization
 
-Use Inherit, Uninitialized and Initialized. A tracked root supplies a default.
+Use Inherit, Uninitialized, Initialized and Unknown. A tracked root supplies a
+default. Inherit follows the parent. Unknown records a writable escape that
+could have supplied a value. At a join, any reaching Uninitialized arm is a
+witness. All reaching arms must prove initialization to yield Initialized.
+Otherwise retain the gap. A loop read or exit after an escape retains that
+gap even when an earlier continue skipped the escape. This does not establish
+a replacement for borrowed views.
 Override individual paths sparsely. Verify whole managed struct uses against
 declared fields recursively, including missing paths. Whole assignment resets
 descendant overrides. A valid field may be read before its siblings. Taking a
