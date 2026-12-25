@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Lexical scope pilot
 
-[SC1](https://github.com/jacogr/xllc/pull/967) added `&scope` in both stages. [SC2](https://github.com/jacogr/xllc/issues/965) compares three uses with the immediate pre-adoption compiler at `efe096d`. **Retain all three for joint review.** Each closing brace marks the last use of scratch storage. The three files together gained one source line.
+[SC1](https://github.com/jacogr/xllc/pull/967) added `&scope` in both stages. [SC2](https://github.com/jacogr/xllc/issues/965) compares three uses with the immediate pre-adoption compiler at `efe096d`. **The joint review retained all three pilots.** Each closing brace marks the last use of scratch storage. The three files together gained one source line.
 
 ## Decisions
 
@@ -56,4 +56,4 @@ Darwin arm64, LLVM 22.1.8, same version file, bootstrap, bindings and default fl
 | Native object bytes at O0 | 954,600 | 954,456 |
 | Native object bytes at O2 | 823,856 | 823,808 |
 
-Native check, the three-generation build and `make verify` passed. `make test JOBS=3` passed 1,105 cases in 30.10 seconds. Wider adoption awaits the [joint review](implementation.md#sc2-adoption-and-review).
+Native check, the three-generation build and `make verify` passed. `make test JOBS=3` passed 1,105 cases in 30.10 seconds. The [joint review](implementation.md#sc2-adoption-and-review) approved selective cleanup adoption.
