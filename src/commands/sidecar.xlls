@@ -23,6 +23,7 @@ define private ptr @sidecar.parent(%Str %path) {
 	; A bare filename belongs to the command's current directory.
 	&if icmp eq i64 ~dir/len, 0 { &ret @realpath(&z".", null) }
 	&owned ~name: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~name)
 	; Resolve only a complete terminated directory spelling.
 	&if !@buffer.append(~name, ~dir) { &ret null }
 	; Directory views end in a slash, not a C terminator.
@@ -318,6 +319,7 @@ define internal i1 @sidecar.write(&ref %Context ~ctx, %Str %bytes) {
 ; Publish staged bytes through a sibling after the caller validates the destination.
 define internal i1 @sidecar.replace(ptr %path, %Str %bytes) {
 	&owned ~name: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~name)
 	; Never pass an unfinished template to the filesystem.
 	&try @build.template(~name, @machine.string(%path))
 	&ret @sidecar.publish(~name/data, %path, %bytes)

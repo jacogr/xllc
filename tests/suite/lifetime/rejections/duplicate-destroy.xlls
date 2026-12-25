@@ -5,9 +5,10 @@
 &hook destroy
 declare void @drop(&ref %R)
 
-; Automatic destruction already owns the cleanup obligation.
+; A deferred hook cannot destroy the same owner twice.
 define void @test() {
 	&owned ~r: %R = zeroinitializer
-	~r.destroy()
+	&defer ~r.destroy()
+	&defer @drop(~r)
 	&ret
 }

@@ -11,8 +11,11 @@ declare void @read(i32)
 ; The success continuation of a take has committed the move.
 define !void @test() {
 	~a = @make()
-	; Failure returns before the read.
-	&try @accept(&move ~a)
+	; Only the accepting path can reach the read.
+	&if @accept(&move ~a) { } &else {
+		@drop(~a)
+		&fail
+	}
 	@read(~a/n)
 	&ret
 }

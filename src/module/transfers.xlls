@@ -13,9 +13,6 @@
 &include "moves.xlls"
 &include "owners.xlls"
 &include "regions.xlls"
-&include "section.xlls"
-&include "slots.xlls"
-&include "storage.xlls"
 &include "type.xlls"
 
 ; Prepare a private snapshot using the ordinary ABI, without committing the move.
@@ -36,7 +33,7 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 	; Named owners can be recovered by the caller on rejection.
 	&if %move {
 		; Use the same whole-binding and pending-defer checks as local moves.
-		&try @move.source(~work, ~parts, ~rhs)
+		&try @move.source(~work, ~parts, ~rhs, false)
 		; Preserve the destructor type through generic substitution.
 		&try @move.target(~work, ~expected, true)
 	} &else {
@@ -70,14 +67,7 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 		~slot: %Storage = zeroinitializer
 		~slot/type = ~expected
 		~slot/address = ~value/value
-		; Indirect snapshots already provide stable storage for destruction.
-		&if !%indirect {
-			; Spill the direct value only for the pending cleanup.
-			&try @storage.allocate(~work, ~expected, %site, ~slot)
-			; The child has succeeded, so its slot now contains a live object.
-			&try @storage.store(~work, ~slot, ~value/value, %site)
-		}
-		; Keep this temporary on the ordinary cleanup chain until entry.
+		; Track the pending value by its SSA identity until entry.
 		&try @owner.activate(~work, %site, ~slot)
 		~source = ~work/cleanup[]/owner
 	}

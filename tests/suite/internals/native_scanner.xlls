@@ -81,6 +81,7 @@ define private i1 @test.tokens(&ref %Context ~ctx, &ref %Scanner ~scan) {
 ; Split an independent subrange and preserve offsets into the original file.
 define private i1 @test.elements(&ref %Context ~ctx, %Span %range) {
 	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, %range)
+	&defer @scanner.destroy(~scan)
 	~part: %Span
 	; Ignore commas inside both the packed aggregate and nested array.
 	&try @scanner.element(&addr(~scan), &addr(~part))
@@ -98,6 +99,7 @@ define private i1 @test.elements(&ref %Context ~ctx, %Span %range) {
 ; Alternate raw traversal and logical statements using the same bounded cursor.
 define private i1 @test.scan(&ref %Context ~ctx, %Span %range) {
 	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, %range)
+	&defer @scanner.destroy(~scan)
 	; Complete the body and switch bracket checks first.
 	&try @test.tokens(&addr(~ctx), &addr(~scan))
 	~part: %Span

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../ownership/owner_library.xlls"
+declare void @take(&owned %Resource, i32)
+
+; No binding could release the first argument on the negative edge.
+define !void @test(i1 %ok) {
+	@take(@create(1), &try @digit(%ok))
+	&ret
+}

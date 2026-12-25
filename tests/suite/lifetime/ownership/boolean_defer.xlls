@@ -14,6 +14,7 @@ define internal i1 @dynamic(i1 %ready, i1 %result) {
 	&defer @record(1)
 	&defer(success) @record(2)
 	&owned ~resource: %Resource = zeroinitializer
+	&defer ~resource.destroy()
 	~resource/digit = 3
 	&defer(failure) @record(4)
 	&ret @operation(&try @digit(%ready), %result)

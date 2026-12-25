@@ -51,6 +51,7 @@ define internal void @explicit(&ref %Slice(T) ~items) {
 ; Forward the original table to a definitely live owner.
 &generic T: &hook destroy
 define internal void @consume(&owned T ~item) {
+	&defer ~item.destroy()
 	&ret
 }
 
@@ -60,8 +61,13 @@ define internal void @automatic(&owned T ~item, i1 %move) {
 	&defer @record(4)
 	~local = &move ~item
 	; Only this arm passes ownership to the callee.
-	&if %move { @consume(&move ~local) }
-	@record(5)
+	&if %move {
+		@consume(&move ~local)
+		@record(5)
+	} &else {
+		&defer ~local.destroy()
+		@record(5)
+	}
 	&ret
 }
 

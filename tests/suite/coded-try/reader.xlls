@@ -25,6 +25,7 @@ define !(%DecodeError)i32 @decode(&ref %Reader ~r, i32 %limit) {
 	~snapshot: %Reader = ~r
 	%first = &try(&DecodeError::Truncated) ~snapshot.byte()
 	~owner = @create(1)
+	&defer ~owner.destroy()
 	&try(&DecodeError::InvalidLength) icmp ule i32 %first, %limit
 	~second = &try(&DecodeError::Truncated) ~snapshot.byte()
 	~r = ~snapshot

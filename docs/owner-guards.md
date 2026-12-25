@@ -1,5 +1,7 @@
 # Level 1 owner cleanup
 
+Historical measurements before [explicit memory management](explicit-memory.md). Current compilers emit no owner guards.
+
 Keep the [Level 1 change](https://github.com/jacogr/xllc/issues/404) for smaller unoptimized programs. It removes 439 of 444 guard sites in the measured inputs.
 
 Use the existing state at each exit. Skip provisional parameters first. A possibly moved owner retains a move site for diagnostics, so test for ambiguity before interpreting that site. Keep the guard at such joins. Otherwise skip moved owners and reset and destroy live ones directly. Retain the flag allocation, activation and transfer stores. Reserve the guard temporary before selecting the path to preserve subsequent inspected flag names.

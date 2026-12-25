@@ -20,9 +20,10 @@ define internal void @release(&ref %Cell ~item) {
 	&ret
 }
 
-; Only the hook is eligible for automatic destruction.
+; Forward to a hook-only boundary to disambiguate the two destroy operations.
 &generic T: &hook destroy + %Destroy
 define internal void @consume(&owned T ~item) {
+	@later(&move ~item)
 	&ret
 }
 
@@ -44,7 +45,7 @@ define i32 @main() {
 
 ; Deferred calls retain the actual bound site through cleanup replay.
 &generic V: &hook destroy
-define void @later(&ref V ~item) {
+define void @later(&owned V ~item) {
 	&defer ~item.destroy()
 	&ret
 }

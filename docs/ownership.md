@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This is a compiler design reference. [Ordinary lexical cleanup](#ordinary-lexical-cleanup) is available in both the Python bootstrap and native XLLC. The [R7 review](r7-pilot.md) retained one explicit cleanup in `@edits.incoming`.
 
-**Experimental native support.** The native compiler implements protected views, ownership transfers and automatic destruction. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports local destruction of explicitly owned, zero-initialized concrete values and moves to [fresh locals](bootstrap.md#ms5a-local-moves) or [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Compiler adoption is a separate decision. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
+**Experimental native support.** The native compiler implements protected views, ownership transfers and checked explicit destruction. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports local destruction of explicitly owned, zero-initialized concrete values and moves to [fresh locals](bootstrap.md#ms5a-local-moves) or [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Compiler adoption is a separate decision. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
 
 Access controls operations through a path. Ownership assigns responsibility for release. Neither guarantees the lifetime of every alias. The compiler checks managed transfers during expansion, before LLVM assembly. A registration identifies the destructor independently of its function name. The library remains responsible for releasing the right resources and preserving any views it promises to keep alive.
 
@@ -117,12 +117,13 @@ See [Y24 and MS5](ms5.md) for the ownership spelling migration, whole-local move
 
 ## Owning a binding
 
-Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic hook supplies [destruction evidence](language.md#traits-and-constrained-calls). The following example uses the registered buffer destructor above. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
+Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) establishes an obligation to destroy or transfer the resource. A concrete or generic hook supplies [destruction evidence](language.md#traits-and-constrained-calls). The following example uses the registered buffer destructor above. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
 
 ```llvm
 ; Successful construction transfers an owned result to the caller.
 define internal &owned !%Buffer @buffer.create(i64 %capacity) {
 	&owned ~buf: %Buffer = zeroinitializer
+	&defer(failure) ~buf.destroy()
 	&try ~buf.reserve(%capacity)
 	&ret &move ~buf
 }
@@ -131,19 +132,19 @@ define internal &owned !%Buffer @buffer.create(i64 %capacity) {
 The hook supplies a capability. A particular binding acquires cleanup responsibility through an explicitly owning return, a successful move or explicit local adoption. Inferred and typed fresh locals both preserve that responsibility. Ordinary untracked values retain shallow copy semantics. A zero-initialized owned local requires a valid destructible zero state. Defer uninitialized owners, automatic replacement of live owners and owned SSA aggregates. Raw pointers have no inferred destructor for their pointees.
 
 - Require `&move ~name` to transfer an existing whole owner. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
-- Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved binding can be reinitialized after a successful new acquisition. Reuse its original cleanup registration.
-- Add a synthetic destructor to the ordinary defer collection only after initialization succeeds. Call concrete destructors directly. For bare generic T requiring automatic destruction, require a `T: &hook destroy` bound and call its table slot. Destructors return void and must not propagate failure.
-- Start with one entry-block `i1` active slot per tracked owner. Activate on acquisition, deactivate on completed transfer, test at cleanup only when availability differs across incoming paths. Reset per iteration. No ownership flag crosses the ABI. Keep ordinary defers unconditional. Reject duplicate destruction or moving a binding still required by an ordinary defer.
-- Runtime flags decide [conditional cleanup](owner-guards.md) only. Native validation tracks available, moved and possibly moved bindings across reachable branches. A terminating predecessor contributes no continuation. Diagnose use after move with both sites. Defer general loop, partial-move and lifetime analysis in Python. Never rely on a flag to validate an arbitrary later read.
+- Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved binding can be reinitialized after a successful new acquisition. Account for each acquisition separately.
+- Call the resolved hook directly or schedule it with an ordinary defer. For bare generic T require a `T: &hook destroy` bound. Destructors return void and must not propagate failure.
+- Check the selected defers in execution order. Reject duplicate destruction, later uses and moves that strand a deferred use. A failure-only defer can coexist with a successful terminal return of the owner.
+- Track availability across reachable branches. A terminating predecessor contributes no continuation. Discharge each obligation on every managed exit, including failed propagation and loop edges. Neither stage emits owner flags or implicit destruction. Python assumes valid paths.
 
 ### Unconditional and conditional transfer
 
-Both modes use ordinary value or indirect snapshot passing. Prepare arguments left to right, reserving pending move sources against conflicting uses. Evaluate all arguments before committing transfers. If argument preparation fails, the outer callee never acquires anything. Retain ownership of any earlier fresh temporary until it is safely consumed. Initially require named owners for fallible acceptance of fresh resources.
+Both modes use ordinary value or indirect snapshot passing. Prepare arguments left to right, reserving pending move sources against conflicting uses. Evaluate all arguments before committing transfers. If argument preparation fails, the outer callee never acquires anything. Bind a fresh result to a local when a later argument could strand it. Conditional acceptance always requires a named owner.
 
 | Point | `&owned` | `&owned(success)` |
 |---|---|---|
-| Call entry | Disable caller cleanup. Callee owns and registers cleanup | Caller remains active. Callee has provisional access |
-| Success | Callee accounts for resource even if it did not move it onward | Disable pending caller cleanups together on the success edge |
+| Call entry | Callee takes responsibility | Caller remains responsible. Callee has provisional access |
+| Success | Callee accounts for resource even if it did not move it onward | Commit all transfers together on the success edge |
 | Failure | Callee cleans up anything it still owns | Caller retains original resources for retry or cleanup |
 
 Restrict `&owned(success)` initially to explicitly fallible calls with handled status. A provisional parameter may be inspected or forwarded to another conditional consumer. Do all fallible preparation before irreversibly consuming or publishing it. Do not destroy, mutate the resource through aliases or pass it to an unrestricted writer while failure remains possible. Require successful paths to account for every provisional value. All transfers commit together. A descriptor copy cannot reverse side effects. The Python bootstrap subset omits these parameter modes. Native validation rejects failure after commitment and identifies the earlier move.
@@ -160,13 +161,15 @@ define internal !void @queue(
 	&if ~primary.append(&move ~buf) {
 		&ret
 	} &else {
-		&try ~backup.append(&move ~buf)
+		; After a second rejection the caller still owns the buffer.
+		&if ~backup.append(&move ~buf) { &ret }
+		~buf.destroy()
+		&fail
 	}
-	&ret
 }
 ```
 
-Assume `append` returns `!void` and accepts `&owned(success) T`. Creation failure runs neither cleanup. Either successful insertion leaves the accepting collection responsible. Two rejections run the log then the buffer destructor exactly once. With an `&owned` consumer there is no retry after failure. Verify these paths with observable counters, including failed preparation of a later argument.
+Assume `append` returns `!void` and accepts `&owned(success) T`. Creation failure runs neither cleanup. Either successful insertion leaves the accepting collection responsible. Two rejections run the buffer destructor then the log exactly once. With an `&owned` consumer there is no retry after failure. Verify these paths with observable counters, including failed preparation of a later argument.
 
 ### Collection policy
 
@@ -246,6 +249,7 @@ Skip empty tails. Use an ordinary library `@memory.relocate` with checked or pro
 &generic T: %Clone + &hook destroy
 define internal &owned !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~source) {
     &owned ~result: %OwnedArray(T) = zeroinitializer
+    &defer(failure) ~result.destroy()
     &try ~result.reserve(~source/len)
     ; The ordinary destructor rolls back exactly this initialized prefix.
     &while icmp ult i64 ~result/len, ~source/len {

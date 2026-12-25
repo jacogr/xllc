@@ -8,7 +8,10 @@ define i32 @main() {
 	&owned ~outer: %Cell = zeroinitializer
 	br label %after
 before:
-	&scope { ~inner = &move ~outer }
+	&scope {
+		~inner = &move ~outer
+		@release(~inner)
+	}
 after:
 	&ret 42
 }

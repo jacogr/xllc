@@ -6,11 +6,17 @@
 ; Only the last acquisition should trigger cleanup.
 define i32 @main() {
 	; A failed acquisition must leave no active owner.
-	&if ~a = @acquire(false) { &ret 2 } &else { }
+	&if ~a = @acquire(false) {
+		~a.destroy()
+		&ret 2
+	} &else { }
 	; An exhausted iterator must leave no active owner.
-	&if ~b = @next() { &ret 3 }
+	&if ~b = @next() {
+		~b.destroy()
+		&ret 3
+	}
 	; End the successful scope before checking the count.
-	&if ~c = @acquire(true) { } &else { &ret 4 }
+	&if ~c = @acquire(true) { ~c.destroy() } &else { &ret 4 }
 	%n = @drops()
 	&ret &(sub i32 %n, 1)
 }

@@ -215,6 +215,7 @@ define internal i1 @type.parts(&ref %Type.Parser ~parser, %Span ~range, &ref %Ty
 	~parts = zeroinitializer
 	~parts/span/file = ~range/file
 	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], ~range)
+	&defer @scanner.destroy(~scan)
 	&ret @type.units(~scan, ~parts)
 }
 
@@ -689,6 +690,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 	&if icmp eq i8 %first/data[0], '{' {
 		~out/kind = &Type::Aggregate
 		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~out/span))
+		&defer @scanner.destroy(~scan)
 		&ret @type.members(~parser, ~out, ~scan)
 	}
 	&ret true

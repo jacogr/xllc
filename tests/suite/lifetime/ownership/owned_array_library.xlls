@@ -137,6 +137,7 @@ define internal void @ownedarray.destroy(&ref %OwnedArray(T) ~items) {
 	&while icmp ne i64 ~items/len, 0 {
 		~items/len = sub i64 ~items/len, 1
 		~element = &extract ~items/data[~items/len]
+		&defer ~element.destroy()
 	}
 	@release(~items/data, ~items/block)
 	&ret

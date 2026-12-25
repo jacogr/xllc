@@ -102,6 +102,7 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 		&ret true
 	}
 	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~parts/last))
+	&defer @scanner.destroy(~scan)
 	%outer = ~parser/managed
 	~parser/managed = true
 	%ok = @type.members(~parser, ~typ, ~scan)
@@ -630,6 +631,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	; Parse slots only after collecting every type and function name.
 	&if icmp ne ptr ~item/trait, null {
 		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~item/body))
+		&defer @scanner.destroy(~scan)
 		&ret @trait.methods(~parser, ~module, ~item/trait[], ~scan)
 	}
 	; Each field is a root, independent of uses of this definition elsewhere.

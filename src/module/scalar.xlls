@@ -695,6 +695,7 @@ define private i1 @scalar.array(&ref %FunctionEmitter ~work, &ref %Storage ~arra
 	&try @type.parts(~parser, %rhs, ~parts)
 	&if icmp ne i64 ~parts/len, 1 { &ret true }
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%rhs))
+	&defer @scanner.destroy(~scan)
 	&ret @scalar.elements(~work, ~scan, ~array, %rhs, ~handled, ~origin)
 }
 
@@ -775,7 +776,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			; Validate the captured address without evaluating its indices again.
 			&try @lifetime.check(~work, ~lhs, ~target)
 			; Index calls may have moved a source or acquired their own temporaries.
-			&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract)
+			&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract, false)
 			~work/acquisition = ~stmt/rhs
 		}
 		~owner: ptr(%Owner) = @owner.find(~work, ~target/address)
@@ -948,7 +949,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; Normalize only a complete assignment, never an embedded native operand.
 	&if icmp ne i64 ~stmt/rhs/end, 0 {
 		; The same call span drives inference, destination checks and emission.
-		&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract)
+		&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract, false)
 		; References and SSA definitions cannot own a transferred value.
 		&if or i1 ~stmt/reference, &(icmp ne i8 %name/data[0], '~') {
 			; No reference or SSA result can own a removed value.
@@ -1497,5 +1498,6 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 ; Release the logical-line delimiter stack even after a failed declaration.
 define internal i1 @scalar.sequence(&ref %FunctionEmitter ~work, %Span %range, ptr(%Loop) %loop) {
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
+	&defer @scanner.destroy(~scan)
 	&ret @scalar.walk(~work, ~scan, %range, %loop)
 }

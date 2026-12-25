@@ -100,6 +100,7 @@ define private i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %wor
 	&if !~work/query_indexed {
 		%body = @type.interior(~work/inputs/module[]/data[~work/fn[]/decl]/body)
 		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
+		&defer @scanner.destroy(~scan)
 		; Never use a partial index after a scanning failure.
 		&try @query.index(~work, ~scan)
 		~work/query_indexed = true

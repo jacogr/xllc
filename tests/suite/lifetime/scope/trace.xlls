@@ -13,6 +13,7 @@ define internal i1 @visit(i1 %ready) {
 	&scope {
 		&defer @mark(4)
 		~inner = &move ~outer
+		&defer @release(~inner)
 		; Fallthrough unwinds only this pair.
 		&scope {
 			&defer(success) @mark(5)

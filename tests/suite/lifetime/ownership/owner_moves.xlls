@@ -3,13 +3,23 @@
 
 &include "owner_library.xlls"
 
-; Reacquisition must retain the first registration beneath both defers.
+; Restore the original binding and order its cleanup below both markers.
 define internal !void @restore(i1 %ok) {
 	~a = @create(1)
-	&defer @record(2)
 	~b: %Alias = &move ~a
-	&defer @record(3)
-	~a = &try @acquire(%ok, 4)
+	; A failed acquisition leaves only the moved destination.
+	&if ~new = @acquire(%ok, 4) {
+		~a = &move ~new
+		&defer ~a.destroy()
+		&defer @record(2)
+		&defer ~b.destroy()
+		&defer @record(3)
+	} &else {
+		@record(3)
+		~b.destroy()
+		@record(2)
+		&fail
+	}
 	&ret
 }
 
@@ -23,6 +33,7 @@ define internal &owned %Resource @forward() {
 ; A failing guard leaves responsibility with the producer.
 define internal &owned !%Resource @checked(i1 %ok) {
 	~r = @forward()
+	&defer(failure) ~r.destroy()
 	; Only success transfers to the hidden output.
 	&try %ok
 	&ret &move ~r
@@ -32,6 +43,7 @@ define internal &owned !%Resource @checked(i1 %ok) {
 define internal void @receive(i1 %ok) {
 	; Failure has already destroyed the producer's owner.
 	&if ~r = @checked(%ok) {
+		&defer ~r.destroy()
 		&defer @record(7)
 	} &else {
 		@record(8)
@@ -47,10 +59,12 @@ define internal void @join(i1 %keep) {
 		&defer @record(~a/digit)
 	} &else {
 		~b = &move ~a
+		&defer ~b.destroy()
 		&ret
 	}
 	~b = &move ~a
 	~a = &move ~b
+	&defer ~a.destroy()
 	~a/digit = 2
 	&ret
 }
@@ -61,10 +75,13 @@ define internal void @both(i1 %first) {
 	; Each sibling starts with the same available owner.
 	&if %first {
 		~b = &move ~a
+		&defer ~b.destroy()
 	} &else {
 		~c = &move ~a
+		&defer ~c.destroy()
 	}
 	~a = @create(3)
+	&defer ~a.destroy()
 	&ret
 }
 
@@ -74,9 +91,11 @@ define internal void @loop() {
 	; There is no zero-iteration path.
 	&while true {
 		~b = &move ~a
+		&defer ~b.destroy()
 		&break
 	}
 	~a = @create(5)
+	&defer ~a.destroy()
 	&ret
 }
 
@@ -93,22 +112,31 @@ define internal void @erased() {
 	~seed: %Resource = zeroinitializer
 	~seed/digit = 9
 	~a = @generic(~seed)
+	&defer ~a.destroy()
 	&ret
 }
 
 ; Only one arm replaces the original before a separate acquisition fails.
 define internal !void @replace_then_fail(i1 %replace, i1 %ready) {
 	~a = @create(1)
-	&defer @record(2)
-	; Move the original into a shorter scope while keeping its registration.
+	; Release the moved generation even when reacquisition fails.
 	&if %replace {
 		~old = &move ~a
-		; Failed reinitialization leaves the outer slot inactive.
-		~a = &try @acquire(%ready, 3)
+		; Only a successful replacement restores the outer owner.
+		&if ~next = @acquire(%ready, 3) {
+			~a = &move ~next
+			~old.destroy()
+		} &else {
+			~old.destroy()
+			@record(2)
+			&fail
+		}
 	}
+	&defer ~a.destroy()
+	&defer @record(2)
 	@record(5)
-	; Neither path can register a new owner for the failed acquisition.
 	~later = &try @acquire(false, 4)
+	~later.destroy()
 	&ret
 }
 
@@ -133,7 +161,7 @@ define internal i1 @replacement_case(i1 %replace, i1 %ready, i64 %count, i32 %tr
 ; Distinct failures identify missing, duplicate or reordered destruction.
 define i32 @main() {
 	%failed = call i1 @restore(i1 false)
-	; Failed reinitialization leaves the old flag clear.
+	; Failed reinitialization leaves the source unavailable.
 	&if %failed { &ret 1 }
 	; Only the destination and unconditional defers run.
 	&if !@expect(312) { &ret 2 }

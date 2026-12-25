@@ -19,16 +19,21 @@ define !(%Error)void @accept(&owned(success) %Resource ~r, i1 %ok) {
 		&fail ~code
 	}
 	~accepted = &move ~r
+	&defer ~accepted.destroy()
 	&ret
 }
 
 ; Fail inside construction with an owner in each active scope.
 define &owned !(%Error)%Resource @construct(i1 %ok) {
 	~outer = @create(1)
+	&defer(failure) ~outer.destroy()
 	&scope {
 		~inner = @create(2)
-		&defer(failure) @record(3)
-		&try @accept(&move ~inner, %ok)
+		&if @accept(&move ~inner, %ok) { } &else %code {
+			&defer ~inner.destroy()
+			&defer(failure) @record(3)
+			&fail %code
+		}
 	}
 	&defer(success) @record(4)
 	&ret &move ~outer
@@ -42,7 +47,10 @@ define &owned !(%Error)%Resource @forward(i1 %ok) {
 ; Failure destroys both partial owners. Success transfers each exactly once.
 define i32 @main() {
 	; A failed acquisition must report its original error after cleanup.
-	&if &owned ~bad = @forward(false) { &ret 1 } &else %why {
+	&if &owned ~bad = @forward(false) {
+		~bad.destroy()
+		&ret 1
+	} &else %why {
 		; Zero would indicate a late read of the error source.
 		&if icmp ne i32 %why, 7 { &ret 2 }
 	}
@@ -50,6 +58,7 @@ define i32 @main() {
 	&if !@expect(321) { &ret 3 }
 	; Only a complete success enters the owner's scope.
 	&if &owned ~good = @forward(true) {
+		&defer ~good.destroy()
 		@record(5)
 	} &else %unexpected { &ret 4 }
 	; The successful caller destroys the outer resource last.

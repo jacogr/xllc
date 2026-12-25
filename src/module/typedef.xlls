@@ -101,5 +101,6 @@ define private i1 @typedef.fields(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 ; Collect managed fields while keeping cursor lifetime local to the definition.
 define internal i1 @typedef.collect(&ref %Type.Parser ~parser, &ref %TypeDef ~def, %Span %body) {
 	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(%body))
+	&defer @scanner.destroy(~scan)
 	&ret @typedef.fields(~parser, ~def, ~scan)
 }

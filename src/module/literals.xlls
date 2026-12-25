@@ -473,6 +473,7 @@ define internal i1 @literal.enumeration(&ref %Context ~ctx, ptr(%Literal) %owner
 	~body/start = add i64 ~body/start, 1
 	~body/end = sub i64 ~body/end, 1
 	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~body)
+	&defer @scanner.destroy(~scan)
 	&ret @literal.members(~ctx, %owner, %prefix, ~scan)
 }
 

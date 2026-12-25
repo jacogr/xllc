@@ -6,6 +6,7 @@
 ; Build three rows of three distinct owners so both levels must grow.
 define internal &owned !%Matrix @make_matrix() {
 	&owned ~matrix: %Matrix = zeroinitializer
+	&defer(failure) ~matrix.destroy()
 	~digit: i32 = 1
 	; Assign consecutive digits to rows in acquisition order.
 	&while icmp ult i64 ~matrix/len, 3 {
@@ -14,11 +15,18 @@ define internal &owned !%Matrix @make_matrix() {
 		&while icmp ult i64 ~row/len, 3 {
 			~value = @create(~digit)
 			; Transfer exactly one new resource.
-			&try ~row.append(&move ~value)
+			&if ~row.append(&move ~value) { } &else {
+				~value.destroy()
+				~row.destroy()
+				&fail
+			}
 			~digit = add i32 ~digit, 1
 		}
 		; The outer prefix owns each completed row.
-		&try ~matrix.append(&move ~row)
+		&if ~matrix.append(&move ~row) { } &else {
+			~row.destroy()
+			&fail
+		}
 	}
 	&ret &move ~matrix
 }
@@ -64,6 +72,7 @@ define internal i1 @source_only(&const %Matrix ~source, i32 %trace) {
 define internal i1 @rollback(&const %Matrix ~source, i32 %digit, i64 %row, i32 %trace) {
 	; Unexpected success must still destroy the returned owner.
 	&if ~copy = @clone_matrix(&addr(~source), %digit, %row) {
+		&defer ~copy.destroy()
 		&ret false
 	} &else {
 		; No result owner exists on this arm.
@@ -75,6 +84,7 @@ define internal i1 @rollback(&const %Matrix ~source, i32 %digit, i64 %row, i32 %
 define internal !void @independent(&const %Matrix ~source) {
 	; Disable both failure points to acquire a complete second tree.
 	~copy = &try @clone_matrix(&addr(~source), 0, -1)
+	&defer ~copy.destroy()
 	%n = load i32, ptr @allocations
 	; Both complete trees must be live before the first mutation.
 	&try icmp eq i32 %n, 8
@@ -99,6 +109,7 @@ define internal !void @independent(&const %Matrix ~source) {
 define internal !void @nested_clones() {
 	; The source owner outlives all clone scopes.
 	~source = &try @make_matrix()
+	&defer ~source.destroy()
 	; Source growth relocates owners without destroying them.
 	&try @source_only(&addr(~source), 0)
 	store i1 true, ptr @reject_growth

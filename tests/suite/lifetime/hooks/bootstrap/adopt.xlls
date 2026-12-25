@@ -9,5 +9,6 @@ declare %Cell @create()
 ; Only native checking permits explicit adoption of an ordinary result.
 define void @test() {
 	&owned ~item = @create()
+	@release(~item)
 	&ret
 }

@@ -105,6 +105,7 @@ define internal void @arm(ptr(%Fault) %point, i64 %target) {
 define internal !void @trial(ptr(%Fault) %alloc, ptr(%Fault) %produce, i64 %a, i64 %p) {
 	; Build the same initial tree with both injection points disabled.
 	~source = &try @make_matrix()
+	&defer ~source.destroy()
 	; Source growth does not destroy any elements.
 	&try @survivors(&addr(~source), 0, 0)
 	; The four replaced blocks precede any clone activity.

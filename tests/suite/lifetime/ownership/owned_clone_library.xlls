@@ -9,6 +9,7 @@
 ; Acquire an independent resource before simulating a late producer failure.
 define internal &owned !%Resource @clone_resource(&const %Resource ~source, i32 %fail) {
 	~pending = @create(~source/digit)
+	&defer(failure) ~pending.destroy()
 	; Reject after acquisition so even the failed producer owes cleanup.
 	&try @permit(@producer_fault)
 	; The partial producer cleans up its own resource on failure.
@@ -19,12 +20,16 @@ define internal &owned !%Resource @clone_resource(&const %Resource ~source, i32 
 ; Each completed clone transfers to the row only on successful append.
 define internal &owned !%Row @clone_row(&const %Row ~source, i32 %fail) {
 	&owned ~row: %Row = zeroinitializer
+	&defer(failure) ~row.destroy()
 	; A failed producer leaves only the completed prefix for reverse destruction.
 	&while icmp ult i64 ~row/len, ~source/len {
 		; Borrow the next source element only during its clone.
 		~pending = &try @clone_resource(&addr(~source/data[~row/len]), %fail)
 		; An allocation failure drops the pending owner before the prefix.
-		&try ~row.append(&move ~pending)
+		&if ~row.append(&move ~pending) { } &else {
+			~pending.destroy()
+			&fail
+		}
 	}
 	&ret &move ~row
 }
@@ -32,6 +37,7 @@ define internal &owned !%Row @clone_row(&const %Row ~source, i32 %fail) {
 ; Clone nested storage without borrowing through any destination mutation.
 define internal &owned !%Matrix @clone_matrix(&const %Matrix ~source, i32 %fail, i64 %reject) {
 	&owned ~matrix: %Matrix = zeroinitializer
+	&defer(failure) ~matrix.destroy()
 	; The outer owner covers only fully cloned and accepted rows.
 	&while icmp ult i64 ~matrix/len, ~source/len {
 		; Propagate a failed row after its own partial cleanup.
@@ -41,7 +47,10 @@ define internal &owned !%Matrix @clone_matrix(&const %Matrix ~source, i32 %fail,
 			store i1 true, ptr @reject_growth
 		}
 		; A rejected row dies before earlier rows, each in reverse element order.
-		&try ~matrix.append(&move ~pending)
+		&if ~matrix.append(&move ~pending) { } &else {
+			~pending.destroy()
+			&fail
+		}
 	}
 	&ret &move ~matrix
 }

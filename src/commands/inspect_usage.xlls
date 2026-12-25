@@ -151,6 +151,7 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 		&if !%literal { ~id = ~module/data[~i]/candidate }
 		&ref ~origin: %Decl = @candidate.origin(~module, ~id)
 		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, @refs.extent(~origin))
+		&defer @scanner.destroy(~scan)
 		; Keep each scanner local to its source.
 		&try @usage.scan(~ctx, ~module, ~origin, ~scan)
 		~i = add i64 ~i, 1
@@ -523,7 +524,7 @@ define internal i1 @usage.json(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~dep[]/provider/file to i64))
 		; Point to the registration rather than a generated adapter.
 		&try @json.range(~out, &s"provider_range", ~dep[]/provider)
-		; Keep implementation evidence separate from automatic cleanup.
+		; Keep implementation evidence separate from destruction evidence.
 		&try @json.field.string(~out, &s"kind", ~dep[]/kind)
 		; This label is descriptive and never a proposed selection.
 		&try @json.field.string(~out, &s"name", ~dep[]/name)

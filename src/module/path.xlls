@@ -651,7 +651,9 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 ; The caller owns an independent delimiter stack for each bounded path.
 define internal i1 @path.resolve(&ref %FunctionEmitter ~work, %Span %range, %Str %dest, &ref %Storage ~object, i1 %emit, i1 %query, ptr(%Value) %direct, %Path.Context ~context) {
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
+	&defer @scanner.destroy(~scan)
 	&owned ~indices: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~indices)
 	; A null result requires storage. Otherwise a final SSA field supplies its type.
 	&if icmp ne ptr %direct, null { %direct[]/type = null }
 	&ret @path.walk(~work, ~scan, %dest, ~object, %emit, %query, %direct, ~indices, ~context)

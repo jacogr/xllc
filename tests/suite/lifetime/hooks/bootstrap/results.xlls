@@ -27,6 +27,7 @@ define internal &owned %Alias @one(i32 %digit) {
 ; Rejection destroys the partial result after marker 2.
 define internal &owned !%Cell @two(i1 %ready) {
 	~item = @one(3)
+	&defer(failure) @release(~item)
 	&defer @mark(2)
 	&try %ready
 	&ret &move ~item
@@ -36,11 +37,14 @@ define internal &owned !%Cell @two(i1 %ready) {
 define internal !void @visit(i1 %ready, i1 %finish) {
 	~ordinary = @create()
 	~first: %Cell = @one(4)
+	&defer @release(~first)
 	&defer @mark(5)
 	&owned ~second: %Alias = &try @two(%ready)
+	&defer @release(~second)
 	&defer @mark(6)
 	&try %finish
 	~third = &try @two(true)
+	&defer @release(~third)
 	~third/digit = 7
 	&ret
 }
