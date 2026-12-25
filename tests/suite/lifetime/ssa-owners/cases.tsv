@@ -121,3 +121,19 @@ callback	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"rang
 scheduled	run	["{xllc}","check","{dir}/scheduled.xlls","--json"]
 scheduled	exit	1
 scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[233,245]}}]
+
+array	run	["{xllc}","check","{dir}/array.xlls","--json"]
+array	exit	1
+array	json	stdout	/diagnostics	[{"code":"owned_copy","location":{"range":[274,276]}}]
+
+array-view	run	["{xllc}","check","{dir}/array-view.xlls","--json"]
+array-view	exit	1
+array-view	json	stdout	/diagnostics	[{"code":"owned_copy","location":{"range":[274,285]}}]
+
+array-nested	run	["{xllc}","check","{dir}/array-nested.xlls","--json"]
+array-nested	exit	1
+array-nested	json	stdout	/diagnostics	[{"code":"owned_copy","location":{"range":[281,283]}}]
+
+array-plain	run	["{xllc}","build","{dir}/array-plain.xlls","-O0","-o","array-plain.bc"]
+array-plain	run	["{lli}","array-plain.bc"]
+array-plain	exit	42

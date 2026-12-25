@@ -619,6 +619,15 @@ define private i1 @scalar.infer(&ref %FunctionEmitter ~work, %Span %rhs, &ref pt
 	&ret @diagnostics.error(~work/inputs/diagnostics[], %rhs, &s"missing_initializer_type", &s"cannot infer the type of this initializer", &s"declare ~name: T = value or supply an explicitly typed operand")
 }
 
+; A storage copy of a handle or its address view could be consumed again.
+define private i1 @scalar.copyable(&ref %FunctionEmitter ~work, %Span %site, &ref %Value ~value) {
+	; Managed address views retain the original SSA owner.
+	&if icmp ne ptr ~value/owner, null {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"owned_copy", &s"cannot copy an SSA owner into storage", &s"use the original handle or borrow its pointee")
+	}
+	&ret true
+}
+
 ; Classify every element before producing any side effects. A uniformly typed
 ; list remains one LLVM aggregate, even when its elements are aggregates.
 define private i1 @scalar.elements(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Storage ~array, %Span %rhs, &ref i1 ~handled, &ref ptr(%Origin) ~origin) {
@@ -678,10 +687,18 @@ define private i1 @scalar.elements(&ref %FunctionEmitter ~work, &ref %Scanner ~s
 		~slot/type = ~array/type[]/children
 		; Capture the indexed address before evaluating this element.
 		&try @path.ordinal(~work, ~slot, ~array/type[]/llvm, &s"i64", ~i, zeroinitializer, ~site)
-		~value: %Value
-		; Materialize once with the same context as an indexed assignment.
-		&try @value.materialize(~work, ~site, ~slot/type, zeroinitializer, ~value)
-		&try @storage.store(~work, ~slot, ~value/value, ~site)
+		~value: %Value = zeroinitializer
+		~nested: i1 = false
+		; A nested list must check each leaf before storing it.
+		&if icmp eq i32 ~slot/type[]/kind, &Type::Array {
+			&try @scalar.array(~work, ~slot, ~site, ~nested, ~value/origin)
+		}
+		; Whole values, including typed aggregates, need a single store.
+		&if !~nested {
+			&try @value.materialize(~work, ~site, ~slot/type, zeroinitializer, ~value)
+			&try @scalar.copyable(~work, ~site, ~value)
+			&try @storage.store(~work, ~slot, ~value/value, ~site)
+		}
 		; All indices share the same conservative array projection.
 		&if and i1 ~work/tracking, &(icmp ne ptr ~value/origin, null) {
 			&try @origin.ensure(~work, ~origin)
@@ -843,10 +860,8 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				; Fixed objects retain the ordinary direct-value checks.
 				&try @value.materialize(~work, ~stmt/rhs, ~target/type, zeroinitializer, ~value)
 			}
-			; A plain copy would let a second binding consume the same handle.
-			&if icmp ne ptr ~value/owner, null {
-				&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/rhs, &s"owned_copy", &s"cannot copy an SSA owner into storage", &s"use the original handle or borrow its pointee")
-			}
+			; Apply the same rule as each element of a list initializer.
+			&try @scalar.copyable(~work, ~stmt/rhs, ~value)
 			; Validate access and type before deciding whether this value can be owned.
 			&if ~stmt/owned {
 				; SSA snapshots and explicit pointer views retain the source address.
