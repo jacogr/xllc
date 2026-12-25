@@ -150,7 +150,7 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 		; Active output rows can refer to a different physical candidate.
 		&if !%literal { ~id = ~module/data[~i]/candidate }
 		&ref ~origin: %Decl = @candidate.origin(~module, ~id)
-		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~origin/full)
+		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, @refs.extent(~origin))
 		; Keep each scanner local to its source.
 		&try @usage.scan(~ctx, ~module, ~origin, ~scan)
 		~i = add i64 ~i, 1

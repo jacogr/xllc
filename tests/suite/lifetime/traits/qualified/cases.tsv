@@ -102,9 +102,12 @@ readonly	run	["{xllc}","check","{dir}/readonly.xlls","--json"]
 readonly	exit	1
 readonly	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[421,425]}}]
 
+bound-only	run	["{xllc}","inspect","{dir}/bound_only.xlls","--usage","--json"]
+bound-only	json	stdout	/usage	[{"kind":"namespace","name":"%Key","namespace":"api","range":[199,208]}]
+
 # A qualified bound must not introduce an ordinary dependency before namespace replay.
 bounds	run	["{xllc}","inspect","{dir}/bounds.xlls","--usage","--json"]
-bounds	json	stdout	/usage	[{"kind":"namespace","name":"%Key","namespace":"api"},{"kind":"namespace","name":"%Index","namespace":"api"}]
+bounds	json	stdout	/usage	[{"kind":"namespace","name":"%Key","namespace":"api","range":[199,208]},{"kind":"namespace","name":"%Index","namespace":"api"}]
 bounds	run	["{xllc}","inspect","{dir}/bounds.xlls","--refs","api::%Key","--json"]
 bounds	json	stdout	/references	[{"range":[199,208],"enclosing":0},{"range":[258,267],"enclosing":0},{"source":1,"range":[264,268]}]
 bounds	run	["{xllc}","build","{dir}/bounds.xlls","-o","bounds.bc"]
