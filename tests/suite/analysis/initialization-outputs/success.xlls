@@ -1,0 +1,72 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { a: i32, b: i32 }
+declare void @fill(&init i32)
+declare i1 @test(&init i32)
+declare !i32 @next(&init i32)
+declare !void @guard(&init i32)
+declare ?i32 @lookup(&init i32)
+declare void @two(&init i32, &init i32)
+declare void @read(i32)
+
+define i1 @predicate(&init i32 ~out) {
+	&try @test(~out)
+	@read(~out)
+	&ret true
+}
+
+define i32 @negative() {
+	~n: i32
+	&if !@test(~n) { ~n = 2 }
+	&ret ~n
+}
+
+define !i32 @propagate(&init i32 ~out) {
+	&try @guard(~out)
+	@read(~out)
+	%v = &try @next(~out)
+	&ret ~out
+}
+
+define ?i32 @present(&init i32 ~out) {
+	%v = &try @lookup(~out)
+	&ret ~out
+}
+
+define i32 @local() {
+	~n: i32
+	&if %x = @next(~n) { &ret ~n } &else { &ret 0 }
+}
+
+define i32 @optional() {
+	~n: i32
+	&if %x = @lookup(~n) { &ret ~n } &else { &ret 0 }
+}
+
+define %Pair @siblings() {
+	~p: %Pair
+	@two(~p/a, ~p/b)
+	&ret ~p
+}
+
+define i32 @repair() {
+	~n: i32 = 2
+	%ok = @test(~n)
+	@fill(~n)
+	&ret ~n
+}
+
+define i1 @forward(&init i32 ~out) {
+	&ret @test(~out)
+}
+
+define i1 @complete(&init %Pair ~out, i1 %first) {
+	&if %first {
+		~out = zeroinitializer
+	} &else {
+		~out/a = 1
+		~out/b = 2
+	}
+	&ret true
+}

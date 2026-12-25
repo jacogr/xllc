@@ -1,0 +1,54 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { a: i32, b: i32 }
+declare void @fill(&init i32)
+declare i1 @test(&init i32)
+declare !i32 @next(&init i32)
+declare ?i32 @lookup(&init i32)
+declare void @two(&init i32, &init i32)
+declare void @read(i32)
+
+define i32 @reuse() {
+	~n: i32 = 9
+	&if @test(~n) { &ret ~n }
+	&ret ~n
+}
+
+define i32 @inverted() {
+	~n: i32
+	&if !@test(~n) { &ret ~n }
+	&ret ~n
+}
+
+define i32 @ignored() {
+	~n: i32 = 1
+	%ok = @test(~n)
+	&ret ~n
+}
+
+define %Pair @field() {
+	~p: %Pair = zeroinitializer
+	&if @test(~p/a) { &ret ~p }
+	@read(~p/b)
+	&ret ~p
+}
+
+define i32 @handled() {
+	~n: i32
+	&if %v = @next(~n) { &ret ~n } &else { }
+	&ret ~n
+}
+
+define i32 @absent() {
+	~n: i32
+	&if %v = @lookup(~n) { &ret ~n }
+	&ret ~n
+}
+
+define i1 @rejected() {
+	~n: i32
+	&try !@test(~n)
+	@read(~n)
+	&ret true
+}

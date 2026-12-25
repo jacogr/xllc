@@ -1,0 +1,56 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { a: i32, b: i32 }
+declare void @maybe(&ref i32 ~slot)
+declare void @fill(&init i32 ~slot)
+
+define i1 @partial(&init %Pair ~out, i1 %ok) {
+	~out/a = 1
+	&if !%ok { &ret false }
+	&ret true
+}
+
+define void @read(&init i32 ~out) {
+	~out = add i32 ~out, 1
+	&ret
+}
+
+define void @unknown(&init i32 ~out) {
+	@maybe(~out)
+	&ret
+}
+
+define void @multiple(&init i32 ~a, &init i32 ~b, i1 %flag) {
+	&if %flag { &ret }
+	~a = 1
+	&ret
+}
+
+define i1 @dynamic(&init i32 ~out, i1 %status) {
+	&ret %status
+}
+
+define !i32 @fallible(&init i32 ~out, i1 %ok) {
+	&if !%ok { &fail }
+	&ret 4
+}
+
+define ?i32 @optional(&init i32 ~out, i1 %ok) {
+	&if !%ok { &none }
+	&ret 4
+}
+
+define void @native(&init i32 ~out) {
+	ret void
+}
+
+define i1 @rejected(&init i32 ~out) {
+	ret i1 false
+}
+
+define void @deferred(&init i32 ~out, i1 %early) {
+	&defer @fill(~out)
+	&if %early { &ret }
+	&ret
+}

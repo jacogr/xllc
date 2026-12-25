@@ -1,0 +1,75 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Physical writes survive failure. Hidden result slots still require success.
+client	run	["{xllc}","build","{dir}/client.xlls","-o","native.bc"]
+client	run	["{lli}","native.bc"]
+client	run	["{dis}","native.bc","-o","-"]
+client	contains	stdout	"define i1 @build(ptr %xllc.arg.0, i1 %ok)"
+client	run	["python3","{bootstrap}","build","{dir}/client.xlls","-o","bootstrap.bc"]
+client	run	["{lli}","bootstrap.bc"]
+client	run	["{dis}","bootstrap.bc","-o","-"]
+client	contains	stdout	"define i1 @build(ptr %xllc.arg.0, i1 %ok)"
+
+hidden	run	["{xllc}","build","{dir}/hidden.xlls","-o","native.bc"]
+hidden	run	["{lli}","native.bc"]
+hidden	run	["{dis}","native.bc","-o","-"]
+hidden	contains	stdout	"define i1 @make(ptr"
+hidden	run	["python3","{bootstrap}","build","{dir}/hidden.xlls","-o","bootstrap.bc"]
+hidden	run	["{lli}","bootstrap.bc"]
+hidden	run	["{dis}","bootstrap.bc","-o","-"]
+hidden	contains	stdout	"define i1 @make(ptr"
+
+# Inspection preserves the source mode independently of pointer lowering.
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@build","--json"]
+inspect	json	stdout	/symbol/parameters/0	{"name":"~out","mode":"&init","abi":"ptr"}
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@build"]
+inspect	contains	stdout	"param &init %Pair ~out"
+
+# Failures do not require completion. Unknown writers cannot prove success.
+exits	run	["{xllc}","check","{dir}/exits.xlls","--report","exits.json","--json"]
+exits	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+exits	eq	stderr	""
+exits	json	exits.json	/stats/analysis	{"findings":10,"unknowns":1}
+exits	json	exits.json	/findings/0	{"code":"init_incomplete","data":{"function":"@partial","field":"~out/b","operation":"return"},"location":{"line":11},"related":{"location":{"line":8}},"secondary":{"location":{"line":4}}}
+exits	json	exits.json	/findings/1	{"code":"init_uninitialized","data":{"function":"@read","operation":"read"}}
+exits	json	exits.json	/findings/2	{"code":"init_incomplete","data":{"function":"@unknown","operation":"return"}}
+exits	json	exits.json	/findings/3	{"code":"init_incomplete","data":{"function":"@multiple","value":"~b"},"location":{"line":25}}
+exits	json	exits.json	/findings/4	{"code":"init_incomplete","data":{"function":"@multiple","value":"~a"},"location":{"line":25}}
+exits	json	exits.json	/findings/5	{"code":"init_incomplete","data":{"function":"@multiple","value":"~b"},"location":{"line":27}}
+exits	json	exits.json	/findings/6	{"code":"init_incomplete","data":{"function":"@dynamic"},"location":{"line":31}}
+exits	json	exits.json	/findings/7	{"code":"init_incomplete","data":{"function":"@fallible"},"location":{"line":36}}
+exits	json	exits.json	/findings/8	{"code":"init_incomplete","data":{"function":"@optional"},"location":{"line":41}}
+exits	json	exits.json	/findings/9	{"code":"init_incomplete","data":{"function":"@native"},"location":{"line":45}}
+
+# Every failure use requires a new proof even on reuse of an initialized slot.
+edges	run	["{xllc}","check","{dir}/edges.xlls","--report","edges.json"]
+edges	eq	stdout	""
+edges	eq	stderr	""
+edges	json	edges.json	/stats/analysis	{"findings":7,"unknowns":0}
+edges	json	edges.json	/findings	[{"data":{"function":"@reuse"},"location":{"line":15}},{"data":{"function":"@inverted"},"location":{"line":20}},{"data":{"function":"@ignored"},"location":{"line":27}},{"data":{"function":"@field","field":"~p/a"},"location":{"line":34}},{"data":{"function":"@handled"},"location":{"line":40}},{"data":{"function":"@absent"},"location":{"line":46}},{"data":{"function":"@rejected"},"location":{"line":52}}]
+
+# Local handlers, propagation, repaired failure paths and distinct siblings.
+success	run	["{xllc}","check","{dir}/success.xlls","--report","success.json"]
+success	json	success.json	/stats/analysis	{"findings":0,"unknowns":0}
+
+# These contracts cannot be represented by a valid call or signature.
+duplicate	run	["{xllc}","check","{dir}/duplicate.xlls","--json"]
+duplicate	exit	1
+duplicate	json	stdout		{"success":false,"diagnostics":[{"code":"overlapping_outputs"}]}
+
+overlap	run	["{xllc}","check","{dir}/overlap.xlls","--json"]
+overlap	exit	1
+overlap	json	stdout		{"success":false,"diagnostics":[{"code":"overlapping_outputs"}]}
+
+integer	run	["{xllc}","check","{dir}/integer.xlls","--json"]
+integer	exit	1
+integer	json	stdout		{"success":false,"diagnostics":[{"code":"invalid_output_result"}]}
+
+owner	run	["{xllc}","check","{dir}/owner.xlls","--json"]
+owner	exit	1
+owner	json	stdout		{"success":false,"diagnostics":[{"code":"owned_output"}]}
+
+mismatch	run	["{xllc}","check","{dir}/mismatch.xlls","--json"]
+mismatch	exit	1
+mismatch	json	stdout		{"success":false,"diagnostics":[{"code":"conflicting_function_signatures"}]}
