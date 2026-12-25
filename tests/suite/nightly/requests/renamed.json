@@ -1,0 +1,15 @@
+{
+  "releases": [
+    {
+      "id": 12,
+      "tag_name": "nightly-0.0.261224.0317-000000c-renamed",
+      "name": "Pending native checks 0.0.261224.0317-000000c",
+      "draft": true,
+      "prerelease": true,
+      "target_commitish": "000000c000000000000000000000000000000000",
+      "body": "Source 000000c000000000000000000000000000000000 · [CI packages](url)",
+      "published_at": null,
+      "assets": []
+    }
+  ]
+}

@@ -511,7 +511,7 @@ def tag_target(api, tag):
 	return gh("api", api + "/git/ref/tags/" + tag, "--jq", ".object.sha")
 
 
-def collect(api, calls=None):
+def collect(api, calls=None, *, created_id=None):
 	"""Read the pointer and public identities by exact asset ID and tag, without CI."""
 	if calls is None:
 		# Only a preview exposes per-inventory request counts.
@@ -520,6 +520,9 @@ def collect(api, calls=None):
 	pages = release_pages(api)
 	calls["releases"] = len(pages)
 	releases = [item for page in pages for item in page]
+	if created_id is not None:
+		# Reject a renamed or replaced draft before reading pointer or tag evidence.
+		draft_identity(releases, created_id, TAG)
 	pointer = None
 	tags = {}
 	for item in releases:
@@ -649,9 +652,9 @@ def retire_one(api, old, selected, pointer, version):
 			raise ValueError("retired nightly tag still present: " + tag)
 
 
-def maintenance_state(api):
+def maintenance_state(api, *, created_id=None):
 	"""Derive each permitted write from the same fresh, request-free inventory."""
-	snapshot = collect(api)
+	snapshot = collect(api, created_id=created_id)
 	decision = plan(snapshot)
 	if decision["action"] not in ("select", "retire", "done"):
 		# No candidate or workflow operations are available on this path.
@@ -770,14 +773,14 @@ def finished():
 	return True
 
 
-def draft_snapshots(ci):
+def draft_snapshots(ci, release_id):
 	"""Collect fresh read-only evidence after the single create request."""
 	for delay in (0, *DRAFT_DELAYS):
 		# Only an absent draft can cause the caller to request another inventory.
 		if delay:
 			# Allow the paginated release list to catch up with creation.
 			time.sleep(delay)
-		snapshot, decision, items = maintenance_state(API)
+		snapshot, decision, items = maintenance_state(API, created_id=release_id)
 		if decision["action"] != "select":
 			# A changed pointer must stop staging, never trigger a repair here.
 			workflow_request(snapshot, items, ci)
@@ -790,15 +793,30 @@ def candidate_change(release_id, tag, expected, item, action):
 	return ValueError(f"expected id={release_id} tag={tag} action={expected}, observed {observed} action={action}")
 
 
+def draft_identity(releases, release_id, tag):
+	"""Check both identity keys before validating producer metadata or planning."""
+	found = None
+	for item in releases:
+		# A matching ID or tag alone is a conflict, even alongside an exact match.
+		same_id = item["id"] == release_id
+		same_tag = item["tag_name"] == tag
+		if same_id != same_tag:
+			# No action can be planned for a replaced or renamed draft.
+			raise candidate_change(release_id, tag, "publish", item, "error (conflicting draft identity)")
+		if same_id:
+			# The full planner still checks duplicates, ownership and assets.
+			found = item
+	return found
+
+
 def created_candidate(release_id, tag, snapshots):
 	"""Retry only a missing publication target, never a conflicting observation."""
 	if type(release_id) is not int or release_id <= 0:
 		# A malformed create response cannot identify a release.
 		raise ValueError("invalid created release ID")
 	for attempt, snapshot in enumerate(snapshots, 1):
-		# A renamed draft is a conflict even when the expected tag is absent.
-		item = next((r for r in snapshot["releases"]
-			if r["tag_name"] == tag or r["id"] == release_id), None)
+		# Offline snapshots follow the same identity check as live collection.
+		item = draft_identity(snapshot["releases"], release_id, tag)
 		try:
 			action = plan(snapshot)["action"]
 		except ValueError as error:
@@ -806,9 +824,9 @@ def created_candidate(release_id, tag, snapshots):
 			raise candidate_change(release_id, tag, "publish", item, f"error ({error})") from error
 		if action == "publish" and "nightly-" + snapshot["request"]["version"] == tag:
 			# Only the exact private release can proceed to live identity recheck.
-			if item and item["id"] == release_id and item["tag_name"] == tag:
+			if item:
 				return item
-			if not item and attempt <= len(DRAFT_DELAYS):
+			if attempt <= len(DRAFT_DELAYS):
 				# Request another independent inventory, without repeating creation.
 				continue
 		raise candidate_change(release_id, tag, "publish", item, action)
@@ -836,7 +854,7 @@ def stage(ci, files, item):
 		if created["tag_name"] != TAG:
 			# Do not follow a different tag returned by creation.
 			raise candidate_change(created["id"], TAG, "publish", created, "create")
-		item = created_candidate(created["id"], TAG, draft_snapshots(ci))
+		item = created_candidate(created["id"], TAG, draft_snapshots(ci, created["id"]))
 		recheck(API, item)
 	else:
 		# The planner checked every existing draft asset against this exact CI set.

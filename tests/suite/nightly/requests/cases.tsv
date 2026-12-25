@@ -180,11 +180,11 @@ created-absent	json	stdout	/error	"expected id=12 tag=nightly-0.0.261224.0317-00
 
 created-replacement	run	["python3","{root}/tools/nightly.py","plan-created","13","nightly-0.0.261224.0317-000000c","{dir}/new.json","{dir}/resume.json","{dir}/new.json"]
 created-replacement	exit	1
-created-replacement	json	stdout	/error	"expected id=13 tag=nightly-0.0.261224.0317-000000c action=publish, observed id=12 tag=nightly-0.0.261224.0317-000000c action=publish"
+created-replacement	json	stdout	/error	"expected id=13 tag=nightly-0.0.261224.0317-000000c action=publish, observed id=12 tag=nightly-0.0.261224.0317-000000c action=error (conflicting draft identity)"
 
 created-renamed	run	["python3","{root}/tools/nightly.py","plan-created","10","nightly-0.0.261224.0317-000000c","{dir}/confirmed-c.json","{dir}/resume.json"]
 created-renamed	exit	1
-created-renamed	json	stdout	/error	"expected id=10 tag=nightly-0.0.261224.0317-000000c action=publish, observed id=10 tag=nightly-0.0.261224.0317-000000a action=publish"
+created-renamed	json	stdout	/error	"expected id=10 tag=nightly-0.0.261224.0317-000000c action=publish, observed id=10 tag=nightly-0.0.261224.0317-000000a action=error (conflicting draft identity)"
 
 created-public	run	["python3","{root}/tools/nightly.py","plan-created","12","nightly-0.0.261224.0317-000000c","{dir}/verify.json","{dir}/resume.json"]
 created-public	exit	1
@@ -201,3 +201,8 @@ created-digest	json	stdout	/error	"expected id=12 tag=nightly-0.0.261224.0317-00
 created-pointer	run	["python3","{root}/tools/nightly.py","plan-created","12","nightly-0.0.261224.0317-000000c","{dir}/new.json","{dir}/stale-c.json","{dir}/resume.json"]
 created-pointer	exit	1
 created-pointer	json	stdout	/error	"expected id=12 tag=nightly-0.0.261224.0317-000000c action=publish, observed id=missing tag=missing action=select"
+
+# A raw release listing must stop recovery before pointer, tag or ancestry reads.
+created-invalid-tag	run	["python3","{root}/tools/nightly.py","plan-created","12","nightly-0.0.261224.0317-000000c","{dir}/renamed.json","{dir}/resume.json"]
+created-invalid-tag	exit	1
+created-invalid-tag	json	stdout	/error	"expected id=12 tag=nightly-0.0.261224.0317-000000c action=publish, observed id=12 tag=nightly-0.0.261224.0317-000000c-renamed action=error (conflicting draft identity)"
