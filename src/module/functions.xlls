@@ -33,7 +33,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 ; The source contract owns stable binders and a fixed parameter array. A shallow
 ; copy shares both until substitution creates new parameters in their final arena.
 %Signature = &struct {
-	result: %Type, error_type: ptr(%Type), return_span: %Span, parameters: %Span, abi: %Str, extension: %Str,
+	result: %Type, error_type: ptr(%Type), return_span: %Span, parameters: %Span, sentinel: %Str, abi: %Str, extension: %Str,
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32,
 	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
 }
@@ -89,8 +89,8 @@ define private i1 @function.hidden(&ref %Type.Parser ~parser, i64 %depth, %Str %
 define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) {
 	~fn/signature/abi = ~fn/signature/result/llvm
 	%status = icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary
-	; Every non-void status payload uses caller-owned storage, even a scalar.
-	&if %status {
+	; A foreign sentinel carries presence in the direct result itself.
+	&if and i1 %status, &(icmp eq i64 ~fn/signature/sentinel/len, 0) {
 		~fn/signature/abi = &s"i1"
 		~fn/signature/indirect = xor i1 &(@str.equal(~fn/signature/result/llvm, &s"void")), true
 		; Only a fallible operation may succeed without supplying a payload.
@@ -180,6 +180,30 @@ define private i1 @function.prior_status(&ref %Sources ~files, &ref %Type.Parts 
 	&ret or i1 &(@str.equal(%prior, &s"!")), &(@str.equal(%prior, &s"?"))
 }
 
+; Only a balanced group immediately after &owned can select a sentinel.
+define private i1 @function.sentinel(&ref %Type.Parser ~parser, &ref %Type.Parts ~parts, &ref i64 ~index, &ref %Str ~word) {
+	; The caller diagnoses a missing payload with or without a selector.
+	&if icmp uge i64 ~index, ~parts/len { &ret true }
+	%group = ~parts/first[~index]
+	%selector = @span.bytes(~parser/sources[], %group)
+	; An ordinary type or status marker has no selector.
+	&if icmp ne i8 %selector/data[0], '(' { &ret true }
+	~filter: %Type.Parts
+	&try @type.parts(~parser, @type.interior(%group), ~filter)
+	; Require exactly one literal and defer range checking until type resolution.
+	&if icmp eq i64 ~filter/len, 3 {
+		%key = @span.bytes(~parser/sources[], ~filter/first[0])
+		%equal = @span.bytes(~parser/sources[], ~filter/previous)
+		; Keep the exact token for signature comparison and LLVM emission.
+		&if and i1 &(@str.equal(%key, &s"failure")), &(@str.equal(%equal, &s"=")) {
+			~word = @span.bytes(~parser/sources[], ~filter/last)
+			~index = add i64 ~index, 1
+			&ret true
+		}
+	}
+	&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_owned_result", &s"expected one failure sentinel", &s"write &owned(failure = null) or &owned(failure = -1)")
+}
+
 ; Read the result from the right so native modifiers cannot displace it.
 define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span ~name) {
 	~parts: %Type.Parts
@@ -235,6 +259,8 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	; Ownership precedes any status marker and consumes no physical argument.
 	&if ~fn/signature/owned {
 		~index = add i64 ~index, 1
+		; Parse a possible selector separately from the result type.
+		&try @function.sentinel(~parser, ~parts, ~index, ~fn/signature/sentinel)
 		; Avoid treating a final ownership marker as a native return type.
 		&if icmp uge i64 ~index, ~parts/len {
 			&ret @diagnostics.error(~parser/diagnostics[], %prefix, &s"missing_return_type", &s"missing owned result", &s"write &owned followed by a result type")
@@ -289,6 +315,14 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 				~fn/eligible = false
 			}
 		}
+	}
+	; Sentinel declarations have optional semantics without a status marker.
+	&if icmp ne i64 ~fn/signature/sentinel/len, 0 {
+		; A second result convention would change the physical signature.
+		&if icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary {
+			&ret @diagnostics.error(~parser/diagnostics[], %start, &s"combined_outcome", &s"multiple result markers", &s"remove the status marker after the failure sentinel")
+		}
+		~fn/signature/outcome = &Outcome::Optional
 	}
 	; Erase the ownership marker together with any status marker.
 	&if ~fn/signature/owned { ~fn/signature/return_span/start = %prefix/start }
@@ -408,9 +442,9 @@ define private i1 @function.ownership(&ref %Type.Parser ~parser, &ref %Function 
 	&if !@str.equal(@span.bytes(~parser/sources[], ~filter/span), &s"success") {
 		&ret @diagnostics.error(~parser/diagnostics[], %selector, &s"invalid_owner_filter", &s"unknown ownership condition", &s"use &owned or &owned(success)")
 	}
-	; Only a distinct failure status can reject provisional resources.
-	&if icmp ne i32 ~fn/signature/outcome, &Outcome::Fallible {
-		&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_take", &s"&owned(success) requires a fallible function", &s"declare !void or !Type, or use &owned for unconditional consumption")
+	; A fallible status or external sentinel can reject provisional resources.
+	&if and i1 &(icmp ne i32 ~fn/signature/outcome, &Outcome::Fallible), &(icmp eq i64 ~fn/signature/sentinel/len, 0) {
+		&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_take", &s"&owned(success) requires a fallible function or a failure sentinel", &s"declare !void or !Type, or use &owned for unconditional consumption")
 	}
 	~arg/mode = &Parameter::Take
 	&ret true

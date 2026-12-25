@@ -193,6 +193,11 @@ define private i1 @inspect.json.function(&ref %Json ~out, &ref %Sources ~files, 
 define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Signature ~signature, i1 %scoped) {
 	; The variadic tail has no corresponding fixed argument.
 	&try @json.field.boolean(~out, &s"variadic", ~signature/variadic)
+	; Preserve wide integer spellings and distinguish direct optional results.
+	&if icmp ne i64 ~signature/sentinel/len, 0 {
+		&try @json.field.string(~out, &s"failure_sentinel", ~signature/sentinel)
+		&try @json.field.boolean(~out, &s"owned", ~signature/owned)
+	}
 	; Keep ordinary inventories unchanged and distinguish the authored
 	; convention from the successful payload and its own narrower range.
 	&if icmp ne i32 ~signature/outcome, &Outcome::Ordinary {

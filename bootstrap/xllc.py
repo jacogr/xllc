@@ -406,9 +406,15 @@ def parameter(source, span, ordinal, types):
 	parts = pieces(source, span.start, span.stop)
 	mode = b"ssa"
 	owned = source[parts[0]] == b"&owned"
+	provisional = False
 	if owned:
-		# Concrete unconditional transfers retain their value or reference ABI.
+		# A provisional external argument keeps its ordinary value ABI.
 		parts.pop(0)
+		if parts and source[parts[0]].startswith(b"("):
+			group = parts[0]
+			if [source[p] for p in pieces(source, group.start + 1, group.stop - 1)] == [b"success"]:
+				parts.pop(0)
+				provisional = True
 		if not parts or source[parts[0]].startswith((b"(", b"&const")):
 			raise ValueError("unsupported owning parameter")
 	if source[parts[0]] == b"&unpack":
@@ -440,8 +446,26 @@ def parameter(source, span, ordinal, types):
 	if mode in _references:
 		# The caller supplies the address even for scalar references.
 		abi = b"ptr"
-	return dict(owned=owned, mode=mode, name=name, incoming=incoming, type=info, abi=abi, extension=extension,
+	return dict(owned=owned, provisional=provisional, mode=mode, name=name, incoming=incoming, type=info, abi=abi, extension=extension,
 		spelling=spelling, span=span)
+
+
+def failure_sentinel(source, group, llvm):
+	"""Check one literal against the physical result before emitting a comparison."""
+	parts = [source[p] for p in pieces(source, group.start + 1, group.stop - 1)]
+	if len(parts) != 3 or parts[:2] != [b"failure", b"="]:
+		raise ValueError("expected one failure sentinel")
+	word = parts[2]
+	if llvm == b"ptr" and word == b"null":
+		return word
+	if re.fullmatch(rb"i[0-9]+", llvm or b"") and re.fullmatch(rb"-?[0-9]+", word):
+		# Match the native signed negative range and unsigned positive range.
+		width = int(llvm[1:])
+		value = int(word)
+		required = value.bit_length() if value >= 0 else (~value).bit_length() + 1
+		if 0 < width <= 8388608 and required <= width:
+			return word
+	raise ValueError("failure sentinel does not match the result")
 
 
 def collect_signature(source, item, types):
@@ -476,6 +500,13 @@ def collect_signature(source, item, types):
 		raise ValueError("optional result requires a payload")
 	if outcome:
 		# Consume the marker with the result, keeping the payload type for callers.
+		first -= 1
+	sentinel = None
+	if first >= 3 and marker.startswith(b"(") and source[parts[first - 2]] == b"&owned":
+		# Only concrete foreign declarations retain the direct ABI.
+		if item["kind"] != b"declare":
+			raise ValueError("failure sentinel requires an external declaration")
+		sentinel = failure_sentinel(source, parts[first - 1], result.llvm)
 		first -= 1
 	owned = source[parts[first - 1]] == b"&owned"
 	if owned:
@@ -520,6 +551,9 @@ def collect_signature(source, item, types):
 			# Only the first authored argument needs an inserted separator.
 			output.append(b", ")
 		arg = parameter(source, span, len(args), types)
+		if arg["provisional"] and (not sentinel or arg["mode"] in _references):
+			# Bootstrap only translates provisional values on sentinel declarations.
+			raise ValueError("unsupported owning parameter")
 		if arg["owned"]:
 			# Definitions need a mutable name. Foreign declarations may omit it.
 			if item["layouts"] or ((arg["name"] or item["kind"] == b"define") and
@@ -564,7 +598,7 @@ def collect_signature(source, item, types):
 		# Hidden status and layout arguments require a different convention.
 		eligible = eligible and not outcome and not item["layouts"]
 	item.update(name=source[parts[i]], result=result, args=args, abi=abi, extensions=extensions,
-		eligible=eligible, outcome=outcome, owned=owned, lowered=b"".join(output))
+		eligible=eligible, outcome=outcome, sentinel=sentinel, owned=owned, lowered=b"".join(output))
 
 
 def collect(source, types):
@@ -618,14 +652,14 @@ def collect(source, types):
 			collect_signature(source, item, types)
 			prior = calls.get(item["name"])
 			# Ownership is part of the declaration even when the LLVM types agree.
-			item["transfers"] = [(a["mode"] == b"&ref", a["type"].source) if a["owned"] else None
+			item["transfers"] = [(a["mode"] == b"&ref", a["provisional"], a["type"].source) if a["owned"] else None
 				for a in item["args"]]
 			if prior and (any(prior["transfers"]) or any(item["transfers"])) and (
 					prior["transfers"] != item["transfers"]):
 				raise ValueError(f"conflicting parameter ownership for {item['name']!r}")
 			if prior and (prior["owned"] or item["owned"]) and (
 					prior["owned"] != item["owned"] or prior["outcome"] != item["outcome"] or
-					prior["result"].source != item["result"].source):
+					prior["sentinel"] != item["sentinel"] or prior["result"].source != item["result"].source):
 				# Declaration order must never determine whether a caller adopts.
 				raise ValueError(f"conflicting result ownership for {item['name']!r}")
 			if prior and (any(prior["extensions"]) or any(item["extensions"])) and (
@@ -1472,7 +1506,13 @@ class Function:
 			raise ValueError("owning result requires a fresh mutable local")
 		values = []
 		outcome = signature["outcome"]
-		if outcome:
+		sentinel = signature["sentinel"]
+		if sentinel:
+			# A fresh mutable binding is published only on the present edge.
+			predicate = not self.outcome and self.result.llvm == b"i1"
+			if not propagate or not (predicate or self.outcome == b"?"):
+				raise ValueError("sentinel acquisition requires &try in an i1 or optional function")
+		elif outcome:
 			# Binding handles absence locally. Propagation must preserve the channel.
 			expected_outcome = b"?" if bind else self.outcome
 			if not expected_outcome and returning and propagate and self.result.llvm == b"i1":
@@ -1514,6 +1554,14 @@ class Function:
 			# Return attributes belong before the type on calls, never on ret.
 			result = signature["extensions"][0] + b" " + result
 		line = b"call " + result + b" " + name + b"(" + b", ".join(values) + b")"
+		if sentinel:
+			# Keep the call direct and reuse the normal rejection cleanup.
+			value = self.emit(line)
+			status = self.emit(b"icmp ne " + info.llvm + b" " + value + b", " + sentinel)
+			resume, failure = self.label(), self.label()
+			self.terminate(b"br i1 " + status + b", label %" + resume + b", label %" + failure)
+			self.continue_try(resume, failure)
+			return value
 		if outcome:
 			# Standalone guards discard payloads without ever reading their storage.
 			status = self.emit(line)

@@ -135,8 +135,10 @@ typeDef     = namedType "=" "&struct" "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
+            | "&owned" "(" "failure" "=" ("null" | decimal) ")" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
-parameter   = type (local | mutable) | ("&ref" | "&const" | "&owned" [ "(" "success" ")" | "&ref" ]) type mutable
+parameter   = [ "&owned" [ "(" "success" ")" ] ] type (local | mutable)
+            | ("&ref" | "&const" | "&owned" "&ref") type mutable
 declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" (mutable | local) [ ":" type ] "=" rhs
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
@@ -158,9 +160,9 @@ typeArgs    = "<" typeArg { "," typeArg } [ "," ] ">"
 receiver    = (namedPath | local) "." name
 callHead    = (global | qualified | receiver) [ typeArgs ] | local | mutable
 call        = callHead "(" [ argument { "," argument } [ "," ] ] ")"
-argument    = [ type ] (operand | [ tryMarker ] call) | "&move" mutable
+argument    = [ type ] (operand | [ tryMarker ] call) | "&move" (local | mutable)
 rhs         = argument | instruction | "&extract" path
-condition   = [ "!" ] rhs | (local | [ "&owned" ] mutable) "=" call
+condition   = [ "!" ] rhs | [ "&owned" ] (local | mutable) "=" call
 tryMarker   = "&try" [ "(" rhs ")" ]
 propagate   = tryMarker [ "!" ] rhs
 return      = "&ret" [ rhs ] | "&fail" [ rhs ] | "&none"
@@ -773,6 +775,27 @@ A moved binding can receive another owned result or move. Successful reinitializ
 
 After a conditional, only arms reaching the continuation contribute to availability. A missing else contributes the unchanged state. If only some paths moved a binding, restore it on those paths before the join. A loop must preserve the availability of outer owners on every continue and fallthrough edge. Breaks contribute to the exit along with possible condition failure.
 
+### External failure sentinels
+
+On a fixed, nongeneric external declaration, `&owned(failure = ...)` identifies a single result value that means no resource was acquired. Write `null` for a pointer or a decimal integer that fits the return width. An `i8` accepts -128 through 255. Repeated declarations must agree on the sentinel spelling. Omit the `!` and `?` markers. A managed call evaluates the arguments and call once, then compares the direct ABI result once. Native LLVM calls retain the original value and require manual handling.
+
+```llvm
+declare &owned(failure = -1) i32 @acquire(i32)
+declare i32 @finish(&owned i32)
+
+; Descriptor zero succeeds. Return the consumer's status unchanged.
+define i32 @status(i32 %n) {
+	&if %fd = @acquire(%n) {
+		&ret @finish(%fd)
+	}
+	&ret 99
+}
+```
+
+Bind a fresh owner with `&if` or `&while` to handle rejection locally. Only the successful arm or iteration owns the result and accepts any `&owned(success)` arguments. Rejection leaves those arguments with the caller. A discarded or unchecked shorthand call is invalid. No cleanup or errno read is implicit.
+
+For `%fd = &try @acquire(%n)`, absence propagates as `&none` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard applies specifically to external sentinels. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&fail` on rejection. The bootstrap supports [mutable acquisition](bootstrap.md#external-failure-sentinels) with bare `&try`.
+
 ### Local SSA owners
 
 Native XLLC can hold a directly representable owner in an immutable register. Adopt a checked ordinary value with `&owned %handle: i32 = %valid` or name an owning call result directly. A successful `&try` acquires its handle only after the status check. Keep runtime-sized erased values in mutable storage.
@@ -818,11 +841,11 @@ A resolved call prepares arguments from left to right. A whole tracked owner pas
 | `&owned &ref %Resource ~r` | Callee owns the object in caller storage | Callee accounts for it | Callee accounts for it |
 | `&owned(success) %Resource ~r` | Caller retains ownership | Caller can retry | All accepted transfers commit together |
 
-Only parameters of fallible functions accept the `(success)` qualifier. Locals, condition bindings and results always use the unqualified form. No other ownership filter is valid.
+Only by-value parameters of fallible functions and [external declarations with a failure sentinel](#external-failure-sentinels) accept the `(success)` qualifier. Locals and condition bindings use the unqualified form.
 
-By-value parameters keep the normal value or generic snapshot ABI. An unconditional parameter can accept a fresh owned result. Conditional transfer needs a recoverable source and an explicitly handled fallible call. An unmanaged input creates no caller obligation. A known borrow or [non-owning address](#address-origins) cannot supply ownership. A borrowed object stays borrowed through inline fields, array elements, captured addresses and managed SSA loads. A pointer loaded from a slot can still be an independent handle. Following that pointer starts a new path.
+By-value parameters keep the normal value or generic snapshot ABI. An unconditional parameter can accept a fresh owned result. Conditional transfer needs a recoverable source and explicit handling of rejection. An unmanaged input creates no caller obligation. A known borrow or [non-owning address](#address-origins) cannot supply ownership. A borrowed object stays borrowed through inline fields, array elements, captured addresses and managed SSA loads. A pointer loaded from a slot can still be an independent handle. Following that pointer starts a new path.
 
-Use `&owned &ref T` for unconditional consumption through writable caller storage. The argument lowers to one pointer. For a live local owner `~buf`, pass `~buf` to this parameter. Passing `&addr(~buf)` to `&owned ptr` would offer a stack address as an allocation and is rejected, including through a managed SSA capture. Foreign declarations may omit parameter names. A definition must name each incoming owner with `~name`.
+Use `&owned &ref T` for unconditional consumption through writable caller storage. The argument lowers to one pointer. For a live local owner `~buf`, pass `~buf` to this parameter. Passing `&addr(~buf)` to `&owned ptr` would offer a stack address as an allocation and is rejected, including through a managed SSA capture. Foreign declarations may omit parameter names. In a definition, consuming references and erased values require `~name`. A directly representable by-value owner can use `%name` or `~name`.
 
 A [deferred call](#lexical-cleanup) consumes only when it executes. Earlier statements can still update the object. Preserve the owner for the scheduled call and check other deferred uses in reverse registration order. A consumer returning an ordinary status takes responsibility on entry regardless of the status value. Raw LLVM calls retain their explicit accounting requirements.
 
@@ -925,7 +948,7 @@ A fallible call requires an immediate, explicit `&else` arm. For example, `&if %
 
 In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Each marker applies to one complete direct or receiver call. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
 
-In a `?T` function, use `&try` on a `?U` call to propagate absence. For example, `%index = &try @lookup(%key)` binds a present index, including zero. Absence takes the same cleanup path as `&none` and leaves the caller’s output untouched. A standalone `&try @lookup(%key)` tests only presence, even for a present `false`. Only native code can acquire an owning optional result in a fresh mutable binding on presence. Each nested optional call needs its own marker. Use an explicit conditional to translate between absence, failure and a boolean predicate.
+In a `?T` function, use `&try` on a `?U` call to propagate absence. For example, `%index = &try @lookup(%key)` binds a present index, including zero. Absence takes the same cleanup path as `&none` and leaves the caller’s output untouched. A standalone `&try @lookup(%key)` tests only presence, even for a present `false`. Native code can acquire an owning `?U` result in a fresh mutable or SSA binding on presence. Each nested optional call needs its own marker. Use an explicit conditional to translate between absence, failure and a boolean predicate.
 
 Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
 

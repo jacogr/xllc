@@ -1,0 +1,45 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @putchar(i32)
+@cell = internal global i32 42
+
+; Each acquisition and each consumer leaves one trace byte.
+define i32 @acquire(i32 %fd) {
+	@putchar(65)
+	&ret %fd
+}
+
+; Zero is a live descriptor. Preserve a nonzero close status.
+define i32 @finish(i32 %fd) {
+	%digit = add i32 %fd, 48
+	@putchar(%digit)
+	&ret 17
+}
+
+; A failing replacement leaves its input with the caller.
+define i32 @replace(i32 %fd, i1 %ok) {
+	@putchar(82)
+	&if !%ok { &ret -1 }
+	&ret add i32 %fd, 1
+}
+
+; The provider owns a stable object for the pointer test.
+define ptr @allocate(i1 %ok) {
+	@putchar(80)
+	&if !%ok { &ret null }
+	&ret @cell
+}
+
+; Read the pointer to ensure rejection never triggers destruction.
+define void @drop(ptr %p) {
+	%n = load i32, ptr %p
+	@putchar(%n)
+	&ret
+}
+
+; Trace only the rejection path.
+define void @failed() {
+	@putchar(70)
+	&ret
+}

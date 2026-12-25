@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = -1) i32 @replace(&owned(success) i32)
+declare void @finish(&owned i32)
+
+; The negative edge still owes the original handle.
+define i1 @test(&owned i32 %old) {
+	%new = &try @replace(%old)
+	@finish(%new)
+	&ret true
+}

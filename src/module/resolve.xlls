@@ -392,6 +392,27 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 			&ret @diagnostics.error(~parser/diagnostics[], ~error/span, &s"invalid_error_domain", &s"expected a named integer error domain", &s"use a distinct integer alias or typed enum")
 		}
 	}
+	; Only a fixed foreign call can encode absence in the direct result.
+	&if icmp ne i64 ~fn/signature/sentinel/len, 0 {
+		%local = or i1 ~fn/definition, ~fn/method
+		%unsupported = or i1 &(icmp ne ptr ~fn/signature/generics, null), &(xor i1 ~fn/signature/ordinary_abi, true)
+		; Reject unsupported interfaces even when no shorthand calls use them.
+		&if or i1 %local, %unsupported {
+			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_owned_result", &s"failure sentinel requires a fixed external declaration", &s"use a concrete nonvariadic declare")
+		}
+		%word = ~fn/signature/sentinel
+		&ref ~payload: %Type = @type.canonical(~fn/signature/result)
+		%abi = ~payload/llvm
+		~valid: i1 = and i1 &(@str.equal(%abi, &s"ptr")), &(@str.equal(%word, &s"null"))
+		; Check wide decimal literals before LLVM can truncate the comparison.
+		&if and i1 &(@type.integer(%abi)), &(@literal.decimal(%word)) {
+			~valid = @literal.fits(~parser/arena[], %word, %abi)
+		}
+		; No other value has a defined direct presence comparison.
+		&if !~valid {
+			&ret @diagnostics.error(~parser/diagnostics[], ~fn/signature/return_span, &s"invalid_failure_sentinel", &s"failure sentinel does not match the result", &s"use null for a pointer or a representable decimal integer for an integer")
+		}
+	}
 	; An owning result must carry a value, including through an erased slot.
 	&if ~fn/signature/owned {
 		&ref ~result: %Type = @type.canonical(~fn/signature/result)
