@@ -838,7 +838,7 @@ A resolved call prepares arguments from left to right. A whole tracked owner pas
 
 Only parameters of fallible functions accept the `(success)` qualifier. Locals, condition bindings and results always use the unqualified form. No other ownership filter is valid.
 
-By-value parameters keep the normal value or generic snapshot ABI. An unconditional parameter can accept a fresh owned result. Conditional transfer needs a recoverable source and an explicitly handled fallible call. An unmanaged input creates no caller obligation. A known borrow or [non-owning address](#address-origins) cannot supply ownership. A pointer loaded from a slot can still be an independent handle.
+By-value parameters keep the normal value or generic snapshot ABI. An unconditional parameter can accept a fresh owned result. Conditional transfer needs a recoverable source and an explicitly handled fallible call. An unmanaged input creates no caller obligation. A known borrow or [non-owning address](#address-origins) cannot supply ownership. A borrowed object stays borrowed through inline fields, array elements, captured addresses and managed SSA loads. A pointer loaded from a slot can still be an independent handle. Following that pointer starts a new path.
 
 Use `&owned &ref T` for unconditional consumption through writable caller storage. The argument lowers to one pointer. For a live local owner `~buf`, pass `~buf` to this parameter. Passing `&addr(~buf)` to `&owned ptr` would offer a stack address as an allocation and is rejected, including through a managed SSA capture. Foreign declarations may omit parameter names. A definition must name each incoming owner with `~name`.
 

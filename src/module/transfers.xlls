@@ -21,24 +21,23 @@
 
 ; A reference may take a whole object, never a borrowed alias of it.
 define private i1 @transfer.unmanaged(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, ptr(%Type) ~expected, i1 %reference, &ref %Value ~value) {
-	; Matching type annotations preserve the identity of borrowed objects.
-	%prefix = @typed.prefix(~work, ~parts, 0)
-	&if icmp eq i64 &(add i64 %prefix, 1), ~parts/len {
-		%name = @span.bytes(~work/inputs/sources[], ~parts/last)
-		~binding: ptr(%Binding) = @bindings.find(~work/bindings, %name)
-		; Reference consumption takes the local itself, never a borrowed alias.
-		&if icmp ne ptr ~binding, null {
-			&if ~binding[]/reference {
-				; A shallow pointer load says nothing about the pointee's ownership.
-				&ref ~type: %Type = @type.canonical(~expected[])
-				%pointer = or i1 &(icmp eq i32 ~type/kind, &Type::Pointer), &(@type.native_pointer(~type))
-				&if or i1 %reference, &(xor i1 %pointer, true) {
-					&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/span, &s"borrowed_owner", &s"cannot consume a borrowed object", &s"pass the original owner or borrow the object")
-				}
-			} &elif %reference {
-				; The caller supplies writable unmanaged storage directly.
-				&ret true
+	; Ordinary reference arguments can surrender their own writable slot.
+	&if %reference {
+		%prefix = @typed.prefix(~work, ~parts, 0)
+		; Only a whole local can supply the object without a borrow.
+		&if icmp eq i64 &(add i64 %prefix, 1), ~parts/len {
+			%name = @span.bytes(~work/inputs/sources[], ~parts/last)
+			~binding: ptr(%Binding) = @bindings.find(~work/bindings, %name)
+			; A borrowed alias never owns the cell it references.
+			&if icmp ne ptr ~binding, null {
+				&if !~binding[]/reference { &ret true }
 			}
+		}
+	} &elif ~value/borrowed {
+		; Loading a pointer from borrowed storage says nothing about its pointee.
+		&ref ~type: %Type = @type.canonical(~expected[])
+		&if !&(or i1 &(icmp eq i32 ~type/kind, &Type::Pointer), &(@type.native_pointer(~type))) {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~parts/span, &s"borrowed_owner", &s"cannot consume a borrowed object", &s"pass the original owner or borrow the object")
 		}
 	}
 	; Explicit addresses and their managed SSA views retain origin evidence.

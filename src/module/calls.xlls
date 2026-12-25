@@ -189,6 +189,7 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		~source: %Storage
 		; A nested result has its own output slot before this copy.
 		&try @erased.source(~work, %site, %expected, ~source)
+		~snapshot/borrowed = ~source/borrowed
 		; A concrete caller may have supplied overlapping references.
 		&try @erased.copy(~work, ~slot, ~source, %site, %site)
 	} &else {
@@ -203,6 +204,7 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		&try @storage.store(~work, ~slot, ~value/value, %site)
 		; Retain non-owning pointer evidence through the generic spill.
 		~snapshot/origin = ~value/origin
+		~snapshot/borrowed = ~value/borrowed
 	}
 	~snapshot/value = ~slot/address
 	&ret @section.synthetic(~work/body, &s"\0A\09")
@@ -314,7 +316,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	%name = ~call/name
 	%site = ~call/site
 	%use = ~call/use
-	~result: %Storage
+	~result: %Storage = zeroinitializer
 	~callee: %Str = %name
 	~resume: %Str = zeroinitializer
 	; An indirect slot is loaded only during final materialization.

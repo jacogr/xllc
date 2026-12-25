@@ -187,6 +187,10 @@ define internal i1 @move.pending(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 			; The deferred call must still find its original owner at exit.
 			&if icmp eq ptr ~use[]/owner, ~owner {
 				; A scheduled release consumes its source, so moving later cannot repair it.
+				&if @obligation.consumes(~entry[], ~owner) {
+					&ret @obligation.conflict(~work, ~owner[], ~rhs, ~entry[]/op, &s"transfer scheduled here", &s"deferred_move", &s"pending consumer conflicts with transfer", &s"keep only one consumer of this owner on each path", zeroinitializer, &CleanupWhen::Always)
+				}
+				; Legacy destruction has its own release wording.
 				&if icmp eq ptr ~entry[]/release, ~owner {
 					&ret @obligation.conflict(~work, ~owner[], ~rhs, ~entry[]/op, &s"release scheduled here", &s"deferred_move", &s"pending release conflicts with transfer", &s"schedule cleanup only on paths that retain the owner", zeroinitializer, &CleanupWhen::Always)
 				}

@@ -243,6 +243,9 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	~object/external = %pointer
 	; Re-addressing keeps the original value even when a loop merged its root.
 	~object/base = ~object/origin
+	; Only a pointer step starts a new object. Use value evidence in both
+	; modes, independently of the conservative slot-lifetime alias graph.
+	&if %pointer { ~object/borrowed = @origin.borrowed(~object/base) }
 	&if ~work/tracking {
 		; Only slot lifetime checks combine the possible targets of this pointer.
 		&if %pointer {
@@ -517,6 +520,7 @@ define private i1 @path.typed_root(&ref %FunctionEmitter ~work, &ref %Scanner ~s
 	~object = zeroinitializer
 	~object/type = ~type
 	~object/address = ~value/value
+	~object/borrowed = ~value/borrowed
 	~object/origin = ~value/origin
 	&ret true
 }
@@ -592,6 +596,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		~object/type = ~value/type
 		~object/external = false
 		~object/managed = false
+		~object/borrowed = ~value/borrowed
 		~object/base = null
 		~object/origin = ~value/origin
 	} &else {
@@ -647,6 +652,8 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			%direct[]/type = ~object/type
 			%direct[]/value = ~object/address
 			%direct[]/origin = ~object/origin
+			; Extracting an inline object preserves the parent SSA borrow.
+			%direct[]/borrowed = ~object/borrowed
 		}
 	}
 	; Never publish a partial path with an unconsumed operator.

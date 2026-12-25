@@ -20,7 +20,7 @@
 
 ; A direct operand can lack a source annotation. Storage always has one.
 ; A known address retains the authored declaration through operand prefixes.
-%Value = &struct { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl) }
+%Value = &struct { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1 }
 
 &include "path.xlls"
 &include "moves.xlls"
@@ -48,6 +48,8 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 	~owner: ptr(%Owner) = @owner.find(~work, ~binding[]/root)
 	~out/external = false
 	~out/managed = or i1 ~binding[]/reference, &(icmp ne ptr ~owner, null)
+	; Inline selections retain the enclosing borrow independently of slot tracking.
+	~out/borrowed = ~out/managed
 	~out/base = null
 	; Mutable storage needs a stable cell before a path can select a child.
 	&if ~work/tracking {
@@ -137,6 +139,9 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	}
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
 	~out/origin = ~object/origin
+	; Carry the source object's borrow separately from the value's own
+	; address evidence. A subsequent pointer step begins a new path.
+	~out/borrowed = ~object/borrowed
 	; A pointer to a cell and the contents of that cell are distinct values.
 	&if %address {
 		; Preserve indirect aliases even when the pointer itself is untracked.

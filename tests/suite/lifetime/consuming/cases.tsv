@@ -76,7 +76,7 @@ signature	json	stdout	/diagnostics	[{"code":"conflicting_function_signatures","l
 
 pending	run	["{xllc}","check","{dir}/pending.xlls","--json"]
 pending	exit	1
-pending	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[259,262]}}]
+pending	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[259,262]},"related":{"message":"transfer scheduled here"},"help":"keep only one consumer of this owner on each path"}]
 
 rollback	run	["{xllc}","check","{dir}/rollback.xlls","--json"]
 rollback	exit	1
@@ -101,3 +101,22 @@ reject	json	stdout	/diagnostics	[{"code":"failure_after_take","location":{"range
 skipped	run	["{xllc}","check","{dir}/skipped.xlls","--json"]
 skipped	exit	1
 skipped	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[271,279]},"data":{"scheduled":"@consume(~fd)","outcome":"failure"}}]
+
+projected	run	["{xllc}","check","{dir}/projected.xlls","--json"]
+projected	exit	1
+projected	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[289,295]}}]
+
+field	run	["{xllc}","check","{dir}/field.xlls","--json"]
+field	exit	1
+field	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[276,286]}}]
+
+inline	run	["{xllc}","check","{dir}/inline.xlls","--json"]
+inline	exit	1
+inline	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[350,365]}}]
+
+indirect	run	["{xllc}","check","{dir}/indirect.xlls","--json"]
+indirect	exit	1
+indirect	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[336,341]}}]
+
+shallow	run	["{xllc}","check","{dir}/shallow.xlls","--json"]
+shallow	json	stdout	/diagnostics	[]
