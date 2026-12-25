@@ -72,13 +72,13 @@ See [control flow](language.md#structured-control-flow), [fallible and optional 
 
 ## Experimental ownership
 
-The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks and explicitly typed, zero-initialized owning locals that can move into fresh locals. Ordinary lexical cleanup can be used independently.
+The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks and explicitly typed, zero-initialized owning locals that can move into fresh locals or [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Ordinary lexical cleanup can be used independently.
 
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. In a native [generic bound](language.md#traits-and-constrained-calls) it requests evidence for that type. Scalars and pointer values supply [trivial evidence](hook-bounds.md#which-elements-need-work). |
-| `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` registers local cleanup. Native also supports inferred owners, owning parameters and results. A native parameter `&owned(success) %Resource ~r` transfers ownership on success. |
-| `&move` | Both | `~next = &move ~r` transfers a whole owner to a fresh local. Native also supports reactivation, owning arguments and returns. |
+| `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` registers local cleanup. Both stages infer ownership from a concrete owning result. A native parameter `&owned(success) %Resource ~r` transfers ownership on success. |
+| `&move` | Both | `~next = &move ~r` transfers a whole owner to a fresh local. Both stages support returning a whole local owner. Native also supports reactivation and owning arguments. |
 | `&init` | Native | `&init %slot[] = &move ~r` starts a lifetime in external storage. |
 | `&extract` | Native | `~r = &extract %slot[]` removes the live owner from external storage. |
 
