@@ -79,8 +79,8 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	%errors = icmp ne i64 ~ctx/diagnostics/len, 0
 	@buffer.destroy(~out)
 	@heap.release(~ctx/report/data)
-	@buffer.destroy(~ctx/report/workspace/directory)
-	@buffer.destroy(~ctx/report/plan/clang)
+	@buffer.clear(~ctx/report/workspace/directory)
+	@buffer.clear(~ctx/report/plan/clang)
 	; Link paths and depfile descriptors share canonical bytes in the context arena.
 	@string_set.destroy(~ctx/report/plan/files)
 	@diagnostics.destroy(~ctx/diagnostics)
@@ -89,7 +89,7 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@string_set.destroy(~ctx/imports/files/candidates)
 	@index.destroy(~ctx/imports/files/paths)
 	@index.destroy(~ctx/imports/files/keys)
-	@buffer.destroy(~ctx/imports/files/marker)
+	@buffer.clear(~ctx/imports/files/marker)
 	@heap.release(~ctx/imports/files/pending/data)
 	@heap.release(~ctx/imports/files/entries/data)
 	@catalogues.destroy(~ctx/imports/cache)

@@ -33,11 +33,10 @@ define internal &owned %Scanner @scanner.init(&ref %Sources ~files, &ref %Diagno
 }
 
 ; Release only the delimiter stack, on success or after a failed scan.
-&hook destroy
-define internal void @scanner.destroy(&ref %Scanner ~scan) {
+define internal void @scanner.destroy(&owned &ref %Scanner ~scan) {
 	@heap.release(~scan/stack)
-	~scan = zeroinitializer
-	ret void
+	&release ~scan = zeroinitializer
+	&ret
 }
 
 ; An error ends this traversal. Preserve both spans before discarding the stack.

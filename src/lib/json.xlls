@@ -215,7 +215,7 @@ define internal i1 @json.finish(&ref %Json ~json) {
 
 ; Discard both partial and published documents and restore the initial state.
 define internal void @json.destroy(&ref %Json ~json) {
-	@buffer.destroy(~json/buffer)
+	@buffer.clear(~json/buffer)
 	~json/pending = false
 	ret void
 }
