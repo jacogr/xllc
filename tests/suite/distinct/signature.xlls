@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "domains.xlls"
+
+; Two declarations with identical LLVM text disagree on the domain.
+declare void @same(%Slot)
+declare void @same(%Other)

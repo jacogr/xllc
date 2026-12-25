@@ -582,7 +582,9 @@ def collect(source, types):
 				# Keep the original target bytes until every constructor is visible.
 				header = item["header"]
 				parts = pieces(source, header.start, header.stop)
-				item.update(target=source[parts[3].start:header.stop], lowered=b"")
+				# Controlled bootstrap inputs need only the integer representation.
+				start = 4 if source[parts[3]] == b"(distinct)" else 3
+				item.update(target=source[parts[start].start:header.stop], lowered=b"")
 				types.aliases[item["name"]] = item
 			if item["kind"] == b"&alias" or (item["kind"] == b"&struct" and layouts):
 				# Only named headers support an erased application.

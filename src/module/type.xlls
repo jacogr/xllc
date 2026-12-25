@@ -58,7 +58,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 
 ; Native definitions have identity and source syntax but no managed fields.
 %TypeDef = &struct {
-	decl: i64, generics: ptr(%Generics), native: i1, state: i32, target: ptr(%Type), rhs: %Span,
+	decl: i64, domain: %Str, generics: ptr(%Generics), native: i1, state: i32, target: ptr(%Type), rhs: %Span,
 	fields: ptr(%Field), count: i64, protected_fields: i1
 }
 
@@ -1002,6 +1002,20 @@ define internal i1 @type.compatible(&ref %Type ~left, &ref %Type ~right) {
 	&ret @type.accept(~left, ~right, null, null, zeroinitializer, false)
 }
 
+; A nominal integer retains its declaring header after canonicalization.
+define internal i1 @type.domain(&ref %Type ~typ) {
+	; Synthesized types need no declaration.
+	&if icmp eq ptr ~typ/identity, null { &ret false }
+	&ret icmp ne i64 ~typ/identity[]/domain/len, 0
+}
+
+; A receiver convention uses the declared name even after ABI lowering.
+define internal %Str @type.owner_name(&ref %Type ~typ) {
+	; Domain declarations supply an independent operation namespace.
+	&if @type.domain(~typ) { &ret ~typ/identity[]/domain }
+	&ret ~typ/llvm
+}
+
 ; Recognize integer widths independently of signedness.
 define internal i1 @type.integer(%Str %word) {
 	; Unknown and reference-only types can have no LLVM spelling.
@@ -1059,7 +1073,7 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 	; Named arguments stop at the constructor, never its recursive fields.
 	&if icmp eq i32 ~typ/kind, &Type::Named {
 		; Retain the constructor's own spelling after substitution.
-		&try @buffer.append(~out, ~typ/llvm)
+		&try @buffer.append(~out, @type.owner_name(~typ))
 		; Bare names have no argument suffix.
 		&if icmp eq i64 ~typ/len, 0 { &ret true }
 		~open = &s"("

@@ -76,6 +76,18 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 	&if icmp eq ptr %actual, null { &ret true }
 	; Compare source types before erasing nested pointer annotations.
 	&if @type.compatible(%expected, %actual) { &ret true }
+	&ref ~want: %Type = @type.canonical(%expected[])
+	&ref ~got: %Type = @type.canonical(%actual[])
+	; LLVM spelling alone cannot explain a domain mismatch.
+	&if or i1 &(@type.domain(~want)), &(@type.domain(~got)) {
+		~work/scratch/len = 0
+		; Render both names before a later statement reuses the buffer.
+		&try @buffer.append(~work/scratch, &s"expected ")
+		&try @type.describe(~work/scratch, ~work/inputs/sources[], ~want, true)
+		&try @buffer.append(~work/scratch, &s", got ")
+		&try @type.describe(~work/scratch, ~work/inputs/sources[], ~got, true)
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"storage_type_mismatch", @buffer.view(~work/scratch), &s"convert one value at a time through the exact underlying integer type")
+	}
 	%help = @value.hint(~work, %site, %expected[], %actual, &s"use a compatible value or an explicit LLVM conversion")
 	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"storage_type_mismatch", &s"value does not match the destination type", %help)
 }

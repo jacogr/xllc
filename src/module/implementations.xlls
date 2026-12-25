@@ -50,7 +50,7 @@ define private i1 @impl.target(&ref %Context ~ctx, %Span %site, %Str %word, &ref
 define private i1 @impl.convention(&ref %Type.Parser ~parser, &ref %Context ~ctx, &ref %Type ~owner, %Str %operation, %Span %site, &ref ptr(%Function) ~target) {
 	~key: %Str
 	; Decode named objects consistently with ordinary receiver lookup.
-	&if !@module.key(~parser/arena[], ~owner/llvm, ~key) { &ret false }
+	&if !@module.key(~parser/arena[], @type.owner_name(~owner), ~key) { &ret false }
 	~parser/scratch/len = 0
 	; The conventional namespace is global.
 	&if !@buffer.append_byte(~parser/scratch, '@') { &ret false }

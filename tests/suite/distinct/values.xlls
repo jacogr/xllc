@@ -1,0 +1,25 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "domains.xlls"
+%Box = &struct { key: %Key, array: [2 x %Slot] }
+
+; Inference must carry the domain back out through an erased pointer.
+&generic T
+define ptr(T) @keep(ptr(T) %p) { &ret %p }
+
+; Explicit construction accepts the exact representation.
+define %Slot @new(i32 %word) { &ret %Slot %word }
+
+; Contextual literals and explicit extraction use the same integer ABI.
+define i32 @main() {
+	~b: %Box
+	~b/key = @new(40)
+	%p = @keep(&addr(~b/key))
+	~slot: %Slot = 1
+	~one: i32 = i32 ~slot
+	%v = %p[].read()
+	%w = @slot.read(1)
+	%sum = add i32 %v, %w
+	&ret add i32 %sum, ~one
+}

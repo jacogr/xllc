@@ -187,10 +187,10 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		%before = ~work/body/bytes/len
 		; Compare against any known source type before asserting the result.
 		&try @value.constrained(~work, ~operand, ~annotation, %dest, %legacy, ~out)
-		; Only an explicit operand can change a known pointer's interpretation.
+		; Explicit views change only this value, never the source storage.
 		&if icmp ne ptr ~out/type, null {
 			; Preserve all normal assignment checks outside that narrow case.
-			&if !@typed.reinterpret(@type.canonical(~annotation[]), @type.canonical(~out/type[])) {
+			&if !@typed.convert(@type.canonical(~annotation[]), @type.canonical(~out/type[])) {
 				; Known mismatches retain the selected operand as their diagnostic.
 				&try @value.check(~work, ~operand, ~annotation, ~out/type)
 			}

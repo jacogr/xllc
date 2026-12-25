@@ -84,6 +84,10 @@ define private i1 @inspect.type(&ref %Buffer ~out, &ref %Sources ~files, &ref %D
 	&ref ~def: %TypeDef = &addr(~item/type_def[])
 	; Keep both the authored alias name and its target before expansion.
 	&if icmp ne ptr ~def/target, null {
+		; Preserve the modifier that introduces an independent namespace.
+		&if icmp ne i64 ~def/domain/len, 0 {
+			&ret icmp eq i32 &(@fmt.write2(~out, &s"{} = &alias(distinct) {}\0A", ~item/name, ~def/target[]/llvm)), &Fmt::Ok
+		}
 		; The target may be another alias or a nested application.
 		&try icmp eq i32 &(@fmt.write2(~out, &s"{} = &alias {}\0A", ~item/name, @span.bytes(~files, ~def/target[]/span))), &Fmt::Ok
 		&ret @inspect.generics(~out, ~files, ~def/generics)
@@ -482,7 +486,13 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 			; Keep canonical arguments even when the ABI uses opaque pointers.
 			&try @buffer.append(~out, &s"  canonical ")
 			; Render the same resolved shape as JSON.
-			&try @type.describe(~out, ~files, ~item/type_def[]/target[], true)
+			&if icmp ne i64 ~item/type_def[]/domain/len, 0 {
+				; The integer is only the representation.
+				&try @buffer.append(~out, ~item/name)
+			} &else {
+				; Transparent aliases retain their resolved target.
+				&try @type.describe(~out, ~files, ~item/type_def[]/target[], true)
+			}
 			; Finish the alias before the associated declarations.
 			&try @buffer.append_byte(~out, '\0A')
 		}

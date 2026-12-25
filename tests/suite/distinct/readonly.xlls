@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "domains.xlls"
+
+; An explicit pointer view cannot strengthen access.
+define ptr(%Slot) @bad(ptr(&const i32) %p) { &ret ptr(%Slot) %p }

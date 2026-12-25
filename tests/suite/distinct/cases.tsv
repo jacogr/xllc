@@ -1,0 +1,83 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+values	run	["{xllc}","expand","{dir}/values.xlls","-o","out.ll"]
+values	contains	out.ll	"%Box = type { i32, [2 x i32] }"
+values	contains	out.ll	"define i32 @new(i32 %word)"
+values	contains	out.ll	"call i32 @slot.read(i32 1)"
+values	absent	out.ll	"%Slot"
+values	run	["{xllc}","build","{dir}/values.xlls","-o","out.bc"]
+values	run	["{lli}","out.bc"]
+values	exit	42
+
+inspect	run	["{xllc}","inspect","{dir}/values.xlls","--symbol","%Slot","--json"]
+inspect	json	stdout	/symbol	{"canonical":"%Slot","target":{"spelling":"i32"}}
+inspect	json	stdout	/symbol/operations/0/name	"@slot.read"
+inspect	json	stdout	/symbol/operations/0/parameters/0/type	{"name":"%Slot","llvm":"i32"}
+inspect	run	["{xllc}","inspect","{dir}/values.xlls","--symbol","%Key"]
+inspect	contains	stdout	"canonical %Slot"
+inspect	contains	stdout	"operation read"
+
+bootstrap	run	["python3","{bootstrap}","build","{dir}/bootstrap.xlls","-o","copy.bc"]
+bootstrap	run	["{dis}","copy.bc","-o","-"]
+bootstrap	contains	stdout	"define i32 @copy(i32 %a)"
+
+view	run	["{xllc}","build","{dir}/view.xlls","-o","view.bc"]
+view	run	["{lli}","view.bc"]
+view	exit	42
+
+sibling	run	["{xllc}","expand","{dir}/sibling.xlls"]
+sibling	exit	1
+sibling	contains	stderr	"error[argument_type_mismatch]: expected %Slot, got %Other"
+
+implicit	run	["{xllc}","expand","{dir}/implicit.xlls"]
+implicit	exit	1
+implicit	contains	stderr	"error[argument_type_mismatch]: expected %Slot, got i32"
+
+explicit	run	["{xllc}","expand","{dir}/explicit.xlls"]
+explicit	exit	1
+explicit	contains	stderr	"error[storage_type_mismatch]: expected %Slot, got %Other"
+
+width	run	["{xllc}","expand","{dir}/width.xlls"]
+width	exit	1
+width	contains	stderr	"error[storage_type_mismatch]: expected %Slot, got i64"
+
+borrow	run	["{xllc}","expand","{dir}/borrow.xlls"]
+borrow	exit	1
+borrow	contains	stderr	"error[invalid_reference_argument]"
+
+generic	run	["{xllc}","expand","{dir}/generic.xlls"]
+generic	exit	1
+generic	contains	stderr	"error[conflicting_type_arguments]: conflicting types for T from %Slot and %Other"
+
+pointer	run	["{xllc}","expand","{dir}/pointer.xlls"]
+pointer	exit	1
+pointer	contains	stderr	"error[argument_type_mismatch]: expected ptr(%Slot), got ptr(%Other)"
+
+signature	run	["{xllc}","expand","{dir}/signature.xlls"]
+signature	exit	1
+signature	contains	stderr	"error[conflicting_function_signatures]"
+
+result	run	["{xllc}","expand","{dir}/result.xlls"]
+result	exit	1
+result	contains	stderr	"error[return_type_mismatch]: expected i32, got %Slot"
+
+invalid	run	["{xllc}","expand","{dir}/invalid.xlls"]
+invalid	exit	1
+invalid	contains	stderr	"error[invalid_alias]"
+
+overflow	run	["{xllc}","expand","{dir}/overflow.xlls"]
+overflow	exit	1
+overflow	contains	stderr	"error[integer_literal_overflow]"
+
+readonly	run	["{xllc}","expand","{dir}/readonly.xlls"]
+readonly	exit	1
+readonly	contains	stderr	"error[storage_type_mismatch]"
+
+space	run	["{xllc}","expand","{dir}/space.xlls"]
+space	exit	1
+space	contains	stderr	"error[storage_type_mismatch]"
+
+local	run	["{xllc}","expand","{dir}/local.xlls"]
+local	exit	1
+local	contains	stderr	"error[invalid_local_alias]"

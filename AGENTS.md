@@ -61,7 +61,7 @@ Declare managed records with `%Name = &struct { field: Type }`.
 
 Use `&typeof(X)` for type substitution or native value discovery. For a bare name shared by a type and an SSA value, rename the value or use a distinct type alias.
 
-Write `%Name = &alias Type` at module and function scope.
+Write `%Name = &alias Type` at module and function scope. For a native integer domain, declare `%Slot = &alias(distinct) i32` at module scope. Convert known values explicitly with `%Slot %word` or `i32 ~slot`.
 
 For direct fixed calls, preserve explicit `zeroext` or `signext` on ordinary `i1`, `i8` and `i16` slots.
 

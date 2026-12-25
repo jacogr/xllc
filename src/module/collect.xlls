@@ -406,6 +406,29 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		~alias/generics = ~head/generics
 		~alias/rhs = ~head/full
 		~alias/rhs/start = ~head/first[3]/start
+		; Only a literal integer may introduce a new module-level domain.
+		&if @str.equal(@span.bytes(~ctx/sources, ~head/first[3]), &s"(") {
+			~syntax: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
+			~parts: %Type.Parts
+			; The balanced modifier must precede exactly one type token.
+			&try @type.parts(~syntax, ~alias/rhs, ~parts)
+			%option = @span.bytes(~ctx/sources, ~parts/first[0])
+			; Reject templates, wrappers and aliases of an existing domain.
+			&if or i1 &(icmp ne i64 ~parts/len, 2), &(or i1 &(icmp ne ptr ~head/generics, null), &(xor i1 &(@str.equal(%option, &s"(distinct)")), true)) {
+				&ret @diagnostics.error(~ctx/diagnostics, ~alias/rhs, &s"invalid_alias", &s"invalid distinct alias", &s"write %Slot = &alias(distinct) i32")
+			}
+			~alias/rhs = ~parts/last
+			%width = @span.bytes(~ctx/sources, ~alias/rhs)
+			; Validate the token before reading its width digits.
+			~valid: i1 = @type.integer(%width)
+			; Require a positive width in canonical decimal notation.
+			&if ~valid { ~valid = icmp ne i8 %width/data[1], '0' }
+			; An invalid target must never enter nominal matching.
+			&if !~valid {
+				&ret @diagnostics.error(~ctx/diagnostics, ~alias/rhs, &s"invalid_alias", &s"expected an integer width", &s"use a literal integer type such as i32")
+			}
+			~alias/domain = ~ctx/module/data[%id]/name
+		}
 		~alias/target = @arena.alloc(~ctx/arena, 1, &sizeof(%Type))
 		; Preserve an independent written target for inspection and resolution.
 		&try icmp ne ptr ~alias/target, null
