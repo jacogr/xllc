@@ -160,13 +160,14 @@ rhs         = argument | instruction | "&extract" path
 condition   = [ "!" ] rhs | (local | [ "&owned" ] mutable) "=" call
 propagate   = "&try" [ "!" ] rhs
 return      = "&ret" [ rhs ] | "&fail" | "&none"
+scope       = "&scope" block
 conditional = "&if" condition block { "&elif" condition block } [ "&else" block ]
 loop        = "&while" condition block
 defer       = "&defer" [ "(" ( "success" | "failure" ) ")" ] call
 loopExit    = "&break" | "&continue"
 block       = "{" { statement } "}"
 statement   = localAlias | declaration | reference | ssaDef | assignment | call
-            | return | propagate | defer | conditional | loop | loopExit | nativeStatement
+            | return | propagate | defer | scope | conditional | loop | loopExit | nativeStatement
 ```
 
 `storage` is a path resolving to an addressable object. An operand includes a supported LLVM value, a readable path, an address, a literal, `size` or `nested`. The parameter production covers managed definitions. External declarations may omit names. A bare SSA name is an ordinary value. A [catalogue](bindings.md) namespace precedes the global sigil, as in `libc::@malloc`. In raw LLVM operand positions use `&(@f(...))` or a preceding SSA definition for a shorthand call. A native `call ... @f(...)` always stays a native call.
@@ -193,7 +194,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 - `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. Use `&addr(~x)` for a slot and `&addr(%p[])` for the object pointed to by an SSA value.
 - `&ref ~x: T = operand` captures the selected address once, with no allocation or copy. Assigning to `~x` writes into that storage. In `&ref ~x = operand`, a path supplies its object type and an address value supplies its pointee type. An opaque SSA pointer needs an independent type.
 - `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields and array elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding). The [bootstrap](bootstrap.md#read-only-inputs) translates valid borrows and leaves access checking to native XLLC.
-- Mutable names are visible after declaration until the enclosing function, arm or loop body ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
+- Mutable names are visible after declaration until the enclosing function, arm, loop body or `&scope` ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%words: ptr(i32) = %bytes` accepts opaque `ptr` and checks any known element type. Use `%words = ptr(i32) %bytes` to interpret a known byte pointer as a pointer to words. Both forms define a usable pointer without reading through it. The original definition keeps its own stride.
 - `%v = ~x` or `%v = %p[]` captures a load directly into `%v`. `%v = &addr(~buf/data[~i])` can name the final GEP. If a named address result requires no computation, use a zero-index identity GEP, for example `%v = getelementptr i32, ptr %slot, i64 0`. Never emit `%v = %other`.
@@ -254,7 +255,7 @@ Inside a function, `%Name = &alias Type` creates a type name without defining an
 ~address: %Address = &addr(~slot)
 ```
 
-A function, conditional arm or loop body can declare a name once. An inner scope can shadow an outer alias. In `%Element = &alias ptr(%Element)`, the right-hand side uses the outer meaning. Leaving the scope restores that meaning. Sibling arms are independent and native labels keep the current scope. Local aliases expand in managed type positions and layout queries. A bare SSA operand or native LLVM identifier retains its original spelling.
+A function, conditional arm, loop body or `&scope` can declare a name once. An inner scope can shadow an outer alias. In `%Element = &alias ptr(%Element)`, the right-hand side uses the outer meaning. Leaving the scope restores that meaning. Sibling arms are independent and native labels keep the current scope. Local aliases expand in managed type positions and layout queries. A bare SSA operand or native LLVM identifier retains its original spelling.
 
 Field selections substitute arguments in declaration order. On a bare receiver, `ptr(T)` becomes `ptr` and `%Map(i32, T)` loses its entire argument list. A concrete field such as `%Array(i64)` keeps its arguments.
 
@@ -673,7 +674,7 @@ The physical result is an LLVM `i1`. For value results, pass an independent outp
 
 ## Lexical cleanup
 
-Use `&defer` with one ordinary direct, callback or receiver call. Reaching the statement registers the call in the current function, conditional arm or loop body. The compiler resolves names there. It evaluates the target or receiver and then the arguments when leaving that scope, in reverse order of registration.
+Use `&defer` with one ordinary direct, callback or receiver call. Reaching the statement registers the call in the current function, conditional arm, loop body or `&scope`. The compiler resolves names there. It evaluates the target or receiver and then the arguments when leaving that scope, in reverse order of registration.
 
 ```llvm
 ~n: i32 = 1
@@ -767,7 +768,7 @@ The author guarantees valid addresses, compatible layouts, independent live sour
 
 A native label starts a basic block and leaves lexical visibility unchanged. In a function with managed scope boundaries, a native branch and each of its destinations must occupy the same lexical region. This applies to every `br` target and every `switch` case and default, including forward and backward references.
 
-- Each conditional arm and loop body begins a distinct region. Leaving the body restores the enclosing region. A branch may skip an entire structured construct if both endpoints remain in the same enclosing region.
+- Each conditional arm, loop body and `&scope` begins a distinct region. Leaving the body restores the enclosing region unless a change in outer ownership requires a fresh region. A branch may skip an entire structured construct if both endpoints remain in the same enclosing region.
 - A local mutable declaration or `&ref` binding starts a new region in that scope, including a declaration without an initializer. A native jump cannot bypass the declaration or jump back across it. Ordinary instructions, SSA definitions and labels leave the region unchanged.
 - Use `&break`, `&continue`, `&ret` and `&try` for structured exits. Each `&defer` starts a new region. A native jump cannot skip or repeat registration. Native `ret` and `resume` require an empty cleanup stack. Reject mixed indirect or exceptional transfers when their scope safety cannot be established. Preserve entirely native functions unchanged.
 
@@ -807,6 +808,8 @@ All dispatch targets above belong to the same loop region. Inserting a local bin
 }
 ```
 
+- Use `&scope { … }` to end local lifetimes without introducing a branch. Put the opening brace on the same logical line. The body can be empty, nested or multiline. It takes no condition, alternate or trailing tokens. The native compiler counts these bodies, conditionals and loops against one nesting limit of 64.
+- The body runs once when reached. The wrapper emits no test, label or jump. Entry allocations and LLVM SSA dominance rules stay unchanged. Writes and moves of outer bindings survive the closing brace. Fallthrough runs only this scope’s cleanup in reverse order with a success outcome. A structured exit keeps its usual outcome and unwinds the scopes it leaves, including any intervening `&scope` bodies.
 - Use `&if`, zero or more `&elif` arms and an optional final `&else`. Put `} &elif ... {` and `} &else {` on one line. Each arm has its own scope. Only evaluate a later condition if preceding ones were false.
 - A condition takes a value, ordinary instruction or direct call and must produce `i1`. An explicit operand type must be `i1`. Omit outer parentheses. Load mutable booleans just as in other operand positions. A single leading `!` swaps destinations, including for `&elif` and `&while`. It is not a general negation operator. LLVM `and` and `or` are eager.
 - `&while` evaluates the entire condition on every visit to the header. `&while true` expresses an unconditional loop. `&break` exits the nearest enclosing loop. `&continue` returns to its condition. Both require a loop and terminate the current block.

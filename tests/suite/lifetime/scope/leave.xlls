@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A native jump cannot leave a scope.
+define i32 @main() {
+	&scope { br label %outside }
+outside:
+	&ret 42
+}

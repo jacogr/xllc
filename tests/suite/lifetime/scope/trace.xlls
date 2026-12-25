@@ -1,0 +1,54 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "cell.xlls"
+
+; A completed inner scope succeeds even on a later failure.
+define internal i1 @visit(i1 %ready) {
+	&defer(failure) @mark(1)
+	&defer(success) @mark(2)
+	&owned ~outer: %Cell = zeroinitializer
+	~outer/digit = 3
+	; Transfer responsibility before leaving the function.
+	&scope {
+		&defer @mark(4)
+		~inner = &move ~outer
+		; Fallthrough unwinds only this pair.
+		&scope {
+			&defer(success) @mark(5)
+			&defer(failure) @mark(6)
+		}
+		&defer(failure) @mark(7)
+		&try %ready
+		&ret true
+	}
+}
+
+; Both loop edges leave the inner scope and the enclosing iteration.
+define internal void @repeat() {
+	&defer @mark(0)
+	~i: i32 = 0
+	; Continue once, then break.
+	&while true {
+		&defer @mark(8)
+		; The inner defer must run first on both edges.
+		&scope {
+			&defer @mark(9)
+			~i = add i32 ~i, 1
+			; The next iteration has fresh registrations.
+			&if icmp eq i32 ~i, 1 { &continue }
+			&break
+		}
+	}
+	&ret
+}
+
+; Check the returned status as well as cleanup order.
+define i32 @main() {
+	; Propagation unwinds all remaining failure actions.
+	&if @visit(false) { &ret 1 }
+	; Early success skips both failure actions.
+	&if !@visit(true) { &ret 2 }
+	@repeat()
+	&ret 42
+}

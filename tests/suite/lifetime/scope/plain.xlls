@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Only the body introduces instructions. Its SSA value survives the close.
+define i32 @main() {
+	~outer: i32 = 0
+	; An empty scope leaves the block open.
+	&scope {}
+	; Save one value in outer storage and expose the other as SSA.
+	&scope {
+		~local: i32 = 40
+		~outer = ~local
+		%delta = add i32 1, 1
+	}
+	&ret add i32 ~outer, %delta
+}

@@ -1,0 +1,87 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check both unoptimized bodies for a straight-line block.
+plain	run	["python3","{bootstrap}","build","{dir}/plain.xlls","-o","first.bc"]
+plain	run	["{dis}","first.bc","-o","-"]
+plain	absent	stdout	"br "
+plain	count	stdout	2	"alloca i32"
+plain	run	["{lli}","first.bc"]
+plain	exit	42
+plain	run	["{xllc}","build","{dir}/plain.xlls","-o","native.bc"]
+plain	run	["{dis}","native.bc","-o","-"]
+plain	absent	stdout	"br "
+plain	count	stdout	2	"alloca i32"
+plain	run	["{lli}","native.bc"]
+plain	exit	42
+
+# Failed guard (57341), early return (5342), continue and break (98980).
+trace	run	["python3","{bootstrap}","build","{dir}/trace.xlls","-o","first.bc"]
+trace	run	["{lli}","first.bc"]
+trace	exit	42
+trace	eq	stdout	"57341534298980"
+trace	run	["{xllc}","build","{dir}/trace.xlls","-o","native.bc"]
+trace	run	["{lli}","native.bc"]
+trace	exit	42
+trace	eq	stdout	"57341534298980"
+
+inspect	run	["{xllc}","inspect","{dir}/trace.xlls","--symbol","@visit","--json"]
+inspect	json	stdout	/symbol/locals/1	{"name":"~inner","scope_range":[381,589]}
+inspect	json	stdout	/symbol/cleanup/actions/5	{"id":6,"filter":"success","scope_range":[474,533]}
+inspect	json	stdout	/symbol/cleanup/events/1	{"kind":"fallthrough","range":[533,534],"outcome":"success","steps":[{"action":6,"state":"direct"}]}
+
+missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics	[{"code":"missing_scope_body","location":{"line":6,"column":2}}]
+missing	run	["python3","{bootstrap}","build","{dir}/missing.xlls","-o","out.bc"]
+missing	exit	1
+missing	contains	stderr	"expected &scope { ... }"
+
+condition	run	["{xllc}","check","{dir}/condition.xlls","--json"]
+condition	exit	1
+condition	json	stdout	/diagnostics	[{"code":"unexpected_scope_operand","location":{"line":6,"column":9}}]
+condition	run	["python3","{bootstrap}","build","{dir}/condition.xlls","-o","out.bc"]
+condition	exit	1
+condition	contains	stderr	"expected &scope { ... }"
+
+alternate	run	["{xllc}","check","{dir}/alternate.xlls","--json"]
+alternate	exit	1
+alternate	json	stdout	/diagnostics	[{"code":"unexpected_scope_suffix","location":{"line":6,"column":12}}]
+alternate	run	["python3","{bootstrap}","build","{dir}/alternate.xlls","-o","out.bc"]
+alternate	exit	1
+alternate	contains	stderr	"expected &scope { ... }"
+
+extra	run	["{xllc}","check","{dir}/extra.xlls","--json"]
+extra	exit	1
+extra	json	stdout	/diagnostics	[{"code":"unexpected_scope_suffix","location":{"line":6,"column":12}}]
+extra	run	["python3","{bootstrap}","build","{dir}/extra.xlls","-o","out.bc"]
+extra	exit	1
+extra	contains	stderr	"expected &scope { ... }"
+
+suffix	run	["{xllc}","check","{dir}/suffix.xlls","--json"]
+suffix	exit	1
+suffix	json	stdout	/diagnostics	[{"code":"unexpected_arm","location":{"line":6,"column":14}}]
+
+alias	run	["{xllc}","check","{dir}/alias.xlls","--json"]
+alias	exit	1
+alias	json	stdout	/diagnostics	[{"code":"unknown_named_type","location":{"line":7,"column":10}}]
+
+expired	run	["{xllc}","check","{dir}/expired.xlls","--json"]
+expired	exit	1
+expired	json	stdout	/diagnostics	[{"code":"unknown_binding","location":{"line":7,"column":7}}]
+
+moved	run	["{xllc}","check","{dir}/moved.xlls","--json"]
+moved	exit	1
+moved	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"line":10,"column":7}}]
+
+enter	run	["{xllc}","check","{dir}/enter.xlls","--json"]
+enter	exit	1
+enter	json	stdout	/diagnostics	[{"code":"native_region_mismatch","location":{"line":6,"column":11}}]
+
+leave	run	["{xllc}","check","{dir}/leave.xlls","--json"]
+leave	exit	1
+leave	json	stdout	/diagnostics	[{"code":"native_region_mismatch","location":{"line":6,"column":20}}]
+
+bypass	run	["{xllc}","check","{dir}/bypass.xlls","--json"]
+bypass	exit	1
+bypass	json	stdout	/diagnostics	[{"code":"native_region_mismatch","location":{"line":9,"column":11}}]

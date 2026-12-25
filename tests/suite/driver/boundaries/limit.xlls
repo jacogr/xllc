@@ -3,7 +3,7 @@
 
 ; Each row opens eight scopes. The return at depth 64 must be reachable.
 define i32 @main() {
-	&while true { &if true { &while true { &if true { &while true { &if true { &while true { &if true {
+	&while true { &scope { &while true { &if true { &while true { &if true { &while true { &if true {
 	&while true { &if true { &while true { &if true { &while true { &if true { &while true { &if true {
 	&while true { &if true { &while true { &if true { &while true { &if true { &while true { &if true {
 	&while true { &if true { &while true { &if true { &while true { &if true { &while true { &if true {

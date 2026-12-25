@@ -195,6 +195,37 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&ret @block.label(~work, ~success, ~op)
 }
 
+; Execute a single brace group in the current block without creating a branch.
+define private i1 @control.lexical(&ref %FunctionEmitter ~work, %Span %site, %Span %op, ptr(%Loop) %loop) {
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	~parts: %Type.Parts
+	; Each balanced group counts as one part, even with nested statements.
+	&try @type.parts(~parser, %site, ~parts)
+	; An empty suffix has no token to underline.
+	&if icmp eq i64 ~parts/len, 1 {
+		&ret @diagnostics.error(~parser/diagnostics[], %op, &s"missing_scope_body", &s"missing scope body", &s"open the body with { on the same logical line")
+	}
+	%group = ~parts/first[1]
+	%bytes = @span.bytes(~parser/sources[], %group)
+	; Reject a condition at its first token.
+	&if icmp ne i8 %bytes/data[0], '{' {
+		&ret @diagnostics.error(~parser/diagnostics[], %group, &s"unexpected_scope_operand", &s"scope takes only a brace group", &s"write &scope { ... }")
+	}
+	; Point at the first unexpected token after the closing brace.
+	&if icmp ugt i64 ~parts/len, 2 {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[2], &s"unexpected_scope_suffix", &s"unexpected text after scope body", &s"start the next statement on a new line")
+	}
+	~join: ptr(%OwnerJoin)
+	; An outer owner can move into this body.
+	&try @move.snapshot(~work, ~join)
+	~test: %Condition = zeroinitializer
+	; Borrow the nearest loop and reuse lexical cleanup without a test.
+	&try @control.scope(~work, %op, @type.interior(%group), %loop, ~test)
+	; Only fallthrough can carry changed ownership into the parent region.
+	@move.merge(~join, &(xor i1 ~work/flow/block/terminated, true), true)
+	&ret @move.finish(~work, ~join, %site)
+}
+
 ; Only constructs that recursively enter another scope consume nesting depth.
 define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, %Span %op, ptr(%Loop) %loop) {
 	%word = @span.bytes(~work/inputs/sources[], %op)
@@ -207,19 +238,24 @@ define internal i1 @control.statement(&ref %FunctionEmitter ~work, %Span %site, 
 	&if or i1 %exit, &(@str.equal(%word, &s"&continue")) {
 		&ret @loop.transfer(~work, %loop, %site, %op, %exit)
 	}
-	; Bound the combined conditional and loop depth at the offending opener.
+	; Bound the combined structured depth at the offending opener.
 	&if icmp uge i64 ~work/flow/depth, &Control.MaxDepth {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %op, &s"control_depth", &s"structured nesting is too deep", &s"move inner arms or loops into a helper function")
 	}
 	~work/flow/depth = add i64 ~work/flow/depth, 1
-	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %site)
 	~ok: i1
-	; A loop owns new targets, while each conditional arm borrows its caller's.
-	&if @str.equal(%word, &s"&while") {
-		~ok = @loop.expand(~work, ~scan, %site, %op)
+	; An unconditional scope has exactly one body and no condition to scan.
+	&if @str.equal(%word, &s"&scope") {
+		~ok = @control.lexical(~work, %site, %op, %loop)
 	} &else {
-		; Retain the outer loop through every alternate and nested test.
-		~ok = @control.chain(~work, ~scan, %site, %loop)
+		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %site)
+		; Only a loop introduces new transfer targets.
+		&if @str.equal(%word, &s"&while") {
+			~ok = @loop.expand(~work, ~scan, %site, %op)
+		} &else {
+			; Retain the outer loop through every alternate and nested test.
+			~ok = @control.chain(~work, ~scan, %site, %loop)
+		}
 	}
 	~work/flow/depth = sub i64 ~work/flow/depth, 1
 	&ret ~ok
