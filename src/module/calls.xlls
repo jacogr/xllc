@@ -765,6 +765,12 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		; Trait dispatch names the permanent contract.
 		~row/kind = &s"trait"
 		~row/slot = ~call/dispatch[]/method[]/slot
+		; Retain stable source coordinates after the worker releases its types.
+		&if icmp ne ptr ~call/dispatch[]/implementation, null {
+			&ref ~impl: %Impl = ~call/dispatch[]/implementation[]
+			~row/implementation = ~impl/site
+			~row/physical = ~impl/slots[~row/slot]/target[]/decl
+		}
 		; The bound is the only authored target for generic destruction.
 		&if icmp eq i64 %candidate, -1 { ~row/hook = ~call/dispatch[]/bound[]/site }
 	} &elif icmp ne i64 ~call/receiver/operation/end, 0 {

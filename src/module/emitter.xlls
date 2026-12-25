@@ -35,7 +35,7 @@
 &enum Guard { None, Candidate, Status }
 ; Only a bound call needs a table and a specialized contract. Its slot and
 ; declaration identity remain on the permanent method.
-%Dispatch = &struct { bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
+%Dispatch = &struct { implementation: ptr(%Impl), bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
 	provider: %Span, selected: ptr(%Decl), trivial_destroy: ptr(%Signature), callback: ptr(%Signature), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, rejection: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)

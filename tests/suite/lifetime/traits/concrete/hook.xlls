@@ -1,0 +1,33 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "model.xlls"
+
+%Drop = &trait { void @destroy(&ref Self) }
+&impl %Drop for %Box { destroy = @trait_drop }
+
+; Both lower priority choices would store the wrong number.
+define private void @trait_drop(&ref %Box ~box) {
+	~box/n = 1
+	&ret
+}
+
+; The conventional function also loses to the registered hook.
+define internal void @box.destroy(&ref %Box ~box) {
+	~box/n = 2
+	&ret
+}
+
+; Only the hook stores the expected result.
+&hook destroy
+define internal void @release(&ref %Box ~box) {
+	~box/n = 42
+	&ret
+}
+
+; Call the operation explicitly on mutable storage.
+define i32 @main() {
+	~box: %Box = zeroinitializer
+	~box.destroy()
+	&ret ~box/n
+}

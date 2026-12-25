@@ -565,7 +565,7 @@ Bare calls are supported as standalone statements, initializers, assignments, co
 
 In direct and typed indirect calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
-In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Look up only that global unless the operation has an explicit hook. Native calls and dotted SSA operands retain their LLVM meaning.
+In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Check a registered hook first, then the conventional function in the receiver’s provider and the caller’s visible names. A signature or borrow error ends lookup. Native calls and dotted SSA operands retain their LLVM meaning.
 
 > To migrate from `&builtin destroy`, put `&hook destroy` on the destructor function, preserve its required bounds and remove the destruction-only trait and implementation. Replace the former destruction bound with `T: &hook destroy`.
 
@@ -636,6 +636,10 @@ define i1 @same(&const K ~a, &const K ~b) {
     &ret ~a.equal(~b)
 }
 ```
+
+If neither a hook nor a visible conventional function supplies an operation on a named receiver, native XLLC searches reachable implementations for that receiver. For example, [`~box.read()`](../tests/suite/lifetime/traits/concrete/client.xlls) uses the single matching `%Read` implementation. An empty import can supply the implementation while its target stays private. The compiler checks the public method with the receiver substituted for every `Self` before adapting arguments. Two matching traits are ambiguous even when they use the same target. Use a helper constrained by one trait to select it.
+
+A receiver whose type is a generic variable uses only its declared bounds. Thus `~box.hash()` can select a visible `@box.hash` while the same value passed to a [generic helper](../tests/suite/lifetime/traits/concrete/shadow.xlls) uses the override in `%Key`.
 
 For a distinct integer or typed enum, an explicit override may delegate each `&const Self` input to the immediate underlying integer. For example, with `%Slot = &alias(distinct) i32`, write `&impl %Key for %Slot { hash = @i32.hash, equal = @i32.equal }`. The target can take `i32` by value or borrow `&const i32`. The [delegation fixture](../tests/suite/lifetime/traits/delegation/keys.xlls) mixes these choices in one equality method.
 

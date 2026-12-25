@@ -349,6 +349,13 @@ define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 				; The method name alone need not be unique.
 				&try icmp eq i32 &(@fmt.write1(~out, &s" on {}", ~module/data[~row[]/candidate]/name)), &Fmt::Ok
 			}
+			; Keep both the registration and physical target visible for concrete calls.
+			&if icmp ne i64 ~row[]/implementation/end, 0 {
+				&ref ~physical: %Decl = ~module/data[~row[]/physical]
+				&try @buffer.append(~out, &s" via ")
+				&try @inspect.position(~out, ~files, ~row[]/implementation, false)
+				&try @buffer.append(~out, ~physical/name)
+			}
 			; Render the signature without inspecting the callee body.
 			&try @buffer.append(~out, &s" -> ")
 			; Navigate to the provider even for a renamed external.

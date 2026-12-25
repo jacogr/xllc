@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "model.xlls"
+
+%Reset = &trait { void @reset(&ref Self) }
+&impl %Reset for %Box { reset = @clear }
+
+; This target needs writable storage.
+define private void @clear(&ref %Box ~box) {
+	~box/n = 0
+	&ret
+}
+
+; A contract cannot upgrade the receiver's permissions.
+define void @test(&const %Box ~box) {
+	~box.reset()
+	&ret
+}

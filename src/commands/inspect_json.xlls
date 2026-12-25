@@ -598,6 +598,19 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 				; Slot order is part of the contextual signature.
 				&try @json.field.unsigned(~out, &s"slot", ~row[]/slot)
 			}
+			; Concrete resolution records the registration separately from Self.
+			&if icmp ne i64 ~row[]/implementation/end, 0 {
+				&ref ~physical: %Decl = ~module/data[~row[]/physical]
+				&try @json.field.object(~out, &s"implementation")
+				&try @json.field.unsigned(~out, &s"source", &(zext i32 ~row[]/implementation/file to i64))
+				&try @json.range(~out, &s"range", ~row[]/implementation)
+				; The selected function may be private to another source.
+				&try @json.field.object(~out, &s"target")
+				&try @json.field.unsigned(~out, &s"source", &(zext i32 ~physical/full/file to i64))
+				&try @inspect.json.site(~out, ~physical/full, ~physical/name, ~physical/name_span)
+				&try @json.end_object(~out)
+				&try @json.end_object(~out)
+			}
 			; Callee parameters have no lexical scope inside the caller.
 			&try @inspect.json.function(~out, ~files, ~module, ~target/function[], false)
 			; End the target before closing the original site.

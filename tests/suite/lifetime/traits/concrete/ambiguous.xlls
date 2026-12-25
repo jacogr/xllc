@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "model.xlls"
+
+%Other = &trait { i32 @read(&const Self) }
+&impl %Read for %Box { read = @shared }
+&impl %Other for %Box { read = @shared }
+
+; Both traits deliberately use one physical function.
+define private i32 @shared(%Box %box) { &ret %box/n }
+
+; Target identity cannot resolve the tie.
+define i32 @test(&const %Box ~box) { &ret ~box.read() }

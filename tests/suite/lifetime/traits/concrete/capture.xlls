@@ -1,0 +1,47 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../contracts.xlls"
+
+&generic T: %Read
+&impl %Read for %Box(T) { read = @forward }
+
+; The adapter must supply the captured bound.
+&generic T: %Read
+define private !i64 @forward(&const %Box(T) ~box, i1 %ready) {
+	&ret &try ~box/child[].read(%ready)
+}
+
+&impl %Read for %Buffer
+
+; Terminate the chain through an incoming table.
+define private !i64 @buffer.read(&const %Buffer ~buffer, i1 %ready) {
+	; Propagate failure across both adapters.
+	&if !%ready { &fail }
+	&ret ~buffer/n
+}
+
+; The receiver is named even though its element depends on the caller.
+&generic T: %Read
+define internal !i64 @read(&const %Box(T) ~box, i1 %ready) {
+	&ret &try ~box.read(%ready)
+}
+
+; Exercise both dynamic and constant contexts.
+define i32 @main() {
+	~leaf: %Buffer = zeroinitializer
+	~box: %Box(%Buffer) = zeroinitializer
+	~leaf/n = 42
+	~box/child = &addr(~leaf)
+	; Verify failure leaves the caller in control.
+	&if %failed = @read(~box, false) { &ret 1 } &else {}
+	; Require a dynamic context with an incoming table.
+	&if %dynamic = @read(~box, true) {
+		; The fixed application loads a constant context.
+		&if %fixed = ~box.read(true) {
+			; Both paths must agree on the payload.
+			&if icmp eq i64 %fixed, %dynamic { &ret trunc i64 %fixed to i32 }
+		} &else { &ret 3 }
+	} &else { &ret 4 }
+	&ret 2
+}

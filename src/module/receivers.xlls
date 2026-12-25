@@ -164,15 +164,21 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	; Ordinary extensions must satisfy the same visibility as a direct call.
 	&if icmp eq i64 ~id, -1 {
 		~source = &UsageSource::Ordinary
-		; Check the authored extension even when its prototype is dormant.
-		&try @access.ordinary(~module, ~work/inputs/diagnostics[], %site, ~call/name, ~id)
-		; Leave absent methods to the receiver-specific diagnostic.
-		&if icmp eq i64 ~id, -1 { &ret true }
+		~id = @access.lookup(~module, %site/file, ~call/name)
+		; Only a miss can try trait dispatch. Never retry a signature error.
+		&if icmp eq i64 ~id, -1 { &ret @dispatch.fallback(~work, ~owner, ~call) }
+		; An invisible physical target can still implement a reachable contract.
+		&if !@access.visible(~module, %site/file, ~id) {
+			&try @dispatch.fallback(~work, ~owner, ~call)
+			; Retain the original visibility diagnostic when no behavior applies.
+			&if icmp ne ptr ~call/dispatch, null { &ret true }
+			&try @access.require(~module, ~work/inputs/diagnostics[], %site, ~id, -1)
+		}
 	}
 	&ref ~decl: %Decl = @candidate.origin(~module, ~id)
 	~call/fn = ~decl/function
 	; A global sharing the conventional name is not a method.
-	&if icmp eq ptr ~call/fn, null { &ret true }
+	&if icmp eq ptr ~call/fn, null { &ret @dispatch.fallback(~work, ~owner, ~call) }
 	%operation = ~call/name
 	; Mapped names and provider prototypes use their own authored contracts.
 	&if or i1 &(icmp ne i32 ~source, &UsageSource::Ordinary), &(icmp ne ptr ~module/candidates/data[~id]/origin, null) {
