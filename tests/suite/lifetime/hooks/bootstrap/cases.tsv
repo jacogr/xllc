@@ -44,10 +44,6 @@ parameter	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/paramet
 parameter	exit	1
 parameter	contains	stderr	"unsupported owning parameter"
 
-result	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/parameters/entered-use.xlls","-o","out.bc"]
-result	exit	1
-result	contains	stderr	"unsupported owning result"
-
 raw-return	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/raw-return.xlls","-o","out.bc"]
 raw-return	exit	1
 raw-return	contains	stderr	"native transfer with pending &defer"
@@ -94,3 +90,42 @@ restore	run	["python3","{bootstrap}","build","{dir}/restore.xlls","-o","out.bc"]
 restore	exit	1
 restore	contains	stderr	"&move requires a fresh mutable local"
 restore	run	["{xllc}","check","{dir}/restore.xlls"]
+
+# Sentinel (123), producer rejection (112354), caller rejection (1126354), success (1121276354).
+result	run	["python3","{bootstrap}","build","{dir}/results.xlls","-o","bootstrap.bc"]
+result	run	["{lli}","bootstrap.bc"]
+result	exit	42
+result	eq	stdout	"12311235411263541121276354"
+result	run	["{xllc}","build","{dir}/results.xlls","-o","native.bc"]
+result	run	["{lli}","native.bc"]
+result	exit	42
+result	eq	stdout	"12311235411263541121276354"
+
+adopt	run	["python3","{bootstrap}","build","{dir}/adopt.xlls","-o","out.bc"]
+adopt	exit	1
+adopt	contains	stderr	"or an owning call"
+adopt	run	["{xllc}","check","{dir}/adopt.xlls"]
+
+unmoved	run	["python3","{bootstrap}","build","{dir}/unmoved.xlls","-o","out.bc"]
+unmoved	exit	1
+unmoved	contains	stderr	"owning return requires &move"
+
+optional-result	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/conditional-ssa.xlls","-o","out.bc"]
+optional-result	exit	1
+optional-result	contains	stderr	"optional results are unsupported"
+
+generic-result	run	["python3","{bootstrap}","build","{dir}/../../contracts/dormant/create.xlls","-o","out.bc"]
+generic-result	exit	1
+generic-result	contains	stderr	"unsupported owning result"
+
+discarded	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/discarded.xlls","-o","out.bc"]
+discarded	exit	1
+discarded	contains	stderr	"owning result requires a fresh mutable local"
+
+nested	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/nested-call.xlls","-o","out.bc"]
+nested	exit	1
+nested	contains	stderr	"owning result requires a fresh mutable local"
+
+ssa-result	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/assigned-ssa.xlls","-o","out.bc"]
+ssa-result	exit	1
+ssa-result	contains	stderr	"owning result requires a fresh mutable local"

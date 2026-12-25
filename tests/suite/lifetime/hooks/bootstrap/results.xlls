@@ -1,0 +1,78 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { digit: i32 }
+%Alias = &alias %Cell
+declare i32 @putchar(i32)
+
+; Trace both cleanup identity and the position of ordinary defers.
+define internal void @mark(i32 %digit) {
+	%ignored = call i32 @putchar(i32 &(add i32 %digit, 48))
+	&ret
+}
+
+; An ordinary result of the same type has no automatic destruction.
+define internal %Cell @create() {
+	&ret zeroinitializer
+}
+
+; Publish only after moving the completed local past the producer defer.
+define internal &owned %Alias @one(i32 %digit) {
+	&owned ~item: %Cell = zeroinitializer
+	~item/digit = %digit
+	&defer @mark(1)
+	&ret &move ~item
+}
+
+; Rejection destroys the partial result after marker 2.
+define internal &owned !%Cell @two(i1 %ready) {
+	~item = @one(3)
+	&defer @mark(2)
+	&try %ready
+	&ret &move ~item
+}
+
+; Register the destination once, after propagation, even with an explicit marker.
+define internal !void @visit(i1 %ready, i1 %finish) {
+	~ordinary = @create()
+	~first: %Cell = @one(4)
+	&defer @mark(5)
+	&owned ~second: %Alias = &try @two(%ready)
+	&defer @mark(6)
+	&try %finish
+	~third = &try @two(true)
+	~third/digit = 7
+	&ret
+}
+
+; The hook is deliberately declared after both producer signatures.
+&hook destroy
+define internal void @release(&ref %Cell ~item) {
+	@mark(~item/digit)
+	&ret
+}
+
+; A failing ABI call must not overwrite the caller's sentinel.
+define i32 @main() {
+	%out = alloca %Cell
+	store %Cell { i32 9 }, ptr %out
+	%ok = call i1 @two(ptr %out, i1 false)
+	; Rejection prints 123 and leaves the hidden output untouched.
+	&if %ok { &ret 1 }
+	%sentinel = load i32, ptr %out
+	; No caller action is registered on rejection.
+	&if icmp ne i32 %sentinel, 9 { &ret 2 }
+	; Producer failure prints 112354.
+	%status3 = call i1 @visit(i1 false, i1 true)
+	; Check the physical status independently of cleanup.
+	&if %status3 { &ret 3 }
+	; Caller failure prints 1126354.
+	%status4 = call i1 @visit(i1 true, i1 false)
+	; Check the physical status independently of cleanup.
+	&if %status4 { &ret 4 }
+	; Success prints 1121276354.
+	%status5 = call i1 @visit(i1 true, i1 true)
+	; Check the physical status independently of cleanup.
+	&if !%status5 { &ret 5 }
+	&ret 42
+}

@@ -447,9 +447,6 @@ def collect_signature(source, item, types):
 	if i < 2 or i + 1 == len(parts) or not source[parts[i + 1]].startswith(b"("):
 		# Avoid interpreting unrelated groups as parameter lists.
 		raise ValueError(f"incomplete signature at byte {header.start}")
-	if any(source[part] == b"&owned" for part in parts[:i]):
-		# An owning result would need caller-side adoption.
-		raise ValueError("unsupported owning result")
 	params = parts[i + 1]
 	first = i - 1
 	if source[parts[i - 1]].startswith(b"(") and (
@@ -468,6 +465,13 @@ def collect_signature(source, item, types):
 	if fallible:
 		# Consume the marker with the result, keeping the payload type for callers.
 		first -= 1
+	owned = source[parts[first - 1]] == b"&owned"
+	if owned:
+		# Ownership precedes the optional status marker and changes no ABI slot.
+		first -= 1
+	if (item["layouts"] and owned) or any(source[part] == b"&owned" for part in parts[:first]):
+		# A qualifier, repeated marker or generic producer is outside the subset.
+		raise ValueError("unsupported owning result")
 	start = parts[first].start
 	if result.source in item["layouts"]:
 		# An erased result needs an indirect ABI outside this storage subset.
@@ -540,7 +544,7 @@ def collect_signature(source, item, types):
 		# Hidden status and layout arguments require a different convention.
 		eligible = eligible and not fallible and not item["layouts"]
 	item.update(name=source[parts[i]], result=result, args=args, abi=abi, extensions=extensions,
-		eligible=eligible, fallible=fallible, lowered=b"".join(output))
+		eligible=eligible, fallible=fallible, owned=owned, lowered=b"".join(output))
 
 
 def collect(source, types):
@@ -604,11 +608,20 @@ def collect(source, types):
 					raise ValueError(f"duplicate destroy hook for {receiver!r}")
 				types.destructors[receiver] = item["name"]
 			prior = calls.get(item["name"])
+			if prior and (prior["owned"] or item["owned"]) and (
+					prior["owned"] != item["owned"] or prior["fallible"] != item["fallible"] or
+					prior["result"].source != item["result"].source):
+				# Declaration order must never determine whether a caller adopts.
+				raise ValueError(f"conflicting result ownership for {item['name']!r}")
 			if prior and (any(prior["extensions"]) or any(item["extensions"])) and (
 					prior["extensions"] != item["extensions"] or prior["eligible"] != item["eligible"]):
 				# A later declaration cannot silently change the ABI of an earlier one.
 				raise ValueError(f"conflicting extension attributes for {item['name']!r}")
 			calls[item["name"]] = item
+	for item in items:
+		# Forward hooks are visible only after collecting the entire module.
+		if item.get("owned") and (not item["eligible"] or item["result"].source not in types.destructors):
+			raise ValueError("owning result requires a concrete type with a destroy hook")
 	return items, fields, calls
 
 
@@ -946,6 +959,7 @@ class Function:
 		self.literals = literals
 		self.result = item["result"]
 		self.fallible = item["fallible"]
+		self.owned = item["owned"]
 		self.blocks = []
 		self.deferred = []
 		self.native_edge = False
@@ -1424,10 +1438,13 @@ class Function:
 		result = self.types.substitute(signature["result"], bindings)
 		return signature, args, bindings, result, None
 
-	def call(self, site, dest=None, standalone=False, expected=None, *, guard=False, propagate=False, returning=False):
+	def call(self, site, dest=None, standalone=False, expected=None, *, guard=False, propagate=False, returning=False, acquiring=False):
 		"""Materialize ordinary arguments once in source order, then forward layouts."""
 		signature, args, bindings, info, _ = self.call_info(site, expected)
 		name = signature["name"]
+		if signature["owned"] and not acquiring:
+			# Nested, discarded and SSA results have no slot to register.
+			raise ValueError("owning result requires a fresh mutable local")
 		values = []
 		fallible = signature["fallible"]
 		if fallible:
@@ -1614,7 +1631,7 @@ class Function:
 		output.append(text[cursor:])
 		return b"".join(output)
 
-	def statement(self, text, parts):
+	def statement(self, text, parts, *, explicit=False):
 		"""Resolve each destination before materializing its RHS exactly once."""
 		name = text[parts[0]]
 		site = bare_call(text)
@@ -1643,6 +1660,24 @@ class Function:
 		if equal < len(parts):
 			# Skip continuation trivia after the assignment.
 			rhs = text[parts[equal + 1].start:]
+		attempt = try_site(rhs)
+		if name.startswith(b"~") and not text.startswith(b"&ref"):
+			# Only whole calls into fresh locals can acquire a returned obligation.
+			call = attempt or bare_call(rhs)
+			if call:
+				# Receiver discovery, like type inference, does not evaluate arguments.
+				target = call[0] if call[0].startswith(b"@") else self.receiver(call[0])[0]
+				signature = self.calls.get(target)
+				if signature and signature["owned"]:
+					# The result contract supplies ownership even without a marker.
+					info = signature["result"]
+					self.owner_destination(text, parts, equal, info, "owning result")
+					value = self.call(call, propagate=attempt is not None, acquiring=True)
+					self.bind_owner(name, info, value)
+					return b""
+			if explicit:
+				# A hook on the type alone cannot make an ordinary result owning.
+				raise ValueError("expected &owned ~name: %Type = zeroinitializer or an owning call")
 		if rhs and text[parts[equal + 1]] == b"&move":
 			# Consume the complete initializer before ordinary value inference.
 			self.move_local(text, parts, equal)
@@ -1652,7 +1687,6 @@ class Function:
 			raise ValueError("cannot replace an owning local")
 		info = None
 		reference = text.startswith(b"&ref")
-		attempt = try_site(rhs)
 		if reference and rhs:
 			# A local reference snapshots the selected address immediately.
 			rhs = self.borrow(rhs)
@@ -1767,29 +1801,49 @@ class Function:
 		self.body.append(b"\n\t" + self.store(active, b"true"))
 		self.defer((target, b"(" + name + b")", None), active=active)
 
-	def move_local(self, text, parts, equal):
-		"""Transfer a whole concrete owner without requiring an inert representation."""
+	def owner_destination(self, text, parts, equal, info, origin):
+		"""Accept an inferred or matching typed fresh local for a transfer."""
 		name = text[parts[0]]
 		typed = equal == 3 and text[parts[1]] == b":"
 		if (not re.fullmatch(rb"~\w+", name) or name in self.storage or
 				text.startswith(b"&ref") or not (equal == 1 or typed)):
-			# A move cannot publish into an alias, SSA value or existing destination.
-			raise ValueError("&move requires a fresh mutable local")
+			# A transfer cannot publish into an alias, SSA value or existing destination.
+			raise ValueError(f"{origin} requires a fresh mutable local")
+		if typed and self.types.get(text[parts[2]]).source != info.source:
+			# Resolve aliases but keep distinct named records separate.
+			raise ValueError(f"incompatible {origin} destination type")
+
+	def bind_owner(self, name, info, value):
+		"""Initialize and register only after the producer has succeeded."""
+		slot = self.allocate(info)
+		self.body.append(self.store(slot, value))
+		self.storage[name] = slot
+		self.acquire(name)
+
+	def move_local(self, text, parts, equal):
+		"""Transfer a whole concrete owner without requiring an inert representation."""
 		source = text[parts[-1]]
 		if len(parts) != equal + 3 or source not in self.active:
 			# A reference to the same object does not own its cleanup.
 			raise ValueError("&move requires a whole owning local")
-		slot = self.storage[source]
-		info = slot[0]
-		if typed and self.types.get(text[parts[2]]).source != info.source:
-			# Resolve aliases but keep distinct named records separate.
-			raise ValueError("incompatible &move destination type")
-		dest = self.allocate(info)
-		value = self.load(slot)
+		info = self.storage[source][0]
+		self.owner_destination(text, parts, equal, info, "&move")
+		self.bind_owner(text[parts[0]], info, self.take_owner(source))
+
+	def return_owner(self, text, parts):
+		"""Permit only a whole local move into the declared result type."""
+		source = text[parts[-1]]
+		if (len(parts) != 3 or text[parts[1]] != b"&move" or source not in self.active or
+				self.storage[source][0].source != self.result.source):
+			# Neither a copy nor a different hook can satisfy the result contract.
+			raise ValueError("owning return requires &move of a matching owner")
+		return self.take_owner(source)
+
+	def take_owner(self, source):
+		"""Capture the payload before deactivation and any older cleanup."""
+		value = self.load(self.storage[source])
 		self.body.append(self.store(self.active[source], b"false") + b"\n\t")
-		self.body.append(self.store(dest, value))
-		self.storage[name] = dest
-		self.acquire(name)
+		return value
 
 	def defer(self, site, when=None, *, active=None):
 		"""Capture the current slots and SSA types for a reached cleanup."""
@@ -1959,8 +2013,12 @@ class Function:
 				raise ValueError("expected a direct or receiver call after &defer")
 			self.defer(site, when)
 		elif op == b"&owned":
-			# Explicit adoption still requires a fresh, explicitly typed zero state.
+			# A marked call goes through the same single acquisition as an inferred one.
 			words = [text[part] for part in parts]
+			if len(words) >= 4 and words[1].startswith(b"~") and words[-1].startswith(b"(") and b"=" in words:
+				self.body.append(self.statement(text, parts[1:], explicit=True))
+				return
+			# Explicit adoption still requires a fresh, explicitly typed zero state.
 			if (len(words) != 6 or not re.fullmatch(rb"~\w+", words[1]) or words[2] != b":" or
 					not words[3].startswith(b"%") or words[4:] != [b"=", b"zeroinitializer"]):
 				raise ValueError("expected &owned ~name: %Type = zeroinitializer")
@@ -2016,7 +2074,10 @@ class Function:
 			# Return propagation always stages its own payload before committing.
 			rhs = text[parts[1].start:] if len(parts) > 1 else b""
 			attempt = try_site(rhs)
-			if attempt:
+			if self.owned:
+				# Move before cleanup and commit through the usual hidden output.
+				value = self.return_owner(text, parts)
+			elif attempt:
 				# Both void and value producers check status before this return.
 				value = self.call(attempt, expected=self.result, standalone=self.result.llvm == b"void", propagate=True, returning=True)
 			elif bool(rhs) != (self.result.llvm != b"void"):
@@ -2033,7 +2094,10 @@ class Function:
 		elif op == b"&ret":
 			# Use the declared return type, including erased pointer annotations.
 			line = b"ret " + self.result.llvm
-			if len(parts) > 1:
+			if self.owned:
+				# Capture the same physical value as an ordinary by-value return.
+				line += b" " + self.return_owner(text, parts)
+			elif len(parts) > 1:
 				# A void return needs no operand or temporary.
 				boolean = self.result.llvm == b"i1"
 				value = self.materialize(text[parts[1].start:], expected=self.result, returning=boolean)
@@ -2045,6 +2109,9 @@ class Function:
 			self.terminate(line)
 		elif op in (b"ret", b"unreachable", b"br"):
 			# Native terminators close their block after operand expansion.
+			if self.owned and op == b"ret":
+				# A raw return cannot prove the transfer of an owner.
+				raise ValueError("raw return in owning function")
 			if self.fallible and op == b"ret":
 				# Raw returns would bypass payload publication.
 				raise ValueError("raw return in fallible function")

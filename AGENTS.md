@@ -49,7 +49,7 @@ Write `&"hello"` or `&s"hello"` for a slice and `&z"hello"` for a terminated poi
 
 Use `&operand(value)` to emit a complete LLVM type and value inside a native instruction. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`.
 
-Use `&owned` for ownership. Only a parameter of a fallible function can use `&owned(success)` to delay transfer until success. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Check move validity with the native compiler.
+Use `&owned` for ownership. Only a parameter of a fallible function can use `&owned(success)` to delay transfer until success. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Return a matching local with `&ret &move ~owner` from a concrete `&owned %Type` or `&owned !%Type` producer. Bind the result to fresh storage, using `&try` for the fallible form. Check move validity with the native compiler.
 
 Register a destructor with `&hook destroy` on the function. For native generic cleanup, require `&generic T: &hook destroy`. Inspect the bound and its call sites with `build/xllc inspect tests/suite/lifetime/traits/provider.xlls --symbol @provider --json`.
 

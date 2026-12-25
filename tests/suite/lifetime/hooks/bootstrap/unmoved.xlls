@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { digit: i32 }
+&hook destroy
+declare void @release(&ref %Cell)
+
+; An ordinary copy would return a value already destroyed in the producer.
+define &owned !%Cell @bad() {
+	&owned ~item: %Cell = zeroinitializer
+	&ret ~item
+}

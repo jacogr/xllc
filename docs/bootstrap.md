@@ -89,13 +89,28 @@ Move a whole concrete owner into a fresh mutable local. An annotation must resol
 
 Each owning slot has a runtime activity bit. Initialization sets it on every acquisition, including each loop iteration. A move loads the object before clearing the source bit, stores the value and activates the destination. An inactive slot skips only its automatic destructor. Ordinary defers retain their lexical positions. The [move trace](../tests/suite/lifetime/hooks/bootstrap/moves.xlls) uses a meaningful zero value to detect extra destruction.
 
-Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, moves into calls or returns, owning parameters and results, generic hooks and trait lookup outside this subset.
+Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, moves into arguments, owning parameters, generic hooks and trait lookup outside this subset.
+
+## MS5b concrete owning results
+
+A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` when the resolved concrete type has a destruction hook. Return a matching whole owner with `&ret &move ~item`. This captures the value and deactivates the local before older cleanups run. A direct result uses the ordinary by-value ABI. A fallible producer writes its hidden output only on success. Failure destroys any active partial result.
+
+```llvm
+; Inside a fallible caller, each binding registers one automatic cleanup.
+~first: %Cell = @one(4)
+&owned ~second: %Alias = &try @two(%ready)
+~third = &try @two(true)
+```
+
+The resolved result signature establishes ownership. A fresh mutable binding may infer the type or name a matching type. An explicit `&owned` marker on the binding is redundant. A failed `&try` leaves the destination unregistered. The caller destroys earlier acquisitions on that path.
+
+An ordinary result stays ordinary even if it has the same type. Python rejects explicit adoption of ordinary calls, discarded or nested owning results, optional results and generic owning producers. Use the [result trace](../tests/suite/lifetime/hooks/bootstrap/results.xlls) to compare both stages with `make test TEST=lifetime/hooks/bootstrap/result` before [compiler adoption](ms5.md).
 
 ## Conditional cleanup
 
 The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and concrete `!R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection or `&fail` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` return always selects success.
 
-For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and ownership of call results remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
+For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and ownership of nested calls remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
 
 Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable output of [the controlled fixture](../tests/suite/lifetime/cleanup/conditional_defer.xlls) built by Python and the native driver.
 
