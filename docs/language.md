@@ -138,7 +138,7 @@ result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
             | "&owned" "(" "failure" "=" ("null" | decimal) ")" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = [ "&owned" [ "(" "success" ")" ] ] type (local | mutable)
-            | ("&ref" | "&const" | "&owned" "&ref") type mutable
+            | ("&ref" | "&init" | "&const" | "&owned" "&ref") type mutable
 declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" (mutable | local) [ ":" type ] "=" rhs
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
@@ -795,6 +795,27 @@ define i1 @renew(&owned ptr ~p, i64 %size) {
 If argument preparation or the call fails, the defer reads the original value. On success the store publishes the new value immediately, even when its address is unchanged. The same defer reads the updated slot. Finish competing borrows before the call. Discard addresses into the old allocation on success. A field, local alias or nested transfer cannot establish this replacement.
 
 A writable `&ref ptr(T) ~data` parameter can also receive the replacement of its own pointer. The caller retains cleanup responsibility. Update dependent metadata only after the store succeeds. See the [growth comparison](../tests/suite/lifetime/replacement/growth.xlls). Keep raw `realloc` unmanaged because a zero-size request need not preserve the old allocation on a null return.
+
+### Output parameters
+
+Use `&init T ~out` for writable storage that a function promises to initialize on every successful return. Both compilers pass the same pointer as `&ref T ~out`. No copy, zeroing, rollback or ownership transfer occurs. Use `&ref` for an operation that needs the previous value, such as appending to a buffer.
+
+```llvm
+%Pair = &struct { a: i32, b: i32 }
+
+define i1 @pair.make(&init %Pair ~out, i32 %value) {
+    ~out/a = %value
+    &if icmp eq i32 %value, 0 { &ret false }
+    ~out/b = 1
+    &ret true
+}
+```
+
+Normal `void` completion, a true `i1`, fallible success and optional presence establish the output. A successful `!i1` with payload `false` still succeeds. The native compiler rejects other result conventions, overlapping named outputs and writes over a live tracked owner. Separate siblings may be outputs of the same call. Signatures must agree on the output mode.
+
+The callee starts without proof for any output field. A caller may reuse unmanaged storage, but the call discards its previous initialization guarantee. In the example a zero input leaves the write to `a` in place. The caller must establish a new value before relying on either field after failure. The separate hidden result slot of a fallible call still receives its payload only on success.
+
+Native analysis follows direct tests, negation, local result handling and `&try`. Saving or ignoring a predicate does not prove success. An ordinary writable escape cannot prove completion. Analysis of reads and successful exits remains [nonfatal](tooling.md) and does not guarantee per-element coverage, arbitrary pointer aliasing or the lifetime of borrowed fields.
 
 ### Reference invalidation
 

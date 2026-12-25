@@ -367,8 +367,17 @@ define private i1 @resolve.parameter(&ref %Type.Parser ~parser, &ref %Signature 
 		; Validation and the ABI must agree on direct versus indirect values.
 		&try @function.interface(~parser, ~arg, %definition)
 	}
+	; Ordinary output contracts require an unambiguous success convention.
+	%output = icmp eq i32 ~arg/mode, &Parameter::Output
+	&if and i1 %output, &(icmp eq i32 ~signature/outcome, &Outcome::Ordinary) {
+		%void = @str.equal(~signature/result/llvm, &s"void")
+		; Other scalar values have no implicit status interpretation.
+		&if or i1 ~signature/owned, &(xor i1 &(or i1 %void, &(@type.boolean(~signature/result))), true) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_output_result", &s"output requires a success result", &s"use void, i1, a fallible result or an optional result")
+		}
+	}
 	; A writable reference must never infer a protected element as writable.
-	&if or i1 &(icmp eq i32 ~arg/mode, &Parameter::Reference), &(icmp eq i32 ~arg/mode, &Parameter::OwnRef) {
+	&if and i1 &(icmp eq i32 ~arg/passing, &Passing::Reference), &(icmp ne i32 ~arg/mode, &Parameter::Input) {
 		&if @type.preserves(@type.canonical(~arg/typ)) {
 			&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"unsafe_view", &s"writable reference to a potentially protected element", &s"use &const T or a pointer preserving element access")
 		}

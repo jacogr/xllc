@@ -208,6 +208,10 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 	; Provisional parameters commit only at function exits, after selected defers.
 	&if icmp eq ptr %mark, null {
 		&try @transfer.exit(~work, %site, %kind, &(icmp ne i32 %outcome, &CleanupWhen::Failure))
+		; Only successful function returns publish outputs after cleanup.
+		&if and i1 &(icmp ne ptr ~work/outputs, null), &(icmp ne i32 %outcome, &CleanupWhen::Failure) {
+			&if @str.equal(%kind, &s"return") { @output.check(~work, %site) }
+		}
 	}
 	; Only a nonempty suffix needs to separate the following terminator.
 	&if icmp ne ptr ~work/cleanup, %mark { &ret @section.synthetic(~work/body, &s"\0A\09") }

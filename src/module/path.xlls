@@ -453,6 +453,10 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	~field: ptr(%Field) = @typedef.find(~typ/identity[], %name)
 	; Keep the failed component distinct from earlier successful selections.
 	&if icmp eq ptr ~field, null { &ret @path.unknown(~work, ~typ, ~group, %name) }
+	; A later output can reopen this field in an initialized parent.
+	&if icmp eq i32 ~object/selection/kind, &StorageSelection::Named {
+		&if icmp ne ptr ~object/selection/path, null { ~object/selection/path[]/di_layout = ~typ/identity }
+	}
 	@storage_path.field(~work/arena, ~object/selection, ~field[])
 	; A stored pointer belongs to this field, independently of neighboring fields.
 	&if ~work/tracking {

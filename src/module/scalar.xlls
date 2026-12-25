@@ -1653,6 +1653,12 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			~returning = &ReturnPart::Type
 		} &elif icmp ne i32 ~returning, &ReturnPart::Complete {
 			; Only outer tokens reach this point, including balanced closes.
+			; A native return can also publish an explicit output.
+			&if icmp ne ptr ~work/outputs, null {
+				%void = and i1 &(icmp eq i32 ~returning, &ReturnPart::Type), &(@str.equal(%word, &s"void"))
+				%possible = and i1 &(icmp eq i32 ~returning, &ReturnPart::Value), &(icmp ne i32 &(@call.boolean_outcome(%word)), &CleanupWhen::Failure)
+				&if or i1 %void, %possible { @output.check(~work, ~token/span) }
+			}
 			~returning = @scalar.return_part(~scan, ~returning, %word, ~token/kind)
 		}
 		; A removed directive cannot create new SSA definitions.

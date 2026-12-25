@@ -1,0 +1,135 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
+&include "initialization.xlls"
+&include "owners.xlls"
+
+; Retain stable paths across relocation of the mutable binding table.
+define internal void @output.bind(&ref %FunctionEmitter ~work, &ref %Binding ~binding) {
+	@initialization.begin(~work, ~binding)
+	%path = ~binding/storage/selection/path
+	; An unavailable path has already been counted by declaration tracking.
+	&if icmp eq ptr %path, null { &ret }
+	%slot = @arena.create<%OutputSlot>(~work/arena)
+	; Missing analysis storage never blocks ordinary reference lowering.
+	&if icmp eq ptr %slot, null {
+		~work/path_gaps = add i64 ~work/path_gaps, 1
+		&ret
+	}
+	%path[]/di_output = true
+	%slot[]/path = %path
+	%slot[]/next = ~work/outputs
+	~work/outputs = %slot
+	&ret
+}
+
+; Each successful exit must prove every output, independently of prior reads.
+define internal void @output.check(&ref %FunctionEmitter ~work, %Span %site) {
+	; Some internal emitters have no reporting context.
+	&if icmp eq ptr ~work/inputs/context, null { &ret }
+	~slot: ptr(%OutputSlot) = ~work/outputs
+	; Report one witness per incomplete parameter at this exit.
+	&while icmp ne ptr ~slot, null {
+		%root = ~slot[]/path
+		~slot = ~slot[]/next
+		%missing = @initialization.pending(~work, %root)
+		; Every leaf has an explicit or inherited assignment.
+		&if icmp eq ptr %missing, null { &continue }
+		~item: %Diagnostic = zeroinitializer
+		~item/code = &s"init_incomplete"
+		~item/primary = %site
+		~item/related = %root[]/site
+		~item/note = &s"output declared here"
+		~item/help = &s"initialize the output on every successful path"
+		@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
+		@diagnostic.string(~item, &s"value", %root[]/name)
+		@diagnostic.string(~item, &s"operation", &s"return")
+		; A nested witness retains its declaration and full spelling.
+		&if icmp ne ptr %root, %missing { @initialization.describe(~work, ~item, %missing, true) }
+		~item/message = &s"successful return may leave an output incomplete"
+		@context.finding(~work/inputs/context[], ~item)
+	}
+	&ret
+}
+
+; An output can reuse a previously initialized object. Track any fields
+; already interned before this call, including through saved addresses.
+define private void @output.track(ptr(%StoragePath) %path) {
+	%path[]/di_tracked = true
+	~child: ptr(%StoragePath) = %path[]/children
+	; New projections inherit tracking from their parent automatically.
+	&while icmp ne ptr ~child, null {
+		@output.track(~child)
+		~child = ~child[]/next
+	}
+	&ret
+}
+
+; Validate only known storage identities. Two independent pointer arguments
+; provide no evidence that their destinations overlap.
+define internal i1 @output.argument(&ref %FunctionEmitter ~work, &ref %Signature ~sig, ptr(%BorrowActual) %args, i64 %index, &ref %Value ~value, ptr(%Type) %typ, %Span %site) {
+	%selection = ~value/captured
+	%path = %selection/path
+	; A pointer value's own SSA path is never its destination.
+	%named = icmp eq i32 %selection/kind, &StorageSelection::Named
+	%args[%index]/path = select i1 %named, ptr %path, ptr null
+	%mark = sub i64 ~work/replacements/len, %index
+	~i: i64 = 0
+	; Nested calls have restored the staged operands of this call.
+	&while icmp ult i64 ~i, %index {
+		%other = %args[~i]/path
+		%output = icmp eq i32 ~sig/args[~i]/mode, &Parameter::Output
+		%address = ~work/replacements/data[&(add i64 %mark, ~i)]/value
+		~i = add i64 ~i, 1
+		; Compare only outputs. A repeated SSA address proves equality
+		; even when there is no known local behind the pointer.
+		&if !%output { &continue }
+		~same: i1 = @str.equal(%address, ~value/value)
+		; Named paths also identify aliases and nested subobjects.
+		&if and i1 %named, &(icmp ne ptr %other, null) {
+			&if icmp ne ptr %path, null {
+				~same = or i1 ~same, &(or i1 &(@storage_path.covers(%other, %path)), &(@storage_path.covers(%path, %other)))
+			}
+		}
+		&if ~same {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"overlapping_outputs", &s"output arguments overlap", &s"provide distinct output destinations")
+		}
+	}
+	; Without local identity no owner or initialization state can be selected.
+	&if icmp eq ptr %path, null { &ret true }
+	%root = @initialization.root(%path)
+	~i = ~work/bindings/len
+	; Aliases and fields retain their enclosing owner's storage identity.
+	&while icmp ne i64 ~i, 0 {
+		~i = sub i64 ~i, 1
+		&ref ~binding: %Binding = ~work/bindings/data[~i]
+		; An unrelated owner cannot constrain this write.
+		&if icmp ne ptr ~binding/storage/selection/path, %root { &continue }
+		&if icmp ne ptr &(@owner.find(~work, ~binding/root)), null {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"owned_output", &s"output would overwrite a live owner", &s"use a separate unmanaged destination")
+		}
+	}
+	; Inline elements have no independent initialization proof.
+	&if icmp ne i32 %selection/kind, &StorageSelection::Named { &ret true }
+	%root[]/di_output = true
+	; Delay tracking initialized locals until an output can invalidate them.
+	&if !%root[]/di_tracked { @output.track(%root) }
+	@initialization.layout(%path, %typ[])
+	&ret true
+}
+
+; Entry discards old proof even on failure. Only the matching success edge
+; supplies the replacement. Neither operation emits a store or rollback.
+define internal void @output.change(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i1 %ready) {
+	; Registration records the transition without executing it early.
+	&if icmp ne ptr ~work/registering, null {
+		%kind = select i1 %ready, i32 &BorrowAction::OutputReady, i32 &BorrowAction::OutputStart
+		@borrow.stage(~work, %kind, %path, zeroinitializer, null)
+		&ret
+	}
+	@initialization.reset(~work, %path)
+	%status = select i1 %ready, i32 &Initialization::Initialized, i32 &Initialization::Uninitialized
+	@initialization.set(~work, %path, %status, true)
+	&ret
+}

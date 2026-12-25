@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "path_loop.xlls"
+&include "outputs.xlls"
 &include "storage.xlls"
 
 ; Argument records and paths are arena-owned, even after lexical lookup ends.
@@ -385,10 +386,11 @@ define private i64 @borrow.scan(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~
 }
 
 ; Delay an effect until its particular test successor becomes active.
-define internal void @borrow.queue(&ref %FunctionEmitter ~work, &ref ptr(%BorrowEffect) ~head, ptr(%StoragePath) %source, %Span %site) {
+define internal void @borrow.queue(&ref %FunctionEmitter ~work, &ref ptr(%BorrowEffect) ~head, ptr(%StoragePath) %source, %Span %site, i1 %output) {
 	~effect: ptr(%BorrowEffect) = @arena.create(~work/arena)
 	; The pilot cannot gate publication on analysis allocation.
 	&if icmp eq ptr ~effect, null { &ret }
+	~effect[]/output = %output
 	~effect[]/source = %source
 	~effect[]/site = %site
 	~effect[]/next = ~head
@@ -400,7 +402,12 @@ define internal void @borrow.queue(&ref %FunctionEmitter ~work, &ref ptr(%Borrow
 define internal void @borrow.apply(&ref %FunctionEmitter ~work, ptr(%BorrowEffect) ~edge) {
 	; Every invalidating parameter can have an independent actual.
 	&while icmp ne ptr ~edge, null {
-		@borrow.mutate(~work, ~edge[]/source, ~edge[]/site)
+		; The same status can supply outputs and invalidate borrowed views.
+		&if ~edge[]/output {
+			@output.change(~work, ~edge[]/source, true)
+		} &else {
+			@borrow.mutate(~work, ~edge[]/source, ~edge[]/site)
+		}
 		~edge = ~edge[]/next
 	}
 	&ret
@@ -483,6 +490,9 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 			@managed.read(~work, ~event[]/path, ~event[]/site)
 		} &elif or i1 &(icmp eq i32 %kind, &BorrowAction::IndexedRead), &(icmp eq i32 %kind, &BorrowAction::BackingRead) {
 			@managed.consume(~work, ~event[]/path, ~event[]/site, %kind)
+		} &elif or i1 &(icmp eq i32 %kind, &BorrowAction::OutputStart), &(icmp eq i32 %kind, &BorrowAction::OutputReady) {
+			; Execute output changes at this exit in operand order.
+			@output.change(~work, ~event[]/path, &(icmp eq i32 %kind, &BorrowAction::OutputReady))
 		} &elif icmp eq i32 %kind, &BorrowAction::Escape {
 			; The selected exit supplies the current initialization state.
 			@initialization.apply(~work, ~event[]/path)

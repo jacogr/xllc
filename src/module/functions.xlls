@@ -14,7 +14,7 @@
 &import <string.h> { @memcpy }
 
 ; Expected can point into this very record. Never move a populated parameter.
-&enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take, OwnRef }
+&enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take, OwnRef, Output }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
 ; Invalidation changes backing guarantees without changing reference passing.
@@ -500,7 +500,8 @@ define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Paramete
 	; A shallow input protects the borrowed object, leaving its type unchanged.
 	%input = icmp eq i32 ~arg/mode, &Parameter::Input
 	; A consuming reference also retains the caller's address.
-	%reference = or i1 %input, &(icmp eq i32 ~arg/mode, &Parameter::Reference)
+	%writable = or i1 &(icmp eq i32 ~arg/mode, &Parameter::Reference), &(icmp eq i32 ~arg/mode, &Parameter::Output)
+	%reference = or i1 %input, %writable
 	&if and i1 &(xor i1 %reference, true), &(icmp ne i32 ~arg/mode, &Parameter::OwnRef) {
 		~arg/passing = &Passing::Direct
 		~arg/abi = ~arg/typ/llvm
@@ -617,9 +618,12 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"removed_input", &s"removed &in qualifier", &s"use &const for read-only access")
 	}
 	%input = @str.equal(%first, &s"&const")
-	%ref = or i1 %input, &(@str.equal(%first, &s"&ref"))
+	%output = @str.equal(%first, &s"&init")
+	%ref = or i1 %output, &(or i1 %input, &(@str.equal(%first, &s"&ref")))
 	; A reference binds directly to caller storage.
-	&if %ref {
+	&if %output {
+		~arg/mode = &Parameter::Output
+	} &elif %ref {
 		~arg/mode = select i1 %input, i32 &Parameter::Input, i32 &Parameter::Reference
 	} &elif @str.equal(%first, &s"&unpack") {
 		; Point at the obsolete marker without changing the aggregate ABI.
@@ -954,6 +958,8 @@ define internal %Str @parameter.mode(i32 %mode) {
 	&if icmp eq i32 %mode, &Parameter::Mutable { &ret &s"mutable" }
 	; Inspection distinguishes input access despite an identical pointer ABI.
 	&if icmp eq i32 %mode, &Parameter::Input { &ret &s"&const" }
+	; A successful output still uses the ordinary reference ABI.
+	&if icmp eq i32 %mode, &Parameter::Output { &ret &s"&init" }
 	; Direct references retain their object annotation.
 	&if icmp eq i32 %mode, &Parameter::Reference { &ret &s"&ref" }
 	&ret &s"ordinary"

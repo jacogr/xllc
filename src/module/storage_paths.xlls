@@ -47,8 +47,10 @@
 	parent: ptr(%PathLoop), uses: ptr(%LoopUse), back: %PathJoin, exits: %PathJoin
 }
 
+; The callee checks each output independently of binding table movement.
+%OutputSlot = &struct { path: ptr(%StoragePath), next: ptr(%OutputSlot) }
 ; Keep outcome effects local to the test that evaluates the call.
-%BorrowEffect = &struct { source: ptr(%StoragePath), site: %Span, next: ptr(%BorrowEffect) }
+%BorrowEffect = &struct { output: i1, source: ptr(%StoragePath), site: %Span, next: ptr(%BorrowEffect) }
 ; Stale reads share a first use. Conflicts distinguish each input operand.
 %ReportedUse = &struct { path: ptr(%StoragePath), mutation: i64, input: i64, next: ptr(%ReportedUse) }
 
@@ -56,7 +58,7 @@
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
 	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
-	participating: i1, views_below: i1, di_tracked: i1, di_reported: i1, di_layout: ptr(%TypeDef), destination: ptr(%StoragePath),
+	participating: i1, views_below: i1, di_tracked: i1, di_reported: i1, di_output: i1, di_layout: ptr(%TypeDef), destination: ptr(%StoragePath),
 	children: ptr(%StoragePath), next: ptr(%StoragePath), state: ptr(&const %PathState)
 }
 

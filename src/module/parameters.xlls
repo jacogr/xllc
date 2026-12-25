@@ -8,6 +8,7 @@
 &include "bindings.xlls"
 &include "emitter.xlls"
 &include "functions.xlls"
+&include "outputs.xlls"
 &include "module.xlls"
 &include "section.xlls"
 &include "slots.xlls"
@@ -73,6 +74,8 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	%index = ~work/bindings/len
 	; The binding precedes its ownership record in source order.
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], ~arg/name, ~storage, ~arg/name_span)
+	; Output parameters ignore any incoming value in the caller's slot.
+	&if icmp eq i32 ~arg/mode, &Parameter::Output { @output.bind(~work, ~work/bindings/data[%index]) }
 	~work/bindings/data[%index]/reference = icmp eq i32 ~arg/passing, &Passing::Reference
 	; Provisional parameters are readable but never destroyed on rejection.
 	&if @parameter.transfers(~arg/mode) {
