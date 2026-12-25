@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 This is a compiler design reference. [Ordinary lexical cleanup](#ordinary-lexical-cleanup) is available in both the Python bootstrap and native XLLC. The [R7 review](r7-pilot.md) retained one explicit cleanup in `@edits.incoming`.
 
-**Experimental native support.** The native compiler implements protected views, ownership transfers and automatic destruction. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports only local destruction of explicitly owned, zero-initialized concrete values. Compiler adoption is a separate decision. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
+**Experimental native support.** The native compiler implements protected views, ownership transfers and automatic destruction. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports local destruction of explicitly owned, zero-initialized concrete values and [moves to fresh locals](bootstrap.md#ms5a-local-moves). Compiler adoption is a separate decision. The [adoption plan](native-plan.md#compiler-adoption-r) keeps wider use deferred. The collection sketches below illustrate library policies.
 
 Access controls operations through a path. Ownership assigns responsibility for release. Neither guarantees the lifetime of every alias. The compiler checks managed transfers during expansion, before LLVM assembly. A registration identifies the destructor independently of its function name. The library remains responsible for releasing the right resources and preserving any views it promises to keep alive.
 

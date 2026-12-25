@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { digit: i32 }
+%Other = &struct { digit: i32 }
+&hook destroy
+declare void @release(&ref %Cell)
+
+; Identical layouts do not establish type equality.
+define void @bad() {
+	&owned ~cell: %Cell = zeroinitializer
+	~out: %Other = &move ~cell
+	&ret
+}

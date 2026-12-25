@@ -245,6 +245,8 @@ The JSON `cleanup.actions` array assigns one-based IDs in registration order. Ea
 
 Run `xllc inspect tests/suite/lifetime/ownership/boolean_defer.xlls --symbol @dynamic --json` to see both possible outcomes of one boolean return. The two return events share a source range. Both use the same registration IDs and only the selected steps differ. The nested argument has a separate `try_failure` range. A successful `!i1` or `?i1` return has outcome `success` even when its payload is `false`.
 
+Run `build/xllc inspect tests/suite/lifetime/hooks/bootstrap/moves.xlls --symbol @visit --json` to compare two moves on one arm with an untouched owner on its sibling. The failed guard skips both moved sources. The sibling return still destroys the original. Use `make test TEST=lifetime/hooks/bootstrap/moves` to compare the executed order across stages.
+
 Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take`) leaves cleanup active if a later argument fails. An unconditional transfer commits at `transfer_entry`. A conditional transfer commits at `accept_success` and leaves the caller responsible on rejection. Moves, reactivation and changed join states also reference the original ID. Events can describe mutually exclusive paths or repeated loop bodies. They do not predict runtime counts.
 
 ### Function, type and literal references
