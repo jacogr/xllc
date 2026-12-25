@@ -1,0 +1,72 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../../../../src/lib/buffer.xlls"
+
+declare void @read(&const %Str ~v)
+declare !i32 @change(&ref(invalidate) %Buffer ~b)
+declare !i32 @maybe(&ref(invalidate = success) %Buffer ~b)
+declare void @consume(&const %Str ~v, &ref(invalidate) %Buffer ~b)
+
+; A failed payload producer still invalidates before the failure cleanup.
+define !i32 @failed(&ref %Buffer ~b) {
+	~v = ~b.view()
+	&defer(failure) @read(~v)
+	%r = &try @change(~b)
+	&ret %r
+}
+
+; The success-only effect must not reach failure cleanup.
+define !i32 @kept(&ref %Buffer ~b) {
+	~v = ~b.view()
+	&defer(failure) @read(~v)
+	%r = &try @maybe(~b)
+	&ret %r
+}
+
+; The same effect must reach the success continuation.
+define !i32 @changed(&ref %Buffer ~b) {
+	~v = ~b.view()
+	%r = &try @maybe(~b)
+	@read(~v)
+	&ret %r
+}
+
+; A standalone guard also runs failure cleanup after unconditional mutation.
+define !i32 @guarded(&ref %Buffer ~b) {
+	~v = ~b.view()
+	&defer(failure) @read(~v)
+	&try @change(~b)
+	&ret 0
+}
+
+; Two static exits replay one authored conflict.
+define void @both(&ref %Buffer ~b, i1 %flag) {
+	~v = ~b.view()
+	&defer @consume(~v, ~b)
+	; The second exit regenerates the same call.
+	&if %flag { &ret }
+	&ret
+}
+
+; Only the regenerated exit consumes an overlapping input.
+define void @swap(&ref %Buffer ~b, &ref %Buffer ~other, i1 %flag) {
+	~v = ~b.view()
+	&defer @consume(~v, ~b)
+	; The first expansion reads a view of a different descriptor.
+	&if %flag {
+		~v = ~other.view()
+		&ret
+	}
+	&ret
+}
+
+declare void @pair(%Str, %Str, &ref(invalidate) %Buffer, &ref(invalidate) %Buffer)
+
+; Keep the four distinct input and mutation pairs despite shared paths.
+define void @distinct(&ref %Buffer ~b) {
+	%v = ~b.view()
+	@pair(%v, %v, ~b, ~b)
+	&ret
+}

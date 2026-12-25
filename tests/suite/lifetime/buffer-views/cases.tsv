@@ -51,3 +51,20 @@ edges	json	edges.json	/findings/3	{"code":"borrow_invalidated","data":{"function
 edges	json	edges.json	/findings/4	{"code":"borrow_invalidated","data":{"function":"@bound_loop"},"location":{"line":78},"related":{"location":{"line":76}}}
 edges	json	edges.json	/findings/5	{"code":"borrow_invalidated","data":{"function":"@pointer_read","value":"~v"},"location":{"line":88}}
 edges	json	edges.json	/findings/6	{"code":"borrow_conflict","data":{"function":"@late_input","source":"~b"},"location":{"line":96},"related":{"location":{"line":97}}}
+
+# Completion reaches failure cleanup. Success-only invalidation reaches the continuation.
+propagation	run	["{xllc}","check","{dir}/propagation.xlls","-I","{bindings}","--report","calls.json"]
+propagation	eq	stdout	""
+propagation	eq	stderr	""
+propagation	json	calls.json	/stats/analysis	{"findings":9,"dropped":0}
+propagation	json	calls.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@failed"},"location":{"line":15},"secondary":{"location":{"line":16}}}
+propagation	json	calls.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@changed"},"location":{"line":32},"secondary":{"location":{"line":31}}}
+propagation	json	calls.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@guarded"},"location":{"line":39},"secondary":{"location":{"line":40}}}
+propagation	json	calls.json	/findings/3	{"code":"borrow_conflict","data":{"function":"@both"}}
+propagation	json	calls.json	/findings/4	{"code":"borrow_conflict","data":{"function":"@swap"}}
+propagation	json	calls.json	/findings/5	{"code":"borrow_conflict","location":{"line":70,"column":8},"secondary":{"location":{"column":16}}}
+propagation	json	calls.json	/findings/6	{"code":"borrow_conflict","location":{"line":70,"column":12},"secondary":{"location":{"column":16}}}
+propagation	json	calls.json	/findings/7	{"code":"borrow_conflict","location":{"line":70,"column":8},"secondary":{"location":{"column":20}}}
+propagation	json	calls.json	/findings/8	{"code":"borrow_conflict","location":{"line":70,"column":12},"secondary":{"location":{"column":20}}}
+propagation	run	["{xllc}","inspect","{dir}/propagation.xlls","-I","{bindings}","--symbol","@both","--json"]
+propagation	json	stdout	/symbol/findings	[{"code":"borrow_conflict","location":{"line":47}}]

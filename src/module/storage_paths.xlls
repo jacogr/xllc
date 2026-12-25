@@ -47,8 +47,8 @@
 
 ; Keep outcome effects local to the test that evaluates the call.
 %BorrowEffect = &struct { source: ptr(%StoragePath), site: %Span, next: ptr(%BorrowEffect) }
-; One first-use record per affected value and invalidation.
-%ReportedUse = &struct { path: ptr(%StoragePath), site: %Span, next: ptr(%ReportedUse) }
+; Stale reads share a first use. Conflicts distinguish each input operand.
+%ReportedUse = &struct { path: ptr(%StoragePath), mutation: i64, input: i64, next: ptr(%ReportedUse) }
 
 ; Only the function arena owns these nodes. Names borrow source bytes, never
 ; entries in the active binding tables or cells in the alias graph.

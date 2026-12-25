@@ -290,9 +290,9 @@ define private ptr(%BorrowActual) @call.actuals(&ref %FunctionEmitter ~work, &re
 	&ret null
 }
 
-; Share the edge classification used by inspection. A nested propagation
-; has already entered its success continuation when this runs.
-define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%StoragePath) %source, %Span %site, i32 %effect) {
+; A nested propagation owns its success effects across failure cleanup.
+; Standalone guards instead resume from the enclosing statement.
+define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%StoragePath) %source, %Span %site, i32 %effect, &ref ptr(%BorrowEffect) ~success) {
 	%edge = @call.invalidation(~work, ~call, %effect)
 	; Only a direct test controls two distinct local successors.
 	&if icmp eq i32 %edge, &BorrowEdge::Yes {
@@ -301,8 +301,13 @@ define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 		@borrow.queue(~work, ~work/condition[]/no, %source, %site)
 	} &elif icmp eq i32 %edge, &BorrowEdge::Reject {
 		@borrow.queue(~work, ~work/guard_no, %source, %site)
-	} &elif and i1 &(icmp eq i32 %edge, &BorrowEdge::Continue), &(icmp ne i32 ~call/use, &CallUse::Propagate) {
-		@borrow.queue(~work, ~work/guard_yes, %source, %site)
+	} &elif icmp eq i32 %edge, &BorrowEdge::Continue {
+		; Only the matching status may commit these mutations.
+		&if icmp eq i32 ~call/use, &CallUse::Propagate {
+			@borrow.queue(~work, ~success, %source, %site)
+		} &else {
+			@borrow.queue(~work, ~work/guard_yes, %source, %site)
+		}
 	} &else {
 		; Unconditional effects and saved statuses have no protected successor.
 		@borrow.mutate(~work, %source, %site)
@@ -310,8 +315,8 @@ define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 	&ret
 }
 
-; Bind declared source ordinals after evaluating all arguments in order.
-define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref %Value ~out) {
+; Completion effects precede the status split and therefore reach both exits.
+define private void @call.effects(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref ptr(%BorrowEffect) ~success) {
 	&ref ~sig: %Signature = @call.signature(~call)
 	~i: i64 = 0
 	; Check conflicts against the captured inputs before mutating live paths.
@@ -329,11 +334,17 @@ define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall
 					&if icmp ne i64 ~i, ~j { @borrow.conflict(~work, %args[~j], %source, %args[~i]/site) }
 					~j = add i64 ~j, 1
 				}
-				@call.mutation(~work, ~call, %source, %args[~i]/site, %effect)
+				@call.mutation(~work, ~call, %source, %args[~i]/site, %effect, ~success)
 			}
 		}
 		~i = add i64 ~i, 1
 	}
+	&ret
+}
+
+; Bind declared source ordinals only after lowering the successful result.
+define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref %Value ~out) {
+	&ref ~sig: %Signature = @call.signature(~call)
 	~source: ptr(%BorrowSource) = ~sig/borrowed
 	; An ordinary call cannot establish a fresh view.
 	&if icmp eq ptr ~source, null { &ret }
@@ -480,7 +491,7 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 }
 
 ; Emit the callee and its retained ABI spellings only after all children finish.
-define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
+define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	&ref ~signature: %Signature = @call.signature(~call)
 	%name = ~call/name
 	%site = ~call/site
@@ -592,6 +603,9 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(~work/body, &s")", %site)
+	~success: ptr(%BorrowEffect) = null
+	; A completed call can end backing guarantees even when it fails.
+	&if icmp ne ptr %args, null { @call.effects(~work, ~call, %args, ~success) }
 	~payload: %Str = zeroinitializer
 	; Compare once and reuse the ordinary presence edges.
 	&if %direct {
@@ -622,6 +636,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	&if %propagate {
 		; Split before a load, an erased copy or a forwarded void success.
 		&try @control.status(~work, %site, ~out/value, ~error, ~call/rejection)
+		@borrow.apply(~work, ~success)
 		; Nested propagation resumes only on successful acceptance.
 		&try @transfer.accept(~work, ~call/transfers)
 		; The direct call already defined the success value.
@@ -1327,7 +1342,7 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	; Earlier temporary owners are now consumed or the expansion failed.
 	@cleanup.drop(~work, %cleanup)
 	; Failed arguments never authorize a partial parent call.
-	&if ~ok { ~ok = @call.emit(~work, ~call, %mark, %dest, %discard, ~out, ~object) }
+	&if ~ok { ~ok = @call.emit(~work, ~call, %args, %mark, %dest, %discard, ~out, ~object) }
 	; A failed lowering cannot supply evidence for another call.
 	&if and i1 ~ok, &(icmp ne ptr %args, null) { @call.borrow(~work, ~call, %args, ~out) }
 	~work/replacements/len = %mark

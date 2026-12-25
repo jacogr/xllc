@@ -10,6 +10,27 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	%ctx = ~work/inputs/context
 	; Standalone internal probes have no reporting context.
 	&if icmp eq ptr %ctx, null { &ret }
+	; A replay of the same authored pair is one conflict. Ordinary stale
+	; reads instead share a key across all uses of the same destination.
+	%input = select i1 %conflict, i64 %site/start, i64 -1
+	~seen: ptr(%ReportedUse) = ~work/reported_uses
+	; All spans are in the current function's source.
+	&while icmp ne ptr ~seen, null {
+		; Distinct inputs and distinct invalidating arguments remain visible.
+		&if and i1 &(icmp eq i64 ~seen[]/mutation, %dep/invalidated/start), &(icmp eq i64 ~seen[]/input, %input) {
+			; The destination distinguishes independently consumed aliases.
+			&if icmp eq ptr ~seen[]/path, %path { &ret }
+		}
+		~seen = ~seen[]/next
+	}
+	~seen = @arena.create(~work/arena)
+	; Missing analysis storage cannot reject the function.
+	&if icmp eq ptr ~seen, null { &ret }
+	~seen[]/path = %path
+	~seen[]/input = %input
+	~seen[]/mutation = %dep/invalidated/start
+	~seen[]/next = ~work/reported_uses
+	~work/reported_uses = ~seen
 	~item: %Diagnostic = zeroinitializer
 	~item/primary = %site
 	~item/related = %dep/acquired
@@ -22,20 +43,6 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~item/message = &s"input view overlaps an invalidating argument"
 		~item/secondary_note = &s"this argument can invalidate the view"
 	} &else {
-		~seen: ptr(%ReportedUse) = ~work/reported_uses
-		; Compare source offsets within this function only.
-		&while icmp ne ptr ~seen, null {
-			; The destination distinguishes independently consumed aliases.
-			&if and i1 &(icmp eq ptr ~seen[]/path, %path), &(icmp eq i64 ~seen[]/site/start, %dep/invalidated/start) { &ret }
-			~seen = ~seen[]/next
-		}
-		~seen = @arena.create(~work/arena)
-		; Missing analysis storage cannot reject the function.
-		&if icmp eq ptr ~seen, null { &ret }
-		~seen[]/path = %path
-		~seen[]/site = %dep/invalidated
-		~seen[]/next = ~work/reported_uses
-		~work/reported_uses = ~seen
 		~item/code = &s"borrow_invalidated"
 		~item/message = &s"use of a view after possible backing mutation"
 		~item/secondary_note = &s"backing guarantee ended here"
