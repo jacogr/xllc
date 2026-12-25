@@ -39,7 +39,7 @@ define internal i64 @string_set.intern(&ref %StringSet ~set, &ref %Arena ~arena,
 	&if icmp sge i64 %id, 0 { &ret %id }
 	; Even an unused pointer into scratch storage must not escape.
 	&if icmp eq i64 %key/len, 0 { &ret @string_set.publish(~set, zeroinitializer) }
-	%data = @arena.alloc(~arena, %key/len, 1)
+	%data = @arena.alloc<i8>(~arena, %key/len)
 	; The arena retains any copied bytes if later container growth fails.
 	&if icmp eq ptr %data, null { &ret -1 }
 	@memcpy(%data, %key/data, %key/len)

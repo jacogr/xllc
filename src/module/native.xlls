@@ -65,7 +65,7 @@ define private i1 @native.observe(&ref %FunctionEmitter ~work, &ref ptr(%NativeN
 		}
 		~row = ~row[]/next
 	}
-	~row = @arena.alloc(~work/arena, 1, &sizeof(%NativeName))
+	~row = @arena.create(~work/arena)
 	; No reference survives worker release.
 	&try icmp ne ptr ~row, null
 	~row[]/id = %id

@@ -115,7 +115,7 @@ define internal i1 @diagnostics.copy(&ref %Arena ~text, &ref %Str ~field) {
 		~field/data = null
 		&ret true
 	}
-	%copy = @arena.alloc(~text, ~field/len, 1)
+	%copy = @arena.alloc<i8>(~text, ~field/len)
 	; The arena will reclaim earlier copies even if this record fails.
 	&try icmp ne ptr %copy, null
 	@memcpy(%copy, ~field/data, ~field/len)
@@ -130,7 +130,7 @@ define private i1 @diagnostics.retain(&ref %Arena ~text, &ref %Fact ~fact) {
 	; Integers and static keys already outlive the producer.
 	&if icmp ne i32 ~fact/kind, &Fact::Strings { &ret true }
 	%source = ~fact/strings
-	~fact/strings = @arena.alloc(~text, ~fact/count, &sizeof(%Str))
+	~fact/strings = @arena.alloc(~text, ~fact/count)
 	; An empty list requires no storage and retains no source pointer.
 	&if icmp eq i64 ~fact/count, 0 { &ret true }
 	; Allocation failure drops the whole optional fact.

@@ -8,7 +8,7 @@
 
 ; Copy a unique path or key before releasing realpath or reusing the marker buffer.
 define internal i1 @discovery.copy(&ref %Arena ~arena, &ref %Str ~text) {
-	~data: ptr(i8) = @arena.alloc(~arena, &(add i64 ~text/len, 1), 1)
+	~data: ptr(i8) = @arena.alloc(~arena, &(add i64 ~text/len, 1))
 	; Keep a C sentinel for subsequent opens without including it in the index.
 	&try icmp ne ptr ~data, null
 	@memcpy(~data, ~text/data, ~text/len)

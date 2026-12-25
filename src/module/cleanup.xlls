@@ -90,7 +90,7 @@ define internal i1 @cleanup.register(&ref %FunctionEmitter ~work, %Span ~site, %
 	&if !~valid {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~op, &s"invalid_defer", &s"&defer requires a direct, callback or receiver call", &s"use &defer @cleanup() or &defer ~object.destroy()")
 	}
-	~entry: ptr(%Cleanup) = @arena.alloc(~work/arena, 1, &sizeof(%Cleanup))
+	~entry: ptr(%Cleanup) = @arena.create(~work/arena)
 	; The chain must outlive recursive arms and binding table growth.
 	&try icmp ne ptr ~entry, null
 	~entry[] = zeroinitializer

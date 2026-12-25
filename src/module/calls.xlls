@@ -727,7 +727,7 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 define internal i1 @call.environment(&ref %FunctionEmitter ~work, &ref %Substitution ~env, %Span %site) {
 	~env/site = %site
 	~env/remaining = &Substitution.MaxNodes
-	~env/args = @arena.alloc(~work/arena, ~env/scope[]/len, &sizeof(%TypeArgument))
+	~env/args = @arena.alloc(~work/arena, ~env/scope[]/len)
 	; Every binding and captured subtree must outlive nested calls.
 	&try icmp ne ptr ~env/args, null
 	~i: i64 = 0
@@ -1071,7 +1071,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		%guard = icmp eq i32 ~call/use, &CallUse::Guard
 		&try @call.finish(~work, ~call, &(select i1 %guard, ptr null, ptr %context))
 	}
-	~record: ptr(%ResolvedCall) = @arena.alloc(~work/arena, 1, &sizeof(%ResolvedCall))
+	~record: ptr(%ResolvedCall) = @arena.create(~work/arena)
 	; Link after recursion so every nested decision remains reachable.
 	&try icmp ne ptr ~record, null
 	~call/next = ~work/calls

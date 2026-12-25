@@ -25,7 +25,7 @@
 
 ; A declaration contributes its name and span without inferring a result type.
 define private i1 @query.record(&ref %FunctionEmitter ~work, %Span %site) {
-	~entry: ptr(%QueryName) = @arena.alloc(~work/arena, 1, &sizeof(%QueryName))
+	~entry: ptr(%QueryName) = @arena.create(~work/arena)
 	; Retain the decoded name and its original definition for ambiguity notes.
 	&try icmp ne ptr ~entry, null
 	&try @module.key(~work/arena, @span.bytes(~work/inputs/sources[], %site), ~entry[]/key)

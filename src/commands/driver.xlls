@@ -63,7 +63,7 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 	~length: i64
 	; Both lengths are bounded by argv and the fixed format table.
 	&try @array.add(%stem, %suffix/len, ~length)
-	~name: ptr(i8) = @arena.alloc(~ctx/arena, &(add i64 ~length, 1), 1)
+	~name: ptr(i8) = @arena.alloc(~ctx/arena, &(add i64 ~length, 1))
 	; The output name must remain live after dispatch returns.
 	&try icmp ne ptr ~name, null
 	@memcpy(~name, %base/data, %stem)
@@ -100,7 +100,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			}
 			; One slot per command argument bounds even a fully repeated option list.
 			&if icmp eq ptr ~run/plan/flags, null {
-				~run/plan/flags = @arena.alloc(~ctx/arena, %limit, &sizeof(ptr))
+				~run/plan/flags = @arena.alloc(~ctx/arena, %limit)
 				; The driver must never silently omit an option on allocation failure.
 				&if icmp eq ptr ~run/plan/flags, null {
 					@stage.error(~ctx/diagnostics, &s"tool_arguments_failed", &s"cannot store Clang arguments", &s"check available memory")
@@ -147,7 +147,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			}
 			; The argument count bounds all retained options, including repetitions.
 			&if icmp eq ptr ~run/plan/links, null {
-				~run/plan/links = @arena.alloc(~ctx/arena, %limit, &sizeof(ptr))
+				~run/plan/links = @arena.alloc(~ctx/arena, %limit)
 				; Abort before recording an incomplete order.
 				&if icmp eq ptr ~run/plan/links, null {
 					@stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot store link arguments", &s"check available memory")

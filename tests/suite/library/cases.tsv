@@ -78,3 +78,15 @@ include-join	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[
 include-join	run	["{xllc}","inspect","{dir}/include_join.xlls","-I","{bindings}","--symbol","@check_join","--json"]
 include-join	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","target":"@buffer.destroy"}]
 include-join	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":1,"state":"available"}]},{"kind":"try_failure","steps":[{"action":1,"state":"available"}]},{"kind":"return","steps":[{"action":1,"state":"available"}]}]
+
+arena-record	run	["python3","{bootstrap}","build","{dir}/arena_record.xlls","-I","{bindings}","-o","bootstrap.bc"]
+arena-record	run	["{lli}","bootstrap.bc"]
+arena-record	exit	42
+arena-record	run	["{xllc}","build","{dir}/arena_record.xlls","-I","{bindings}","-o","native.bc"]
+arena-record	run	["{lli}","native.bc"]
+arena-record	exit	42
+
+arena-write	run	["{xllc}","check","{dir}/arena_write.xlls","-I","{bindings}"]
+arena-write	exit	1
+arena-write	contains	stderr	"arena_write.xlls:12:2: error[readonly_store]"
+arena-write	contains	stderr	"~record[]/data[] = 1"

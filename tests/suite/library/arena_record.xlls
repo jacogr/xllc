@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/arena.xlls"
+
+%Record = &struct { data: ptr(&const i8), len: i64 }
+
+; The arena owns writable descriptors, while their data remains borrowed.
+define internal ptr(%Record) @records(&ref %Arena ~arena, ptr(&const i8) %data) {
+	~records: ptr(%Record) = @arena.alloc(~arena, 2)
+	; Reject the allocation before initializing either descriptor.
+	&if icmp eq ptr ~records, null { &ret null }
+	~records[0] = zeroinitializer
+	~records[1]/data = %data
+	~records[1]/len = 1
+	&ret ~records
+}
+
+; The record can be initialized and its borrowed data read until destruction.
+define i32 @main() {
+	~arena: %Arena = zeroinitializer
+	&defer @arena.destroy(~arena)
+	~byte: i8 = 42
+	%rows = @records(~arena, &addr(~byte))
+	; Both records must retain their own initialized values.
+	&if icmp eq ptr %rows, null { &ret 1 }
+	&if icmp ne i64 %rows[0]/len, 0 { &ret 2 }
+	&if icmp ne i64 %rows[1]/len, 1 { &ret 3 }
+	&ret zext i8 %rows[1]/data[] to i32
+}

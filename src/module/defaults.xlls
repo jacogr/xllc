@@ -154,7 +154,7 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 			}
 		}
 	}
-	~actual = @arena.alloc(~work/arena, 1, &sizeof(%Type))
+	~actual = @arena.create(~work/arena)
 	; Every fallback must outlive argument discovery.
 	&try icmp ne ptr ~actual, null
 	; Positive and negative integers share the same fallback.
@@ -179,7 +179,7 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	~actual = ~pointer
 	; A terminated string has no count field.
 	&if icmp eq i32 %kind, &Default::String { &ret true }
-	~actual = @arena.alloc(~work/arena, 3, &sizeof(%Type))
+	~actual = @arena.alloc(~work/arena, 3)
 	; Keep the structural root and its ordered children together.
 	&try icmp ne ptr ~actual, null
 	~actual[] = zeroinitializer

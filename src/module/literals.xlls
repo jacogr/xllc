@@ -20,7 +20,7 @@ define internal i1 @literal.requests(&ref %Context ~ctx) {
 	%first = ~ctx/module/requests/len
 	; An imported closure without new embeds needs no additional key storage.
 	&if icmp eq i64 ~uses/len, %first { &ret true }
-	~keys: ptr(%SiteKey) = @arena.alloc(~ctx/arena, &(sub i64 ~uses/len, %first), &sizeof(%SiteKey))
+	~keys: ptr(%SiteKey) = @arena.alloc(~ctx/arena, &(sub i64 ~uses/len, %first))
 	; The module index borrows keys until the context releases its arena.
 	&try icmp ne ptr ~keys, null
 	~i: i64 = %first
@@ -57,7 +57,7 @@ define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, 
 	%end = sub i64 %word/len, 1
 	; Empty strings have no readable payload until backing storage is emitted.
 	&if icmp eq i64 ~pos, %end { &ret true }
-	~bytes/data/data = @arena.alloc(~ctx/arena, &(sub i64 %end, ~pos), 1)
+	~bytes/data/data = @arena.alloc(~ctx/arena, &(sub i64 %end, ~pos))
 	; Escape decoding can only shorten the source payload.
 	&try icmp ne ptr ~bytes/data/data, null
 	%payload = @str.slice(%word, 0, %end)
@@ -74,7 +74,7 @@ define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, 
 
 ; Attach a complete byte expression to its declaration without emitting storage.
 define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded, &ref ptr(%ByteLiteral) ~bytes) {
-	~bytes = @arena.alloc(~ctx/arena, 1, &sizeof(%ByteLiteral))
+	~bytes = @arena.create(~ctx/arena)
 	; Only arena storage can survive declaration array growth.
 	&try icmp ne ptr ~bytes, null
 	~bytes[] = zeroinitializer
@@ -204,7 +204,7 @@ define private i1 @literal.next(&ref %Arena ~arena, %Str %old, &ref %Str ~out) {
 	%negative = icmp eq i8 %old/data[0], '-'
 	%start = zext i1 %negative to i64
 	%size = add i64 %old/len, 1
-	~digits: ptr(i8) = @arena.alloc(~arena, %size, 1)
+	~digits: ptr(i8) = @arena.alloc(~arena, %size)
 	; Reserve one extra leading position for a carry or minus sign.
 	&try icmp ne ptr ~digits, null
 	~i: i64 = %old/len
@@ -267,7 +267,7 @@ define internal i1 @literal.payload(&ref %Diagnostics ~items, %Span %site, %Str 
 
 ; Format a count in arena storage so it survives subsequent parser scratch use.
 define private i1 @literal.unsigned(&ref %Arena ~arena, i64 ~number, &ref %Str ~out) {
-	~digits: ptr(i8) = @arena.alloc(~arena, 20, 1)
+	~digits: ptr(i8) = @arena.alloc(~arena, 20)
 	; Twenty decimal digits cover the entire unsigned i64 range.
 	&try icmp ne ptr ~digits, null
 	~pos: i64 = 20
@@ -359,7 +359,7 @@ define internal i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separ
 	%offset = ~len
 	; Validate the final allocation size before copying either name.
 	&try @array.add(~len, %name/len, ~len)
-	~key/data = @arena.alloc(~arena, ~len, 1)
+	~key/data = @arena.alloc(~arena, ~len)
 	; Never insert an incompletely constructed key.
 	&try icmp ne ptr ~key/data, null
 	~key/len = ~len
@@ -451,7 +451,7 @@ define internal i1 @literal.typed(&ref %Context ~ctx, &ref %Decl ~item, %Span %b
 	&ref ~def: %TypeDef = &addr(~item/type_def[])
 	; Member IDs share the ordinary literal index independently of the type ID.
 	&try @module.literals(~ctx/arena, ~item, ~def/decl, ~ctx/module/symbols/len)
-	~domain: ptr(%Type) = @arena.alloc(~ctx/arena, 1, &sizeof(%Type))
+	~domain: ptr(%Type) = @arena.create(~ctx/arena)
 	; An incomplete descriptor cannot supply generic evidence.
 	&try icmp ne ptr ~domain, null
 	~domain[] = zeroinitializer
@@ -496,7 +496,7 @@ define internal i1 @literal.fits(&ref %Arena ~arena, %Str %word, %Str %type) {
 	&if icmp ugt i64 ~width, &(mul i64 %len, 4) { &ret true }
 	; Fewer than three bits per remaining decimal place cannot suffice.
 	&if icmp ugt i64 %len, &(add i64 &(udiv i64 ~width, 3), 1) { &ret false }
-	~digits: ptr(i8) = @arena.alloc(~arena, %len, 1)
+	~digits: ptr(i8) = @arena.alloc(~arena, %len)
 	; Never modify a source token or a shared constant spelling.
 	&try icmp ne ptr ~digits, null
 	@memcpy(~digits, &addr(%word/data[~start]), %len)

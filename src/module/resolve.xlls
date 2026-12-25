@@ -501,11 +501,11 @@ define private i1 @trait.methods(&ref %Type.Parser ~parser, &ref %Module ~module
 	&try @type.count_list(~scan, ~count)
 	; Empty traits cannot witness a method.
 	&if icmp eq i64 ~count, 0 { &ret @trait.invalid(~parser, ~module/data[~trait/decl]/body) }
-	~trait/methods = @arena.alloc(~parser/arena[], ~count, &sizeof(%Method))
+	~trait/methods = @arena.alloc(~parser/arena[], ~count)
 	; A partial table must never be published.
 	&try icmp ne ptr ~trait/methods, null
 	~trait/self/len = 1
-	~trait/self/data = @arena.alloc(~parser/arena[], 1, &sizeof(%Generic))
+	~trait/self/data = @arena.create(~parser/arena[])
 	; Self is local to this trait even if another trait uses the same spelling.
 	&try icmp ne ptr ~trait/self/data, null
 	~trait/self/data[] = zeroinitializer

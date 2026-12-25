@@ -83,7 +83,7 @@ define private i1 @typedef.fields(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 	&try @type.count_list(~scan, ~count)
 	; A managed empty struct is distinct from a native named type.
 	&if icmp eq i64 ~count, 0 { &ret true }
-	~def/fields = @arena.alloc(~parser/arena[], ~count, &sizeof(%Field))
+	~def/fields = @arena.alloc(~parser/arena[], ~count)
 	; A failed allocation must not advance the populated count.
 	&try icmp ne ptr ~def/fields, null
 	~span: %Span

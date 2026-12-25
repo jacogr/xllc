@@ -134,7 +134,7 @@ define internal i1 @access.require(&ref %Module ~module, &ref %Diagnostics ~item
 	&if icmp ne ptr ~access/view, null { &ret @access.check(~module, ~items, %site, %id, %symbol) }
 	; During collection only ordinary names can be referenced by ID.
 	&if icmp eq i32 ~module/data[%id]/full/file, %site/file { &ret true }
-	~use: ptr(%AccessSite) = @arena.alloc(~access/arena[], 1, &sizeof(%AccessSite))
+	~use: ptr(%AccessSite) = @arena.create(~access/arena[])
 	; No incomplete entry may reach replay.
 	&try icmp ne ptr ~use, null
 	~use[]/site = %site

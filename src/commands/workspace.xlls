@@ -39,7 +39,7 @@ define private ptr(i8) @workspace.name(&ref %Context ~ctx, %Str %leaf) {
 	~length: i64
 	; Include the sentinel in the checked allocation.
 	&if !@array.add(~dir/len, &(add i64 %leaf/len, 1), ~length) { &ret null }
-	~path: ptr(i8) = @arena.alloc(~ctx/arena, ~length, 1)
+	~path: ptr(i8) = @arena.alloc(~ctx/arena, ~length)
 	; The path must outlive the stream for later diagnostics and cleanup.
 	&if icmp eq ptr ~path, null { &ret null }
 	@memcpy(~path, ~dir/data, ~dir/len)

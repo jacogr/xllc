@@ -65,7 +65,7 @@ define internal i1 @lifetime.check(&ref %FunctionEmitter ~work, %Span %site, &re
 	}
 	; Retain the pointer cell until all enclosing backedges are known.
 	&if ~work/repeating {
-		~use: ptr(%LifetimeUse) = @arena.alloc(~work/arena, 1, &sizeof(%LifetimeUse))
+		~use: ptr(%LifetimeUse) = @arena.create(~work/arena)
 		; The binding table is restored before fallthrough validation.
 		&try icmp ne ptr ~use, null
 		~use[]/cell = ~slot/base

@@ -34,7 +34,7 @@ define private i1 @capture.constant(&ref %FunctionEmitter ~work, &ref %Impl ~imp
 		~table = ~table[]/next
 		~number = add i64 ~number, 1
 	}
-	~table = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%ConstantTable))
+	~table = @arena.create(~work/inputs/permanent[])
 	; Retain the record beyond this function worker.
 	&try icmp ne ptr ~table, null
 	; Copy the initializer before constructing its symbol.
@@ -82,7 +82,7 @@ define private i1 @capture.local(&ref %FunctionEmitter ~work, &ref %Impl ~impl, 
 
 ; Recover the implementation's type arguments without committing any table or adapter.
 define internal i1 @capture.arguments(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site, &ref ptr(%TypeArgument) ~args) {
-	~args = @arena.alloc(~work/arena, ~impl/scope[]/len, &sizeof(%TypeArgument))
+	~args = @arena.alloc(~work/arena, ~impl/scope[]/len)
 	; No operand may be inferred from uninitialized evidence.
 	&try icmp ne ptr ~args, null
 	~i: i64 = 0
@@ -113,7 +113,7 @@ define private i1 @capture.fill(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &
 	~args: ptr(%TypeArgument)
 	; Recover nested receiver types before choosing storage for any runtime fields.
 	&try @capture.arguments(~work, ~impl, ~owner, %site, ~args)
-	~fields: ptr(%Str) = @arena.alloc(~work/arena, ~impl/count, &sizeof(%Str))
+	~fields: ptr(%Str) = @arena.alloc(~work/arena, ~impl/count)
 	; Prefix and payload are initialized before choosing a storage lifetime.
 	&try icmp ne ptr ~fields, null
 	~i: i64 = 0
@@ -169,7 +169,7 @@ define internal i1 @capture.resolve(&ref %FunctionEmitter ~work, &ref %Impl ~imp
 		}
 		~entry = ~entry[]/next
 	}
-	~entry = @arena.alloc(~work/arena, 1, &sizeof(%Witness))
+	~entry = @arena.create(~work/arena)
 	; Keep the record stable across recursive allocations.
 	&try icmp ne ptr ~entry, null
 	~entry[]/owner = &addr(~owner)

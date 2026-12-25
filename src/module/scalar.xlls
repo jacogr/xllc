@@ -70,7 +70,7 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 	}
 	; Null is an opaque pointer compatible with any top-level pointer annotation.
 	&if @str.equal(%word, &s"null") {
-		~out/type = @arena.alloc(~work/arena, 1, &sizeof(%Type))
+		~out/type = @arena.create(~work/arena)
 		; Retain the literal type until the caller has checked its destination.
 		&try icmp ne ptr ~out/type, null
 		~out/type[] = zeroinitializer
@@ -296,7 +296,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		}
 		; A destination selects instructions instead of a constant expression.
 		&try @constant.layout(~work, %expr, ~parts/first[1], %word, %dest, ~out/value)
-		~out/type = @arena.alloc(~work/arena, 1, &sizeof(%Type))
+		~out/type = @arena.create(~work/arena)
 		; Keep the i64 result type available to later uses of a named query.
 		&try icmp ne ptr ~out/type, null
 		~out/type[] = zeroinitializer

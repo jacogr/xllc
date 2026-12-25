@@ -82,7 +82,7 @@ define private i1 @imports.rows(&ref %Context ~ctx) {
 	&ref ~module: %Module = ~ctx/module
 	; Empty and namespace-only imports do not need explicit indexes.
 	&if icmp ne ptr ~module/selections, null { &ret true }
-	~module/selections = @arena.alloc(~ctx/arena, ~ctx/sources/len, &sizeof(%Index))
+	~module/selections = @arena.alloc(~ctx/arena, ~ctx/sources/len)
 	; Publish only initialized rows to lookup and teardown.
 	&try icmp ne ptr ~module/selections, null
 	; The arena retains the table while each index owns its hash slots.
@@ -247,7 +247,7 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 				&ret @imports.error(~ctx/diagnostics, ~use/site, ~entry/site, &s"ambiguous_import", &s"ambiguous imported name", &s"conflicting import", &s"use separate namespaces or rename the conflicting export")
 			}
 		}
-		~match: ptr(%Match) = @arena.alloc(~ctx/arena, 1, &sizeof(%Match))
+		~match: ptr(%Match) = @arena.create(~ctx/arena)
 		; Keep the provider with its private declaration ID.
 		&try icmp ne ptr ~match, null
 		~match[]/registration = %current
@@ -301,7 +301,7 @@ define private i1 @imports.append(&ref %Context ~ctx, &ref %Decl ~source) {
 	~module/data[%id] = ~source
 	; External storage is a native header without a callable signature.
 	&if icmp ne ptr ~source/function, null {
-		~fn: ptr(%Function) = @arena.alloc(~ctx/arena, 1, &sizeof(%Function))
+		~fn: ptr(%Function) = @arena.create(~ctx/arena)
 		; The output slot needs its own module-local function ID.
 		&try icmp ne ptr ~fn, null
 		~fn[] = ~source/function[]
@@ -428,7 +428,7 @@ define private i1 @imports.operands(&ref %Context ~ctx, &ref %Scanner ~scan, &re
 			&if !@visibility.candidate(~ctx/visibility, ~scan/file, %candidate) { &continue }
 			; Claim the physical slot before retaining a binding for the operand.
 			&try @imports.activate(~ctx, %candidate, ~token/span)
-			~key: ptr(%SiteKey) = @arena.alloc(~ctx/arena, 1, &sizeof(%SiteKey))
+			~key: ptr(%SiteKey) = @arena.create(~ctx/arena)
 			; The index borrows key bytes until module teardown.
 			&try icmp ne ptr ~key, null
 			~previous: i64

@@ -55,7 +55,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 ; Both incoming and concrete tables expose the authored trait signature.
 define private i1 @dispatch.bind(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call, %Str %name, ptr(%Bound) ~chosen, ptr(%Method) ~selected, ptr(%Impl) ~impl) {
 	%site = ~call/receiver/operation
-	~call/dispatch = @arena.alloc(~work/arena, 1, &sizeof(%Dispatch))
+	~call/dispatch = @arena.create(~work/arena)
 	; Nested calls and cleanup replay retain the same table and slot.
 	&try icmp ne ptr ~call/dispatch, null
 	&ref ~dispatch: %Dispatch = ~call/dispatch[]
@@ -108,7 +108,7 @@ define private i1 @dispatch.concrete(&ref %FunctionEmitter ~work, &ref %Type ~ow
 		&ref ~target: %Decl = ~module/data[~impl/slots[%slot]/target[]/decl]
 		&try @usage.record(~module/usage, %site, ~target/candidate, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
 	}
-	~bound: ptr(%Bound) = @arena.alloc(~work/arena, 1, &sizeof(%Bound))
+	~bound: ptr(%Bound) = @arena.create(~work/arena)
 	; Each call owns its context operand until the last cleanup replay.
 	&try icmp ne ptr ~bound, null
 	~bound[] = zeroinitializer

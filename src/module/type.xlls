@@ -126,7 +126,7 @@ define internal i1 @type.safe_view(&ref %Diagnostics ~items, &ref %Type ~typ, i1
 ; Reference parameters and storage addresses borrow the same stable object
 ; occurrence. Only the synthesized pointer needs a new arena slot.
 define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object, %Span %site, i1 %readonly) {
-	~out: ptr(%Type) = @arena.alloc(~arena, 1, &sizeof(%Type))
+	~out: ptr(%Type) = @arena.create(~arena)
 	; Never publish a partial pointer after allocation failure.
 	&if icmp eq ptr ~out, null { &ret null }
 	~out[] = zeroinitializer
@@ -299,7 +299,7 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out) {
 	~gap/end = ~out/span/end
 	; Preserve the outer delimiter and trailing trivia.
 	&try @buffer.append(~parser/scratch, @span.bytes(~parser/sources[], ~gap))
-	%copy = @arena.alloc(~parser/arena[], ~parser/scratch/len, 1)
+	%copy = @arena.alloc<i8>(~parser/arena[], ~parser/scratch/len)
 	; Publish the new spelling only in stable storage.
 	&try icmp ne ptr %copy, null
 	@memcpy(%copy, ~parser/scratch/data, ~parser/scratch/len)
@@ -311,7 +311,7 @@ define internal i1 @type.lower(&ref %Type.Parser ~parser, &ref %Type ~out) {
 ; Parse a nested occurrence directly in the arena.
 define private i1 @type.child(&ref %Type.Parser ~parser, &ref %Type ~out, %Span %range) {
 	~out/len = 1
-	~out/children = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
+	~out/children = @arena.create(~parser/arena[])
 	; Never descend with a null output pointer.
 	&try icmp ne ptr ~out/children, null
 	; Collect the child's dependency before erasing a pointer annotation.
@@ -358,7 +358,7 @@ define internal i1 @type.members(&ref %Type.Parser ~parser, &ref %Type ~out, &re
 	&try @type.count_list(~scan, ~out/len)
 	; An empty struct borrows its original spelling and owns no member array.
 	&if icmp eq i64 ~out/len, 0 { &ret true }
-	~out/children = @arena.alloc(~parser/arena[], ~out/len, &sizeof(%Type))
+	~out/children = @arena.alloc(~parser/arena[], ~out/len)
 	; The entire member array must have stable addresses before parsing.
 	&try icmp ne ptr ~out/children, null
 	~i: i64 = 0
@@ -469,7 +469,7 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 		; References to arrays preserve their full fixed extent.
 		&ret @diagnostics.error(~parser/diagnostics[], ~out/span, &s"unbounded_array", &s"array requires a count", &s"use [N x T] or ptr(T) with an explicit length")
 	}
-	~out/sequence = @arena.alloc(~parser/arena[], 1, &sizeof(%TypeSequence))
+	~out/sequence = @arena.create(~parser/arena[])
 	; A symbolic count keeps an empty extent until module resolution.
 	&try icmp ne ptr ~out/sequence, null
 	~out/sequence[] = zeroinitializer
@@ -1232,7 +1232,7 @@ define internal i1 @type.provenance(&ref %Arena ~arena, %Span %provider, &ref pt
 	%kind = ~result[]/kind
 	; Only a named value or its immediate pointer can supply a receiver.
 	&if and i1 &(icmp ne i32 %kind, &Type::Named), &(icmp ne i32 %kind, &Type::Pointer) { &ret true }
-	~copy: ptr(%Type) = @arena.alloc(~arena, 1, &sizeof(%Type))
+	~copy: ptr(%Type) = @arena.create(~arena)
 	; Retain the occurrence for the caller's full inference lifetime.
 	&try icmp ne ptr ~copy, null
 	~copy[] = ~result[]

@@ -66,7 +66,7 @@ define internal ptr @clang.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
 	~len: i64
 	; Reserve the final sentinel as well as both byte ranges.
 	&if !@array.add(%prefix/len, &(add i64 %value/len, 1), ~len) { &ret null }
-	~arg: ptr(i8) = @arena.alloc(~ctx/arena, ~len, 1)
+	~arg: ptr(i8) = @arena.alloc(~ctx/arena, ~len)
 	; A partial argument is never safe to pass to exec.
 	&if icmp eq ptr ~arg, null { &ret null }
 	@memcpy(~arg, %prefix/data, %prefix/len)
@@ -117,7 +117,7 @@ define internal i1 @clang.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, 
 	~tool/argv = &addr(~tool/local[0])
 	; Check uses up to 15 fixed arguments, two target options, an SDK pair and null.
 	&if icmp ne i64 ~plan/flagCount, 0 {
-		~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/flagCount, 20), &sizeof(ptr))
+		~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/flagCount, 20))
 		&try icmp ne ptr ~tool/argv, null
 	}
 	~tool/input = &"expanded_ir"

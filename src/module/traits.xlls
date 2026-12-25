@@ -41,19 +41,19 @@ define internal i1 @trait.lookup(&ref %Type.Parser ~parser, &ref %Module ~module
 define private i1 @trait.destroy_contract(&ref %Arena ~arena, &ref %Module ~module) {
 	; Every hook bound in this module shares the same nominal identity.
 	&if icmp ne ptr ~module/destroy_trait, null { &ret true }
-	~module/destroy_trait = @arena.alloc(~arena, 1, &sizeof(%Trait))
+	~module/destroy_trait = @arena.create(~arena)
 	; The contract and Self must outlive all function workers.
 	&try icmp ne ptr ~module/destroy_trait, null
 	&ref ~trait: %Trait = ~module/destroy_trait[]
 	~trait = zeroinitializer
 	~trait/decl = -1
-	~trait/self/data = @arena.alloc(~arena, 1, &sizeof(%Generic))
+	~trait/self/data = @arena.create(~arena)
 	; Self has no authored binder or additional requirements.
 	&try icmp ne ptr ~trait/self/data, null
 	~trait/self/len = 1
 	~trait/self/data[] = zeroinitializer
 	~trait/self/data[]/name = &s"Self"
-	~trait/methods = @arena.alloc(~arena, 1, &sizeof(%Method))
+	~trait/methods = @arena.create(~arena)
 	; The sole method occupies the ordinary first context slot.
 	&try icmp ne ptr ~trait/methods, null
 	~trait/len = 1
@@ -79,7 +79,7 @@ define internal i1 @trait.destroy_signature(&ref %Arena ~arena, &ref %Signature 
 	~signature/result/llvm = &s"void"
 	~signature/abi = &s"void"
 	~signature/count = 1
-	~signature/args = @arena.alloc(~arena, 1, &sizeof(%Parameter))
+	~signature/args = @arena.create(~arena)
 	; Construct the writable expectation in its final storage.
 	&try icmp ne ptr ~signature/args, null
 	&ref ~arg: %Parameter = ~signature/args[]

@@ -100,7 +100,7 @@ define internal i1 @refs.order(&ref %Module ~module) {
 	&if or i1 &(icmp eq ptr ~uses/filter, null), &(icmp eq i64 ~uses/len, 0) { &ret true }
 	; A single reference already has its final position.
 	&if icmp ugt i64 ~uses/len, 1 {
-		~scratch: ptr(%UsageRow) = @arena.alloc(~uses/arena[], ~uses/len, &sizeof(%UsageRow))
+		~scratch: ptr(%UsageRow) = @arena.alloc(~uses/arena[], ~uses/len)
 		; Fail the report atomically on allocation failure.
 		&try icmp ne ptr ~scratch, null
 		@refs.sort(~uses/data, ~scratch, 0, ~uses/len)

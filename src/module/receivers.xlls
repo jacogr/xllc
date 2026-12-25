@@ -202,7 +202,7 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	&ref ~row: %UsageRow = ~module/usage/data[~module/usage/recent]
 	; Keep the earliest receiver independently of ordinary replay.
 	&if and i1 &(icmp ne i64 ~row/receiver/end, 0), &(icmp ule i64 ~row/receiver/start, %site/start) { &ret true }
-	%bytes = @arena.alloc(~module/usage/arena[], %operation/len, 1)
+	%bytes = @arena.alloc<i8>(~module/usage/arena[], %operation/len)
 	; The conventional lookup key belongs to a transient worker.
 	&try icmp ne ptr %bytes, null
 	@memcpy(%bytes, %operation/data, %operation/len)
@@ -230,7 +230,7 @@ define internal i1 @receiver.select(&ref %FunctionEmitter ~work, &ref %Type.Part
 		&if and i1 %addressable, &(@str.equal(@span.bytes(~work/inputs/sources[], ~receiver/operation), &s"destroy")) {
 			; The ordinary argument path still evaluates indices and checks access.
 			&if @dispatch.trivial_destroy(~receiver/actual[]) {
-				~call/trivial_destroy = @arena.alloc(~work/arena, 1, &sizeof(%Signature))
+				~call/trivial_destroy = @arena.create(~work/arena)
 				; Preserve the full contract through argument materialization.
 				&try icmp ne ptr ~call/trivial_destroy, null
 				~call/name = &s"&hook destroy"

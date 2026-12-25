@@ -72,7 +72,7 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 	&if or i1 &(xor i1 ~valid, true), &(icmp ne i64 &(@scanner.separator(~scan, %end)), 0) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"invalid_qualified_name", &s"invalid qualified name", &s"use namespace::@name with simple identifiers")
 	}
-	~use: ptr(%Qualified) = @arena.alloc(~ctx/arena, 1, &sizeof(%Qualified))
+	~use: ptr(%Qualified) = @arena.create(~ctx/arena)
 	; Preserve every occurrence, even repeat uses of the same symbol.
 	&try icmp ne ptr ~use, null
 	~use[] = zeroinitializer
@@ -188,7 +188,7 @@ define private i1 @imports.entries(&ref %Context ~ctx, &ref %Registration ~row, 
 		&if icmp ne i32 ~token/kind, &Token::Eof {
 			&ret @diagnostics.error(~ctx/diagnostics, ~token/span, &s"invalid_import", &s"unexpected token after selection", &s"separate selections with commas and omit renames")
 		}
-		~entry: ptr(%ImportEntry) = @arena.alloc(~ctx/arena, 1, &sizeof(%ImportEntry))
+		~entry: ptr(%ImportEntry) = @arena.create(~ctx/arena)
 		; Never link a partial entry.
 		&try icmp ne ptr ~entry, null
 		~entry[]/site = ~site
@@ -208,7 +208,7 @@ define private i1 @imports.entries(&ref %Context ~ctx, &ref %Registration ~row, 
 
 ; Record registrations without changing the source table during collection.
 define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
-	~row: ptr(%Registration) = @arena.alloc(~ctx/arena, 1, &sizeof(%Registration))
+	~row: ptr(%Registration) = @arena.create(~ctx/arena)
 	; Only fully validated rows enter the ordered list.
 	&try icmp ne ptr ~row, null
 	~row[] = zeroinitializer
