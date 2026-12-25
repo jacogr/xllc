@@ -10,7 +10,7 @@
 %Buffer = &struct { data: ptr(i8), len: i64, cap: i64 }
 
 ; Borrow the initialized prefix only until the next mutation or destruction.
-define internal %Str @buffer.view(&ref %Buffer ~buf) {
+define internal %Str @buffer.view(&const %Buffer ~buf) {
 	~view: %Str
 	~view/data = ~buf/data
 	~view/len = ~buf/len

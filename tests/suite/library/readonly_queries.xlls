@@ -1,0 +1,34 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/buffer.xlls"
+&include "../../../src/lib/index.xlls"
+
+; Both receiver calls and explicit addresses must accept borrowed descriptors.
+define private i1 @query(&const %Buffer ~buf, &const %Index ~table) {
+	%key = ~buf.view()
+	; The view borrows the initialized prefix without copying or detaching it.
+	&try icmp eq ptr %key/data, ~buf/data
+	; No trailing zero or spare capacity belongs to the key.
+	&try icmp eq i64 %key/len, 3
+	; A lookup through the borrowed table must find the original key.
+	&try icmp eq i64 &(~table.find(%key)), 42
+	; Explicit addresses preserve the same reference permissions.
+	&ret icmp eq i64 &(@index.find(&addr(~table), @buffer.view(&addr(~buf)))), 42
+}
+
+; Keep the key bytes stable until after the index releases its entries.
+define i32 @main() {
+	~buf: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~buf)
+	~table: %Index = zeroinitializer
+	&defer @index.destroy(~table)
+	; Finish growing the buffer before lending the key.
+	&if !@buffer.append(~buf, &s"a\00b") { &ret 1 }
+	~previous: i64
+	; Index insertion borrows the view until table destruction.
+	&if !@index.insert(~table, @buffer.view(~buf), 42, ~previous) { &ret 2 }
+	; Forward both descriptors without granting write access.
+	&if !@query(~buf, ~table) { &ret 3 }
+	&ret 42
+}

@@ -179,7 +179,22 @@ The [R5 evidence](https://github.com/jacogr/xllc/issues/201#issuecomment-7907078
 
 **R7 review completed.** [Retain the pilot](r7-pilot.md) in `@edits.incoming` for clarity. Its scratch buffer was released exactly once on both failure paths and success. The replacement copied the bytes before release. Keep essential I/O, process handling and state restoration explicit. Further conversion requires a separate review.
 
-[R6](https://github.com/jacogr/xllc/issues/202) follows [bootstrap reference support](https://github.com/jacogr/xllc/issues/335). Start with `@buffer.view` and `@index.find`. Keep small records by value unless measurement supports changing their ABI. [MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) supersede [G12](https://github.com/jacogr/xllc/issues/110) and the [original ownership pilot](https://github.com/jacogr/xllc/issues/336). Review owning parameters and conditional transfers separately after MS5.
+[MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) supersede [G12](https://github.com/jacogr/xllc/issues/110) and the [original ownership pilot](https://github.com/jacogr/xllc/issues/336). Review owning parameters and conditional transfers separately after MS5.
+
+### R6 read-only input pilot
+
+After [bootstrap reference support](bootstrap.md#read-only-inputs), [R6](https://github.com/jacogr/xllc/issues/202) changes four descriptor inputs to `&const`. On the compiler root at `b7068d2`, inspect each function with `--refs` and `--symbol` using the same libc catalogue. The calls pass storage paths directly. The [query fixture](../tests/suite/library/readonly_queries.xlls) also exercises receiver shorthand and explicit addresses through both translators.
+
+| Step | Function | Calls | Reason to retain |
+|---|---|---:|---|
+| 1 | `@buffer.view` | 87 | Reads the data pointer and length into a separate borrowed `%Str`. |
+| 1 | `@index.find` | 26 | Reads capacity and entries. The slot probe only compares keys and hashes. |
+| 2 | `@module.lookup` | 8 | Decodes into a local arena and forwards the index to `@index.find`. Only the ID survives scratch cleanup. |
+| 2 | `@catalogue.find` | 3 | Forwards the embedded export index to the same query. |
+
+Keep the buffer view only until the next mutation or destruction. For example, `@header.resolve` copies a normalized triple before releasing scratch and `@diagnostics.add` copies temporary messages. The fixture destroys the borrowing index before the key buffer. The qualifiers protect descriptor fields. They leave pointer targets and foreign calls unchanged. Keep `%Str` keys by value, `@buffer.detach` writable because it clears the descriptor, and `@index.reserve` writable because it can replace storage. Stop at the two forwarding queries pending review.
+
+On macOS arm64 with LLVM 22.1.8, both steps produced byte-identical bootstrap and native bitcode relative to their respective baselines. `make verify` passed. Inspection retained the caller sets and pointer ABI and reported the new parameter modes. Adding one field write at a time in scratch, including `~cat/exports/len`, produced `readonly_store` and empty expansion output at all four sites. Run `make test TEST=library`, `make test TEST=lifetime/borrowing` and `make test TEST=errors/input_access` for the runtime and access checks.
 
 ### Internal review sequence for ownership adoption
 
