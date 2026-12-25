@@ -9,6 +9,7 @@
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
+&include "emitter.xlls"
 &include "lexical.xlls"
 &include "signatures.xlls"
 &import <string.h> { @memcpy }
@@ -146,10 +147,11 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 %LocalAliases = &struct { data: ptr(%LocalAlias), len: i64, cap: i64, start: i64 }
 
 ; Share scratch only while collecting a batch. No occurrence may borrow it.
+; Local &typeof queries borrow the active emitter for the duration of parsing.
 %Type.Parser = &struct {
 	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
 	generics: ptr(%Generics), managed: i1, alias_depth: i64, scratch: %Buffer,
-	local: ptr, lookup: ptr, aliases: ptr(%LocalAliases), alias_target: i1, substitution: i1
+	local: ptr(%FunctionEmitter), lookup: ptr, aliases: ptr(%LocalAliases), alias_target: i1, substitution: i1
 }
 
 ; Retain the leading top-level units for a type or field, plus the full extent.

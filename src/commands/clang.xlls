@@ -29,13 +29,22 @@ define internal i1 @clang.environment(&ref %Context ~ctx) {
 	&ret icmp eq i32 &(@unsetenv(&z"DRIVERKIT_DEPLOYMENT_TARGET")), 0
 }
 
+; Copy SDKROOT before the next environment lookup can invalidate its bytes.
+define internal i1 @clang.sdk(&ref %Context ~ctx, ptr(i8) %sdk) {
+	; An unset path leaves discovery to the toolchain.
+	&if icmp eq ptr %sdk, null { &ret true }
+	; An empty override also requests default discovery.
+	&if icmp eq i8 %sdk[0], 0 { &ret true }
+	~ctx/report/plan/sdk = @clang.join(~ctx, &s"", @machine.string(%sdk))
+	&ret icmp ne ptr ~ctx/report/plan/sdk, null
+}
+
 ; Select the host driver without running a separate discovery process.
-define internal i1 @clang.select(&ref %BuildPlan ~plan) {
+define internal i1 @clang.select(&ref %Context ~ctx) {
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
 	; Capture one SDK selection for both native compilation and linking.
 	&if icmp eq i32 &System.IsDarwin, 1 {
-		%sdk = @getenv(&z"SDKROOT")
-		; An unset or empty path leaves discovery to the toolchain.
-		&if icmp ne ptr %sdk, null { ~plan/sdk = @machine.string(%sdk) }
+		&try @clang.sdk(~ctx, @getenv(&z"SDKROOT"))
 	}
 	%override = @getenv(&z"CLANG")
 	; A nonempty override names one executable, including any spaces.
@@ -61,8 +70,8 @@ define internal void @clang.arg(&ref %Invocation ~tool, ptr %arg) {
 	&ret
 }
 
-; Join an argument prefix and terminated value in storage that survives reporting.
-define internal ptr @clang.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
+; Copy both ranges into one terminated argument that survives reporting.
+define internal ptr(i8) @clang.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
 	~len: i64
 	; Reserve the final sentinel as well as both byte ranges.
 	&if !@array.add(%prefix/len, &(add i64 %value/len, 1), ~len) { &ret null }
@@ -86,14 +95,14 @@ define internal i1 @clang.platform(&ref %Context ~ctx, &ref %Invocation ~tool, i
 		; A foreign target must never inherit an SDK, even from a populated plan.
 		&if !@profile.native_link(~target) { &ret true }
 	}
-	; Only native Darwin selects an SDK. Keep a path containing spaces intact.
-	&ref ~sdk: %Str = ~ctx/report/plan/sdk
-	&if icmp ne i64 ~sdk/len, 0 {
+	; Only native Darwin selects an SDK. Keep the saved path as one argument.
+	%sdk = ~ctx/report/plan/sdk
+	&if icmp ne ptr %sdk, null {
 		@clang.arg(~tool, &z"-isysroot")
-		@clang.arg(~tool, ~sdk/data)
+		@clang.arg(~tool, %sdk)
 		; The host linker additionally needs the joined sysroot spelling used by Make.
 		&if %link {
-			%root = @clang.join(~ctx, &"--sysroot=", ~sdk)
+			%root = @clang.join(~ctx, &"--sysroot=", @machine.string(%sdk))
 			&try icmp ne ptr %root, null
 			@clang.arg(~tool, %root)
 		}
