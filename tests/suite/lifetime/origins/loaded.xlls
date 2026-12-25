@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &struct { n: i32 }
+
+; The copied payload has no external allocation.
+&hook destroy
+define internal void @drop(&ref %Box ~item) {
+	~item/n = 0
+	&ret
+}
+
+; A pointer loaded through a captured address names the replacement value.
+define internal i32 @light(ptr(%Box) %raw) {
+	~local: %Box = zeroinitializer
+	~slot: ptr(%Box) = &addr(~local)
+	%address = &addr(~slot)
+	~slot = %raw
+	%value = %address[]
+	&owned ~copy: %Box = %value[]
+	&defer @drop(~copy)
+	&ret ~copy/n
+}
+
+; A tracked pointer can still designate an independent external slot.
+define internal i32 @tracked(&ref ptr(%Box) ~slot) {
+	%address = &addr(~slot)
+	%value = %address[]
+	~item: %Box = zeroinitializer
+	~item/n = 25
+	&init %value[] = ~item
+	~copy = &extract %value[]
+	&defer @drop(~copy)
+	&ret ~copy/n
+}
+
+; Keep native pointer production available without interpreting the opcode.
+define i32 @main() {
+	~box: %Box = zeroinitializer
+	~box/n = 17
+	%raw = getelementptr %Box, ptr &addr(~box), i64 0
+	~slot: ptr(%Box) = %raw
+	%a = @light(%raw)
+	%b = @tracked(~slot)
+	&ret add i32 %a, %b
+}

@@ -846,6 +846,12 @@ define internal !void @accept(&owned(success) %Resource ~r, i1 %ready) {
 
 A provisional parameter permits inspection and conditional forwarding. It cannot be written through a mutable reference. Consume each provisional parameter on every successful path by moving it into an owner, returning it as an owned result or transferring it onward. After any commitment the function cannot fail. See [conditional transfer](ownership.md#unconditional-and-conditional-transfer) for a retry example.
 
+### Address origins
+
+Native checking rejects `&owned` adoption of a known non-owning address with `borrowed_owner`. This includes the address of a local or borrowed binding, a field or inline array element, and the backing pointer of a terminated byte literal, named constant or embed. Capturing the address in a managed SSA value or reinterpreting its pointer type preserves this check. Read-only access is checked separately.
+
+For a pointer slot, `&addr(~slot)` names the slot itself. Loading `~slot` yields the stored pointer and carries no ownership guarantee from the slot. The compiler does not infer ownership through arbitrary LLVM instructions or memory round trips. External lifetime assertions retain their separate alias checks.
+
 ### External slot lifetimes
 
 Use `&init` to start the lifetime of a writable backing slot and `&extract` to remove its live owner. Both require a final pointer dereference or pointer index. A bare pointer, a borrowed object, a tracked local, an embedded field or an inline array element cannot serve as the slot. A pointer field such as `~items/data` can select an independent slot with `~items/data[0]`.

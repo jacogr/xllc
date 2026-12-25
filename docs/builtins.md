@@ -46,7 +46,7 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 | `&len` | Native | `&len(~array)` yields a fixed element count. For literal or embedded bytes it excludes the added terminator. |
 | `&typeof` | Both | `&typeof(%Pair)` substitutes a type. Native code also accepts values such as `&typeof(~x)` without reading them. |
 | `&operand` | Native | `&operand(~x)` evaluates once and emits the LLVM type and operand together. |
-| `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. |
+| `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. Native checks preserve [address origins](language.md#address-origins) through managed SSA captures. |
 
 Python accepts type inputs for layout and closed types for substitution. Native [queries](queries.md) also accept values without executing them. For a bare `%Name`, all four native queries require a unique match across visible types and in-scope SSA values.
 

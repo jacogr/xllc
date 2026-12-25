@@ -241,13 +241,19 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	; Only a pointer step selects an independent backing slot. Array
 	; indexing alone cannot assert a new element lifetime.
 	~object/external = %pointer
-	; Revisit the final pointer cell after loop-carried assignments.
+	; Re-addressing keeps the original value even when a loop merged its root.
+	~object/base = ~object/origin
 	&if ~work/tracking {
-		~object/base = @origin.root(~object/origin)
-		; A dereference preserves the pointer's own target permissions.
-		&if %pointer { ~object/managed = ~object/base[]/borrowed }
+		; Only slot lifetime checks combine the possible targets of this pointer.
+		&if %pointer {
+			%cell = @origin.root(~object/base)
+			~object/managed = %cell[]/borrowed
+		}
 		; Even an intermediate step may itself load a pointer to a local.
 		&try @origin.step(~work, ~object/base, &(select i1 %pointer, i64 -1, i64 -2), ~object/origin)
+	} &else {
+		; A load does not inherit the lightweight marker of its address.
+		~object/origin = null
 	}
 	; Following a pointer starts a new access path. Arrays retain
 	; their enclosing storage permission, including in discovery-only walks.

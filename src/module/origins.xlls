@@ -8,6 +8,30 @@
 &include "bindings.xlls"
 &include "emitter.xlls"
 
+; A function without lifetime assertions shares one immutable address marker.
+@origin.marker = private constant &typeof(%Origin) { ptr null, ptr null, i1 false, i1 true }
+
+; Test the captured value, not its alias root or a slot it may point into.
+define internal i1 @origin.borrowed(ptr(%Origin) %cell) {
+	; An ordinary unmanaged pointer carries no evidence of a borrow.
+	&if icmp eq ptr %cell, null { &ret false }
+	&ret %cell[]/nonowning
+}
+
+; Mark a fresh address without assigning provenance to mutable storage.
+define internal i1 @origin.mark(&ref %FunctionEmitter ~work, &ref ptr(%Origin) ~out) {
+	; The shared marker must stay outside the mutable projection graph.
+	&if !~work/tracking {
+		~out = @origin.marker
+		&ret true
+	}
+	~out = null
+	; An address in the full graph needs its own independent identity.
+	&try @origin.ensure(~work, ~out)
+	~out[]/nonowning = true
+	&ret true
+}
+
 ; Avoid building an alias graph for functions without lifetime assertions.
 ; A match in a comment can only enable the normal conservative checks.
 define internal i1 @origin.needed(%Str %body) {
@@ -157,9 +181,10 @@ define internal i1 @origin.address(&ref %FunctionEmitter ~work, &ref %Storage ~s
 		~out = ~slot/base
 		&ret true
 	}
-	~out = null
-	; The pointer value is independent of the slot holding its target.
-	&try @origin.ensure(~work, ~out)
+	; Local addresses cannot be adopted even when their storage is untracked.
+	&try @origin.mark(~work, ~out)
+	; Only lifetime assertions need a link to the addressed cell.
+	&if !~work/tracking { &ret true }
 	~out[]/borrowed = ~slot/managed
 	~child: ptr(%Origin)
 	; Use the same projection as a later pointer dereference.
@@ -171,6 +196,8 @@ define internal i1 @origin.address(&ref %FunctionEmitter ~work, &ref %Storage ~s
 ; A pointer copy preserves its target while an assignment can replace the
 ; pointer itself. Inside loops a later iteration may replay that same copy.
 define internal i1 @origin.store(&ref %FunctionEmitter ~work, &ref ptr(%Origin) ~dest, ptr(%Origin) ~source, i1 %pointer) {
+	; Never attach the lightweight address marker to a mutable slot.
+	&if !~work/tracking { &ret true }
 	; Calls and opaque native producers carry no local provenance.
 	&if icmp eq ptr ~source, null { &ret true }
 	; A local declaration needs a new identity before any later references.

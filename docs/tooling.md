@@ -376,6 +376,7 @@ The following examples identify existing conditions. The source location, attach
 
 | Code | Condition | Optional facts |
 |---|---|---|
+| `borrowed_owner` | An explicit owner initializer adopts a known [non-owning address](language.md#address-origins) | |
 | `duplicate_field` | A managed type repeats a field name | `field` (string), `first_ordinal` (zero-based integer) |
 | `missing_return_type` | A function header omits its result type | |
 | `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
