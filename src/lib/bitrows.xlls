@@ -22,7 +22,7 @@ define internal i1 @bitrows.init(&ref %BitRows ~out, &ref %Arena ~arena, i64 %ro
 		~words: i64
 		; Bound every row offset before converting the total to bytes.
 		&try @array.bytes(%rows, ~table/stride, ~words)
-		~table/data = @arena.alloc(~arena, ~words, &sizeof(i64))
+		~table/data = @arena.alloc(~arena, ~words)
 		; The arena checks byte multiplication, alignment and allocation.
 		&try icmp ne ptr ~table/data, null
 		~i: i64 = 0

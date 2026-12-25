@@ -346,7 +346,7 @@ define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 	&if @path.guidance(~work/scratch, ~layout) { ~item/help = @buffer.view(~work/scratch) }
 	@diagnostic.string(~item, &s"type", ~typ/llvm)
 	@diagnostic.string(~item, &s"field", %name)
-	~names: ptr(%Str) = @arena.alloc(~work/arena, ~layout/count, &sizeof(%Str))
+	~names: ptr(%Str) = @arena.alloc(~work/arena, ~layout/count)
 	; An empty list is complete even without an allocation.
 	&if or i1 &(icmp eq i64 ~layout/count, 0), &(icmp ne ptr ~names, null) {
 		~i: i64 = 0

@@ -27,7 +27,7 @@ define private i1 @arena.grow(&ref %Arena ~arena, i64 %bytes) {
 
 ; Allocate count elements with up to eight-byte alignment. Return null for
 ; an empty request, invalid size or allocation failure. The arena owns the bytes.
-define internal ptr @arena.alloc(&ref %Arena ~arena, i64 %count, i64 %stride) {
+define private ptr @arena.raw(&ref %Arena ~arena, i64 %count, i64 %stride) {
 	; Empty lists need neither a block nor an address.
 	&if icmp eq i64 %count, 0 { &ret null }
 	~bytes: i64
@@ -49,6 +49,20 @@ define internal ptr @arena.alloc(&ref %Arena ~arena, i64 %count, i64 %stride) {
 	%slot = getelementptr i8, ptr ~arena/head, i64 ~arena/head[]/used
 	~arena/head[]/used = add i64 ~arena/head[]/used, ~bytes
 	&ret %slot
+}
+
+; Return uninitialized elements owned by the arena until destruction.
+&generic T
+define internal ptr(T) @arena.alloc(&ref %Arena ~arena, i64 %count) {
+	; Block starts and padded offsets guarantee only eight-byte alignment.
+	&if icmp ugt i64 &alignof(T), 8 { &ret null }
+	&ret @arena.raw(~arena, %count, &sizeof(T))
+}
+
+; A single record uses the same layout checks as a counted allocation.
+&generic T
+define internal ptr(T) @arena.create(&ref %Arena ~arena) {
+	&ret @arena.alloc<T>(~arena, 1)
 }
 
 ; Detach each header before freeing it so destruction also resets the arena.

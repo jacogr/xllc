@@ -36,7 +36,7 @@ define internal i1 @origin.needed(%Str %body) {
 define internal i1 @origin.ensure(&ref %FunctionEmitter ~work, &ref ptr(%Origin) ~cell) {
 	; Repeated paths start at the same cell.
 	&if icmp ne ptr ~cell, null { &ret true }
-	~cell = @arena.alloc(~work/arena, 1, &sizeof(%Origin))
+	~cell = @arena.create(~work/arena)
 	; Loop checks outlive the binding table and all inner scopes.
 	&try icmp ne ptr ~cell, null
 	~cell[] = zeroinitializer
@@ -55,7 +55,7 @@ define internal i1 @origin.raw(&ref %FunctionEmitter ~work, %Str %key, &ref ptr(
 		}
 		~entry = ~entry[]/next
 	}
-	~entry = @arena.alloc(~work/arena, 1, &sizeof(%RawOrigin))
+	~entry = @arena.create(~work/arena)
 	; Retain the cell for loop checks and subsequent paths.
 	&try icmp ne ptr ~entry, null
 	~entry[]/key = %key
@@ -97,7 +97,7 @@ define internal i1 @origin.step(&ref %FunctionEmitter ~work, ptr(%Origin) ~base,
 	~edge: ptr(%Projection) = @origin.find(~cell, %key)
 	; Install one child even when the first use precedes a loop-carried write.
 	&if icmp eq ptr ~edge, null {
-		~edge = @arena.alloc(~work/arena, 1, &sizeof(%Projection))
+		~edge = @arena.create(~work/arena)
 		; The projection must survive later pointer assignments.
 		&try icmp ne ptr ~edge, null
 		~edge[] = zeroinitializer

@@ -108,7 +108,7 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 		}
 		&ret true
 	}
-	~out/children = @arena.alloc(%arena, ~source/len, &sizeof(%Type))
+	~out/children = @arena.alloc(%arena, ~source/len)
 	; Rebuild in final storage so no descendant points into temporary state.
 	&try icmp ne ptr ~out/children, null
 	~i: i64 = 0
@@ -152,7 +152,7 @@ define internal i1 @substitution.apply(ptr(%Arena) %arena, ptr(%Diagnostics) %it
 	~out = &addr(~source)
 	; Do not allocate a new root for a fixed annotation.
 	&if !~source/has_variables { &ret true }
-	~out = @arena.alloc(%arena, 1, &sizeof(%Type))
+	~out = @arena.create(%arena)
 	; The selected arena owns the root and every rebuilt child array.
 	&try icmp ne ptr ~out, null
 	&ret @substitution.copy(%arena, %items, ~env, ~source, ~out[], 0)
@@ -207,7 +207,7 @@ define private i1 @signature.project(&ref %Arena ~arena, &ref %Diagnostics ~item
 	%changed = @signature.changes(~env, ~result)
 	; Reuse the declaration when every occurrence is unchanged.
 	&if and i1 %fixed, &(xor i1 %changed, true) { &ret true }
-	~out = @arena.alloc(~arena, 1, &sizeof(%Signature))
+	~out = @arena.create(~arena)
 	; Never write through the original signature.
 	&try icmp ne ptr ~out, null
 	~out[] = ~source
@@ -218,7 +218,7 @@ define private i1 @signature.project(&ref %Arena ~arena, &ref %Diagnostics ~item
 	}
 	; The fixed array and its expectations already share a stable lifetime.
 	&if %fixed { &ret true }
-	~out[]/args = @arena.alloc(~arena, ~source/count, &sizeof(%Parameter))
+	~out[]/args = @arena.alloc(~arena, ~source/count)
 	; Expectations may refer back into these exact records.
 	&try icmp ne ptr ~out[]/args, null
 	~i = 0

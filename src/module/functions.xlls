@@ -74,7 +74,7 @@ define private i1 @function.hidden(&ref %Type.Parser ~parser, i64 %depth, %Str %
 	; Use the same collision-free local prefix as ordinary parameters.
 	&try @name.write(~parser/scratch, &s"%xllc", %depth, %family, %ordinal)
 	~out/len = ~parser/scratch/len
-	~out/data = @arena.alloc(~parser/arena[], ~out/len, 1)
+	~out/data = @arena.alloc(~parser/arena[], ~out/len)
 	; Never retain the reusable scratch bytes themselves.
 	&try icmp ne ptr ~out/data, null
 	@memcpy(~out/data, ~parser/scratch/data, ~out/len)
@@ -122,7 +122,7 @@ define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) 
 	; Only generic functions carry layout pairs after the source parameters.
 	&if icmp eq ptr ~fn/signature/generics, null { &ret true }
 	~ordinal: i64 = 0
-	~fn/layouts = @arena.alloc(~parser/arena[], ~fn/signature/generics[]/len, &sizeof(%Layout))
+	~fn/layouts = @arena.alloc(~parser/arena[], ~fn/signature/generics[]/len)
 	; Every binder has a pair, including unused variables.
 	&try icmp ne ptr ~fn/layouts, null
 	~i: i64 = 0
@@ -253,7 +253,7 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		&if and i1 &(icmp ugt i64 ~parts/len, 1), &(icmp eq i8 %token/data[0], '(') {
 			; Other grouped attributes belong to the native prefix.
 			&if @str.equal(@span.bytes(~parser/sources[], ~parts/previous), &s"!") {
-				~fn/signature/error_type = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
+				~fn/signature/error_type = @arena.create(~parser/arena[])
 				&try icmp ne ptr ~fn/signature/error_type, null
 				&try @type.parse(~parser, @type.interior(~parts/last), ~fn/signature/error_type[])
 				~header/end = ~parts/last/start
@@ -602,7 +602,7 @@ define private i1 @function.fixed(&ref %Type.Parser ~parser, &ref %Function ~fn,
 	&if icmp ne i64 ~parts/len, 0 { ~fn/header_rewrite = true }
 	; Avoid allocating empty storage for a nullary or purely variadic function.
 	&if icmp eq i64 ~fn/signature/count, 0 { &ret true }
-	~fn/signature/args = @arena.alloc(~parser/arena[], ~fn/signature/count, &sizeof(%Parameter))
+	~fn/signature/args = @arena.alloc(~parser/arena[], ~fn/signature/count)
 	; Every inline type must be at its final address before binding expectations.
 	&try icmp ne ptr ~fn/signature/args, null
 	~scan/pos = %start
@@ -658,7 +658,7 @@ define internal i1 @function.type(&ref %Type.Parser ~parser, &ref %Type.Parts ~p
 	&if ~fn/extended { &ret true }
 	~fn/signature/plain_signature = true
 	~fn/signature/ordinary_abi = xor i1 ~fn/signature/variadic, true
-	~out/signature = @arena.alloc(~parser/arena[], 1, &sizeof(%Signature))
+	~out/signature = @arena.create(~parser/arena[])
 	; Store the result inline in its stable signature before resolution.
 	&try icmp ne ptr ~out/signature, null
 	~out/signature[] = ~fn/signature

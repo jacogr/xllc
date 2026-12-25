@@ -159,7 +159,7 @@ define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 	%first = ~name/data[1]
 	; Quoted spellings can only shrink when removing quotes and escapes.
 	&if icmp eq i8 %first, '"' {
-		~key/data = @arena.alloc(~arena, ~name/len, 1)
+		~key/data = @arena.alloc(~arena, ~name/len)
 		; Retain the namespace even for a zero-length payload.
 		&try icmp ne ptr ~key/data, null
 		~key/data[0] = %sigil
@@ -186,7 +186,7 @@ define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 	%width = sub i64 ~name/len, ~start
 	; Account for the numeric marker and the original sigil.
 	&try @array.add(%width, 2, ~key/len)
-	~key/data = @arena.alloc(~arena, ~key/len, 1)
+	~key/data = @arena.alloc(~arena, ~key/len)
 	; Allocate the full key before writing its prefix.
 	&try icmp ne ptr ~key/data, null
 	~key/data[0] = 1
@@ -278,7 +278,7 @@ define internal %Str @module.enum_prefix(&ref %Decl ~item) {
 
 ; Attach an independent symbol range to a constant, enum or integer domain.
 define internal i1 @module.literals(&ref %Arena ~arena, &ref %Decl ~item, i64 %decl, i64 %first) {
-	~item/literal = @arena.alloc(~arena, 1, &sizeof(%Literal))
+	~item/literal = @arena.create(~arena)
 	; Empty enums still own a valid range.
 	&try icmp ne ptr ~item/literal, null
 	~item/literal[] = zeroinitializer
@@ -304,21 +304,21 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 	~item/body = %body
 	; Functions retain lexical facts even before signature resolution.
 	&if icmp eq i32 %kind, &Decl::Function {
-		~item/function = @arena.alloc(~arena, 1, &sizeof(%Function))
+		~item/function = @arena.create(~arena)
 		; Zero the record in its final storage before attaching it.
 		&try icmp ne ptr ~item/function, null
 		~item/function[] = zeroinitializer
 		~item/function[]/decl = ~module/len
 	} &elif icmp eq i32 %kind, &Decl::Type {
 		; Later field collection extends this stable named identity.
-		~item/type_def = @arena.alloc(~arena, 1, &sizeof(%TypeDef))
+		~item/type_def = @arena.create(~arena)
 		; Do not publish a managed type without its definition record.
 		&try icmp ne ptr ~item/type_def, null
 		~item/type_def[] = zeroinitializer
 		~item/type_def[]/decl = ~module/len
 	} &elif icmp eq i32 %kind, &Decl::Global {
 		; Unclassified globals still retain their own stable declaration ID.
-		~item/global = @arena.alloc(~arena, 1, &sizeof(%Global))
+		~item/global = @arena.create(~arena)
 		; Unknown kind and status both use zero until classification succeeds.
 		&try icmp ne ptr ~item/global, null
 		~item/global[] = zeroinitializer

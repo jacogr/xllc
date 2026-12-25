@@ -117,7 +117,7 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 	%count = ~module/candidates/len
 	; A completely empty module has no declaration or usage rows.
 	&if icmp eq i64 %count, 0 { &ret true }
-	~uses/inventory = @arena.alloc(~ctx/arena, %count, &sizeof(i64))
+	~uses/inventory = @arena.alloc(~ctx/arena, %count)
 	; Map candidates to public inventory positions without exposing raw gaps.
 	&try icmp ne ptr ~uses/inventory, null
 	~i: i64 = 0

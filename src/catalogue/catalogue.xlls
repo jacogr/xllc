@@ -34,7 +34,7 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 	%count = ~items/len
 	; An empty catalogue needs no storage unless a mapping names a missing target.
 	&if icmp ne i64 %count, 0 {
-		~cat/names = @arena.alloc(~ctx/arena, %count, &sizeof(%Span))
+		~cat/names = @arena.alloc(~ctx/arena, %count)
 		; Every declaration needs a slot for its effective name location.
 		&try icmp ne ptr ~cat/names, null
 		~slot: i64 = 0
@@ -164,7 +164,7 @@ define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalo
 		&if icmp eq i32 ~cat[]/root, ~root { &ret ~cat }
 		~cat = ~cat[]/next
 	}
-	~cat = @arena.alloc(~ctx/arena, 1, &sizeof(%Catalogue))
+	~cat = @arena.create(~ctx/arena)
 	; Allocate stable storage before starting the private walk.
 	&if icmp eq ptr ~cat, null { &ret null }
 	~cat[] = zeroinitializer

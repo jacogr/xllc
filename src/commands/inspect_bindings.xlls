@@ -13,7 +13,7 @@
 
 ; Standalone registration scans copy terminated keys into the context arena.
 define private i1 @bindings.insert(&ref %Arena ~arena, &ref %BindingKeys ~keys, %Str %key) {
-	~node: ptr(%BindingKey) = @arena.alloc(~arena, 1, &sizeof(%BindingKey))
+	~node: ptr(%BindingKey) = @arena.create(~arena)
 	; Do not link a partially constructed node.
 	&try icmp ne ptr ~node, null
 	~node[]/key = %key

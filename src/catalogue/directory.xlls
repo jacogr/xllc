@@ -30,7 +30,7 @@ define private i1 @directory.push(&ref %DirectoryWalk ~walk, %Str %parent, %Str 
 	%slash = icmp ne i8 %parent/data[&(sub i64 %parent/len, 1)], '/'
 	%start = add i64 %parent/len, &(zext i1 %slash to i64)
 	~item/path/len = add i64 %start, %name/len
-	~item/path/data = @arena.alloc(~walk/names, &(add i64 ~item/path/len, 1), 1)
+	~item/path/data = @arena.alloc(~walk/names, &(add i64 ~item/path/len, 1))
 	; The next readdir may invalidate the directory entry name.
 	&try icmp ne ptr ~item/path/data, null
 	@memcpy(~item/path/data, %parent/data, %parent/len)

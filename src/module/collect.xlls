@@ -353,7 +353,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 			%trait = ~ctx/module/len
 			; Names are available to earlier functions after collection.
 			&try @collect.add(~ctx, ~head, &Decl::Raw, ~head/first[0], ~head/body)
-			~contract: ptr(%Trait) = @arena.alloc(~ctx/arena, 1, &sizeof(%Trait))
+			~contract: ptr(%Trait) = @arena.create(~ctx/arena)
 			; Stable identity must survive subsequent module growth.
 			&try icmp ne ptr ~contract, null
 			~contract[] = zeroinitializer
@@ -442,7 +442,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 			}
 			~alias/domain = ~ctx/module/data[%id]/name
 		}
-		~alias/target = @arena.alloc(~ctx/arena, 1, &sizeof(%Type))
+		~alias/target = @arena.create(~ctx/arena)
 		; Preserve an independent written target for inspection and resolution.
 		&try icmp ne ptr ~alias/target, null
 		~reader: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
@@ -544,7 +544,7 @@ define private i1 @collect.bounds(&ref %Context ~ctx, &ref %Generic ~param) {
 			; A different separator is not a bound.
 			&if !@str.equal(@span.bytes(~ctx/sources, ~separator), &s"+") { &break }
 		}
-		~node: ptr(%Bound) = @arena.alloc(~ctx/arena, 1, &sizeof(%Bound))
+		~node: ptr(%Bound) = @arena.create(~ctx/arena)
 		; Keep the bound stable until emission.
 		&try icmp ne ptr ~node, null
 		~node[] = zeroinitializer
@@ -573,7 +573,7 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 	&if icmp eq i64 ~count, 0 {
 		&ret @diagnostics.error(~ctx/diagnostics, ~scope/site, &s"missing_generic_parameter", &s"missing type variable", &s"write &generic T before the declaration")
 	}
-	~scope/data = @arena.alloc(~ctx/arena, ~count, &sizeof(%Generic))
+	~scope/data = @arena.alloc(~ctx/arena, ~count)
 	; Never fill a partially allocated scope.
 	&try icmp ne ptr ~scope/data, null
 	; Check only earlier names so separate declarations may reuse a spelling.
@@ -617,7 +617,7 @@ define internal i1 @collect.retired_link(&ref %Context ~ctx, %Span %site) {
 
 ; Preserve an ordered list of spans to omit from the original module gaps.
 define private i1 @collect.omit(&ref %Context ~ctx, %Span %site) {
-	~node: ptr(%Omission) = @arena.alloc(~ctx/arena, 1, &sizeof(%Omission))
+	~node: ptr(%Omission) = @arena.create(~ctx/arena)
 	; Never link an incomplete span.
 	&try icmp ne ptr ~node, null
 	~node[]/site = %site
@@ -710,7 +710,7 @@ define private i1 @collect.export(&ref %Context ~ctx, &ref %Head ~head) {
 		%valid = and i1 %globals, &(@str.equal(@span.bytes(~ctx/sources, ~head/first[2]), &s"as"))
 		; A simple alias can expose even a quoted physical target.
 		&if and i1 %valid, &(@lexical.storage_name(@str.slice(%alias, 1, %alias/len))) {
-			~map: ptr(%ExportMapping) = @arena.alloc(~ctx/arena, 1, &sizeof(%ExportMapping))
+			~map: ptr(%ExportMapping) = @arena.create(~ctx/arena)
 			; The two original name sites survive every provider view.
 			&try icmp ne ptr ~map, null
 			~map[]/physical = ~head/first[1]
@@ -919,7 +919,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			&continue
 		} &elif @str.equal(%first, &s"&generic") {
 			; Bound the parameter list without changing the following header span.
-			~pending = @arena.alloc(~ctx/arena, 1, &sizeof(%Generics))
+			~pending = @arena.create(~ctx/arena)
 			; Do not publish a missing declaration scope.
 			&try icmp ne ptr ~pending, null
 			~pending[] = zeroinitializer

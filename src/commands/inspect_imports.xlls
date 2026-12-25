@@ -44,7 +44,7 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 		~target: ptr(%Decl) = @module.target(~ctx/module, ~ref/site)
 		; An incomplete resolution must never yield a partial inventory.
 		&try icmp ne ptr ~target, null
-		~item: ptr(%Selection) = @arena.alloc(~ctx/arena, 1, &sizeof(%Selection))
+		~item: ptr(%Selection) = @arena.create(~ctx/arena)
 		; Each node remains stable until inspection has finished rendering.
 		&try icmp ne ptr ~item, null
 		&ref ~decl: %Decl = ~row/provider[]/module/data[%id]

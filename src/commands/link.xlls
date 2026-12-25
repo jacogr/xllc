@@ -72,7 +72,7 @@ define private i1 @link.arguments(&ref %Context ~ctx) {
 	&ref ~space: %Workspace = ~ctx/report/workspace
 	&ref ~tool: %Invocation = ~ctx/report/link
 	; Beyond the explicit arguments, nine slots cover clang, object, -o pair, target, three SDK or Wasm flags and null.
-	~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/linkCount, 9), &sizeof(ptr))
+	~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/linkCount, 9))
 	; An allocation failure is not a process attempt.
 	&try icmp ne ptr ~tool/argv, null
 	~tool/argv[0] = ~plan/clang/data

@@ -58,7 +58,7 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 	; Keep a named canonical leaf so enclosing arrays rebuild their LLVM spelling.
 	&if @type.domain(~typ) {
 		~typ/llvm = ~def/target[]/llvm
-		~leaf: ptr(%Type) = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
+		~leaf: ptr(%Type) = @arena.create(~parser/arena[])
 		; Publish only a complete occurrence with its own provider and use site.
 		&try icmp ne ptr ~leaf, null
 		~leaf[] = ~typ
@@ -82,11 +82,11 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 ; Preserve the authored children for inspection. Only a wrapper that actually
 ; contains replacements needs a second array of canonical inline roots.
 define internal i1 @alias.wrapper(&ref %Type.Parser ~parser, &ref %Type ~typ) {
-	~root: ptr(%Type) = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
+	~root: ptr(%Type) = @arena.create(~parser/arena[])
 	; Keep every canonical wrapper stable until the owner arena is released.
 	&try icmp ne ptr ~root, null
 	~root[] = ~typ
-	~root[]/children = @arena.alloc(~parser/arena[], ~typ/len, &sizeof(%Type))
+	~root[]/children = @arena.alloc(~parser/arena[], ~typ/len)
 	; No child may borrow temporary substitution storage.
 	&try icmp ne ptr ~root[]/children, null
 	~i: i64 = 0

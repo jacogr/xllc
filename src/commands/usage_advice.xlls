@@ -132,7 +132,7 @@ define internal i1 @advice.add(&ref %Context ~ctx, &ref %UsageRow ~row, %Str %ki
 	}
 	; Freeze each relative spelling once.
 	&if icmp eq ptr ~group, null {
-		~group = @arena.alloc(~ctx/arena, 1, &sizeof(%UsageAdvice))
+		~group = @arena.create(~ctx/arena)
 		; Do not publish an invalid path or partial group.
 		&try icmp ne ptr ~group, null
 		~group[] = zeroinitializer
@@ -147,7 +147,7 @@ define internal i1 @advice.add(&ref %Context ~ctx, &ref %UsageRow ~row, %Str %ki
 		&if icmp eq ptr ~uses/last, null { ~uses/advice = ~group } &else { ~uses/last[]/next = ~group }
 		~uses/last = ~group
 	}
-	~entry: ptr(%UsageName) = @arena.alloc(~ctx/arena, 1, &sizeof(%UsageName))
+	~entry: ptr(%UsageName) = @arena.create(~ctx/arena)
 	; A grouped usage row contributes one authored selection.
 	&try icmp ne ptr ~entry, null
 	~entry[]/name = %name

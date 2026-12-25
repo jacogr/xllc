@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "arena_record.xlls"
+
+; A writable record slot cannot grant write access to its protected bytes.
+define void @bad(&ref %Arena ~arena, ptr(&const i8) %data) {
+	~record: ptr(%Record) = @arena.create(~arena)
+	; Initialization is valid only after allocation succeeds.
+	&if icmp eq ptr ~record, null { &ret }
+	~record[]/data = %data
+	~record[]/data[] = 1
+	&ret
+}

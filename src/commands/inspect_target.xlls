@@ -113,7 +113,7 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 		}
 		; Retain only the providers of a qualified type query, in source order.
 		&if and i1 &(icmp eq i8 ~key/data[0], '%'), &(icmp ne i64 %id, -1) {
-			~match: ptr(%Match) = @arena.alloc(~ctx/arena, 1, &sizeof(%Match))
+			~match: ptr(%Match) = @arena.create(~ctx/arena)
 			; Keep this chain separate from all real source occurrences.
 			&try icmp ne ptr ~match, null
 			~match[]/registration = &addr(~entry)

@@ -21,7 +21,7 @@
 define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) {
 	; Only a percent-prefixed name can coincide with an SSA binding.
 	&if icmp eq i64 &(@str.find_byte(@span.bytes(~work/inputs/sources[], %site), '%')), -1 { &ret true }
-	~entry: ptr(%TypeSite) = @arena.alloc(~work/arena, 1, &sizeof(%TypeSite))
+	~entry: ptr(%TypeSite) = @arena.create(~work/arena)
 	; Type ranges must outlive lexical alias restoration and table growth.
 	&try icmp ne ptr ~entry, null
 	~entry[]/span = %site
@@ -32,7 +32,7 @@ define internal i1 @annotation.record(&ref %FunctionEmitter ~work, %Span %site) 
 
 ; Parse a local occurrence into stable function storage using the resolved index.
 define internal i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, i1 %alias, i1 %substitution, &ref ptr(%Type) ~typ) {
-	~typ = @arena.alloc(~work/arena, 1, &sizeof(%Type))
+	~typ = @arena.create(~work/arena)
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)

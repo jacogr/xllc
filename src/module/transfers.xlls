@@ -89,7 +89,7 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 		&try @observation.change(~work, ~source[], %site, &(select i1 %take, %Str &s"reserve_take", %Str &s"reserve_own"))
 	}
 	~source[]/reserved = %site
-	~pending: ptr(%Transfer) = @arena.alloc(~work/arena, 1, &sizeof(%Transfer))
+	~pending: ptr(%Transfer) = @arena.create(~work/arena)
 	; The record must survive nested argument and branch emission.
 	&try icmp ne ptr ~pending, null
 	~pending[]/owner = ~source

@@ -128,7 +128,7 @@ define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %
 	~item/code = &s"type_mismatch"
 	~item/message = @buffer.view(&addr(~scratch))
 	~item/note = &s"parameter declared here"
-	~item/help/data = @arena.alloc(&addr(~local), 7, 1)
+	~item/help/data = @arena.alloc(&addr(~local), 7)
 	; Use a worker-owned suggestion so a borrowed pointer would dangle.
 	&try icmp ne ptr ~item/help/data, null
 	@memcpy(~item/help/data, &z"use i32", 7)
@@ -161,7 +161,7 @@ define i32 @main() {
 	; A failed reservation cannot corrupt the next published diagnostic.
 	&if !%publication { &ret 10 }
 	~ctx: %Context = zeroinitializer
-	%allocation = @arena.alloc(&addr(~ctx/arena), 16, 1)
+	%allocation = @arena.alloc<i8>(&addr(~ctx/arena), 16)
 	; An empty successful invocation must clean up without emitting anything.
 	&if icmp ne i32 &(@context.finish(&addr(~ctx), 0)), 0 { &ret 2 }
 	; The same final storage can be reused after cleanup.

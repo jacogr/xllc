@@ -48,7 +48,7 @@ define internal i1 @asset.reference(&ref %FunctionEmitter ~work, %Span %site, i6
 	&try @asset.name(~work/scratch, ~work/inputs/module[]/global_depth, %slot)
 	; A slice formatter reuses scratch storage immediately.
 	&try @emitter.retain(~work, ~name)
-	%pending = @arena.alloc(~work/arena, 1, &sizeof(%PendingAsset))
+	%pending = @arena.create<%PendingAsset>(~work/arena)
 	; Keep the use private until the definition commits.
 	&try icmp ne ptr %pending, null
 	&ref ~entry: %PendingAsset = %pending

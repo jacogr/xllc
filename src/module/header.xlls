@@ -85,7 +85,7 @@ define internal i1 @header.value(&ref %Context ~ctx, %Span %literal, &ref %Str ~
 	~value = %raw
 	; Ordinary values can borrow the immutable source through reporting.
 	&if icmp eq i64 &(@str.find_byte(%raw, '\5C')), -1 { &ret true }
-	~value/data = @arena.alloc(~ctx/arena, %raw/len, 1)
+	~value/data = @arena.alloc(~ctx/arena, %raw/len)
 	&try icmp ne ptr ~value/data, null
 	~value/len = 0
 	~pos: i64 = 0

@@ -37,7 +37,7 @@ define private i1 @impl.target(&ref %Context ~ctx, %Span %site, %Str %word, &ref
 	&try @imports.activate(~ctx, ~id, %site)
 	&ref ~output: %Decl = @module.output(~module, ~id)
 	; Keep the authored signature even when another compatible view owns emission.
-	~copy: ptr(%Function) = @arena.alloc(~ctx/arena, 1, &sizeof(%Function))
+	~copy: ptr(%Function) = @arena.create(~ctx/arena)
 	; Adapter emission needs a stable physical name long after parsing.
 	&try icmp ne ptr ~copy, null
 	~copy[] = ~target[]
@@ -139,7 +139,7 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 	&if icmp ne ptr ~prior, null {
 		&ret @resolve.conflict(~parser/diagnostics[], %site, ~prior[]/site, &s"duplicate_implementation", &s"duplicate trait implementation", &s"keep one implementation per canonical type and trait")
 	}
-	%record = @arena.alloc(~parser/arena[], 1, &sizeof(%Impl))
+	%record = @arena.create<%Impl>(~parser/arena[])
 	; Retain the table in module storage across all function workers.
 	&try icmp ne ptr %record, null
 	&ref ~impl: %Impl = %record
@@ -148,7 +148,7 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 	~impl/owner = &addr(~owner)
 	~impl/scope = ~scope
 	~impl/trait = &addr(~trait)
-	~impl/slots = @arena.alloc(~parser/arena[], ~trait/len, &sizeof(%Slot))
+	~impl/slots = @arena.alloc(~parser/arena[], ~trait/len)
 	; Targets remain private until every signature passes.
 	&try icmp ne ptr ~impl/slots, null
 	~i: i64 = 0
@@ -223,7 +223,7 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 	&try @trait.lookup(~parser, ~module, ~parts/first[1], ~id)
 	~head/start = ~parts/first[3]/start
 	~head/end = ~parts/last/end
-	~owner: ptr(%Type) = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
+	~owner: ptr(%Type) = @arena.create(~parser/arena[])
 	; A table borrows its owner for the lifetime of the module.
 	&try icmp ne ptr ~owner, null
 	~parser/generics = ~item/scope

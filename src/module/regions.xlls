@@ -143,7 +143,7 @@ define internal void @flow.split(&ref %Flow ~flow, %Span %site) {
 
 ; Defer incoming labels because a loop backedge can split after the phi.
 define internal i1 @flow.incoming(&ref %FunctionEmitter ~work, %Span %site) {
-	~edge: ptr(%PhiEdge) = @arena.alloc(~work/arena, 1, &sizeof(%PhiEdge))
+	~edge: ptr(%PhiEdge) = @arena.create(~work/arena)
 	; Retain the exact source token for a diagnostic after all blocks close.
 	&try icmp ne ptr ~edge, null
 	~edge[]/site = %site

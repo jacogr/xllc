@@ -50,7 +50,7 @@ define internal i1 @move.use(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %S
 
 ; Share stable owner records between deferred uses and staged borrows.
 define private i1 @move.remember(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner, %Span %site, &ref ptr(%DeferredUse) ~head) {
-	~use: ptr(%DeferredUse) = @arena.alloc(~work/arena, 1, &sizeof(%DeferredUse))
+	~use: ptr(%DeferredUse) = @arena.create(~work/arena)
 	; Keep uses alive with their cleanup entry.
 	&try icmp ne ptr ~use, null
 	~use[]/owner = ~owner
@@ -215,7 +215,7 @@ define internal i1 @move.snapshot(&ref %FunctionEmitter ~work, &ref ptr(%OwnerJo
 	&while icmp ne ptr ~entry, null {
 		; One node per outer owner is shared by all sibling arms.
 		&if icmp ne ptr ~entry[]/owner, null {
-			~node: ptr(%OwnerJoin) = @arena.alloc(~work/arena, 1, &sizeof(%OwnerJoin))
+			~node: ptr(%OwnerJoin) = @arena.create(~work/arena)
 			; Recursive selections must keep the outer snapshot stable.
 			&try icmp ne ptr ~node, null
 			~node[] = zeroinitializer

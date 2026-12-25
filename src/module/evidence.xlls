@@ -87,7 +87,7 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 	} &elif icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
 		; Layout queries retain a fixed i64 result even before emission.
 		&if @constant.query(%word) {
-			~value/type = @arena.alloc(~work/arena, 1, &sizeof(%Type))
+			~value/type = @arena.create(~work/arena)
 			; The type must outlive the discovery frame.
 			&try icmp ne ptr ~value/type, null
 			@default.native(~value/type[], &s"i64", %site)
@@ -213,7 +213,7 @@ define internal i1 @evidence.destination(&ref %FunctionEmitter ~work, &ref %Reso
 	}
 	; Leave ordinary compatibility checking to the consuming expression.
 	&if icmp eq i64 ~i, %count { &ret true }
-	~candidates: ptr(%TypeArgument) = @arena.alloc(~work/arena, %count, &sizeof(%TypeArgument))
+	~candidates: ptr(%TypeArgument) = @arena.alloc(~work/arena, %count)
 	; Retain the actual destination subtrees through result substitution.
 	&try icmp ne ptr ~candidates, null
 	~i = 0

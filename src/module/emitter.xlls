@@ -137,7 +137,7 @@ define internal i1 @emitter.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ,
 ; The report is published only after the selected definition commits.
 define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Span %declaration, %Span %scope, %Str %mode, &ref %Type ~typ, i1 %inferred) {
 	&ref ~target: %InspectTarget = &addr(~work/inspection[])
-	~row: ptr(%InspectLocal) = @arena.alloc(~work/inputs/permanent[], 1, &sizeof(%InspectLocal))
+	~row: ptr(%InspectLocal) = @arena.create(~work/inputs/permanent[])
 	; A partial record is never linked into the query.
 	&try icmp ne ptr ~row, null
 	~row[]/site = %site
@@ -167,7 +167,7 @@ define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Spa
 
 ; Freeze a nonempty scratch spelling for the remaining function lifetime.
 define internal i1 @emitter.retain(&ref %FunctionEmitter ~work, &ref %Str ~name) {
-	%data = @arena.alloc(~work/arena, ~work/scratch/len, 1)
+	%data = @arena.alloc<i8>(~work/arena, ~work/scratch/len)
 	; A failed allocation cannot publish a dangling slice.
 	&try icmp ne ptr %data, null
 	@memcpy(%data, ~work/scratch/data, ~work/scratch/len)

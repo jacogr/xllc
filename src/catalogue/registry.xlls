@@ -90,7 +90,7 @@ define private i1 @registry.publish(&ref %Context ~ctx, %BindingFile %record) {
 		~other: %BindingFile = %record
 		&ret @registry.conflict(~ctx, %prior[], ~other)
 	}
-	~file: ptr(%BindingFile) = @arena.alloc(~ctx/arena, 1, &sizeof(%BindingFile))
+	~file: ptr(%BindingFile) = @arena.create(~ctx/arena)
 	; Neither index may point at movable array storage.
 	&try icmp ne ptr ~file, null
 	~file[] = %record

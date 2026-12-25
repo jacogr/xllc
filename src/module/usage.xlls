@@ -62,7 +62,7 @@
 
 ; Resolution and native recognition can discover sites out of source order.
 define internal i1 @outgoing.add(&ref %InspectTarget ~focus, &ref %Arena ~arena, %InspectCall ~row) {
-	~saved: ptr(%InspectCall) = @arena.alloc(~arena, 1, &sizeof(%InspectCall))
+	~saved: ptr(%InspectCall) = @arena.create(~arena)
 	; Store only source coordinates, stable identifiers and static labels.
 	&try icmp ne ptr ~saved, null
 	~row/next = ~focus/calls
@@ -108,7 +108,7 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	}
 	; Reserve the ordered slot before publishing its ID.
 	&try @array.reserve(ptr(ptr) &addr(~uses/data), ~uses/cap, ~uses/len, 1, &sizeof(%UsageRow))
-	~saved: ptr(%UsageKey) = @arena.alloc(~uses/arena[], 1, &sizeof(%UsageKey))
+	~saved: ptr(%UsageKey) = @arena.create(~uses/arena[])
 	; The index borrows its key beyond worker teardown and array growth.
 	&try icmp ne ptr ~saved, null
 	~saved[] = ~key
@@ -147,7 +147,7 @@ define internal i1 @usage.behavior(&ref %Usage ~uses, i32 %source, %Span %site, 
 		}
 		~row = ~row[]/next
 	}
-	~row = @arena.alloc(~uses/arena[], 1, &sizeof(%UsageBehavior))
+	~row = @arena.create(~uses/arena[])
 	; Retain only permanent names and original coordinates.
 	&try icmp ne ptr ~row, null
 	~row[]/source = %source

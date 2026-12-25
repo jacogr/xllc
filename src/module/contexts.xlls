@@ -18,7 +18,7 @@ define internal %Str @context.type(&ref %Impl ~impl, i64 %field) {
 ; Copy a serialized initializer or symbol before the worker reuses scratch.
 define internal i1 @context.keep(&ref %Arena ~arena, &ref %Buffer ~scratch, &ref %Str ~result) {
 	~result/len = ~scratch/len
-	~result/data = @arena.alloc(~arena, ~result/len, 1)
+	~result/data = @arena.alloc(~arena, ~result/len)
 	; Never retain pointers into a worker's transient buffer.
 	&try icmp ne ptr ~result/data, null
 	@memcpy(~result/data, ~scratch/data, ~result/len)
@@ -86,7 +86,7 @@ define private i64 @context.index(&ref %Impl ~impl, i64 %ordinal, ptr(%Trait) %t
 define internal i1 @context.map(&ref %Type.Parser ~parser, &ref %Impl ~impl, &ref %Slot ~slot) {
 	; A concrete method never consumes hidden arguments.
 	&if icmp eq ptr ~impl/scope, null { &ret true }
-	~slot/fields = @arena.alloc(~parser/arena[], ~impl/count, &sizeof(i64))
+	~slot/fields = @arena.alloc(~parser/arena[], ~impl/count)
 	; Distinct validated bounds fit within the complete capture record.
 	&try icmp ne ptr ~slot/fields, null
 	~i: i64 = ~impl/trait[]/len

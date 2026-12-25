@@ -93,7 +93,7 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 	~env/remaining = &Substitution.MaxNodes
 	~env/site = ~signature/args[]/span
 	%count = ~signature/generics[]/len
-	~env/args = @arena.alloc(~ctx/arena, %count, &sizeof(%TypeArgument))
+	~env/args = @arena.alloc(~ctx/arena, %count)
 	; Evidence is private to this operation and cannot affect another candidate.
 	&try icmp ne ptr ~env/args, null
 	~i: i64 = 0
@@ -114,7 +114,7 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 		&if icmp ne ptr ~arg/conflict, null { &ret true }
 		; Keep each free binder distinct even across identically named scopes.
 		&if icmp eq ptr ~arg/typ, null {
-			~arg/typ = @arena.alloc(~ctx/arena, 1, &sizeof(%Type))
+			~arg/typ = @arena.create(~ctx/arena)
 			; Synthesize only the free occurrence, never an inferred argument.
 			&try icmp ne ptr ~arg/typ, null
 			~arg/typ[] = zeroinitializer
@@ -201,7 +201,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 				~receiver = icmp eq ptr ~role, null
 			}
 		}
-		~row: ptr(%InspectOperation) = @arena.alloc(~ctx/arena, 1, &sizeof(%InspectOperation))
+		~row: ptr(%InspectOperation) = @arena.create(~ctx/arena)
 		; Never publish a partial signature.
 		&try icmp ne ptr ~row, null
 		~row[] = zeroinitializer
