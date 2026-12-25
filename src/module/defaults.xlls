@@ -130,7 +130,7 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 	; A known compatible scalar fixes the width without any conversion.
 	&if icmp ne ptr ~expected, null {
 		; Aggregate names cannot turn an integer into a record.
-		&if icmp eq i32 ~expected[]/kind, &Type::Native {
+		&if or i1 &(icmp eq i32 ~expected[]/kind, &Type::Native), &(@type.domain(~expected[])) {
 			%llvm = ~expected[]/llvm
 			%integer = and i1 %number, &(@type.integer(%llvm))
 			%float = and i1 &(icmp eq i32 %kind, &Default::Float), &(@operand.member(%llvm, &s"half bfloat float double"))

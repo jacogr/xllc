@@ -140,7 +140,7 @@ define internal i1 @operations.collect(&ref %Context ~ctx, &ref %Decl ~item) {
 	~actual: ptr(%Type) = &addr(~header)
 	~owner: ptr(%Type) = &addr(~header)
 	; Keep the authored alias intact while looking up its canonical namespace.
-	&if icmp ne ptr ~item/type_def[]/target, null {
+	&if and i1 &(icmp ne ptr ~item/type_def[]/target, null), &(icmp eq i64 ~item/type_def[]/domain/len, 0) {
 		~actual = @type.canonical(~item/type_def[]/target[])
 		~owner = @receiver.owner(~actual)
 		; Some aliases have no named receiver.

@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "domains.xlls"
+
+; Both pointer arguments must infer the same nominal T.
+&generic T
+declare void @pair(ptr(T), ptr(T))
+define void @bad(ptr(%Key) %a, ptr(%Other) %b) {
+	@pair(%a, %b)
+	&ret
+}

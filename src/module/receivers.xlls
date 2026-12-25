@@ -58,7 +58,7 @@ define internal i1 @receiver.prefix(&ref %Buffer ~out, %Str %key) {
 define private i1 @receiver.name(&ref %FunctionEmitter ~work, &ref %Type ~owner, %Span %operation, &ref %Str ~name) {
 	~key: %Str
 	; Quoting an owner at one use cannot change its namespace.
-	&try @module.key(~work/arena, ~owner/llvm, ~key)
+	&try @module.key(~work/arena, @type.owner_name(~owner), ~key)
 	~work/scratch/len = 0
 	; Build the canonical namespace before adding the authored operation.
 	&try @receiver.prefix(~work/scratch, ~key)

@@ -1,0 +1,24 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Flag = &alias(distinct) i1
+
+%Bool = &alias i1
+
+; Supply a concrete cleanup action for a plain boolean.
+define void @done() { &ret }
+
+; Extract explicitly for both a guard and a branch.
+define %Bool @test(%Flag %v, %Bool %ready) {
+	&defer(success) @done()
+	&try %ready
+	&try i1 %v
+	&if i1 %v { &ret true }
+	&ret false
+}
+
+; A contextual bit literal supplies the domain parameter.
+define i32 @main() {
+	&if @test(1, true) { &ret 42 }
+	&ret 0
+}

@@ -250,8 +250,12 @@ define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &r
 	&if icmp ne ptr ~def/target, null {
 		; Keep this declaration distinct from the aliased struct.
 		&try @json.field.string(~out, &s"kind", &s"alias")
-		; Preserve the full semantic type alongside the written target.
-		&if ~module/focus/symbol_only {
+		; A nominal alias has its own canonical name and a separate ABI target.
+		&if icmp ne i64 ~def/domain/len, 0 {
+			; Keep ordinary alias output unchanged.
+			&try @json.field.string(~out, &s"canonical", ~def/domain)
+		} &elif ~module/focus/symbol_only {
+			; Preserve the full semantic type alongside the written target.
 			&owned ~scratch: %Buffer = zeroinitializer
 			; Describe the entire target before publishing its spelling.
 			&try @type.describe(~scratch, ~files, ~def/target[], true)

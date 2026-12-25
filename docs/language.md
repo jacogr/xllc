@@ -246,6 +246,17 @@ A module-level `%Word = &alias i32` gives a type another spelling. Place `&gener
 
 Module aliases may refer to later declarations. They introduce no LLVM layout or symbol. Type checking, field access and layout queries use the resolved target. A recursive field can point to its named struct as above. An alias chain that returns to itself, even through a pointer, is invalid.
 
+Use `%Slot = &alias(distinct) i32` at module scope to give an integer its own identity in the native compiler. Write a literal integer type as the target. A domain cannot take generic parameters. An ordinary alias such as `%Key = &alias %Slot` keeps the identity of `%Slot`, including for generic inference, pointer annotations and receiver lookup (`@slot.read`). LLVM sees only `i32`. The Python bootstrap accepts the declaration for erasure only.
+
+A fitting integer literal takes its domain from the destination. For a known value, cross one boundary at a time with an explicit operand type.
+
+```llvm
+~slot: %Slot = %Slot %word
+~word: i32 = i32 ~slot
+```
+
+Here `%word` has type `i32`. The converted value cannot supply writable storage. Even a domain over `i1` needs explicit extraction for a condition. An ordinary result in that domain cannot signal guard failure or select conditional cleanup. Extract the integer before constructing a sibling domain. Use an LLVM instruction for width changes. Explicit pointer views retain their existing address-space and access rules. Raw LLVM instructions remain under LLVM type checking.
+
 Inside a function, `%Name = &alias Type` creates a type name without defining an SSA value or allocating storage. It resolves the target immediately using the types and values visible at that statement. A local alias can use an enclosing generic parameter or an applied module template. It cannot declare type parameters, refer to a later local alias or reuse a module type name. Bare `T` and the local name `%T` are distinct.
 
 ```llvm

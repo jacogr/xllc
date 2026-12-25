@@ -78,6 +78,10 @@ define internal i1 @annotation.alias(&ref %FunctionEmitter ~work, %Span %stateme
 	&if or i1 &(icmp ne i8 %name/data[0], '%'), &(icmp ult i64 %name/len, 2) {
 		&ret @diagnostics.error(~parser/diagnostics[], %site, &s"invalid_local_alias", &s"expected a local type name", &s"use a percent-prefixed name such as %Element")
 	}
+	; A function may reuse a domain but cannot introduce one.
+	&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[3]), &s"(distinct)") {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[3], &s"invalid_local_alias", &s"distinct aliases require module scope", &s"move this declaration outside the function")
+	}
 	; Local templates and additional parameters have no lexical application.
 	&if !@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s"=") {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[1], &s"invalid_local_alias", &s"expected '=' after the local alias name", &s"write %Name = &alias Type or declare a generic alias at module scope")

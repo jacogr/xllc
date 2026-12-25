@@ -48,6 +48,16 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 	}
 	; Finish the template before substituting any arguments into it.
 	&try @alias.prepare(~parser, ~module, ~def, ~typ/span)
+	; Keep a named canonical leaf so enclosing arrays rebuild their LLVM spelling.
+	&if @type.domain(~typ) {
+		~typ/llvm = ~def/target[]/llvm
+		~leaf: ptr(%Type) = @arena.alloc(~parser/arena[], 1, &sizeof(%Type))
+		; Publish only a complete occurrence with its own provider and use site.
+		&try icmp ne ptr ~leaf, null
+		~leaf[] = ~typ
+		~typ/canonical = ~leaf
+		&ret true
+	}
 	~env: %Substitution = zeroinitializer
 	~env/scope = ~def/generics
 	~env/header = &addr(~typ)
