@@ -51,6 +51,8 @@ Use `&operand(value)` to emit a complete LLVM type and value inside a native ins
 
 Use `&scope { … }` in either stage to release local resources before continuing in the same block. Keep values needed later outside the body and check that no borrowed view outlives its owner.
 
+In a native `?T` producer, use `&try` on a `?U` call to propagate absence. Inspect `tests/suite/lifetime/results/optional.xlls` with `--symbol @scan --json` to check cleanup before and after the unconditional defer.
+
 Use `&owned` for ownership. Only a parameter of a fallible function can use `&owned(success)` to delay transfer until success. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Return a matching local with `&ret &move ~owner` from a concrete `&owned %Type` or `&owned !%Type` producer. Bind the result to fresh storage, using `&try` for the fallible form. Check move validity with the native compiler.
 
 Register a destructor with `&hook destroy` on the function. For native generic cleanup, require `&generic T: &hook destroy`. Inspect the bound and its call sites with `build/xllc inspect tests/suite/lifetime/traits/provider.xlls --symbol @provider --json`.

@@ -1448,11 +1448,11 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		~gap/end = ~stmt/span/start
 		; Earlier definitions must be visible to the next managed statement.
 		&try @emit.span(~work/inputs, ~work/body, ~gap, &addr(~work), null)
-		; Only the current whole expression may propagate a fallible call.
+		; Only the current whole expression may propagate a status call.
 		~work/acquisition = zeroinitializer
 		~work/acquired = false
 		~work/propagation = zeroinitializer
-		~work/guard = false
+		~work/guard = &Guard::None
 		; Structured statements inherit the state established by the preceding gap.
 		&if ~stmt/structured {
 			; Forward the nearest targets without mutating the enclosing loop.

@@ -64,7 +64,7 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 | `&break` | Both | Exit the nearest loop. |
 | `&continue` | Both | Return to the nearest loop test. |
 | `&ret` | Both | `&ret ~result` returns a value or publishes a successful payload. Use `&ret` alone for void. |
-| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. |
+| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Native optional producers can also propagate absence from optional calls. |
 | `&fail` | Both | Return failure from a fallible producer. |
 | `&none` | Native | Return absence from an optional producer. |
 | `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome in [both stages](bootstrap.md#conditional-cleanup). |

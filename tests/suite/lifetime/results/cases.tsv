@@ -14,6 +14,16 @@ propagation	run	["{xllc}","build","{dir}/result_propagation.xlls","-o","program.
 propagation	run	["{lli}","program.bc"]
 propagation	exit	42
 
+# Inspect the cursor, public output and owner ledger across optional exits.
+optional	run	["{xllc}","inspect","{dir}/optional.xlls","--symbol","@scan","--json"]
+optional	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":1}]},{"kind":"try_failure","steps":[{"action":3},{"action":1}]},{"kind":"return","outcome":"success","steps":[{"action":3},{"action":2}]}]
+optional	run	["{xllc}","build","{dir}/optional.xlls","-o","program.bc"]
+optional	run	["{lli}","program.bc"]
+optional	exit	42
+optional	run	["{opt}","-O2","program.bc","-o","optimized.bc"]
+optional	run	["{lli}","optimized.bc"]
+optional	exit	42
+
 # Side effects expose duplicated evaluation or execution past a failed argument.
 nested-try	run	["{xllc}","build","{dir}/nested_propagation.xlls","-o","program.bc"]
 nested-try	run	["{lli}","program.bc"]

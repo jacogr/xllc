@@ -1,0 +1,101 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../ownership/owner_library.xlls"
+
+; The cursor advances once per attempt, even at end of input.
+define internal ?i32 @read(&ref i32 ~cursor, i32 %limit) {
+	%index = ~cursor
+	~cursor = add i32 %index, 1
+	; No payload exists beyond the limit.
+	&if icmp uge i32 %index, %limit { &none }
+	&ret %index
+}
+
+; Zero produces a present false, while absence skips the comparison.
+define internal ?i1 @flag(&ref i32 ~cursor, i32 %limit) {
+	%value = &try @read(&addr(~cursor), %limit)
+	&ret icmp ne i32 %value, 0
+}
+
+; Forward the payload separately from its status.
+define internal ?i1 @forward(&ref i32 ~cursor) {
+	&ret &try @flag(&addr(~cursor), 1)
+}
+
+; A nested absence must skip this call.
+define internal i32 @convert(i1 %flag) {
+	@record(3)
+	&ret zext i1 %flag to i32
+}
+
+; Discard a present false, then propagate a nested absence or commit once.
+define internal ?i32 @scan(&ref i32 ~cursor, i32 %limit) {
+	&defer(failure) @record(8)
+	&defer(success) @record(9)
+	&try @flag(&addr(~cursor), %limit)
+	&defer @record(2)
+	&ret @convert(&try @flag(&addr(~cursor), %limit))
+}
+
+; Only a present result registers the fresh local's destructor.
+define internal ?i32 @take(&ref i32 ~cursor) {
+	~item = &try @next(&addr(~cursor), 1)
+	&ret ~item/digit
+}
+
+; Raw calls expose the destination on each negative edge.
+define i32 @main() {
+	%out = alloca i32
+	%bit = alloca i1
+	%cursor = alloca i32
+	store i32 77, ptr %out
+	store i32 0, ptr %cursor
+	store i1 true, ptr %bit
+	%present = call i1 @forward(ptr %bit, ptr %cursor)
+	%payload = load i1, ptr %bit
+	; Forwarding a present false must still publish the payload.
+	&if !%present { &ret 19 }
+	&if %payload { &ret 20 }
+	store i32 0, ptr %cursor
+	%empty = call i1 @scan(ptr %out, ptr %cursor, i32 0)
+	%first = load i32, ptr %cursor
+	; Absence at the guard stops before the second registration.
+	&if %empty { &ret 1 }
+	&if icmp ne i32 %first, 1 { &ret 2 }
+	&if !@expect(8) { &ret 3 }
+	store i32 0, ptr %cursor
+	%short = call i1 @scan(ptr %out, ptr %cursor, i32 1)
+	%second = load i32, ptr %cursor
+	%old = load i32, ptr %out
+	; A nested rejection preserves the cursor side effect and skips conversion.
+	&if %short { &ret 4 }
+	&if icmp ne i32 %second, 2 { &ret 5 }
+	&if icmp ne i32 %old, 77 { &ret 6 }
+	&if !@expect(28) { &ret 7 }
+	store i32 0, ptr %cursor
+	%ok = call i1 @scan(ptr %out, ptr %cursor, i32 2)
+	%end = load i32, ptr %cursor
+	%value = load i32, ptr %out
+	; Each successful read must execute once.
+	&if !%ok { &ret 8 }
+	&if icmp ne i32 %end, 2 { &ret 9 }
+	&if icmp ne i32 %value, 1 { &ret 10 }
+	&if !@expect(329) { &ret 11 }
+	@ledger.start(@owners)
+	store i32 0, ptr %cursor
+	%got = call i1 @take(ptr %out, ptr %cursor)
+	; The fresh owner is destroyed exactly once.
+	&if !%got { &ret 12 }
+	&if !@ledger.check(@owners, 1, 0, 1) { &ret 13 }
+	&if !@expect(1) { &ret 14 }
+	store i32 77, ptr %out
+	%miss = call i1 @take(ptr %out, ptr %cursor)
+	%kept = load i32, ptr %out
+	; Exhaustion cannot reactivate the previous obligation.
+	&if %miss { &ret 15 }
+	&if icmp ne i32 %kept, 77 { &ret 16 }
+	&if !@ledger.check(@owners, 1, 0, 1) { &ret 17 }
+	&if !@expect(0) { &ret 18 }
+	&ret 42
+}

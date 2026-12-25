@@ -824,9 +824,11 @@ A binding declares a fresh name visible only in its successful body. Mutable nam
 
 A fallible call requires an immediate, explicit `&else` arm. For example, `&if %token = @scan(...) { ... } &else { &fail }` can handle EOF as a successful token and propagate malformed input separately. Omit the binding for a `!void` call. Use an explicit conditional inside a loop to handle failure separately from the normal exit.
 
-### Propagating a fallible call
+### Propagating failure or absence
 
 In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Each marker applies to one complete direct or receiver call. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
+
+In a native `?T` function, use `&try` on a `?U` call to propagate absence. For example, `%index = &try @lookup(%key)` binds a present index, including zero. Absence takes the same cleanup path as `&none` and leaves the caller’s output untouched. A standalone `&try @lookup(%key)` tests only presence, even for a present `false`. A fresh mutable binding acquires an owning result only on presence. Each nested optional call needs its own marker. Use an explicit conditional to translate between absence, failure and a boolean predicate.
 
 Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
 

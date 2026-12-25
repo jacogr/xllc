@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i1 @ready()
+
+; A complete predicate call still has no presence bit.
+define ?i1 @test() {
+	&try @ready()
+	&ret true
+}

@@ -413,6 +413,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; A guard consumes the status itself, with no load of a discarded payload.
 	&if icmp eq i32 %use, &CallUse::Guard {
+		~work/guard = &Guard::Status
 		~work/accepts = ~call/transfers
 		&ret @section.synthetic(~work/body, &s"\0A\09")
 	}
@@ -655,27 +656,27 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 	%start = icmp eq i64 ~work/propagation/start, %site/start
 	%whole = and i1 %start, &(icmp eq i64 ~work/propagation/end, %site/end)
 	%propagate = or i1 %marked, %whole
-	%guard = and i1 %whole, ~work/guard
+	%guard = and i1 %whole, &(icmp eq i32 ~work/guard, &Guard::Candidate)
 	; Ordinary booleans remain valid conditions, but provide no status payload.
 	&if icmp eq i32 ~signature/outcome, &Outcome::Ordinary {
 		; A value marker must never silently become an ordinary assignment.
 		&if and i1 %propagate, &(xor i1 %guard, true) {
-			&ret @call.error(~work, %head, ~signature/return_span, &s"invalid_try_operand", &s"ordinary call has no failure status", &s"remove &try or call a fallible function")
+			&ret @call.error(~work, %head, ~signature/return_span, &s"invalid_try_operand", &s"ordinary call has no failure status", &s"remove &try or call a matching status producer")
 		}
 		&ret true
 	}
 	; Never infer propagation for an argument, a wrapper or a plain call.
 	&if !%propagate {
-		&ret @call.error(~work, %head, ~signature/return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"bind the result in &if or use &try for a whole fallible call")
+		&ret @call.error(~work, %head, ~signature/return_span, &s"unchecked_result", &s"status result requires explicit handling", &s"bind the result in &if or use &try for a matching status call")
 	}
-	; Optional absence is never an implicit failure.
-	&if icmp eq i32 ~signature/outcome, &Outcome::Optional {
+	; Only a matching producer can forward absence, even in a nested argument.
+	%mismatch = icmp ne i32 ~signature/outcome, ~work/fn[]/signature/outcome
+	&if and i1 %mismatch, &(icmp eq i32 ~signature/outcome, &Outcome::Optional) {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")
 	}
-	; A nested argument can reject a plain boolean return before its final
-	; value exists. Standalone propagation still requires a fallible function.
+	; A nested fallible argument may still reject a plain boolean return.
 	%nested = and i1 ~work/boolean_return, %marked
-	&if and i1 &(icmp ne i32 ~work/fn[]/signature/outcome, &Outcome::Fallible), &(xor i1 %nested, true) {
+	&if and i1 %mismatch, &(xor i1 %nested, true) {
 		&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"invalid_try_result", &s"fallible propagation requires a fallible function", &s"declare !void or !Type on the enclosing function")
 	}
 	; A guard observes status alone, whereas a forwarded void must match exactly.
