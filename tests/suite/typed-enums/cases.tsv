@@ -1,0 +1,88 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+dispatch	run	["{xllc}","expand","{dir}/dispatch.xlls","-o","out.ll"]
+dispatch	contains	out.ll	"define i32 @dispatch(i8 %op)"
+dispatch	contains	out.ll	"i8 10, label %load"
+dispatch	contains	out.ll	"i8 11, label %store"
+dispatch	contains	out.ll	"icmp ne i8"
+dispatch	contains	out.ll	"call i32 @dispatch(i8 42)"
+dispatch	absent	out.ll	"%Opcode"
+dispatch	absent	out.ll	"&Opcode"
+dispatch	run	["{xllc}","build","{dir}/dispatch.xlls","-o","out.bc"]
+dispatch	run	["{lli}","out.bc"]
+dispatch	exit	6
+
+selected	run	["{xllc}","build","{dir}/selected.xlls","-o","out.bc"]
+selected	run	["{lli}","out.bc"]
+selected	exit	11
+
+namespace	run	["{xllc}","build","{dir}/namespace.xlls","-o","out.bc"]
+namespace	run	["{lli}","out.bc"]
+namespace	exit	10
+
+legacy	run	["{xllc}","expand","{dir}/legacy.xlls"]
+legacy	contains	stdout	"ret i32 999"
+
+inventory	run	["{xllc}","inspect","{dir}/codes.xlls","--symbol","%Opcode","--json"]
+inventory	json	stdout	/symbol	{"kind":"enum","name":"%Opcode","llvm":"i8"}
+inventory	json	stdout	/symbol/members	[{"name":"Trap","value":"0"},{"name":"Load","value":"10"},{"name":"Store","value":"11"},{"name":"Copy","value":"10"},{"name":"First","value":"-128"},{"name":"Next","value":"-127"},{"name":"Last","value":"255"}]
+inventory	json	stdout	/symbol/operations/0/operation	"read"
+
+member	run	["{xllc}","inspect","{dir}/selected.xlls","--symbol","&Opcode::Store","--json"]
+member	json	stdout	/symbol	{"kind":"enum_member","name":"Store","owner":"%Opcode","llvm":"i8","value":"11"}
+member	run	["{xllc}","inspect","{dir}/namespace.xlls","--refs","vm::&Opcode::Load","--json"]
+member	json	stdout	/target	{"name":"&Opcode::Load","member":1}
+member	json	stdout	/references	[{"source":0},{"source":0}]
+
+invalid	run	["{xllc}","expand","{dir}/invalid.xlls"]
+invalid	exit	1
+invalid	contains	stderr	"error[invalid_enum_type]"
+
+duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls"]
+duplicate	exit	1
+duplicate	contains	stderr	"error[duplicate_symbolic_key]"
+
+overflow	run	["{xllc}","expand","{dir}/overflow.xlls"]
+overflow	exit	1
+overflow	contains	stderr	"error[integer_literal_overflow]"
+
+negative	run	["{xllc}","expand","{dir}/negative.xlls"]
+negative	exit	1
+negative	contains	stderr	"error[integer_literal_overflow]"
+
+positive	run	["{xllc}","expand","{dir}/positive.xlls"]
+positive	exit	1
+positive	contains	stderr	"error[integer_literal_overflow]"
+
+sibling	run	["{xllc}","expand","{dir}/sibling.xlls"]
+sibling	exit	1
+sibling	contains	stderr	"error[return_type_mismatch]: expected %State, got %Opcode"
+
+generic	run	["{xllc}","expand","{dir}/generic.xlls"]
+generic	exit	1
+generic	contains	stderr	"error[conflicting_type_arguments]: conflicting types for T from %State and %Opcode"
+
+extract	run	["{xllc}","expand","{dir}/extract.xlls"]
+extract	exit	1
+extract	contains	stderr	"error[return_type_mismatch]: expected i8, got %Opcode"
+
+rebind	run	["{xllc}","expand","{dir}/rebind.xlls"]
+rebind	exit	1
+rebind	contains	stderr	"error[storage_type_mismatch]: expected %State, got %Opcode"
+
+alias	run	["{xllc}","expand","{dir}/alias.xlls"]
+alias	exit	1
+alias	contains	stderr	"error[unknown_symbolic_literal]"
+
+owner	run	["{xllc}","expand","{dir}/owner.xlls"]
+owner	exit	1
+owner	contains	stderr	"error[missing_import]"
+
+hidden	run	["{xllc}","expand","{dir}/hidden.xlls"]
+hidden	exit	1
+hidden	contains	stderr	"error[missing_import]"
+
+unselected	run	["{xllc}","expand","{dir}/unselected.xlls"]
+unselected	exit	1
+unselected	contains	stderr	"error[missing_import]"

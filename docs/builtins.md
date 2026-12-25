@@ -27,7 +27,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access. |
-| `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. |
+| `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. |
 | `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits and request `&hook destroy`. |

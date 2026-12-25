@@ -39,7 +39,12 @@ define private i1 @inspect.literal(&ref %Buffer ~out, &ref %Sources ~files, &ref
 		&ret icmp eq i32 &(@fmt.write2(~out, &s"&const {} = {}\0A", ~item/name, ~symbols/data[~literal/first]/value)), &Fmt::Ok
 	}
 	; Even an empty enum has an owner in the inventory.
-	&try icmp eq i32 &(@fmt.write1(~out, &s"&enum {}\0A", ~item/name)), &Fmt::Ok
+	&if icmp ne ptr ~literal/domain, null {
+		&try icmp eq i32 &(@fmt.write2(~out, &s"{} = &enum {}\0A", ~item/name, ~literal/domain[]/llvm)), &Fmt::Ok
+	} &else {
+		; Legacy owners have no integer type.
+		&try icmp eq i32 &(@fmt.write1(~out, &s"&enum {}\0A", ~item/name)), &Fmt::Ok
+	}
 	~i: i64 = 0
 	; Walk only this owner's contiguous range, including implicit successors.
 	&while icmp ult i64 ~i, ~literal/count {
@@ -424,13 +429,13 @@ define private i1 @inspect.edges(&ref %Buffer ~out, &ref %Sources ~files) {
 ; Share the exact interface row between the inventory and a single symbol.
 define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Decl ~item) {
 	; An individual member navigates to its own token and omits siblings.
-	&if and i1 ~module/focus/symbol_only, &(icmp eq i32 ~item/kind, &Decl::Enum) {
+	&if and i1 ~module/focus/symbol_only, &(@module.enum(~item)) {
 		; An owner query still requests the full member list.
 		&if icmp ne i64 ~module/focus/member, -1 {
 			&ref ~member: %Symbol = ~module/symbols/data[~module/focus/member]
 			; The selected row has no enclosing enum heading.
 			&try @inspect.position(~out, ~files, ~member/name_span, false)
-			&ret icmp eq i32 &(@fmt.write3(~out, &s"&{}::{} = {}\0A", ~item/name, ~member/name, ~member/value)), &Fmt::Ok
+			&ret icmp eq i32 &(@fmt.write3(~out, &s"&{}::{} = {}\0A", @module.enum_prefix(~item), ~member/name, ~member/value)), &Fmt::Ok
 		}
 	}
 	; Use the declaration name as the navigation target.
@@ -471,7 +476,12 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Sources ~files, &ref %M
 		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Type {
 		; Managed and native types have different field availability.
-		&try @inspect.type(~out, ~files, ~item)
+		&if icmp ne ptr ~item/literal, null {
+			&try @inspect.literal(~out, ~files, ~module/symbols, ~item)
+		} &else {
+			; Ordinary types have no member values.
+			&try @inspect.type(~out, ~files, ~item)
+		}
 	} &elif icmp eq i32 ~item/kind, &Decl::Global {
 		; Source globals have no generated backing records.
 		&try @inspect.global(~out, ~item)

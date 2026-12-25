@@ -12,6 +12,7 @@
 &include "bindings.xlls"
 &include "defaults.xlls"
 &include "emitter.xlls"
+&include "lexical.xlls"
 &include "literals.xlls"
 &include "module.xlls"
 &include "path.xlls"
@@ -235,7 +236,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i32 %mo
 	}
 	; Check literal spelling without reserving any backing storage.
 	&if or i1 %single, &(@literal.floating(@span.bytes(~parser/sources[], ~parts/span))) {
-		%token = @span.bytes(~parser/sources[], ~parts/span)
+		%token = @lexical.local(@span.bytes(~parser/sources[], ~parts/span))
 		~value: %Str = %token
 		; Characters have exactly one decoded byte.
 		&if icmp eq i8 %token/data[0], '\27' {

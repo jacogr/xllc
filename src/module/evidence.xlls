@@ -9,6 +9,7 @@
 &include "../source/span.xlls"
 &include "constants.xlls"
 &include "callbacks.xlls"
+&include "lexical.xlls"
 &include "module.xlls"
 &include "emitter.xlls"
 &include "functions.xlls"
@@ -94,8 +95,11 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 		}
 		; Context-only values and raw opcodes have no fallback.
 		&if or i1 &(icmp eq i64 ~parts/len, 1), &(@str.equal(%word, &s"&embed")) {
+			&try @default.resolve(~work, %site, @lexical.local(%word), null, false, ~value/type)
 			~fallback = true
-			&ret @default.resolve(~work, %site, %word, null, false, ~value/type)
+			; A typed enum member supplies firm evidence even without a context.
+			&if icmp ne ptr ~value/type, null { ~fallback = xor i1 &(@type.domain(~value/type[])), true }
+			&ret true
 		}
 		&ret true
 	}

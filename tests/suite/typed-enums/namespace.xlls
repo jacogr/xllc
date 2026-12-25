@@ -1,0 +1,17 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "codes.xlls" as vm
+
+; A contextual literal cannot displace the other argument's known domain.
+&generic T
+define i64 @width(T ~a, T ~b) { &ret &sizeof(T) }
+
+; Use-site qualification supplies the receiver provider.
+define i32 @main() {
+	~op: &typeof(vm::&Opcode::Load) = vm::&Opcode::Copy
+	%size = @width(0, vm::&Opcode::Load)
+	; The type must be known before materializing the first argument.
+	&if icmp ne i64 %size, 1 { &ret 1 }
+	&ret ~op.read()
+}

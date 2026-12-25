@@ -203,7 +203,7 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.unsigned(~out, &s"declaration", ~uses/inventory[~uses/filter[]/candidate])
 	}
 	; A member ordinal indexes the enum's own ordered inventory.
-	&if icmp eq i32 ~target/kind, &Decl::Enum {
+	&if and i1 &(@module.enum(~target)), &(icmp ne i64 ~uses/filter[]/member, -1) {
 		; Never expose the module-wide symbol offset as a member position.
 		&try @json.field.unsigned(~out, &s"member", &(sub i64 ~uses/filter[]/member, ~target/literal[]/first))
 	}

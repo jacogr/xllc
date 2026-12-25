@@ -213,7 +213,7 @@ Use `--stats` or `--report PATH` to measure the selected worker. A successful de
 
 A root selection or namespace such as `api::@go` identifies the authored provider declaration. A unique physical name, including a private helper, is also valid. Quote names containing shell metacharacters. Use `'&Status.Success'` for a dotted constant, `'&Token'` for an enum with all members and `'&Token::Word'` for one member.
 
-JSON retains `success`, `diagnostics` and the full `sources` array. The single `symbol` object reuses the [declaration fields](#inspection-json) and original byte ranges. Functions, globals, managed layouts, native types and constants use their ordinary interface rows. Aliases add a `canonical` string with expanded nested arguments alongside the written `target`. An `enum_member` has its own name, ranges, value and inherited linkage, plus `owner` and `owner_range` for the enum name. Failed queries return only the diagnostic envelope.
+JSON retains `success`, `diagnostics` and the full `sources` array. The single `symbol` object reuses the [declaration fields](#inspection-json) and original byte ranges. Functions, globals, managed layouts, native types and constants use their ordinary interface rows. Aliases add a `canonical` string with expanded nested arguments alongside the written `target`. An `enum_member` has its own name, ranges, value and inherited linkage, plus `owner` and `owner_range` for the enum name. Typed members report a percent-prefixed `owner` and their integer `llvm` spelling. Failed queries return only the diagnostic envelope.
 
 Run `build/xllc inspect tests/suite/distinct/values.xlls --symbol %Slot --json` to compare a distinct integer’s `canonical` name (`%Slot`) with its `target.spelling` (`i32`). Select `%Key` to see the same receiver operations through an ordinary alias.
 
@@ -312,7 +312,7 @@ Managed types, aliases, constants, enums and traits report effective `linkage` a
 | Kind | Additional fields |
 |---|---|
 | `constant` | Scalar `value` is the computed operand as a string, preserving integer precision. For named bytes, `value` preserves the authored spelling. `value_range`, `bytes` (logical length), `embedded` (boolean) and `representation` (`pointer` or `slice`) describe the operand without including file contents. |
-| `enum` | Ordered `members`, each with unqualified `name`, `name_range`, `range` and computed string `value`, including implicit successors. |
+| `enum` | Ordered `members`, each with unqualified `name`, `name_range`, `range` and computed string `value`, including implicit successors. Typed groups add `llvm` and use the domain name, for example `%Opcode`. |
 | `type` | Managed types have ordered `fields`, each with `name`, `name_range`, `range` and `type`. Native types have `native: true` and omit fields. When present, `rhs` and `rhs_range` select the layout after `type`, including internal trivia. |
 | `alias` | `target` records the written type and its nested arguments. The `llvm` spelling, when different, reflects the resolved target. |
 | `global` | Known assignments include `storage` (`global`, `constant`, `alias` or `ifunc`), effective `linkage` and boolean `definition`. Unknown prefixes omit these properties. |
