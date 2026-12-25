@@ -71,3 +71,28 @@ incompatible	contains	stderr	":10:12: error[storage_type_mismatch]"
 status	run	["{xllc}","build","{dir}/status.xlls","-O0","-o","status.bc"]
 status	run	["{lli}","status.bc"]
 status	eq	stdout	"AB"
+
+# A managed SSA address still names its original slot, in either order.
+captured-owner	run	["{xllc}","expand","{dir}/captured-owner.xlls"]
+captured-owner	exit	1
+captured-owner	contains	stderr	":11:24: error[borrowed_move]"
+captured-owner	contains	stderr	":11:20: note: conditional transfer here"
+
+captured-slot	run	["{xllc}","expand","{dir}/captured-slot.xlls"]
+captured-slot	exit	1
+captured-slot	contains	stderr	":9:20: error[borrowed_move]"
+captured-slot	contains	stderr	":9:29: note: conditional transfer here"
+
+captured-first	run	["{xllc}","expand","{dir}/captured-first.xlls"]
+captured-first	exit	1
+captured-first	contains	stderr	":11:20: error[borrowed_move]"
+
+captured-last	run	["{xllc}","expand","{dir}/captured-last.xlls"]
+captured-last	exit	1
+captured-last	contains	stderr	":9:24: error[borrowed_move]"
+
+captured-alias	run	["{xllc}","expand","{dir}/captured-alias.xlls"]
+captured-alias	exit	1
+captured-alias	contains	stderr	":10:24: error[borrowed_move]"
+
+independent	run	["{xllc}","check","{dir}/independent.xlls"]

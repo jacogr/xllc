@@ -36,6 +36,20 @@ define internal i1 @storage.protected(&ref %Storage ~slot) {
 	&ret @type.preserves(~slot/type[])
 }
 
+; A competing operand may reach the destination by name or captured
+; address. Keep the site even when it precedes the conditional argument.
+define internal void @storage.competing(&ref %SlotReplacement ~slot, %Span %site, %Str %address) {
+	; Deferred cleanup reads the slot outside the call's argument range.
+	&if icmp ult i64 %site/start, ~slot/call/start { &ret }
+	; Cleanup written after this site also lies outside the argument list.
+	&if icmp uge i64 %site/start, ~slot/call/end { &ret }
+	; The transfer itself includes the name inside an explicit move.
+	&if and i1 &(icmp uge i64 %site/start, ~slot/source/start), &(icmp ult i64 %site/start, ~slot/source/end) { &ret }
+	; Equal pointer types do not imply shared storage.
+	&if @str.equal(%address, ~slot/address) { ~slot/conflict = %site }
+	&ret
+}
+
 ; Start a storage path at an active mutable binding.
 define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &ref %Storage ~out) {
 	%name = @span.bytes(~work/inputs/sources[], %site)
@@ -45,17 +59,9 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
 	}
 	~out = ~binding[]/storage
-	; A borrowed pointer slot has no local owner to reserve. Retain competing
-	; argument uses until we know whether the producer consumes this slot.
+	; Named slots and references use the same identity as captured addresses.
 	&if and i1 ~work/preparing, &(icmp ne ptr ~work/renewal, null) {
-		&ref ~slot: %SlotReplacement = ~work/renewal[]
-		; Only the current RHS can conflict, excluding cleanup on rejection.
-		&if and i1 &(icmp uge i64 %site/start, ~slot/call/start), &(icmp ult i64 %site/start, ~slot/call/end) {
-			; Exempt the input itself and retain any other use of its root.
-			&if and i1 &(icmp ne i64 ~slot/source/start, %site/start), &(@str.equal(~binding[]/root, ~slot/borrowed_slot)) {
-				~slot/conflict = %site
-			}
-		}
+		@storage.competing(~work/renewal[], %site, ~binding[]/root)
 	}
 	; Borrowing a pointee does not extend the lifetime of the SSA handle.
 	&if icmp ne ptr ~out/via, null { &try @move.use(~work, ~out/via, %site) }
@@ -164,7 +170,7 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 			~out/borrowed = true
 		}
 		; Preserve indirect aliases even when the pointer itself is untracked.
-		&try @origin.address(~work, ~object, ~out/origin)
+		&try @origin.address(~work, ~object, &(icmp ne i64 %dest/len, 0), ~out/origin)
 	}
 	&ret @storage.finish(~work, ~object, ~site, %address, %dest, ~out)
 }

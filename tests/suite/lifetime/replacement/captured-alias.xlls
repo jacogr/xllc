@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = null) ptr @resize(&owned(success) ptr, &ref ptr)
+
+; Rebinding a known address as a reference preserves its slot identity.
+define i1 @wrong(&ref ptr ~p) {
+	%addr = &addr(~p)
+	&ref ~alias: ptr = %addr
+	~p = &try @resize(~p, ~alias)
+	&ret true
+}

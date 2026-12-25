@@ -103,6 +103,13 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 				&try @origin.ensure(~work, ~def[]/origin)
 			}
 			~out/origin = ~def[]/origin
+			; Check a captured address before a dereference discards its origin.
+			&if and i1 ~work/preparing, &(icmp ne ptr ~work/renewal, null) {
+				; An ordinary native operand has no managed slot identity.
+				&if icmp ne ptr ~out/origin, null {
+					@storage.competing(~work/renewal[], %site, ~out/origin[]/captured)
+				}
+			}
 			~out/borrowed = ~def[]/borrowed
 		} &elif ~work/tracking {
 			; A grouped assertion can select storage through an unannotated result.
@@ -595,6 +602,13 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~target, ~stmt/first)
 	~work/bindings/data[%index]/reference = true
 	~work/bindings/data[%index]/storage/via = ~address/owner
+	; A reference initialized from a captured address still names that slot.
+	&if icmp ne ptr ~address/origin, null {
+		; Other pointer values retain their own storage root.
+		&if icmp ne i64 ~address/origin[]/captured/len, 0 {
+			~work/bindings/data[%index]/root = ~address/origin[]/captured
+		}
+	}
 	; A local reference names the pointed-to cell, including a descriptor field.
 	&if and i1 ~work/tracking, &(icmp ne ptr ~address/origin, null) {
 		; Resolve the alias without replaying the captured expression.
@@ -749,8 +763,7 @@ define private i1 @scalar.replace(&ref %FunctionEmitter ~work, &ref %Statement ~
 	~slot: %SlotReplacement = zeroinitializer
 	~slot/name = %name
 	~slot/call = ~stmt/rhs
-	; An untracked pointer slot needs its own argument conflict check.
-	&if icmp eq ptr ~owner, null { ~slot/borrowed_slot = ~target/address }
+	~slot/address = ~target/address
 	~work/acquisition = ~stmt/rhs
 	~work/renewal = &addr(~slot)
 	%ok = @value.materialize(~work, ~stmt/rhs, ~target/type, zeroinitializer, ~value)

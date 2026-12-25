@@ -93,7 +93,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 
 ; A whole propagated call can renew one slot. Only its own conditional
 ; argument can identify the old value, never a nested call.
-%SlotReplacement = &struct { call: %Span, name: %Str, source: %Span, borrowed_slot: %Str, conflict: %Span }
+%SlotReplacement = &struct { call: %Span, name: %Str, source: %Span, address: %Str, conflict: %Span }
 
 ; Prepared moves are private to the pending call, including nested calls.
 %Transfer = &struct { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }

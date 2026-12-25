@@ -16,7 +16,8 @@
 ; stays stable across separate address calculations and binding growth.
 ; borrowed constrains slot lifetimes across aliases. nonowning describes
 ; only the address value itself and never propagates by graph union.
-%Origin = &struct { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1, nonowning: i1 }
+; A captured slot names the exact storage behind a managed SSA address.
+%Origin = &struct { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1, nonowning: i1, captured: %Str }
 %RawOrigin = &struct { key: %Str, cell: %Origin, next: ptr(%RawOrigin) }
 %Projection = &struct { key: i64, child: ptr(%Origin), other: ptr(%Origin), next: ptr(%Projection) }
 %LifetimeUse = &struct { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }

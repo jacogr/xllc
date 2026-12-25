@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare &owned(failure = null) ptr @resize(&ref ptr, &owned(success) ptr)
+declare void @drop(&owned ptr)
+
+; A writable argument prepared first still reaches the owner at entry.
+define i1 @wrong(&owned ptr ~p) {
+	&defer @drop(~p)
+	%addr = &addr(~p)
+	~p = &try @resize(%addr, ~p)
+	&ret true
+}
