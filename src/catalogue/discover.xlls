@@ -204,11 +204,9 @@ define internal i1 @imports.register(&ref %Context ~ctx, %Span %site) {
 		~inner: %Span = ~row[]/clause
 		~inner/start = add i64 ~inner/start, 1
 		~inner/end = sub i64 ~inner/end, 1
-		~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~inner)
-		%valid = @imports.entries(~ctx, ~row[], ~scan)
-		@scanner.destroy(~scan)
-		; Release scanner storage before propagating any failure.
-		&try %valid
+		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~inner)
+		; Reject incomplete import lists.
+		&try @imports.entries(~ctx, ~row[], ~scan)
 	}
 	; Discovery remains incomplete until resolution loads all registered catalogues.
 	~ctx/report/complete = false

@@ -97,11 +97,9 @@ define private i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %wor
 	; Build the function-wide index only for a possible name collision.
 	&if !~work/query_indexed {
 		%body = @type.interior(~work/inputs/module[]/data[~work/fn[]/decl]/body)
-		~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
-		%ok = @query.index(~work, ~scan)
-		@scanner.destroy(~scan)
+		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
 		; Never use a partial index after a scanning failure.
-		&try %ok
+		&try @query.index(~work, ~scan)
 		~work/query_indexed = true
 	}
 	~raw: ptr(%QueryName) = ~work/query_names

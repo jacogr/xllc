@@ -163,10 +163,8 @@ define private i1 @type.units(&ref %Scanner ~scan, &ref %Type.Parts ~parts) {
 define internal i1 @type.parts(&ref %Type.Parser ~parser, %Span ~range, &ref %Type.Parts ~parts) {
 	~parts = zeroinitializer
 	~parts/span/file = ~range/file
-	~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], ~range)
-	%ok = @type.units(~scan, ~parts)
-	@scanner.destroy(~scan)
-	&ret %ok
+	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], ~range)
+	&ret @type.units(~scan, ~parts)
 }
 
 ; Strip only the balanced delimiter bytes, preserving physical source offsets.
@@ -622,10 +620,8 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 	; Inline fields have ordered types but no managed names.
 	&if icmp eq i8 %first/data[0], '{' {
 		~out/kind = &Type::Aggregate
-		~scan: %Scanner = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~out/span))
-		%ok = @type.members(~parser, ~out, ~scan)
-		@scanner.destroy(~scan)
-		&ret %ok
+		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~out/span))
+		&ret @type.members(~parser, ~out, ~scan)
 	}
 	&ret true
 }

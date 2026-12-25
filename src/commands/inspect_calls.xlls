@@ -159,11 +159,9 @@ define private ptr(%InspectCall) @outgoing.sort(ptr(%InspectCall) ~head, i64 %co
 ; Scan only the selected definition after successful semantic expansion.
 define internal i1 @outgoing.collect(&ref %Context ~ctx) {
 	&ref ~focus: %InspectTarget = ~ctx/module/focus
-	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~focus/body)
-	%ok = @outgoing.scan(~ctx, ~scan)
-	@scanner.destroy(~scan)
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~focus/body)
 	; A partial scan cannot produce a complete call list.
-	&try %ok
+	&try @outgoing.scan(~ctx, ~scan)
 	~focus/calls = @outgoing.sort(~focus/calls, ~focus/count)
 	&ret true
 }

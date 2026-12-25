@@ -78,7 +78,8 @@ define private i1 @test.tokens(&ref %Context ~ctx, &ref %Scanner ~scan) {
 }
 
 ; Split an independent subrange and preserve offsets into the original file.
-define private i1 @test.elements(&ref %Context ~ctx, &ref %Scanner ~scan) {
+define private i1 @test.elements(&ref %Context ~ctx, %Span %range) {
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, %range)
 	~part: %Span
 	; Ignore commas inside both the packed aggregate and nested array.
 	&try @scanner.element(&addr(~scan), &addr(~part))
@@ -94,7 +95,8 @@ define private i1 @test.elements(&ref %Context ~ctx, &ref %Scanner ~scan) {
 }
 
 ; Alternate raw traversal and logical statements using the same bounded cursor.
-define private i1 @test.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
+define private i1 @test.scan(&ref %Context ~ctx, %Span %range) {
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, %range)
 	; Complete the body and switch bracket checks first.
 	&try @test.tokens(&addr(~ctx), &addr(~scan))
 	~part: %Span
@@ -106,11 +108,8 @@ define private i1 @test.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 	&try @scanner.statement(&addr(~scan), &addr(~part))
 	~part/start = add i64 ~part/start, 1
 	~part/end = sub i64 ~part/end, 1
-	~list: %Scanner = @scanner.init(&addr(~ctx/sources), &addr(~ctx/diagnostics), ~part)
-	%ok = @test.elements(&addr(~ctx), &addr(~list))
-	@scanner.destroy(&addr(~list))
 	; Resume the parent only after releasing the independent subscan.
-	&try %ok
+	&try @test.elements(~ctx, ~part)
 	; Each malformed final element must fail without consuming an outer token.
 	&ret xor i1 &(@scanner.element(&addr(~scan), &addr(~part))), true
 }
@@ -123,9 +122,7 @@ define i32 @main() {
 	; Infrastructure failures must not look like the expected syntax error.
 	&if icmp ne i32 %status, &File::Ok { &ret @context.finish(&addr(~ctx), 2) }
 	~range/end = ~ctx/sources/data[0]/bytes/len
-	~scan: %Scanner = @scanner.init(&addr(~ctx/sources), &addr(~ctx/diagnostics), ~range)
-	%ok = @test.scan(&addr(~ctx), &addr(~scan))
-	@scanner.destroy(&addr(~scan))
+	%ok = @test.scan(~ctx, ~range)
 	%result = @context.finish(&addr(~ctx), 0)
 	; Reject a failed assertion even if a diagnostic was also recorded.
 	&if !%ok { &ret 3 }

@@ -20,18 +20,19 @@
 
 ; Start an independent cursor over a valid source range. Borrow the immutable
 ; bytes and stable diagnostics owner, never a movable source descriptor.
-define internal %Scanner @scanner.init(&ref %Sources ~files, &ref %Diagnostics ~items, %Span %range) {
-	~scan: %Scanner = zeroinitializer
+define internal &owned %Scanner @scanner.init(&ref %Sources ~files, &ref %Diagnostics ~items, %Span %range) {
+	&owned ~scan: %Scanner = zeroinitializer
 	%id = zext i32 %range/file to i64
 	~scan/data = ~files/data[%id]/bytes/data
 	~scan/file = %range/file
 	~scan/pos = %range/start
 	~scan/end = %range/end
 	~scan/diagnostics = &addr(~items)
-	&ret ~scan
+	&ret &move ~scan
 }
 
 ; Release only the delimiter stack, on success or after a failed scan.
+&hook destroy
 define internal void @scanner.destroy(&ref %Scanner ~scan) {
 	@free(~scan/stack)
 	~scan = zeroinitializer

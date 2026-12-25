@@ -53,26 +53,40 @@ Keep inferred and explicitly typed locals, with an optional redundant ownership 
 
 ## MS5c · One producer and a review
 
-After MS5b, [#954](https://github.com/jacogr/xllc/issues/954) exercises the path builder in an isolated fixture with a fallible caller.
+[MS5c #954](https://github.com/jacogr/xllc/issues/954) uses an ordinary owning result in the compiler and exercises fallible transfer separately.
 
-```llvm
-define private &owned !%Buffer @include.join(%Str %directory, %Str %path) {
-    &owned ~name: %Buffer = zeroinitializer
-    &try ~name.append(%directory)
-    &try ~name.append(%path)
-    &try ~name.append_byte(0)
-    &ret &move ~name
-}
+### Scanner ownership
 
-define internal !void @check_join(%Str %directory, %Str %path) {
-    ~name = &try @include.join(%directory, %path)
-    &try icmp ne ptr ~name/data, null
-    &ret
-}
-```
+[`@scanner.init`](../src/source/scanner.xlls) moves a zero-initialized `%Scanner` into its result. The scanner owns only its delimiter stack. The source bytes and diagnostic collector remain borrowed. No operation between initialization and return can fail. Every caller binds a fresh local and gets one automatic registration.
 
-A failed append releases the partial path in the producer. On success the caller owns the terminated buffer. Verify its contents and cleanup on both subsequent success and failure.
+Before the change, `inspect --refs` found 35 calls each to `@scanner.init` and `@scanner.destroy` across 34 functions in 23 files. Three releases used explicit defers. The rest were manual. After sharing the parameter scanner between function types and declarations, 34 initialization sites remain and there are no explicit releases. A wrapper such as `@include.range` can now return the scan result directly.
 
-The compiler's actual `@include.input` returns `i1`. Propagating a `!%Buffer` from that caller with `&try` produces `invalid_try_result`. Preserve its contract, diagnostics and dependency spelling. Keep this pilot in fixtures unless an existing compatible site clearly benefits without further language changes. Keep `@buffer.replace` for replacing live destinations and `@buffer.detach` for transferring an allocation separately from its descriptor.
+Entry scanning ends before body lowering. The single-operand scan ends before type discovery and materialization. Argument discovery ends before recursive completion. Loop-local scanners unwind on each iteration. In the [direct scanner fixture](../tests/suite/internals/native_scanner.xlls), the child releases before the parent resumes and the parent releases before the context closes. Some releases now follow short bookkeeping or replay steps, including restoring control depth and finishing an emitted call. These paths retain the stack until lexical exit. Each iteration releases its local scanners before the next iteration starts.
 
-Review the pair against the existing explicit defer. Compare readability, bootstrap complexity, success and failure traces, diagnostics, expansion and object size, and matched build timings. Build all three generations, run the suite and compare stage 2 with final bitcode using `make verify`. Record whether to keep, revise or revert before wider adoption. Owning parameters and borrow checking require separate decisions.
+### Fallible path fixture
+
+The [isolated path builder](../tests/suite/library/include_join.xlls) uses the compiler's buffer operations with a `!void` caller. The producer starts with `&owned ~name: %Buffer = zeroinitializer`, appends the directory, path and NUL, then returns `&move ~name`. The caller infers ownership through `~name = &try @include.join(...)`. A checked length overflow rejects the second append before any path bytes are read. The other cases check the complete terminated spelling before caller failure or success.
+
+Run `make test TEST=library/include-join` for both stages and the native cleanup plans. In scratch builds, tracing entry to the actual buffer destructor showed exactly three releases in each program, one four-byte directory and two nine-byte terminated paths. Both programs also passed AddressSanitizer on Darwin with leak detection disabled.
+
+Production `@include.input` still returns `i1`. Propagating a fallible payload there would change the error contract. Keep partial file bytes and status, dependency spelling, `@buffer.replace` and `@buffer.detach` unchanged.
+
+### Pilot measurements
+
+Compared with `243ecd5` on Darwin arm64, LLVM 22, using the same bootstrap, version bytes and libc bindings. Three runs per tree ran in pairs with starting order reversed for the middle pair. Times are medians of separate source builds, including all three links. The total ranges overlapped (6.04–6.36 s and 6.13–6.48 s). These short runs do not establish a speed change.
+
+| Measure | Explicit releases | Owned result |
+|---|---:|---:|
+| Python translation to A | 2.657 s | 2.665 s |
+| Three-generation build | 6.075 s | 6.223 s |
+| Peak RSS in Python / A / B translations, MiB | 78.3 / 71.3 / 72.1 | 78.9 / 72.2 / 70.3 |
+| Bootstrap bitcode, bytes | 1,354,752 | 1,358,432 |
+| Native bitcode, bytes | 1,351,968 | 1,353,808 |
+| Native textual IR, bytes | 4,213,677 | 4,219,092 |
+| Static calls to scanner destruction in native IR | 53 | 71 |
+| Clang object at O0, bytes | 949,464 | 952,528 |
+| Clang object at O2, bytes | 820,416 | 820,784 |
+
+Static calls include separate exits. To measure execution, scratch IR probes counted scanner initialization and destruction, checked stack identity and nesting at reservation and release, and summed live capacities. Both compilers expanded each tree to identical IR for that input. Each initialized and released 139,922 scanners on the original input and 139,708 on the revised input. Both peaked at 23 simultaneous scanners and 120 reserved delimiter entries in aggregate. The malformed 257-opener probe grew a stack to 512 entries and left none allocated. The direct scanner fixture released both allocated stacks in reverse order. All 45 matched rejection probes preserved status and both output streams across A, B and final.
+
+**Recommendation for review** — Retain MS5b and this scoped MS5c pilot. The compiler loses 40 source lines and the manual release pairs while preserving measured cleanup behavior. The optimized object grew by 368 bytes. MS5c requires no further bootstrap features. Keep the fallible example isolated and pause wider adoption pending review.

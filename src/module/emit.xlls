@@ -497,9 +497,8 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	~edits/pending = %range
 	~edits/staged = &addr(~work/replacements)
 	~edits/result = icmp ne i64 %dest/len, 0
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
 	~ok: i1 = @emit.tokens(~work/inputs, ~edits, ~scan, &addr(~work), &addr(~work), null)
-	@scanner.destroy(~scan)
 	; An operand failure must never replay a partial instruction.
 	&if ~ok { ~ok = @operand.replay(~work, %range, %origin, %dest, %mark) }
 	~work/replacements/len = %mark
@@ -514,7 +513,7 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 	~edits/pending = ~span
 	~edits/files = ~ctx/sources
 	~edits/out = &addr(~out)
-	~scan: %Scanner = @scanner.init(~ctx/sources[], ~ctx/diagnostics[], ~span)
+	~scan = @scanner.init(~ctx/sources[], ~ctx/diagnostics[], ~span)
 	~omit: i1 = false
 	; Gaps and function bodies have no structural interface edits.
 	&if icmp ne ptr ~interface, null {
@@ -554,7 +553,6 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 		&if icmp ne ptr ~interface, null { ~header = ~interface[]/function }
 		~ok = @emit.tokens(~ctx, ~edits, ~scan, ~locals, %work, ~header)
 	}
-	@scanner.destroy(~scan)
 	&ret ~ok
 }
 
@@ -590,7 +588,8 @@ define private i1 @emit.trivia(&ref %Edits ~edits, &ref %Scanner ~scan) {
 
 ; Preserve leading trivia and one explicit entry label before insertions.
 ; Without a label LLVM must still allocate its implicit entry slot.
-define private i1 @emit.entry(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Span ~rest) {
+define private i1 @emit.entry(&ref %FunctionEmitter ~work, &ref %Span ~rest) {
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~rest)
 	~token: %Token
 	~label: i1 = false
 	; Comments and blank lines can surround the entry label.
@@ -603,23 +602,23 @@ define private i1 @emit.entry(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, 
 		&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
 		~rest/start = ~token/span/start
 		; A second label begins the body even in an empty entry block.
-		&if ~label { &ret true }
+		&if ~label { &break }
 		; The last token cannot have an adjacent colon.
-		&if icmp uge i64 ~token/span/end, ~rest/end { &ret true }
+		&if icmp uge i64 ~token/span/end, ~rest/end { &break }
 		; LLVM label definitions include the colon in their spelling.
-		&if icmp ne i8 ~scan/data[~token/span/end], ':' { &ret true }
+		&if icmp ne i8 ~scan/data[~token/span/end], ':' { &break }
 		%first = ~scan/data[~token/span/start]
 		; Sigil-prefixed SSA annotations belong to the instruction parser.
 		&if !@scanner.word(%first) {
 			; The other legal label form is a bare quoted identifier.
-			&if icmp ne i8 %first, '"' { &ret true }
+			&if icmp ne i8 %first, '"' { &break }
 		}
 		; The explicit entry belongs to the function root before any local binding.
 		&try @region.target(~work, ~token/span, true)
 		~scan/pos = add i64 ~token/span/end, 1
 		~label = true
 	}
-	unreachable
+	&ret true
 }
 
 ; Lower a definition privately, reusing pass one's signature and body facts.
@@ -631,11 +630,8 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	; Parameter definitions precede even an explicit entry label.
 	&try @parameters.emit(~work)
 	~rest: %Span = @type.interior(~item/body)
-	~scan: %Scanner = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~rest)
-	%ok = @emit.entry(~work, ~scan, ~rest)
-	@scanner.destroy(~scan)
 	; Do not publish a partial entry after a scanner failure.
-	&try %ok
+	&try @emit.entry(~work, ~rest)
 	~prefix: %Span = ~item/body
 	~prefix/end = ~rest/start
 	; Copy the opening brace through the insertion point exactly once.

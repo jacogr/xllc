@@ -50,8 +50,7 @@ define private i1 @header.scan(&ref %Context ~ctx, i32 %file, &ref %Span ~triple
 	~range: %Span = zeroinitializer
 	~range/file = %file
 	~range/end = ~ctx/sources/data[&(zext i32 %file to i64)]/bytes/len
-	~scan: %Scanner = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~range)
-	&defer @scanner.destroy(~scan)
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~range)
 	~token: %Token
 	; Stop at the first other construct, including any XLLC directive.
 	&while true {
