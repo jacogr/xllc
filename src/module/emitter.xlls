@@ -104,7 +104,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 &enum CleanupWhen { Always, Success, Failure, Either }
 
 ; A captured argument survives evaluation of its later siblings.
-%BorrowActual = &struct { path: ptr(%StoragePath), state: ptr(&const %PathState), site: %Span }
+%BorrowActual = &struct { path: ptr(%StoragePath), pending: ptr(%StoragePath), state: ptr(&const %PathState), site: %Span }
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.
@@ -132,7 +132,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, query_names: ptr(%QueryName), query_indexed: i1, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Path history shares the function arena, independent of binding scope.
 	path_changes: ptr(%PathChange), path_loop: ptr(%PathLoop), path_gaps: i64,
-	destinations: ptr(%StoragePath), reported_uses: ptr(%ReportedUse), scans: %PathStats,
+	destinations: ptr(%StoragePath), captures: ptr(%StoragePath), reported_uses: ptr(%ReportedUse), scans: %PathStats,
 	guard_yes: ptr(%BorrowEffect), guard_no: ptr(%BorrowEffect),
 	; Track staged borrows separately from lexical defers and local moves.
 	tracking: i1, raw_origins: ptr(%RawOrigin), repeating: i1, checks: ptr(%LifetimeUse),

@@ -344,9 +344,40 @@ define private void @call.effects(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 	&ret
 }
 
+; A later sibling call can invalidate an already materialized operand.
+; Keep its backing separate from any subsequent writes to the original.
+define private void @call.capture(&ref %FunctionEmitter ~work, &ref %BorrowActual ~arg, ptr(%BorrowSource) ~source, i64 %ordinal) {
+	; No result can inherit evidence from an untracked operand.
+	&if icmp eq ptr ~arg/state, null { &ret }
+	; Initialization evidence alone has no backing to invalidate.
+	&if icmp eq i64 ~arg/state[]/len, 0 { &ret }
+	; Only declared sources can become the result of this call.
+	&while icmp ne ptr ~source, null {
+		; A source needs a reversible destination until its siblings finish.
+		&if icmp eq i64 ~source[]/ordinal, %ordinal {
+			%slot = @arena.create<%StoragePath>(~work/arena)
+			; Losing temporary tracking must not block emission.
+			&if icmp eq ptr %slot, null {
+				@borrow.count(~work, &BorrowAction::Unknown)
+				&ret
+			}
+			%slot[] = zeroinitializer
+			%slot[]/state = ~arg/state
+			%slot[]/destination = ~work/captures
+			~work/captures = %slot
+			~arg/pending = %slot
+			&ret
+		}
+		~source = ~source[]/next
+	}
+	&ret
+}
+
 ; Initialization-only snapshots describe the argument itself, not a view.
 define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32 %mode) {
 	~state: ptr(&const %PathState) = ~arg/state
+	; Include only effects reaching this call from later siblings.
+	&if icmp ne ptr ~arg/pending, null { ~state = ~arg/pending[]/state }
 	; A writable reference supplies the descriptor at result binding.
 	; Keep this lookup separate from the captured conflict inputs.
 	&if and i1 &(icmp eq i32 %mode, &Parameter::Reference), &(icmp ne ptr ~arg/path, null) {
@@ -478,6 +509,11 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; The input descriptor itself may carry an overlapping view.
 			&if %input { %args[~i]/state = ~value/captured[]/state }
 			%args[~i]/site = ~arg
+			%args[~i]/pending = null
+			; The last operand has no remaining siblings.
+			&if icmp ult i64 &(add i64 ~i, 1), ~signature/count {
+				@call.capture(~work, %args[~i], ~signature/borrowed, ~i)
+			}
 			; A deferred value is captured when the cleanup runs. Preserve
 			; anonymous nested results, which carry their own evidence.
 			&if and i1 &(icmp ne ptr ~work/registering, null), &(icmp ne ptr %args[~i]/path, null) {
@@ -1381,7 +1417,10 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	}
 	; Never index the parameter array after a failed arity check.
 	%args = @call.actuals(~work, ~signature)
+	%captures = ~work/captures
 	&if ~ok { ~ok = @call.arguments(~work, ~call, ~scan, %args) }
+	; Pop this call's captures even when argument preparation failed.
+	~work/captures = %captures
 	~work/preparing = %preparing
 	~work/borrowed = %borrowed
 	; Commit only after every argument and the call itself have been validated.
