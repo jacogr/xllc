@@ -11,6 +11,7 @@
 &include "emitter.xlls"
 &include "resolve.xlls"
 &include "type.xlls"
+&include "storage_paths.xlls"
 
 ; A pointer value and its pointee are distinct cells. A field projection
 ; stays stable across separate address calculations and binding growth.
@@ -23,13 +24,13 @@
 %LifetimeUse = &struct { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
 
 ; A slot and a borrowed address have the same object-level interface.
-%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, borrowed: i1, via: ptr(%Owner), base: ptr(%Origin), origin: ptr(%Origin) }
+%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, borrowed: i1, via: ptr(%Owner), base: ptr(%Origin), origin: ptr(%Origin), selection: %StorageSelection }
 %Binding = &struct { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, origin: ptr(%Origin) }
 %Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }
 
 ; Condition SSA names remain reserved after their successful body ends.
 &enum Definition { Typed, Outcome }
-%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, borrowed: i1, scope: %Span, origin: ptr(%Origin), owner: ptr(%Owner) }
+%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, borrowed: i1, scope: %Span, origin: ptr(%Origin), owner: ptr(%Owner), path: ptr(%StoragePath) }
 %Definitions = &struct { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
 ; Borrow a descriptor only until the next binding mutation.
@@ -55,6 +56,8 @@ define internal i1 @bindings.add(&ref %Bindings ~bindings, &ref %Diagnostics ~it
 	&try @array.reserve(~bindings/data, ~bindings/cap, ~bindings/len, 1)
 	~bindings/data[~bindings/len]/name = %name
 	~bindings/data[~bindings/len]/storage = %storage
+	; A new declaration has its own identity even when it borrows an existing slot.
+	~bindings/data[~bindings/len]/storage/selection = zeroinitializer
 	; A local reference may subsequently retain an SSA handle for access checks.
 	~bindings/data[~bindings/len]/storage/via = null
 	; A direct reference may later substitute its enclosing owner's slot.
@@ -107,6 +110,7 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 	~defs/data[~defs/len]/site = %site
 	~defs/data[~defs/len]/kind = %kind
 	~defs/data[~defs/len]/origin = null
+	~defs/data[~defs/len]/path = null
 	~defs/data[~defs/len]/owner = null
 	~defs/data[~defs/len]/borrowed = false
 	~defs/len = add i64 ~defs/len, 1

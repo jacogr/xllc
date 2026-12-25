@@ -50,6 +50,7 @@
 ; An annotated SSA operand carries its real type. A bare forward use supplies
 ; no evidence and must remain legal even without a definition table entry.
 define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Value ~out) {
+	~out/selection = zeroinitializer
 	%local = @lexical.local(%word)
 	; Qualified literals resolve with the original use span for diagnostics.
 	&if icmp eq i8 %local/data[0], '&' {
@@ -97,6 +98,9 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 				&try @move.use(~work, ~out/owner, %site)
 			}
 			~out/type = ~def[]/typ
+			; The decoded lookup key need not match the printable declaration.
+			@storage_path.root(~work/arena, ~work/inputs/sources[], ~def[]/site, ~def[]/path)
+			~out/selection/path = ~def[]/path
 			; An SSA pointer may later be used to write through an alias.
 			&if ~work/tracking {
 				; Keep identity across independent paths from the same SSA root.

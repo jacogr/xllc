@@ -86,3 +86,8 @@ include-load	eq	stderr	""
 file-paths	run	["{xllc}","build","{dir}/native_file_paths.xlls","-I","{bindings}","-o","probe.bc"]
 file-paths	run	["{lli}","probe.bc"]
 file-paths	eq	stderr	""
+
+# Stable sparse identities through growth, indexing and lexical slot reuse.
+storage-paths	run	["{xllc}","build","{dir}/storage_paths.xlls","-I","{bindings}","-o","paths.bc"]
+storage-paths	run	["{lli}","paths.bc"]
+storage-paths	eq	stderr	""

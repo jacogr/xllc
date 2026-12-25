@@ -20,7 +20,7 @@
 
 ; A direct operand can lack a source annotation. Storage always has one.
 ; A known address retains the authored declaration through operand prefixes.
-%Value = &struct { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner) }
+%Value = &struct { type: ptr(%Type), value: %Str, origin: ptr(%Origin), symbol: ptr(%Decl), borrowed: i1, owner: ptr(%Owner), selection: %StorageSelection }
 
 &include "path.xlls"
 &include "moves.xlls"
@@ -58,6 +58,7 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 	&if icmp eq ptr ~binding, null {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
 	}
+	@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)
 	~out = ~binding[]/storage
 	; Named slots and references use the same identity as captured addresses.
 	&if and i1 ~work/preparing, &(icmp ne ptr ~work/renewal, null) {
@@ -159,6 +160,7 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	}
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
 	~out/origin = ~object/origin
+	~out/selection = ~object/selection
 	; Carry the source object's borrow separately from the value's own
 	; address evidence. A subsequent pointer step begins a new path.
 	~out/borrowed = ~object/borrowed
