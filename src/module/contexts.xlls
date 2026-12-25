@@ -17,11 +17,12 @@ define internal %Str @context.type(&ref %Impl ~impl, i64 %field) {
 
 ; Copy a serialized initializer or symbol before the worker reuses scratch.
 define internal i1 @context.keep(&ref %Arena ~arena, &ref %Buffer ~scratch, &ref %Str ~result) {
-	~result/len = ~scratch/len
-	~result/data = @arena.alloc(~arena, ~result/len)
+	~data: ptr(i8) = @arena.alloc(~arena, ~scratch/len)
 	; Never retain pointers into a worker's transient buffer.
-	&try icmp ne ptr ~result/data, null
-	@memcpy(~result/data, ~scratch/data, ~result/len)
+	&try icmp ne ptr ~data, null
+	@memcpy(~data, ~scratch/data, ~scratch/len)
+	~result/data = ~data
+	~result/len = ~scratch/len
 	&ret true
 }
 

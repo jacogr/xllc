@@ -73,11 +73,12 @@ define private i1 @function.hidden(&ref %Type.Parser ~parser, i64 %depth, %Str %
 	~parser/scratch/len = 0
 	; Use the same collision-free local prefix as ordinary parameters.
 	&try @name.write(~parser/scratch, &s"%xllc", %depth, %family, %ordinal)
-	~out/len = ~parser/scratch/len
-	~out/data = @arena.alloc(~parser/arena[], ~out/len)
+	~data: ptr(i8) = @arena.alloc(~parser/arena[], ~parser/scratch/len)
 	; Never retain the reusable scratch bytes themselves.
-	&try icmp ne ptr ~out/data, null
-	@memcpy(~out/data, ~parser/scratch/data, ~out/len)
+	&try icmp ne ptr ~data, null
+	@memcpy(~data, ~parser/scratch/data, ~parser/scratch/len)
+	~out/data = ~data
+	~out/len = ~parser/scratch/len
 	&ret true
 }
 

@@ -13,16 +13,17 @@
 define internal i32 @file.read_stream(ptr(%FILE) %stream, &ref %Buffer ~out) {
 	~chunk: [4096 x i8]
 	~part: %Str
-	~part/data = &addr(~chunk[0])
 	; A full chunk can be followed by more bytes or an exact-boundary EOF.
 	&while true {
-		~part/len = @fread(~part/data, 1, &sizeof([4096 x i8]), %stream)
+		%read = @fread(&addr(~chunk[0]), 1, &sizeof([4096 x i8]), %stream)
 		; An I/O error can accompany a short read with nonzero progress.
 		&if icmp ne i32 &(@ferror(%stream)), 0 { &ret &File::ReadError }
-		; Copy only the initialized bytes before reusing the stack storage.
+		; Publish only initialized bytes and copy them before reusing the chunk.
+		~part/data = &addr(~chunk[0])
+		~part/len = %read
 		&if !@buffer.append(~out, ~part) { &ret &File::NoSpace }
 		; With byte-sized elements a short successful read means EOF.
-		&if icmp ult i64 ~part/len, &sizeof([4096 x i8]) { &ret &File::Ok }
+		&if icmp ult i64 %read, &sizeof([4096 x i8]) { &ret &File::Ok }
 	}
 	unreachable
 }

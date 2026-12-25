@@ -85,15 +85,17 @@ define internal i1 @header.value(&ref %Context ~ctx, %Span %literal, &ref %Str ~
 	~value = %raw
 	; Ordinary values can borrow the immutable source through reporting.
 	&if icmp eq i64 &(@str.find_byte(%raw, '\5C')), -1 { &ret true }
-	~value/data = @arena.alloc(~ctx/arena, %raw/len)
-	&try icmp ne ptr ~value/data, null
-	~value/len = 0
+	~data: ptr(i8) = @arena.alloc(~ctx/arena, %raw/len)
+	&try icmp ne ptr ~data, null
+	~len: i64 = 0
 	~pos: i64 = 0
 	; Like quoted names, LLVM strings preserve unrecognized backslashes.
 	&while icmp ult i64 ~pos, %raw/len {
-		&try @lexical.name_byte(%raw, ~pos, ~value/data[~value/len])
-		~value/len = add i64 ~value/len, 1
+		&try @lexical.name_byte(%raw, ~pos, ~data[~len])
+		~len = add i64 ~len, 1
 	}
+	~value/data = ~data
+	~value/len = ~len
 	&ret true
 }
 

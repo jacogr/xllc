@@ -57,18 +57,21 @@ define private i1 @literal.inline(&ref %Context ~ctx, &ref %ByteLiteral ~bytes, 
 	%end = sub i64 %word/len, 1
 	; Empty strings have no readable payload until backing storage is emitted.
 	&if icmp eq i64 ~pos, %end { &ret true }
-	~bytes/data/data = @arena.alloc(~ctx/arena, &(sub i64 %end, ~pos))
+	~data: ptr(i8) = @arena.alloc(~ctx/arena, &(sub i64 %end, ~pos))
 	; Escape decoding can only shorten the source payload.
-	&try icmp ne ptr ~bytes/data/data, null
+	&try icmp ne ptr ~data, null
+	~len: i64 = 0
 	%payload = @str.slice(%word, 0, %end)
 	; Keep the logical length independent of the final backing terminator.
 	&while icmp ult i64 ~pos, %end {
 		; Diagnose malformed escapes even when the name has no uses.
-		&if !@lexical.byte(%payload, ~pos, ~bytes/data/data[~bytes/data/len]) {
+		&if !@lexical.byte(%payload, ~pos, ~data[~len]) {
 			&ret @diagnostics.error(~ctx/diagnostics, ~bytes/site, &s"invalid_string_escape", &s"invalid string escape", &s"use two hexadecimal digits or a doubled backslash")
 		}
-		~bytes/data/len = add i64 ~bytes/data/len, 1
+		~len = add i64 ~len, 1
 	}
+	~bytes/data/data = ~data
+	~bytes/data/len = ~len
 	&ret true
 }
 
@@ -359,13 +362,14 @@ define internal i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separ
 	%offset = ~len
 	; Validate the final allocation size before copying either name.
 	&try @array.add(~len, %name/len, ~len)
-	~key/data = @arena.alloc(~arena, ~len)
+	~data: ptr(i8) = @arena.alloc(~arena, ~len)
 	; Never insert an incompletely constructed key.
-	&try icmp ne ptr ~key/data, null
+	&try icmp ne ptr ~data, null
+	@memcpy(~data, %owner/data, %owner/len)
+	@memcpy(&addr(~data[%owner/len]), %separator/data, %separator/len)
+	@memcpy(&addr(~data[%offset]), %name/data, %name/len)
+	~key/data = ~data
 	~key/len = ~len
-	@memcpy(~key/data, %owner/data, %owner/len)
-	@memcpy(&addr(~key/data[%owner/len]), %separator/data, %separator/len)
-	@memcpy(&addr(~key/data[%offset]), %name/data, %name/len)
 	&ret true
 }
 

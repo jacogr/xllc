@@ -128,10 +128,11 @@ define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %
 	~item/code = &s"type_mismatch"
 	~item/message = @buffer.view(&addr(~scratch))
 	~item/note = &s"parameter declared here"
-	~item/help/data = @arena.alloc(&addr(~local), 7)
+	~help: ptr(i8) = @arena.alloc(~local, 7)
 	; Use a worker-owned suggestion so a borrowed pointer would dangle.
-	&try icmp ne ptr ~item/help/data, null
-	@memcpy(~item/help/data, &z"use i32", 7)
+	&try icmp ne ptr ~help, null
+	@memcpy(~help, &z"use i32", 7)
+	~item/help/data = ~help
 	~item/help/len = 7
 	@diagnostic.string(&addr(~item), &s"suggestion", ~item/help)
 	@diagnostic.integer(&addr(~item), &s"suggestion", 0)
@@ -139,7 +140,7 @@ define private i1 @test.worker(&ref %Context ~ctx, &ref %Buffer ~scratch, &ref %
 	; Record the error once and propagate failure without printing it.
 	&try @diagnostics.add(&addr(~ctx/diagnostics), &addr(~item))
 	~scratch/data[0] = 'X'
-	~item/help/data[] = 'X'
+	~help[] = 'X'
 	&ret false
 }
 
