@@ -5,7 +5,7 @@
 refresh	run	["{xllc}","check","{dir}/refresh.xlls","-I","{bindings}","--report","r.json"]
 refresh	eq	stdout	""
 refresh	eq	stderr	""
-refresh	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":12,"unknowns":1,"dropped":0}}}
+refresh	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":12,"dropped":0}}}
 refresh	json	r.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@backing","source":"~b","value":"~v"},"location":{"line":25},"related":{"location":{"line":21}},"secondary":{"location":{"line":22}}}
 refresh	json	r.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@scalar","source":"~b","value":"~v"},"location":{"line":35},"related":{"location":{"line":31}},"secondary":{"location":{"line":32}}}
 refresh	json	r.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@aliases","source":"~left","value":"%copy"},"location":{"line":55},"related":{"location":{"line":49}},"secondary":{"location":{"line":53}}}
@@ -23,11 +23,17 @@ refresh	json	r.json	/findings/11	{"code":"borrow_invalidated","data":{"function"
 loops	run	["{xllc}","check","{dir}/loops.xlls","-I","{bindings}","--report","r.json"]
 loops	eq	stdout	""
 loops	eq	stderr	""
-loops	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":4,"unknowns":2,"dropped":0}}}
+loops	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":4,"dropped":0}}}
 loops	json	r.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@zero","value":"~v"},"location":{"line":16},"related":{"location":{"line":9}},"secondary":{"location":{"line":10}}}
 loops	json	r.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@nested","value":"~v"},"location":{"line":32},"related":{"location":{"line":21}},"secondary":{"location":{"line":27}}}
 loops	json	r.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@equal","value":"%source"},"location":{"line":44},"related":{"location":{"line":40}},"secondary":{"location":{"line":46}}}
 loops	json	r.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@late","value":"~v","source":"~b"},"location":{"line":80},"related":{"location":{"line":81}},"secondary":{"location":{"line":82}}}
+
+# Isolate view gaps from initialization checks in the imported library.
+partial	run	["{xllc}","inspect","{dir}/refresh.xlls","-I","{bindings}","--symbol","@partial","--json","--report","r.json"]
+partial	json	r.json	/stats/analysis	{"findings":1,"unknowns":1,"dropped":0}
+late	run	["{xllc}","inspect","{dir}/loops.xlls","-I","{bindings}","--symbol","@late","--json","--report","r.json"]
+late	json	r.json	/stats/analysis	{"findings":1,"unknowns":1,"dropped":0}
 
 # A changed source alone is a coverage gap in the single-pass loop check.
 changed	run	["{xllc}","inspect","{dir}/loops.xlls","-I","{bindings}","--symbol","@changed","--json","--report","r.json"]
