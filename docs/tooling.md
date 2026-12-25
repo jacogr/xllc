@@ -466,10 +466,8 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 Git source archives omit submodule contents. Extract the
 [xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/e8a3bdc3a8422ebd0e42c6b87b19106ea5cb19a3.tar.gz)
 into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/slice.xlls` and `lib/str.xlls` intact.
-The compiler imports `%Str` and `@str.equal` from the string module. The string
-borrows a read-only byte slice. Byte search and hashing use the bytes module.
-The compiler's `@str.slice` still takes an exclusive end index, while the
-library's `@slice.sub` takes a count.
+The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
+
 Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/e84086026a4c83c35ecd6882149f9f58cc345851.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
@@ -488,7 +486,44 @@ and nightly packages ship without a catalogue.
 
 Run `make build LLVM_BIN=/path/to/llvm/bin` from the repository root, followed by `make verify`. A clean checkout needs only Python and the host toolchain to start the [three-generation build](#keep-make-small). No prebuilt XLLC executable is required.
 
-For a clean build with an external catalogue, use the rehearsal below.
+For a clean build with an external catalogue, use the [external binding rehearsal](#external-binding-rehearsal).
+
+### Updating xllc-lib
+
+The compiler uses the library revision recorded in Git. Installed binaries
+embed the compiled helpers and run without either submodule. To update the
+library in a clean compiler checkout, first test and merge the helper changes
+upstream. Fetch the merged commit in `vendor/xllc-lib`, then run
+`git -C vendor/xllc-lib switch --detach <merged-commit>` and
+`git add vendor/xllc-lib`. Update the [source archive](#source-bootstrap)
+link to the same full commit ID. Check the staged revision with
+`git diff --cached --submodule=short -- vendor/xllc-lib`.
+
+Commit the pin and archive link together on the compiler branch. Verify that
+commit in a fresh recursive checkout with `make build`, `make verify` and
+`make test`. Use [inspect usage](#cross-file-usage-and-import-suggestions)
+to check which modules supply the imported names. To compare self-host costs,
+run the [benchmark](bench.md) on each revision with the same toolchain and flags.
+
+### Compiler string contracts
+
+The compiler imports `%Str` and counted `@str.equal` directly from xllc-lib's
+`lib/str.xlls`. The [local helpers](../src/lib/str.xlls) preserve the following
+contracts.
+
+- `@str.slice(text, start, end)` borrows a validated half-open range. Even
+  an empty tail points at the requested offset. The library's `@slice.sub`
+  takes a count and returns an optional result.
+- `@str.find_byte` and `@str.hash` pass the view's pointer and length to the
+  byte routines. Search returns a slice-relative index or `-1`. Hashing uses
+  64-bit FNV-1a over the exact bytes, including embedded zeroes.
+- `@str.utf8_next` consumes the maximal invalid prefix on failure so scanning
+  can resume at the next possible lead byte. `@str.utf8` checks the whole view.
+
+The [compiler index](../src/lib/index.xlls) probes past collisions and keeps
+IDs stable through growth. The library's `@key.lookup` examines a single slot
+and treats a collision as a miss. The [string set](../src/lib/string_set.xlls)
+also preserves insertion order for interned strings.
 
 ### External binding rehearsal
 
