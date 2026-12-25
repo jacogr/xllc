@@ -1,0 +1,128 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/module/emit.xlls"
+&include "../../../src/module/prepare.xlls"
+
+; A scratch array supplies two independent guarantees from the same source.
+; Only the arena snapshot can still be valid after this function returns.
+define private ptr(&const %PathState) @capture(&ref %Arena ~arena, ptr(%StoragePath) %source) {
+	~deps: [2 x %Dependency] = zeroinitializer
+	~deps[0]/source = %source
+	~deps[0]/acquired/start = 10
+	~deps[1]/source = %source
+	~deps[1]/backing = true
+	~deps[1]/acquired/start = 20
+	&ret @path_state.create(~arena, &addr(~deps[0]), 2, &Initialization::Inherit, true)
+}
+
+; Mutating backing must preserve the slot guarantee and the original witness.
+define private i1 @stale(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(%StoragePath) %source) {
+	~site: %Span = zeroinitializer
+	~site/start = 30
+	&try @path_state.invalidate(~work, %path, %source, true, ~site, &Invalidation::Mutate)
+	%entry = ~work/path_changes
+	&try !%entry[]/replaced
+	&try icmp ne ptr %entry[]/before[]/data, %entry[]/after[]/data
+	%used = ~work/arena/head[]/used
+	; No second copy or event for another loss of the same guarantee.
+	~site/start = 40
+	&try @path_state.invalidate(~work, %path, %source, true, ~site, &Invalidation::Release)
+	&try icmp eq ptr ~work/path_changes, %entry
+	&try icmp eq i64 ~work/arena/head[]/used, %used
+	%state = %path[]/state
+	&try icmp eq i8 %state[]/data[0]/reason, &Invalidation::None
+	&try icmp eq i8 %state[]/data[1]/reason, &Invalidation::Mutate
+	&try icmp eq i64 %state[]/data[1]/acquired/start, 20
+	&ret icmp eq i64 %state[]/data[1]/invalidated/start, 30
+}
+
+; Outer state survives lexical exit and nested log rewinds independently.
+define private i1 @history(&ref %FunctionEmitter ~work) {
+	~outer: ptr(%StoragePath) = @arena.create(~work/arena)
+	&try icmp ne ptr ~outer, null
+	~outer[] = zeroinitializer
+	%empty = @path_state.create(~work/arena, null, 0, &Initialization::Uninitialized, true)
+	%ready = @path_state.create(~work/arena, null, 0, &Initialization::Initialized, true)
+	&try icmp ne ptr %empty, null
+	&try %empty[]/known
+	&try icmp eq i64 %empty[]/len, 0
+	&try icmp ne ptr %ready, null
+	&try @path_state.record(~work, ~outer, %empty, true)
+	%base = ~work/path_changes
+	; Populate a new child after the mark. Its default follows its parent.
+	~child: %StorageSelection = zeroinitializer
+	~child/path = ~outer
+	~field: %Field = zeroinitializer
+	@storage_path.field(~work/arena, ~child, ~field)
+	&try icmp ne ptr ~child/path, null
+	&try icmp eq i32 &(@path_state.initialization(~child/path)), &Initialization::Uninitialized
+	&scope {
+		; Both writes count even though the second retains the same snapshot.
+		&try @path_state.record(~work, ~outer, %ready, true)
+		&try @path_state.record(~work, ~outer, %ready, true)
+	}
+	%equal = ~work/path_changes
+	&try %equal[]/replaced
+	&try icmp eq ptr %equal[]/before, %ready
+	&try icmp eq ptr %equal[]/after, %ready
+	&try icmp eq ptr %equal[]/previous[]/previous, %base
+	&try icmp eq i32 &(@path_state.initialization(~child/path)), &Initialization::Initialized
+	; A shallow copy pays for one log entry and shares the immutable slice.
+	%fresh = @capture(~work/arena, ~outer)
+	&try icmp ne ptr %fresh, null
+	&try @path_state.record(~work, ~child/path, %fresh, true)
+	~copy: %StorageSelection = zeroinitializer
+	~copy/path = ~outer
+	~field/ordinal = 1
+	@storage_path.field(~work/arena, ~copy, ~field)
+	&try icmp ne ptr ~copy/path, null
+	%used = ~work/arena/head[]/used
+	&try @path_state.record(~work, ~copy/path, ~child/path[]/state, true)
+	&try icmp eq i64 &(sub i64 ~work/arena/head[]/used, %used), &sizeof(%PathChange)
+	%inner = ~work/path_changes
+	&try @stale(~work, ~child/path, ~outer)
+	%stale = ~child/path[]/state
+	&try icmp eq i8 ~copy/path[]/state[]/data[1]/reason, &Invalidation::None
+	; A field override is local. Rewind restores inheritance and fresh evidence.
+	&try @path_state.record(~work, ~child/path, %empty, true)
+	&try icmp eq i32 &(@path_state.initialization(~child/path)), &Initialization::Uninitialized
+	&try icmp eq i32 &(@path_state.initialization(~outer)), &Initialization::Initialized
+	%peak = ~work/arena/head[]/used
+	%tail = @path_state.rewind(~work, %inner)
+	&try icmp eq ptr ~child/path[]/state, %fresh
+	&try icmp eq ptr ~work/path_changes, %inner
+	&try icmp eq i32 &(@path_state.initialization(~child/path)), &Initialization::Initialized
+	%prefix = @path_state.rewind(~work, %base)
+	&try icmp eq ptr ~child/path[]/state, null
+	&try icmp eq ptr ~copy/path[]/state, null
+	&try icmp eq i32 &(@path_state.initialization(~child/path)), &Initialization::Uninitialized
+	; Replay oldest first, preserving the prefix and every intermediate state.
+	@path_state.replay(~work, %prefix)
+	&try icmp eq ptr ~work/path_changes, %inner
+	@path_state.replay(~work, %tail)
+	&try icmp eq ptr ~work/path_changes[]/before, %stale
+	&try icmp eq ptr ~child/path[]/state, %empty
+	&try icmp eq ptr ~copy/path[]/state, %fresh
+	&try icmp eq i64 ~work/arena/head[]/used, %peak
+	; Replay over a changed prefix. The next rewind must restore that prefix,
+	; even though the original tail had a different incoming snapshot.
+	%again = @path_state.rewind(~work, %inner)
+	&try @path_state.record(~work, ~child/path, %ready, true)
+	%changed = ~work/path_changes
+	@path_state.replay(~work, %again)
+	@path_state.rewind(~work, %changed)
+	&try icmp eq ptr ~child/path[]/state, %ready
+	; A full rewind restores unknown coverage even after a known empty slice.
+	@path_state.rewind(~work, null)
+	&try icmp eq ptr ~outer[]/state, null
+	&ret icmp eq ptr ~work/path_changes, null
+}
+
+; Function cleanup owns all snapshots, changes and sparse children.
+define i32 @main() {
+	~work: %FunctionEmitter = zeroinitializer
+	%ok = @history(~work)
+	@emitter.release(~work)
+	&ret select i1 %ok, i32 0, i32 1
+}

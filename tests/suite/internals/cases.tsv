@@ -91,3 +91,8 @@ file-paths	eq	stderr	""
 storage-paths	run	["{xllc}","build","{dir}/storage_paths.xlls","-I","{bindings}","-o","paths.bc"]
 storage-paths	run	["{lli}","paths.bc"]
 storage-paths	eq	stderr	""
+
+# Equal writes, first invalidation, inherited state and nested reversible logs.
+path-state	run	["{xllc}","build","{dir}/path_state.xlls","-I","{bindings}","-o","history.bc"]
+path-state	run	["{lli}","history.bc"]
+path-state	eq	stderr	""
