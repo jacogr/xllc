@@ -219,6 +219,9 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 		; Reads consult the destination after all preceding cleanups.
 		&if icmp eq i32 %kind, &BorrowAction::Read {
 			@managed.read(~work, ~event[]/path, ~event[]/site)
+		} &elif icmp eq i32 %kind, &BorrowAction::Escape {
+			; The selected exit supplies the current initialization state.
+			@initialization.apply(~work, ~event[]/path)
 		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
 			~event[]/arg[]/state = ~event[]/path[]/state
 		} &elif icmp eq i32 %kind, &BorrowAction::Conflict {

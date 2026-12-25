@@ -39,3 +39,21 @@ error	json	error.json		{"success":false,"diagnostics":[{"code":"unknown_binding"
 # Registration is not a read. Both cached and replayed exits evaluate operands.
 cleanup	run	["{xllc}","check","{dir}/cleanup.xlls","--report","cleanup.json"]
 cleanup	json	cleanup.json	/findings	[{"code":"init_uninitialized","location":{"range":[231,233]},"data":{"function":"@first"}},{"code":"init_uninitialized","location":{"range":[303,305]},"data":{"function":"@replayed"}},{"code":"init_uninitialized","location":{"range":[403,407]},"data":{"function":"@captured"}}]
+
+# Native stores and calls accept saved addresses. Later operands still read first.
+native	run	["{xllc}","check","{dir}/native.xlls","--report","native.json"]
+native	json	native.json	/stats/analysis	{"unknowns":4,"findings":2}
+native	json	native.json	/findings	[{"code":"init_uninitialized","location":{"range":[477,479]},"data":{"function":"@later_operand"}},{"code":"init_uninitialized","location":{"range":[605,607]},"data":{"function":"@address_only"}}]
+
+# The first selected cleanup is cached. Inverting the exits preserves the gap.
+deferred	run	["{xllc}","check","{dir}/deferred.xlls","--report","exits.json"]
+deferred	json	exits.json	/stats/analysis	{"findings":1,"unknowns":4}
+deferred	json	exits.json	/findings	[{"code":"init_uninitialized","location":{"range":[451,453]},"data":{"function":"@skipped"}}]
+deferred	run	["{xllc}","inspect","{dir}/deferred.xlls","--symbol","@first_initialized","--json","--report","first.json"]
+deferred	json	first.json	/stats/analysis	{"findings":0,"unknowns":1}
+deferred	run	["{xllc}","inspect","{dir}/deferred.xlls","--symbol","@same_inverted","--json","--report","inverted.json"]
+deferred	json	inverted.json	/stats/analysis	{"findings":0,"unknowns":1}
+deferred	run	["{xllc}","inspect","{dir}/deferred.xlls","--symbol","@initialized","--json","--report","initialized.json"]
+deferred	json	initialized.json	/stats/analysis	{"findings":0,"unknowns":0}
+deferred	run	["{xllc}","inspect","{dir}/deferred.xlls","--symbol","@skipped","--json","--report","skipped.json"]
+deferred	json	skipped.json	/stats/analysis	{"findings":1,"unknowns":0}

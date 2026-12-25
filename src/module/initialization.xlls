@@ -80,13 +80,14 @@ define internal void @initialization.write(&ref %FunctionEmitter ~work, &ref %St
 
 ; Queue only writable addresses whose initialization is still in question.
 define internal void @initialization.escape(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, &ref ptr(%InitializationEscape) ~head) {
-	; Registration only records a deferred action.
-	&if icmp ne ptr ~work/registering, null { &ret }
 	; Only a captured address of a named local identifies a slot.
 	&if icmp eq ptr %path, null { &ret }
 	&if !%path[]/di_tracked { &ret }
-	; No loss of initialization evidence for an already supplied value.
-	&if icmp ne i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized { &ret }
+	; A cached cleanup can execute with different evidence at its exit.
+	&if icmp eq ptr ~work/registering, null {
+		; An immediate operation cannot lose an already supplied value.
+		&if icmp ne i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized { &ret }
+	}
 	%entry = @arena.create<%InitializationEscape>(~work/arena)
 	; An unavailable queue loses evidence without affecting the instruction.
 	&if icmp eq ptr %entry, null {
@@ -101,13 +102,25 @@ define internal void @initialization.escape(&ref %FunctionEmitter ~work, ptr(%St
 
 ; An escape can supply a value but proves no assignment. At a root
 ; Inherit has no parent, so later reads have unknown initialization.
+define internal void @initialization.apply(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	; A nested call, earlier cleanup or repeated address can supply new evidence.
+	&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized {
+		~work/path_gaps = add i64 ~work/path_gaps, 1
+		@initialization.set(~work, %path, &Initialization::Inherit, false)
+	}
+	&ret
+}
+
+; Commit after operand reads, preserving that order for cached cleanups.
 define internal void @initialization.commit(&ref %FunctionEmitter ~work, ptr(%InitializationEscape) ~head) {
-	; A nested call or repeated address can already have changed the state.
+	; Only selected exits execute deferred actions.
 	&while icmp ne ptr ~head, null {
 		%path = ~head[]/path
-		&if icmp eq i32 &(@path_state.initialization(%path)), &Initialization::Uninitialized {
-			~work/path_gaps = add i64 ~work/path_gaps, 1
-			@initialization.set(~work, %path, &Initialization::Inherit, false)
+		; A cached first invocation follows the same order as regenerated calls.
+		&if icmp ne ptr ~work/registering, null {
+			@borrow.stage(~work, &BorrowAction::Escape, %path, zeroinitializer, null)
+		} &else {
+			@initialization.apply(~work, %path)
 		}
 		~head = ~head[]/next
 	}
