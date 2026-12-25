@@ -162,6 +162,64 @@ define private i1 @record_loop(&ref %FunctionEmitter ~work) {
 	&ret icmp eq ptr ~work/path_changes, null
 }
 
+; A break can initialize a field without protecting a later false exit
+; that inherits an uninitialized parent from the preceding iteration.
+define private i1 @later_exit(&ref %FunctionEmitter ~work) {
+	~root: %StoragePath = zeroinitializer
+	~child: %StoragePath = zeroinitializer
+	~root/children = &addr(~child)
+	~child/parent = &addr(~root)
+	%ready = @path_state.create(~work/arena, null, 0, &Initialization::Initialized, true)
+	%empty = @path_state.create(~work/arena, null, 0, &Initialization::Uninitialized, true)
+	&try @path_state.record(~work, &addr(~root), %ready, true)
+	~frame: %PathLoop
+	@path_loop.begin(~work, ~frame)
+	@path_loop.edge(~work, ~frame/exits)
+	&try @path_state.record(~work, &addr(~child), %ready, true)
+	@path_loop.edge(~work, ~frame/exits)
+	@path_state.rewind(~work, ~frame/back/mark)
+	&try @path_state.record(~work, &addr(~root), %empty, true)
+	@path_loop.edge(~work, ~frame/back)
+	@path_loop.finish(~work, ~frame)
+	&try icmp eq i32 &(@path_state.initialization(&addr(~root))), &Initialization::Uninitialized
+	&try icmp eq i32 &(@path_state.initialization(&addr(~child))), &Initialization::Uninitialized
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
+; An earlier whole read covers a field discovered later, but not a sibling
+; already replaced at that read.
+define private i1 @late_field(&ref %FunctionEmitter ~work) {
+	~root: %StoragePath = zeroinitializer
+	~old: %StoragePath = zeroinitializer
+	~child: %StoragePath = zeroinitializer
+	~root/children = &addr(~old)
+	~old/parent = &addr(~root)
+	%ready = @path_state.create(~work/arena, null, 0, &Initialization::Initialized, true)
+	%empty = @path_state.create(~work/arena, null, 0, &Initialization::Uninitialized, true)
+	&try @path_state.record(~work, &addr(~root), %ready, true)
+	~frame: %PathLoop
+	@path_loop.begin(~work, ~frame)
+	@path_loop.edge(~work, ~frame/exits)
+	&try @path_state.record(~work, &addr(~old), %ready, true)
+	~site: %Span = zeroinitializer
+	~site/start = 15
+	@path_loop.read(~work, &addr(~root), ~site)
+	~child/parent = &addr(~root)
+	~child/next = ~root/children
+	~root/children = &addr(~child)
+	&try @path_state.record(~work, &addr(~child), %empty, true)
+	@path_loop.edge(~work, ~frame/back)
+	@path_loop.finish(~work, ~frame)
+	&try icmp eq ptr ~frame/uses[]/path, &addr(~child)
+	&try icmp eq i64 ~frame/uses[]/site/start, 15
+	&try ~frame/uses[]/uninitialized
+	&try icmp eq ptr ~frame/uses[]/next[]/path, &addr(~root)
+	&try icmp eq ptr ~frame/uses[]/next[]/next, null
+	@path_state.rewind(~work, null)
+	&ret true
+}
+
 ; Each failure exit identifies one class of loop edge.
 define i32 @main() {
 	~work: %FunctionEmitter = zeroinitializer
@@ -174,5 +232,9 @@ define i32 @main() {
 	&if !@nested_loops(~work) { &ret 3 }
 	; Check propagation across nested marks and field selections.
 	&if !@record_loop(~work) { &ret 4 }
+	; A parent effect can reach a child without an exact field write.
+	&if !@later_exit(~work) { &ret 5 }
+	; Whole reads cover fields first tracked on a subsequent edge.
+	&if !@late_field(~work) { &ret 6 }
 	&ret 0
 }

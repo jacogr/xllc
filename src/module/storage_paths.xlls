@@ -38,7 +38,7 @@
 ; Retain the first incoming read independently of branch rewinds. Validation
 ; fills in possible next-iteration evidence after the last backedge.
 %LoopUse = &struct {
-	path: ptr(%StoragePath), site: %Span, next: ptr(%LoopUse),
+	path: ptr(%StoragePath), children: ptr(%StoragePath), site: %Span, next: ptr(%LoopUse),
 	stale: ptr(&const %Dependency), uninitialized: i1, changed_source: i1
 }
 %PathLoop = &struct {

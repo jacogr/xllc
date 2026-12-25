@@ -27,12 +27,16 @@ define private i1 @path_loop.covers(ptr(%StoragePath) %dest, ptr(%StoragePath) ~
 }
 
 ; A branch rewind cannot discard a read already seen on another arm.
-define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~frame, ptr(%StoragePath) %path, %Span %site) {
+define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~frame, ptr(%StoragePath) %path, %Span %site, i1 %earlier) {
 	~use: ptr(%LoopUse) = ~frame/uses
 	; Keep the first use even across nested or coincident marks.
 	&while icmp ne ptr ~use, null {
-		; A second observation adds no evidence for this header.
-		&if icmp eq ptr ~use[]/path, %path { &ret }
+		; A whole read before field discovery precedes any direct use.
+		&if icmp eq ptr ~use[]/path, %path {
+			; Ordinary repeats keep the original observation.
+			&if %earlier { ~use[]/site = %site }
+			&ret
+		}
 		~use = ~use[]/next
 	}
 	~use = @arena.create(~arena)
@@ -40,6 +44,7 @@ define private void @path_loop.remember(&ref %Arena ~arena, &ref %PathLoop ~fram
 	&if icmp eq ptr ~use, null { &ret }
 	~use[] = zeroinitializer
 	~use[]/path = %path
+	~use[]/children = %path[]/children
 	~use[]/site = %site
 	~use[]/next = ~frame/uses
 	~frame/uses = ~use
@@ -72,8 +77,20 @@ define internal void @path_loop.read(&ref %FunctionEmitter ~work, ptr(%StoragePa
 			}
 			~entry = ~entry[]/previous
 		}
-		@path_loop.remember(~work/arena, ~frame[], %path, %site)
+		@path_loop.remember(~work/arena, ~frame[], %path, %site, false)
 		~frame = ~frame[]/parent
+	}
+	&ret
+}
+
+; Sparse fields are prepended. Only the new prefix was invisible at the
+; whole read. Older siblings already had their own replacement checks.
+define private void @path_loop.fields(&ref %Arena ~arena, &ref %PathLoop ~frame, ptr(%StoragePath) ~child, ptr(%StoragePath) %stop, %Span %site) {
+	; Every descendant of a newly interned field is also new.
+	&while icmp ne ptr ~child, %stop {
+		@path_loop.remember(~arena, ~frame, ~child, %site, true)
+		@path_loop.fields(~arena, ~frame, ~child[]/children, null, %site)
+		~child = ~child[]/next
 	}
 	&ret
 }
@@ -150,6 +167,18 @@ define private void @path_loop.validate(&ref %FunctionEmitter ~work, &ref %LoopU
 	&ret
 }
 
+; An exit override computed against the first header may hide inherited
+; initialization from a changed ancestor on a later trip.
+define private i1 @path_loop.unchanged(ptr(%PathChange) %changes, ptr(%StoragePath) ~path) {
+	; Keep the exit-only snapshot only when its input chain is intact.
+	&while icmp ne ptr ~path, null {
+		; The later arm must instead use the carried state for this path.
+		&if icmp ne ptr &(@path_state.find(%changes, ~path)), null { &ret false }
+		~path = ~path[]/parent
+	}
+	&ret true
+}
+
 ; One more trip may carry changes to a false test or a later break. A
 ; definite exit write shields that destination from the backedge state.
 define private void @path_loop.later(&ref %FunctionEmitter ~work, &ref %PathLoop ~frame) {
@@ -166,7 +195,7 @@ define private void @path_loop.later(&ref %FunctionEmitter ~work, &ref %PathLoop
 	; Preserve exit-only effects, including equal writes and invalidations.
 	&while icmp ne ptr ~entry, null {
 		; A carried alternative already covers the other side of this join.
-		%unchanged = icmp eq ptr &(@path_state.find(~frame/back/changes, ~entry[]/path)), null
+		%unchanged = @path_loop.unchanged(~frame/back/changes, ~entry[]/path)
 		&if or i1 %unchanged, &(@path_join.written(~frame/exits/changes, ~entry[]/path)) {
 			@path_state.record(~work, ~entry[]/path, ~entry[]/after, ~entry[]/replaced)
 		}
@@ -183,6 +212,12 @@ define internal void @path_loop.finish(&ref %FunctionEmitter ~work, &ref %PathLo
 	; A break-only body has no next iteration to validate.
 	&if ~frame/back/seen {
 		~use: ptr(%LoopUse) = ~frame/uses
+		; Visit newest reads first so the earliest enclosing read wins.
+		&while icmp ne ptr ~use, null {
+			@path_loop.fields(~work/arena, ~frame, ~use[]/path[]/children, ~use[]/children, ~use[]/site)
+			~use = ~use[]/next
+		}
+		~use = ~frame/uses
 		; Earlier continues can affect reads discovered later in the walk.
 		&while icmp ne ptr ~use, null {
 			@path_loop.validate(~work, ~use[], ~frame/back/changes)
