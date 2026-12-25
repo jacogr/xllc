@@ -11,6 +11,8 @@ This record covers the syntax migration that preceded [module visibility](module
 
 See [Y17–Y23](#y17y23) for the next migration of declarations, queries and byte literals.
 
+See [Y24](ms5.md) for the ownership qualifier migration and its bootstrap dependencies.
+
 ## Reading the syntax
 
 | Spelling | Meaning |

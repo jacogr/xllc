@@ -111,6 +111,8 @@ The hook gives the operation its meaning. The single writable reference identifi
 
 Review whole-local moves separately, followed by unconditional transfers and then transfers on success. No borrow checker or guard allocation redesign is part of MS4.
 
+See [Y24 and MS5](ms5.md) for the ownership spelling migration, whole-local moves and the concrete result pilot.
+
 ## Owning a binding
 
 Register a destructor with [`&hook destroy`](language.md#functions-and-direct-calls) to tell native XLLC how to release a value. An [owned binding](language.md#owned-bindings) tells it when to do so. A concrete or generic hook supplies [destruction evidence](language.md#traits-and-constrained-calls). The following example uses the registered buffer destructor above. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
