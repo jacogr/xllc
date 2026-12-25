@@ -90,11 +90,116 @@ define internal void @borrow.assign(&ref %FunctionEmitter ~work, ptr(%StoragePat
 			; A prior field use may consume this view on the next trip.
 			&if icmp ne ptr ~work/path_loop, null { @path_loop.acquire(~work, %path) }
 			%path[]/participating = true
+			~parent: ptr(%StoragePath) = %path[]/parent
+			; Like scan membership, subtree membership survives rewinds.
+			&while icmp ne ptr ~parent, null {
+				; The rest of this ancestry was marked on an earlier write.
+				&if ~parent[]/views_below { &break }
+				~parent[]/views_below = true
+				~parent = ~parent[]/parent
+			}
 			%path[]/destination = ~work/destinations
 			~work/destinations = %path
 		}
 	}
 	@path_state.record(~work, %path, ~state, true)
+	&ret
+}
+
+; Only named values transport embedded fields. Taking an address does
+; not copy its pointee and indexing has no static destination identity.
+define internal ptr(%StoragePath) @borrow.fields(&ref %Value ~value) {
+	%path = ~value/selection/path
+	; A computed result has no local layout to walk.
+	&if or i1 ~value/address_of, &(icmp eq ptr %path, null) { &ret null }
+	; Stop at the same static boundary as a direct field write.
+	&if icmp ne i32 ~value/selection/kind, &StorageSelection::Named { &ret null }
+	; Most aggregate values have no embedded views.
+	&if !%path[]/views_below { &ret null }
+	&ret %path
+}
+
+; Replacement clears fields absent from the source as well.
+define private void @borrow.clear_fields(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest) {
+	~child: ptr(%StoragePath) = %dest[]/children
+	; Clear descendants through the reversible assignment log.
+	&while icmp ne ptr ~child, null {
+		; Only a participating destination can retain old dependencies.
+		&if ~child[]/participating { @borrow.assign(~work, ~child, null) }
+		; Intermediate records need not be views themselves.
+		&if ~child[]/views_below { @borrow.clear_fields(~work, ~child) }
+		~child = ~child[]/next
+	}
+	&ret
+}
+
+; Rebase the destination paths, retaining the original backing sources.
+define private void @borrow.copy_fields(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, ptr(%StoragePath) %source) {
+	~child: ptr(%StoragePath) = %source[]/children
+	; Static value fields form a finite tree without pointer traversal.
+	&while icmp ne ptr ~child, null {
+		%state = ~child[]/state
+		~active: i1 = false
+		; An initialization override alone carries no dependencies.
+		&if icmp ne ptr %state, null { ~active = icmp ne i64 %state[]/len, 0 }
+		; Do not expand the declared layout to discover other fields.
+		&if or i1 ~active, ~child[]/views_below {
+			%target = @storage_path.child(~work/arena, %dest, ~child[]/ordinal, ~child[]/name, ~child[]/site)
+			; Missing analysis storage cannot block the physical copy.
+			&if icmp eq ptr %target, null {
+				@borrow.count(~work, &BorrowAction::Unknown)
+			} &else {
+				; The destination keeps its own initialization state.
+				&if ~active { @borrow.assign(~work, %target, %state) }
+				; A nested path may have no state on its parent.
+				&if ~child[]/views_below { @borrow.copy_fields(~work, %target, ~child) }
+			}
+		}
+		~child = ~child[]/next
+	}
+	&ret
+}
+
+; Apply a completed store after every RHS read.
+define internal void @borrow.store(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, ptr(&const %PathState) %state, ptr(%StoragePath) %source) {
+	; No exact destination exists beyond an index.
+	&if icmp eq ptr %dest, null { &ret }
+	@borrow.assign(~work, %dest, %state)
+	; Self-assignment is a definite write but already has the desired fields.
+	&if icmp eq ptr %dest, %source { &ret }
+	; Constants and untracked sources also replace prior evidence.
+	&if %dest[]/views_below { @borrow.clear_fields(~work, %dest) }
+	; A shallow copy preserves the original dependency witnesses.
+	&if icmp ne ptr %source, null { @borrow.copy_fields(~work, %dest, %source) }
+	&ret
+}
+
+; Check only the selected subtree. Ancestor checks must skip siblings.
+define private void @borrow.read(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site, i1 %whole) {
+	%state = %path[]/state
+	; An inactive arm may leave an empty destination in the scan list.
+	&if icmp ne ptr %state, null {
+		~i: i64 = 0
+		; Prefer the first known stale witness, including partial joins.
+		&while icmp ult i64 ~i, %state[]/len {
+			%dep = %state[]/data[~i]
+			; The invalidation itself is silent until this read.
+			&if icmp ne i8 %dep/reason, &Invalidation::None {
+				@borrow.finding(~work, %path, %site, %dep, false)
+				&break
+			}
+			~i = add i64 ~i, 1
+		}
+	}
+	; Reading a whole record consumes independent embedded views.
+	&if and i1 %whole, %path[]/views_below {
+		~child: ptr(%StoragePath) = %path[]/children
+		; Reuse the enclosing read's registration and location.
+		&while icmp ne ptr ~child, null {
+			@borrow.read(~work, ~child, %site, true)
+			~child = ~child[]/next
+		}
+	}
 	&ret
 }
 
@@ -115,26 +220,12 @@ define internal void @managed.read(&ref %FunctionEmitter ~work, ptr(%StoragePath
 	%selected = ~path
 	; Examine only the selected ancestry.
 	&while icmp ne ptr ~path, null {
-		%state = ~path[]/state
 		; A projected use depends on the enclosing view across backedges.
 		&if and i1 &(icmp ne ptr ~work/path_loop, null), &(icmp ne ptr %selected, ~path) {
 			; Do not turn a plain field read into a whole-record read.
 			&if ~path[]/participating { @path_loop.observe(~work, ~path, %site) }
 		}
-		; An inactive arm may leave an empty destination in the scan list.
-		&if icmp ne ptr %state, null {
-			~i: i64 = 0
-			; Prefer the first known stale witness, including partial joins.
-			&while icmp ult i64 ~i, %state[]/len {
-				%dep = %state[]/data[~i]
-				; The invalidation itself is silent until this read.
-				&if icmp ne i8 %dep/reason, &Invalidation::None {
-					@borrow.finding(~work, ~path, %site, %dep, false)
-					&ret
-				}
-				~i = add i64 ~i, 1
-			}
-		}
+		@borrow.read(~work, ~path, %site, &(icmp eq ptr ~path, %selected))
 		~path = ~path[]/parent
 	}
 	&ret
@@ -199,6 +290,34 @@ define internal void @borrow.apply(&ref %FunctionEmitter ~work, ptr(%BorrowEffec
 	&ret
 }
 
+; Freeze embedded inputs at this argument's evaluation point, before
+; another argument or the first invalidating parameter changes a path.
+define internal void @borrow.capture_fields(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, &ref ptr(%BorrowField) ~head) {
+	; Most arguments have no embedded views.
+	&if !%path[]/views_below { &ret }
+	~child: ptr(%StoragePath) = %path[]/children
+	; Restrict capture to the selected record, never its siblings.
+	&while icmp ne ptr ~child, null {
+		%state = ~child[]/state
+		; An independent overwrite can leave a dormant scan entry.
+		&if and i1 ~child[]/participating, &(icmp ne ptr %state, null) {
+			%field = @arena.create<%BorrowField>(~work/arena)
+			; Retain the remaining evidence on allocation failure.
+			&if icmp eq ptr %field, null {
+				@borrow.count(~work, &BorrowAction::Unknown)
+			} &else {
+				%field[]/path = ~child
+				%field[]/state = %state
+				%field[]/next = ~head
+				~head = %field
+			}
+		}
+		@borrow.capture_fields(~work, ~child, ~head)
+		~child = ~child[]/next
+	}
+	&ret
+}
+
 ; A known input backed by the mutating receiver overlaps the same call.
 define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowActual ~arg, ptr(%StoragePath) %source, %Span %site) {
 	; The cached argument will be captured before the conflict check.
@@ -206,7 +325,18 @@ define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowA
 		@borrow.stage(~work, &BorrowAction::Conflict, %source, %site, &addr(~arg))
 		&ret
 	}
-	%state = ~arg/state
+	@borrow.overlap(~work, ~arg/path, ~arg/state, ~arg/site, %source, %site)
+	~field: ptr(%BorrowField) = ~arg/fields
+	; Different embedded views can overlap the same mutation.
+	&while icmp ne ptr ~field, null {
+		@borrow.overlap(~work, ~field[]/path, ~field[]/state, ~arg/site, %source, %site)
+		~field = ~field[]/next
+	}
+	&ret
+}
+
+; Direct and embedded views share the same first-conflict rule.
+define private void @borrow.overlap(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(&const %PathState) %state, %Span %input, ptr(%StoragePath) %source, %Span %site) {
 	; Unrelated actuals need no dependency scan.
 	&if icmp eq ptr %state, null { &ret }
 	~i: i64 = 0
@@ -218,7 +348,7 @@ define internal void @borrow.conflict(&ref %FunctionEmitter ~work, &ref %BorrowA
 			; Only a still-live input can lose its guarantee at this call.
 			&if icmp eq i8 ~dep/reason, &Invalidation::None {
 				~dep/invalidated = %site
-				@borrow.finding(~work, ~arg/path, ~arg/site, ~dep, true)
+				@borrow.finding(~work, %path, %input, ~dep, true)
 			}
 			&ret
 		}
@@ -240,6 +370,7 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 			@initialization.apply(~work, ~event[]/path)
 		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
 			~event[]/arg[]/state = ~event[]/path[]/state
+			@borrow.capture_fields(~work, ~event[]/path, ~event[]/arg[]/fields)
 		} &elif icmp eq i32 %kind, &BorrowAction::Conflict {
 			@borrow.conflict(~work, ~event[]/arg[], ~event[]/path, ~event[]/site)
 		} &elif icmp eq i32 %kind, &BorrowAction::Mutate {

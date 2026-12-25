@@ -838,6 +838,14 @@ assignment. Earlier copies and declared reborrows retain their original
 backing sources. A [conditional refresh](../tests/suite/lifetime/borrow-refresh/refresh.xlls)
 can leave a stale view if an unrefreshed path reaches the read.
 
+A shallow copy of a record keeps the backing sources of its named fields.
+Replacing the original message leaves a copied message dependent on the
+old bytes. Passing or returning the whole record consumes those fields.
+A read of an unrelated sibling leaves the message untouched. The
+[diagnostic publication example](../tests/suite/lifetime/borrow-fields/publication.xlls)
+checks that the published bytes survive mutation and release of the original
+buffer. The analysis does not infer deep copies from arbitrary helper calls.
+
 ```llvm
 declare &borrowed ptr @first(ptr)
 declare &borrowed(%dst, failure = null) ptr @lookup(i1, ptr %dst)

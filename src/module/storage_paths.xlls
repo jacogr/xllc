@@ -56,7 +56,7 @@
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
 	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
-	participating: i1, di_tracked: i1, di_reported: i1, destination: ptr(%StoragePath),
+	participating: i1, views_below: i1, di_tracked: i1, di_reported: i1, destination: ptr(%StoragePath),
 	children: ptr(%StoragePath), next: ptr(%StoragePath), state: ptr(&const %PathState)
 }
 
@@ -85,27 +85,28 @@ define internal void @storage_path.field(&ref %Arena ~arena, &ref %StorageSelect
 	%parent = ~use/path
 	; No exact field identity exists beyond an index or an unknown root.
 	&if or i1 &(icmp eq ptr %parent, null), &(icmp ne i32 ~use/kind, &StorageSelection::Named) { &ret }
+	~use/path = @storage_path.child(~arena, %parent, ~field/ordinal, ~field/name, ~field/name_span)
+	&ret
+}
+
+; Direct projection and shallow copying share one identity per ordinal.
+define internal ptr(%StoragePath) @storage_path.child(&ref %Arena ~arena, ptr(%StoragePath) %parent, i64 %ordinal, %Str %name, %Span %site) {
 	~child: ptr(%StoragePath) = %parent[]/children
 	; Ordinals are unique within this parent, including generic layouts.
 	&while icmp ne ptr ~child, null {
 		; A hit needs no new allocation or field lookup.
-		&if icmp eq i64 ~child[]/ordinal, ~field/ordinal {
-			~use/path = ~child
-			&ret
-		}
+		&if icmp eq i64 ~child[]/ordinal, %ordinal { &ret ~child }
 		~child = ~child[]/next
 	}
-	~use/path = @arena.create(~arena)
+	~child = @arena.create(~arena)
 	; Never substitute the parent for a missing child.
-	&if icmp eq ptr ~use/path, null { &ret }
-	~use/path[] = zeroinitializer
-	~use/path[]/parent = %parent
-	~use/path[]/ordinal = ~field/ordinal
-	~use/path[]/name = ~field/name
-	~use/path[]/site = ~field/name_span
-	~use/path[]/children = null
-	~use/path[]/state = null
-	~use/path[]/next = %parent[]/children
-	%parent[]/children = ~use/path
-	&ret
+	&if icmp eq ptr ~child, null { &ret null }
+	~child[] = zeroinitializer
+	~child[]/parent = %parent
+	~child[]/ordinal = %ordinal
+	~child[]/name = %name
+	~child[]/site = %site
+	~child[]/next = %parent[]/children
+	%parent[]/children = ~child
+	&ret ~child
 }
