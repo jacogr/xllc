@@ -30,7 +30,7 @@
 
 ; Condition SSA names remain reserved after their successful body ends.
 &enum Definition { Typed, Outcome }
-%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, borrowed: i1, scope: %Span, origin: ptr(%Origin), owner: ptr(%Owner), path: ptr(%StoragePath) }
+%Definition = &struct { key: %Str, typ: ptr(%Type), site: %Span, kind: i32, borrowed: i1, scope: %Span, origin: ptr(%Origin), owner: ptr(%Owner), path: ptr(%StoragePath), captured: ptr(%StoragePath) }
 %Definitions = &struct { data: ptr(%Definition), len: i64, cap: i64, scoped: i1 }
 
 ; Borrow a descriptor only until the next binding mutation.
@@ -111,6 +111,7 @@ define internal i1 @definitions.add(&ref %Definitions ~defs, &ref %Diagnostics ~
 	~defs/data[~defs/len]/kind = %kind
 	~defs/data[~defs/len]/origin = null
 	~defs/data[~defs/len]/path = null
+	~defs/data[~defs/len]/captured = null
 	~defs/data[~defs/len]/owner = null
 	~defs/data[~defs/len]/borrowed = false
 	~defs/len = add i64 ~defs/len, 1

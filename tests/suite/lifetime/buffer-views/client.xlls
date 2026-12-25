@@ -1,0 +1,90 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../../../../src/lib/buffer.xlls"
+
+; A receiver and a direct call share the descriptor identity.
+define i1 @stale(&ref %Buffer ~buf, %Str %part) {
+	%view = ~buf.view()
+	&try @buffer.append(~buf, %part)
+	%first = %view/len
+	&ret icmp eq i64 %first, %view/len
+}
+
+; Mutating a descriptor cannot invalidate its own address.
+define i1 @fresh(&ref %Buffer ~buf, %Str %part) {
+	%address = &addr(~buf)
+	~view = @buffer.view(~buf)
+	; The old view survives on the failed edge only.
+	&if !~buf.append(%part) { &ret icmp eq i64 ~view/len, 0 }
+	~view = @buffer.view(~buf)
+	&ret icmp eq i64 ~view/len, %address[]/len
+}
+
+; A copy of the input still overlaps the invalidated backing.
+define i1 @overlap(&ref %Buffer ~buf) {
+	~view = @buffer.view(~buf)
+	%copy = ~view
+	&ret @buffer.append(~buf, %copy)
+}
+
+; A content write through an ordinary reference preserves the backing.
+define internal void @overwrite(&ref %Buffer ~buf) {
+	~buf/len = 0
+	&ret
+}
+
+; The invalidating source can be a simple local reference.
+define i64 @alias(&ref %Buffer ~buf, %Str %part) {
+	&ref ~other = ~buf
+	%v = @buffer.view(~buf)
+	@overwrite(~other)
+	%old = %v/len
+	; Only a successful append can invalidate the saved value.
+	&if @buffer.append(~other, %part) { &ret %v/len }
+	&ret %old
+}
+
+; The failed successor keeps the original descriptor and view.
+define i64 @preserved(&ref %Buffer ~buf, %Str %part) {
+	%v = @buffer.view(~buf)
+	; The success edge never reaches the old view.
+	&if @buffer.append(~buf, %part) { &ret 0 }
+	&ret %v/len
+}
+
+; A continue skips repair before the next iteration's first read.
+define i1 @repeat(&ref %Buffer ~buf, %Str %part, i1 %running, i1 %skip) {
+	~v = @buffer.view(~buf)
+	; The first trip has a fresh view.
+	&while %running {
+		; An early edge reaches a read discovered later in the body.
+		&if %skip {
+			&try @buffer.append(~buf, %part)
+			&continue
+		}
+		%seen = ~v/len
+		~v = @buffer.view(~buf)
+	}
+	&ret true
+}
+
+; A saved address aliases the descriptor when passed as a reference.
+define i64 @pointer(&ref %Buffer ~buf, %Str %part) {
+	%address = &addr(~buf)
+	%v = @buffer.view(~buf)
+	; The pointer stays valid but the old view does not.
+	&if @buffer.append(%address, %part) { &ret %v/len }
+	&ret 0
+}
+
+; The invalidating parameter can follow a read-only input.
+declare void @consume(&const %Str ~part, &ref(invalidate) %Buffer ~target)
+
+; Capturing a reference to a view does not erase its dependency.
+define void @reference(&ref %Buffer ~buf) {
+	~view = @buffer.view(~buf)
+	@consume(~view, ~buf)
+	&ret
+}

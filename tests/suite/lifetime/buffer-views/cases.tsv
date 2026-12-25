@@ -1,0 +1,40 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check stays silent. The report retains the first use and both witnesses.
+report	run	["{xllc}","check","{dir}/client.xlls","-I","{bindings}","--report","check.json"]
+report	eq	stdout	""
+report	eq	stderr	""
+report	json	check.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":6,"unknowns":0,"dropped":0}}}
+report	json	check.json	/findings/0	{"code":"borrow_invalidated","location":{"line":11},"related":{"location":{"line":9}},"secondary":{"location":{"line":10}},"data":{"function":"@stale","source":"~buf","value":"%view","reason":"mutate"}}
+report	json	check.json	/findings/1	{"code":"borrow_conflict","location":{"line":29},"related":{"location":{"line":27}},"data":{"function":"@overlap","value":"%copy"}}
+report	json	check.json	/findings/2	{"code":"borrow_invalidated","location":{"line":45},"data":{"function":"@alias","source":"~buf"}}
+report	json	check.json	/findings/3	{"code":"borrow_invalidated","location":{"line":67},"secondary":{"location":{"line":64}},"data":{"function":"@repeat","value":"~v"}}
+report	json	check.json	/findings/4	{"code":"borrow_invalidated","location":{"line":78},"data":{"function":"@pointer","source":"~buf"}}
+report	json	check.json	/findings/5	{"code":"borrow_conflict","location":{"line":88},"related":{"location":{"line":87}},"data":{"function":"@reference","value":"~view"}}
+
+# Focused inspection reports only the selected definition.
+focus	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@stale","--json"]
+focus	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","location":{"line":11},"related":{"location":{"line":9}},"secondary":{"location":{"line":10}}}]
+focus	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@overlap"]
+focus	count	stdout	1	"finding[borrow_conflict]"
+focus	contains	stdout	"view acquired here"
+focus	absent	stdout	"borrow_invalidated"
+
+# The old view on failure, refreshed view on success and descriptor address survive.
+valid	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@fresh","--json"]
+valid	absent	stdout	"\"findings\":["
+valid	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@preserved","--json"]
+valid	absent	stdout	"\"findings\":["
+
+# A real error remains the only failing diagnostic.
+rejected	run	["{xllc}","check","{dir}/error.xlls","-I","{bindings}","--report","error.json","--json"]
+rejected	exit	1
+rejected	json	stdout		{"success":false,"diagnostics":[{"code":"storage_type_mismatch"}]}
+rejected	json	error.json		{"success":false,"diagnostics":[{"code":"storage_type_mismatch"}],"stats":{"analysis":{"findings":6}}}
+
+# A computed address and a changed backedge source each lose one proof.
+gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","--symbol","@unknown","--json","--report","unknown.json"]
+gaps	json	unknown.json	/stats/analysis	{"findings":0,"unknowns":1}
+gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","--symbol","@switch","--json","--report","changed.json"]
+gaps	json	changed.json	/stats/analysis	{"findings":0,"unknowns":1}

@@ -203,6 +203,8 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		; Use the substituted type for literals and known SSA values alike.
 		&try @storage.store(~work, ~slot, ~value/value, %site)
 		; Retain non-owning pointer evidence through the generic spill.
+		~snapshot/evidence = @borrow.value(~value)
+		~snapshot/selection = ~value/selection
 		~snapshot/origin = ~value/origin
 		~snapshot/borrowed = ~value/borrowed
 		~snapshot/owner = ~value/owner
@@ -211,32 +213,47 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	&ret @section.synthetic(~work/body, &s"\0A\09")
 }
 
+&enum BorrowEdge { Completion, Conservative, Continue, Reject, Yes, No }
+
 ; Map a declared effect to the consumer of this call's own status.
-define private %Str @call.invalidation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i32 %effect) {
+define private i32 @call.invalidation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i32 %effect) {
 	; Unfiltered replacement ends backing guarantees even on failure.
-	&if icmp eq i32 %effect, &InvalidateWhen::Always { &ret &s"completion" }
+	&if icmp eq i32 %effect, &InvalidateWhen::Always { &ret &BorrowEdge::Completion }
 	; Propagated payloads and status guards continue only on success.
-	&if or i1 &(icmp eq i32 ~call/use, &CallUse::Propagate), &(icmp eq i32 ~call/use, &CallUse::Guard) { &ret &s"continue" }
+	&if or i1 &(icmp eq i32 ~call/use, &CallUse::Propagate), &(icmp eq i32 ~call/use, &CallUse::Guard) { &ret &BorrowEdge::Continue }
 	%whole = and i1 &(icmp eq i64 ~work/predicate/start, ~call/site/start), &(icmp eq i64 ~work/predicate/end, ~call/site/end)
 	; A nested, discarded or saved result provides no usable failure edge.
 	&if !%whole {
 		; Local payload bindings branch directly on their producer's status.
-		&if icmp ne i32 ~call/use, &CallUse::Local { &ret &s"conservative" }
+		&if icmp ne i32 ~call/use, &CallUse::Local { &ret &BorrowEdge::Conservative }
 	}
 	; An inverted boolean guard rejects when the producer succeeds.
 	&if icmp eq ptr ~work/condition, null {
 		; A false guard takes the early return.
-		&if ~work/inverted { &ret &s"reject" }
-		&ret &s"continue"
-	}
-	; A loop's false edge leaves the loop.
-	&if ~work/condition[]/loop {
-		; Inversion sends producer success to loop exhaustion.
-		&if ~work/inverted { &ret &s"exit" }
-		&ret &s"body"
+		&if ~work/inverted { &ret &BorrowEdge::Reject }
+		&ret &BorrowEdge::Continue
 	}
 	; Negation swaps successors without changing the producer's contract.
-	&if ~work/inverted { &ret &s"else" }
+	&ret select i1 ~work/inverted, i32 &BorrowEdge::No, i32 &BorrowEdge::Yes
+}
+
+; Translate the shared decision to the established inspection spelling.
+define private %Str @call.edge_name(&ref %FunctionEmitter ~work, i32 %edge) {
+	; Always applies before branching.
+	&if icmp eq i32 %edge, &BorrowEdge::Completion { &ret &s"completion" }
+	; A saved status cannot select a protected edge.
+	&if icmp eq i32 %edge, &BorrowEdge::Conservative { &ret &s"conservative" }
+	; Guards have a rejection edge instead of a sibling body.
+	&if icmp eq i32 %edge, &BorrowEdge::Continue { &ret &s"continue" }
+	&if icmp eq i32 %edge, &BorrowEdge::Reject { &ret &s"reject" }
+	; Only a local condition can supply the remaining two edges.
+	&if ~work/condition[]/loop {
+		; An inverted condition ends the loop on success.
+		&if icmp eq i32 %edge, &BorrowEdge::No { &ret &s"exit" }
+		&ret &s"body"
+	}
+	; A conditional's negative edge includes an implicit bypass.
+	&if icmp eq i32 %edge, &BorrowEdge::No { &ret &s"else" }
 	&ret &s"then"
 }
 
@@ -247,7 +264,7 @@ define private i1 @call.effect(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 	&try icmp ne ptr ~item, null
 	~item[]/parameter = %index
 	~item[]/site = %site
-	~item[]/edge = @call.invalidation(~work, ~call, %effect)
+	~item[]/edge = @call.edge_name(~work, @call.invalidation(~work, ~call, %effect))
 	~item[]/next = null
 	; The first effect anchors the list on its owning call.
 	&if icmp eq ptr ~row/tail, null {
@@ -278,13 +295,13 @@ define private ptr(%BorrowActual) @call.actuals(&ref %FunctionEmitter ~work, &re
 define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%StoragePath) %source, %Span %site, i32 %effect) {
 	%edge = @call.invalidation(~work, ~call, %effect)
 	; Only a direct test controls two distinct local successors.
-	&if or i1 &(@str.equal(%edge, &s"then")), &(@str.equal(%edge, &s"body")) {
+	&if icmp eq i32 %edge, &BorrowEdge::Yes {
 		@borrow.queue(~work, ~work/condition[]/yes, %source, %site)
-	} &elif or i1 &(@str.equal(%edge, &s"else")), &(@str.equal(%edge, &s"exit")) {
+	} &elif icmp eq i32 %edge, &BorrowEdge::No {
 		@borrow.queue(~work, ~work/condition[]/no, %source, %site)
-	} &elif @str.equal(%edge, &s"reject") {
+	} &elif icmp eq i32 %edge, &BorrowEdge::Reject {
 		@borrow.queue(~work, ~work/guard_no, %source, %site)
-	} &elif and i1 &(@str.equal(%edge, &s"continue")), &(icmp ne i32 ~call/use, &CallUse::Propagate) {
+	} &elif and i1 &(icmp eq i32 %edge, &BorrowEdge::Continue), &(icmp ne i32 ~call/use, &CallUse::Propagate) {
 		@borrow.queue(~work, ~work/guard_yes, %source, %site)
 	} &else {
 		; Unconditional effects and saved statuses have no protected successor.
@@ -394,10 +411,20 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 				&ret @call.argument_error(~work, ~param, ~arg, ~expected, ~value)
 			}
 		}
+		; A read-only reference exposes the contents to the callee. Taking
+		; an address alone still leaves the descriptor unread.
+		%input = and i1 &(icmp eq i32 ~param/mode, &Parameter::Input), &(icmp ne ptr ~value/captured, null)
+		&if %input { @managed.read(~work, ~value/captured, ~arg) }
 		; Freeze evidence before the next argument runs.
 		&if icmp ne ptr %args, null {
 			%args[~i]/path = ~value/selection/path
+			; A descriptor pointer can be named separately from the descriptor.
+			&if icmp ne ptr ~value/captured, null { %args[~i]/path = ~value/captured }
+			; An indexed selection does not prove a unique local source.
+			&if icmp ne i32 ~value/selection/kind, &StorageSelection::Named { %args[~i]/path = null }
 			%args[~i]/state = @borrow.value(~value)
+			; The input descriptor itself may carry an overlapping view.
+			&if %input { %args[~i]/state = ~value/captured[]/state }
 			%args[~i]/site = ~arg
 		}
 		; Ordinary references contribute no effect to the focused call.

@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "client.xlls"
+
+; A real type error must remain visible alongside prior findings.
+define i32 @broken() {
+	~n: i32 = i64 1
+	&ret ~n
+}

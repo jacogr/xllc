@@ -51,6 +51,7 @@
 ; no evidence and must remain legal even without a definition table entry.
 define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Value ~out) {
 	~out/selection = zeroinitializer
+	~out/captured = null
 	%local = @lexical.local(%word)
 	; Qualified literals resolve with the original use span for diagnostics.
 	&if icmp eq i8 %local/data[0], '&' {
@@ -101,6 +102,7 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 			; The decoded lookup key need not match the printable declaration.
 			@storage_path.root(~work/arena, ~work/inputs/sources[], ~def[]/site, ~def[]/path)
 			~out/selection/path = ~def[]/path
+			~out/captured = ~def[]/captured
 			; An SSA pointer may later be used to write through an alias.
 			&if ~work/tracking {
 				; Keep identity across independent paths from the same SSA root.
@@ -608,7 +610,7 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~target, ~stmt/first)
 	~work/bindings/data[%index]/reference = true
 	; A direct reference aliases the selected descriptor, not a new backing.
-	&if ~address/address_of { ~work/bindings/data[%index]/storage/selection = ~address/selection }
+	&if icmp ne ptr ~address/captured, null { ~work/bindings/data[%index]/storage/selection/path = ~address/captured }
 	~work/bindings/data[%index]/storage/via = ~address/owner
 	; A reference initialized from a captured address still names that slot.
 	&if icmp ne ptr ~address/origin, null {
@@ -1123,6 +1125,7 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 		@storage_path.root(~work/arena, ~work/inputs/sources[], ~def/site, ~def/path)
 		@borrow.assign(~work, ~def/path, %evidence)
 	}
+	~def/captured = ~value/captured
 	~def/origin = ~value/origin
 	~def/borrowed = ~value/borrowed
 	; A managed derived address retains availability without creating an owner.
