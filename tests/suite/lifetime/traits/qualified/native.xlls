@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../delegation/keys.xlls"
+
+; Native quoted SSA names can contain the same separator.
+define internal i32 @native(i32 %"Key::hash") {
+	%a.b = add i32 %"Key::hash", 0
+	ret i32 %a.b
+}
+
+; An annotated SSA pointer supplies the receiver without a spill.
+define internal i32 @read(ptr(%Opcode) %p) { &ret %Key::hash(%p) }
+
+; An enum member keeps its own qualification syntax.
+define i32 @main() {
+	~op: %Opcode = &Opcode::Read
+	&ret @native(@read(&addr(~op)))
+}

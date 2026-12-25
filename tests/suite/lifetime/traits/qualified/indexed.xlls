@@ -1,0 +1,25 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "keys.xlls"
+
+@count = private global i32 0
+
+; Count only actual evaluations of the receiver index.
+define private i64 @index() {
+	%n = load i32, ptr @count
+	%next = add i32 %n, 1
+	store i32 %next, ptr @count
+	&ret 0
+}
+
+; Discovery and argument checking must share one evaluation.
+define i32 @main() {
+	~items: [1 x %Slot] = zeroinitializer
+	~items[0] = 42
+	%value = %Key::hash(~items[@index()])
+	%n = load i32, ptr @count
+	; No speculative load may evaluate the index.
+	&if icmp ne i32 %n, 1 { &ret 1 }
+	&ret %value
+}

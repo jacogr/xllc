@@ -1,0 +1,113 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+client	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@main","--json"]
+client	json	stdout	/symbol/calls	[{"kind":"receiver","target":{"name":"@slot.hash"}},{"spelling":"%Other::hash","kind":"trait","target":{"name":"@hash","trait":"%Other","slot":0,"implementation":{"source":1,"target":{"name":"@alternate"}}}},{"spelling":"%Key::equal","kind":"trait","target":{"name":"@equal","trait":"%Key","slot":1,"implementation":{"source":1,"target":{"name":"@same"}}}},{"kind":"direct","target":{"name":"@bound"}},{"spelling":"%Key::hash","kind":"trait","target":{"name":"@hash","trait":"%Key","slot":0,"implementation":{"source":1,"target":{"name":"@scalar"}}}}]
+client	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@bound","--json"]
+client	json	stdout	/symbol/calls	[{"spelling":"%Other::hash","kind":"trait","target":{"name":"@hash","trait":"%Other","slot":0}},{"spelling":"%Key::hash","kind":"trait","target":{"name":"@hash","trait":"%Key","slot":0}}]
+client	run	["{xllc}","inspect","{dir}/client.xlls","--refs","@scalar","--json"]
+client	json	stdout	/references	[{"source":0,"range":[1008,1012],"kind":"call"},{"source":1,"range":[289,296],"kind":"reference"}]
+client	run	["{xllc}","inspect","{dir}/client.xlls","--refs","%Key","--json"]
+client	json	stdout	/references	[{"range":[309,313],"source":0},{"range":[458,462],"source":0},{"range":[855,859],"source":0},{"range":[1002,1006],"source":0},{"range":[264,268],"source":1}]
+client	run	["{xllc}","build","{dir}/client.xlls","-o","client.bc"]
+client	run	["{lli}","client.bc"]
+client	exit	42
+client	run	["{opt}","-O2","client.bc","-o","optimized.bc"]
+client	run	["{lli}","optimized.bc"]
+client	exit	42
+
+namespace	run	["{xllc}","inspect","{dir}/namespace.xlls","--symbol","@main","--json"]
+namespace	json	stdout	/symbol/calls	[{"spelling":"api::%Key::hash","kind":"trait","target":{"name":"@hash","trait":"%Key","slot":0,"implementation":{"source":1,"target":{"name":"@scalar"}}},"range":[233,248]}]
+namespace	run	["{xllc}","inspect","{dir}/namespace.xlls","--symbol","api::%Key","--json"]
+namespace	json	stdout	/symbol/methods	[{"name":"@hash"},{"name":"@equal"}]
+namespace	run	["{xllc}","inspect","{dir}/namespace.xlls","--refs","api::%Key","--json"]
+namespace	json	stdout	/references	[{"range":[233,242],"source":0},{"range":[264,268],"source":1}]
+namespace	run	["{xllc}","inspect","{dir}/namespace.xlls","--usage","--json"]
+namespace	json	stdout	/usage	[{"kind":"namespace","name":"%Index"},{"kind":"namespace","name":"%Key","range":[233,242]}]
+namespace	json	stdout	/behavior	[{"name":"%Key","kind":"implementation","range":[244,248],"provider_range":[258,313]}]
+namespace	run	["{xllc}","build","{dir}/namespace.xlls","-o","namespace.bc"]
+namespace	run	["{lli}","namespace.bc"]
+namespace	exit	42
+
+selected	run	["{xllc}","inspect","{dir}/selected.xlls","--usage","--json"]
+selected	json	stdout	/usage	[{"name":"%Slot","kind":"selective"},{"name":"%Key","kind":"selective"}]
+selected	run	["{xllc}","build","{dir}/selected.xlls","-o","selected.bc"]
+selected	run	["{lli}","selected.bc"]
+selected	exit	42
+
+native	run	["{xllc}","build","{dir}/native.xlls","-o","native.bc"]
+native	run	["{lli}","native.bc"]
+native	exit	42
+
+hook	run	["{xllc}","build","{dir}/hook.xlls","-o","hook.bc"]
+hook	run	["{lli}","hook.bc"]
+hook	exit	42
+
+indexed	run	["{xllc}","build","{dir}/indexed.xlls","-o","indexed.bc"]
+indexed	run	["{lli}","indexed.bc"]
+indexed	exit	42
+indexed	run	["{opt}","-O2","indexed.bc","-o","optimized.bc"]
+indexed	run	["{lli}","optimized.bc"]
+indexed	exit	42
+
+bypass	run	["{xllc}","build","{dir}/bypass.xlls","-o","bypass.bc"]
+bypass	run	["{lli}","bypass.bc"]
+bypass	exit	42
+
+scalar	run	["{xllc}","build","{dir}/scalar.xlls","-o","scalar.bc"]
+scalar	run	["{lli}","scalar.bc"]
+scalar	exit	42
+
+ambiguous	run	["{xllc}","check","{dir}/ambiguous.xlls","--json"]
+ambiguous	exit	1
+ambiguous	json	stdout	/diagnostics	[{"code":"ambiguous_trait_method","location":{"range":[201,205]},"help":"select a visible trait explicitly with %Trait::method(receiver, ...)"}]
+
+generic	run	["{xllc}","check","{dir}/generic.xlls","--json"]
+generic	exit	1
+generic	json	stdout	/diagnostics	[{"code":"ambiguous_trait_method","location":{"range":[230,234]},"help":"select a visible trait explicitly with %Trait::method(receiver, ...)"}]
+
+absent	run	["{xllc}","check","{dir}/absent.xlls","--json"]
+absent	exit	1
+absent	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[376,380]}}]
+
+empty	run	["{xllc}","check","{dir}/empty.xlls","--json"]
+empty	exit	1
+empty	json	stdout	/diagnostics	[{"code":"missing_trait_receiver","location":{"range":[192,194]}}]
+
+hidden	run	["{xllc}","check","{dir}/hidden.xlls","--json"]
+hidden	exit	1
+hidden	json	stdout	/diagnostics	[{"code":"missing_import","location":{"range":[222,226]}}]
+
+missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics	[{"code":"unknown_trait_method","location":{"range":[204,209]}}]
+
+sibling	run	["{xllc}","check","{dir}/sibling.xlls","--json"]
+sibling	exit	1
+sibling	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"range":[224,228]}}]
+
+unbound	run	["{xllc}","check","{dir}/unbound.xlls","--json"]
+unbound	exit	1
+unbound	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"range":[244,248]}}]
+
+unknown	run	["{xllc}","check","{dir}/unknown.xlls","--json"]
+unknown	exit	1
+unknown	json	stdout	/diagnostics	[{"code":"unknown_trait","location":{"range":[183,188]}}]
+
+wrong	run	["{xllc}","check","{dir}/wrong.xlls","--json"]
+wrong	exit	1
+wrong	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[239,241]}}]
+
+readonly	run	["{xllc}","check","{dir}/readonly.xlls","--json"]
+readonly	exit	1
+readonly	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[421,425]}}]
+
+bounds	run	["{xllc}","inspect","{dir}/bounds.xlls","--refs","api::%Key","--json"]
+bounds	json	stdout	/references	[{"range":[199,208],"enclosing":0},{"range":[258,267],"enclosing":0},{"source":1,"range":[264,268]}]
+bounds	run	["{xllc}","build","{dir}/bounds.xlls","-o","bounds.bc"]
+bounds	run	["{lli}","bounds.bc"]
+bounds	exit	42
+
+malformed	run	["{xllc}","check","{dir}/malformed.xlls","--json"]
+malformed	exit	1
+malformed	json	stdout	/diagnostics	[{"code":"invalid_qualified_name","location":{"range":[181,191]}}]

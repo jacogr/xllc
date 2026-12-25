@@ -49,6 +49,9 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 		~provenance: i32 = &UsageSource::Ordinary
 		; Preserve the selected source contract even when another occurrence emits.
 		&if icmp ne i64 ~token/split, 0 {
+			; The operation belongs to dispatch, only the trait is imported.
+			%method = @lexical.method(%word)
+			&if icmp ne i64 %method, -1 { ~token/span/end = add i64 ~token/span/start, %method }
 			~provenance = &UsageSource::Namespace
 			~id = @module.selection(~module, ~token/span)
 			%local = @lexical.local(%word)
@@ -197,8 +200,10 @@ define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %D
 	; A selection is observed only when the file actually uses its spelling.
 	&if icmp eq i32 %provenance, &UsageSource::Selective { &ret &s"selective" }
 	%source = trunc i64 ~key/source to i32
-	; Type contracts are resolved before registration indexes are populated.
-	&if and i1 &(icmp eq i32 ~item/kind, &Decl::Type), &(icmp eq i64 ~key/symbol, -1) {
+	; Types and written trait names can both use a selective import.
+	%contract = or i1 &(icmp eq i32 ~item/kind, &Decl::Type), &(icmp ne ptr ~item/trait, null)
+	; Literal selections have their own symbol identity.
+	&if and i1 %contract, &(icmp eq i64 ~key/symbol, -1) {
 		; Classify the original written constructor after selection freezes.
 		&if icmp eq i64 &(@module.selected(~ctx/module, %source, ~item/name)), ~key/candidate { &ret &s"selective" }
 	}

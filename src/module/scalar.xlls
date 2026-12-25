@@ -923,7 +923,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; A void return may consist only of the directive.
 	&if @str.equal(%name, &s"&ret") { &ret @call.return(~work, ~stmt/span, ~stmt/second) }
 	; Storage and indexed receivers can start statements without an assignment.
-	%local = icmp ne i64 &(@str.find_byte(&s"~%", %name/data[0])), -1
+	%local = icmp ne i64 &(@str.find_byte(&s"~%", @module.sigil(~work/inputs/module[], ~stmt/first, %name/data[0]))), -1
 	~candidate: i1 = and i1 %local, &(icmp eq i64 ~stmt/equal/end, 0)
 	; An uninitialized declaration can end in a parenthesized type.
 	&if and i1 ~candidate, &(icmp ne i64 ~stmt/second/end, 0) {

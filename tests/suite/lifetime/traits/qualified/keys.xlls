@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Slot = &alias(distinct) i32
+%Index = &alias %Slot
+%Key = &trait { i32 @hash(&const Self), i1 @equal(&const Self, &const Self) }
+%Other = &trait { i32 @hash(&const Self) }
+
+&impl %Key for %Index { hash = @scalar, equal = @same }
+&impl %Other for %Slot { hash = @alternate }
+
+; The adapter supplies the underlying scalar.
+define private i32 @scalar(i32 %n) { &ret %n }
+
+; Keep both nominal operands in the contract.
+define private i1 @same(i32 %a, i32 %b) { &ret icmp eq i32 %a, %b }
+
+; The other slot has the same name but a distinct result.
+define private i32 @alternate(%Slot %value) { &ret 7 }

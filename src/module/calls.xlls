@@ -18,6 +18,7 @@
 &include "evidence.xlls"
 &include "functions.xlls"
 &include "loops.xlls"
+&include "lexical.xlls"
 &include "module.xlls"
 &include "outcomes.xlls"
 &include "receivers.xlls"
@@ -810,6 +811,54 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	&ret @outgoing.add(~work/inspection[], ~work/inputs/permanent[], ~row)
 }
 
+; Resolve a written trait and discover Self without consuming the first
+; argument. The ordinary argument pass checks every borrow and emits it once.
+define private i1 @call.qualified(&ref %FunctionEmitter ~work, %Span ~head, i64 %offset, %Span ~group, &ref %ResolvedCall ~call) {
+	~call/receiver/operation = ~head
+	~head/end = add i64 ~head/start, %offset
+	~call/receiver/operation/start = add i64 ~head/end, 2
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	&ref ~module: %Module = ~work/inputs/module[]
+	~id: i64
+	; Name visibility and implementation reachability are independent.
+	&try @trait.lookup(~parser, ~module, ~head, ~id)
+	; Namespace imports are recorded by the qualified token replay.
+	&if and i1 &(icmp ne ptr ~module/usage/arena, null), &(icmp eq ptr ~module/usage/filter, null) {
+		; Only cross-file spellings participate in grouped reports.
+		&if and i1 &(icmp ne i32 ~head/file, ~module/data[~id]/full/file), &(icmp eq i64 &(@module.selection(~module, ~head)), -1) {
+			&try @usage.record(~module/usage, ~head, ~id, -1, &UsageSource::Ordinary, ~work/fn[]/decl, false, zeroinitializer)
+		}
+	}
+	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~group))
+	~site: %Span
+	; A receiver is mandatory even for a method without further parameters.
+	&try @scanner.element(~scan, ~site)
+	; Diagnose an empty list before asking for its type evidence.
+	&if icmp eq i64 ~site/start, ~site/end {
+		&ret @diagnostics.error(~parser/diagnostics[], ~group, &s"missing_trait_receiver", &s"trait call needs a receiver", &s"pass the receiver as the first argument")
+	}
+	~path: %Borrow.Path
+	; Use reference inference to distinguish a slot from an existing pointer.
+	&try @borrow.select(~work, ~site, true, ~path)
+	~address: ptr(%Type) = ~path/address
+	; Explicit addresses and SSA pointers already include the borrow layer.
+	&if icmp eq i64 ~path/site/end, 0 {
+		~value: %Value
+		~fallback: i1 = false
+		; Discover annotations without running nested operands or indices.
+		&try @evidence.operand(~work, ~site, ~value, ~fallback, null)
+		~address = ~value/type
+	}
+	; Only the referenced object determines Self, including scalar objects.
+	&if icmp ne ptr ~address, null {
+		; An opaque pointer cannot select a table.
+		&if and i1 &(icmp eq i32 ~address[]/kind, &Type::Pointer), &(icmp ne ptr ~address[]/children, null) {
+			&ret @dispatch.qualified(~work, @type.canonical(~address[]/children[]), ~call, ~module/data[~id]/trait[])
+		}
+	}
+	&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"unknown_receiver_owner", &s"trait receiver needs a known object type", &s"pass addressable storage or a typed pointer")
+}
+
 ; A final operation suffix selects a receiver. Dots inside a balanced
 ; index belong to the index expression, never to the enclosing call.
 define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i1 %explicit, &ref %ResolvedCall ~call) {
@@ -889,14 +938,19 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~head: %Span = ~parts/first[0]
 	~selected: ptr(%Decl) = null
 	%local = @receiver.syntax(~work, ~parts)
-	; Classify a local target before attempting receiver selection.
-	&if %local {
+	%method = @lexical.method(@span.bytes(~work/inputs/sources[], ~head))
+	; A qualified operation has one name and a complete written argument list.
+	&if icmp ne i64 %method, -1 {
+		; Explicit type arguments cannot replace the receiver's Self evidence.
+		&if icmp ne i64 ~parts/len, 2 { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
+		&try @call.qualified(~work, ~head, %method, ~parts/last, ~call)
+	} &elif %local {
 		&try @call.local(~work, ~parts, %explicit, ~call)
 		; Report the entire dynamic path, including any nested index calls.
 		&if icmp ne i64 ~call/callback_site/end, 0 { ~head = ~call/callback_site }
 	}
-	; A callback already carries its own contract and target spelling.
-	&if and i1 %local, &(icmp eq ptr ~call/callback, null) {
+	; A callback or qualified method already carries its own contract.
+	&if and i1 %local, &(and i1 &(icmp eq ptr ~call/callback, null), &(icmp eq ptr ~call/dispatch, null)) {
 		; Select the canonical owner without emitting loads or index effects.
 		&try @receiver.select(~work, ~parts, %explicit, ~call)
 		~head = ~call/receiver/operation

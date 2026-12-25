@@ -4,6 +4,7 @@
 &include "../context.xlls"
 &include "../module/lexical.xlls"
 &include "../module/literals.xlls"
+&include "../module/path.xlls"
 &include "../source/scanner.xlls"
 
 ; Observe only unquoted words during the existing shallow declaration walk.
@@ -29,7 +30,24 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 		}
 		&ret true
 	}
-	; Ordinary names and unqualified LLVM globals need no lookup.
+	; A percent name can carry a local method even without a namespace.
+	&if and i1 &(icmp eq i64 %split, 0), &(icmp ne i8 %first, '%') { &ret true }
+	%end = ~site/end
+	%word = @span.bytes(~ctx/sources, ~site)
+	%local = @lexical.local(%word)
+	; Quoted SSA and type identifiers retain their literal punctuation.
+	&if and i1 &(icmp eq i8 %local/data[0], '%'), &(icmp ugt i64 %local/len, 1) {
+		; Only an operation call may extend a percent name with a separator.
+		&if and i1 &(icmp ne i8 %local/data[1], '"'), &(icmp ne i64 &(@str.find_byte(%local, ':')), -1) {
+			%method = @lexical.method(%word)
+			; Reject a missing argument list and malformed chained qualifications.
+			&if or i1 &(icmp eq i64 %method, -1), &(icmp ne i8 &(@path.follow(~scan, false)), '(') {
+				&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"invalid_qualified_name", &s"invalid trait operation", &s"write %Trait::method(receiver, ...)")
+			}
+			~site/end = add i64 ~site/start, %method
+		}
+	}
+	; Only the namespace and its local trait name participate in import lookup.
 	&if icmp eq i64 %split, 0 { &ret true }
 	~component: %Span = ~site
 	~component/end = %split
@@ -51,7 +69,7 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 		~valid = and i1 ~valid, &(@lexical.storage_name(%namespace))
 	}
 	; Reject the former sigil placement and chained qualifications at the written name.
-	&if or i1 &(xor i1 ~valid, true), &(icmp ne i64 &(@scanner.separator(~scan, ~site/end)), 0) {
+	&if or i1 &(xor i1 ~valid, true), &(icmp ne i64 &(@scanner.separator(~scan, %end)), 0) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"invalid_qualified_name", &s"invalid qualified name", &s"use namespace::@name with simple identifiers")
 	}
 	~use: ptr(%Qualified) = @arena.alloc(~ctx/arena, 1, &sizeof(%Qualified))

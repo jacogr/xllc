@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "keys.xlls"
+
+; An incompatible convention still blocks the implicit spelling.
+define private i32 @slot.hash() { &ret 5 }
+
+; The written contract bypasses convention lookup entirely.
+define i32 @main() {
+	~item: %Slot = 42
+	&ret %Key::hash(~item)
+}

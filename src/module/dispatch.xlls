@@ -34,7 +34,7 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 			&if icmp ne ptr ~selected, null {
 				; A hook has only the requesting bound as its source location.
 				%prior = select i1 &(icmp eq i64 ~selected[]/decl, -1), %Span ~chosen[]/site, %Span ~selected[]/site
-				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %prior, &s"ambiguous_trait_method", &s"ambiguous method", &s"use a helper constrained by one trait")
+				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %prior, &s"ambiguous_trait_method", &s"ambiguous method", &s"select a visible trait explicitly with %Trait::method(receiver, ...)")
 			}
 			~selected = &addr(~trait/methods[%slot])
 			~chosen = ~bound
@@ -60,8 +60,10 @@ define private i1 @dispatch.bind(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	&try icmp ne ptr ~call/dispatch, null
 	&ref ~dispatch: %Dispatch = ~call/dispatch[]
 	&ref ~module: %Module = ~work/inputs/module[]
-	; Both bound and concrete calls refer to the authored trait, except hooks.
-	&if and i1 &(icmp ne ptr ~module/usage/filter, null), &(icmp ne i64 ~selected[]/decl, -1) {
+	; Qualified calls already recorded the written trait at name lookup.
+	%implicit = icmp ne ptr ~call/receiver/actual, null
+	; Only implicit calls to authored methods need a synthetic trait reference.
+	&if and i1 %implicit, &(and i1 &(icmp ne ptr ~module/usage/filter, null), &(icmp ne i64 ~selected[]/decl, -1)) {
 		&try @usage.record(~module/usage, %site, ~selected[]/decl, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
 	}
 	~dispatch/implementation = ~impl
@@ -116,6 +118,40 @@ define private i1 @dispatch.concrete(&ref %FunctionEmitter ~work, &ref %Type ~ow
 	&ret @dispatch.bind(~work, ~owner, ~call, ~trait/methods[%slot]/name, ~bound, &addr(~trait/methods[%slot]), &addr(~impl))
 }
 
+; Qualification selects a contract before considering membership. It never
+; searches hooks, conventional functions or other traits with the same slot.
+define internal i1 @dispatch.qualified(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call, &ref %Trait ~trait) {
+	%site = ~call/receiver/operation
+	%name = @span.bytes(~work/inputs/sources[], %site)
+	%slot = @trait.slot(~trait, %name)
+	%decl = ~work/inputs/module[]/data[~trait/decl]/name_span
+	; Diagnose a miss in the chosen trait even if another provides this name.
+	&if icmp eq i64 %slot, -1 {
+		&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %decl, &s"unknown_trait_method", &s"trait has no such method", &s"choose a method declared by this trait")
+	}
+	; Incoming tables have exactly the identities written on the binder.
+	&if icmp eq i32 ~owner/kind, &Type::Variable {
+		~bound: ptr(%Bound) = ~owner/variable[]/bounds
+		; Compare contracts independently of method spelling and bound order.
+		&while icmp ne ptr ~bound, null {
+			; The selected table supplies both slot and context.
+			&if icmp eq ptr ~bound[]/trait, &addr(~trait) {
+				&ret @dispatch.bind(~work, ~owner, ~call, %name, ~bound, &addr(~trait/methods[%slot]), null)
+			}
+			~bound = ~bound[]/next
+		}
+		&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %decl, &s"missing_constraint", &s"receiver lacks the selected trait bound", &s"add this trait to the generic parameter")
+	}
+	~impl: ptr(%Impl)
+	; Registration guarantees a unique matching application for this trait.
+	&try @impl.find(~work/inputs/module[], ~trait, ~owner, null, false, ~impl)
+	; A matching function alone cannot supply an implementation.
+	&if icmp eq ptr ~impl, null {
+		&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %decl, &s"missing_implementation", &s"receiver does not implement the selected trait", &s"provide or import an implementation for this receiver")
+	}
+	&ret @dispatch.concrete(~work, ~owner, ~call, ~impl[], %slot)
+}
+
 ; Search reachable registrations by owner and operation only. No argument
 ; type, target identity or registration order can break a tie.
 define internal i1 @dispatch.fallback(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
@@ -146,7 +182,7 @@ define internal i1 @dispatch.fallback(&ref %FunctionEmitter ~work, &ref %Type ~o
 		&if !~match { &continue }
 		; Diagnose ambiguity before checking either target's arguments.
 		&if icmp ne ptr ~chosen, null {
-			&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~chosen[]/site, &s"ambiguous_trait_method", &s"multiple reachable traits provide this method", &s"use a helper constrained by one trait")
+			&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~chosen[]/site, &s"ambiguous_trait_method", &s"multiple reachable traits provide this method", &s"select a visible trait explicitly with %Trait::method(receiver, ...)")
 		}
 		~chosen = &addr(~impl)
 		~slot = %index

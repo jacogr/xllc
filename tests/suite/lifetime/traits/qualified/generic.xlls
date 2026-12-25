@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "keys.xlls"
+
+; Bound order cannot select one of the methods.
+&generic T: %Key + %Other
+define internal i32 @test(&const T ~a) { &ret ~a.hash() }

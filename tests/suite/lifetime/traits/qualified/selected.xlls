@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "keys.xlls" { %Key, %Slot }
+
+; A selective import exposes the contract while the target stays private.
+define i32 @main() {
+	~slot: %Slot = 42
+	&ret %Key::hash(&addr(~slot))
+}

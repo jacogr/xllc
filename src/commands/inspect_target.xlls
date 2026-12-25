@@ -19,8 +19,10 @@ define private i1 @target.accept(&ref %Context ~ctx, i64 %id) {
 	; A registration may not expose the requested name.
 	&if icmp eq i64 %id, -1 { &ret true }
 	&ref ~item: %Decl = @candidate.origin(~ctx/module, %id)
+	; Trait contracts share the type namespace for both focused reports.
+	%contract = or i1 &(icmp eq i32 ~item/kind, &Decl::Type), &(icmp ne ptr ~item/trait, null)
 	; Only symbol reports can describe globals and enum owners.
-	&if and i1 &(icmp ne i32 ~item/kind, &Decl::Function), &(icmp ne i32 ~item/kind, &Decl::Type) {
+	&if and i1 &(icmp ne i32 ~item/kind, &Decl::Function), &(xor i1 %contract, true) {
 		; Reference queries keep their original supported domains.
 		&if !~focus/symbol_only { &ret true }
 		; Raw fragments have no standalone interface.
