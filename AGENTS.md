@@ -55,7 +55,7 @@ For native `!(%Error)T`, write `&fail code` and use `&try` only within the same 
 
 In a `?T` producer, use `&try` on a `?U` call to propagate absence. Inspect `tests/suite/lifetime/results/optional.xlls` with `--symbol @scan --json` to check cleanup before and after the unconditional defer.
 
-Follow the [explicit memory rules](docs/explicit-memory.md). Account for each tracked owner on every managed exit with an explicit release or transfer. Register cleanup with `&defer` when appropriate. Check that the selected defers run in the intended order and that a successful move leaves no pending use of its source.
+Follow the [explicit memory rules](docs/explicit-memory.md). Start with ordinary explicit code and add annotations that catch concrete mistakes. Check the [ownership plan](docs/ownership-contracts.md) against the live reference before using proposed forms. Account for each tracked owner on every managed exit with an explicit release or transfer. Register cleanup with `&defer` when appropriate. Check that the selected defers run in the intended order and that a successful move leaves no pending use of its source.
 
 Use `&owned` for ownership. Only a parameter of a fallible function can use `&owned(success)` to delay transfer until success. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Return a matching local with `&ret &move ~owner` from a concrete `&owned %Type` or `&owned !%Type` producer. Bind the result to fresh storage, using `&try` for the fallible form. Check move validity with the native compiler.
 
