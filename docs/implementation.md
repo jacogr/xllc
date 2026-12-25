@@ -174,13 +174,41 @@ No Python issue is scheduled for these features. Reconsider them only if compile
 
 Keep combined fallible optionals, arbitrary call chaining, specialized code generation, partial moves, full borrowing, implicit recursive destruction and broader trait machinery as future questions. The optional third layout argument remains excluded from the agreed ABI.
 
+## Lexical scopes
+
+The [MS5c scanner pilot](ms5.md#scanner-ownership) showed where a scanner can release its delimiter stack before the enclosing function returns. [SC1](https://github.com/jacogr/xllc/issues/964) will add `&scope` to both stages. This example publishes the span only after a successful scan. The span refers to the source, so releasing the scanner leaves it valid.
+
+```llvm
+define private i1 @example.first(&ref %Sources ~files, &ref %Diagnostics ~items, %Span %range, &ref %Span ~out) {
+    ~item: %Span
+    &scope {
+        ~scan = @scanner.init(~files, ~items, %range)
+        &try @scanner.element(~scan, ~item)
+    }
+    ~out = ~item
+    &ret true
+}
+```
+
+### SC1 implementation
+
+- Accept one balanced brace group on the same logical statement. Allow empty and nested bodies under the existing depth rules. Reject conditions, alternates and trailing operands. A scope has no result or named exit.
+- Run the body once in the current LLVM block. The wrapper emits no test, label or branch. Mutable bindings and native local aliases expire at the closing brace. Outer writes persist. Native SSA names keep their function-wide identity and normal dominance rules. Entry allocations stay in the entry block.
+- Reuse Python `scope()` and native `@control.scope` with an empty condition and the enclosing loop. Normal fallthrough runs the inner success and unconditional actions in reverse registration order, even if the function fails later. On a transfer, apply the existing outcome rules and unwind exactly the scopes being left. A terminated path gets no second cleanup.
+- Preserve moves of outer owners on the sole reachable continuation. Reuse the native ownership snapshot and region checks so a native branch cannot enter or leave the body or skip a change in availability. Keep [native branch restrictions](language.md#native-branches-and-lexical-regions) and existing `inspect --symbol` ranges and cleanup events.
+
+### SC2 adoption and review
+
+After SC1 merges, [SC2](https://github.com/jacogr/xllc/issues/965) will compare selected scanner sites against the current compiler. Keep helpers that name an operation or share work. Prefer a local scope where it makes the last use clear and keeps the error contract intact. No conversion is required if the helpers read better.
+
+Review both steps together before wider adoption. Compare generated calls with actual release counts, order and peak live storage on matched successful and malformed inputs. Record source clarity, IR and object size, build timings, diagnostics, self-hosting verification and suite results. Keep cleanup-tail sharing separate.
+
 ## Deferred decisions
 
 - Revisit unions after self-hosting using the four typed `%Decl` payload pointers as a concrete example. Explore overlapping pointer storage and checked tagged access separately. General members would require size and alignment rules. Keep I12c on ordinary typed fields.
 
 - [Host guards](inputs.md#host-guards) support inline includes and braced groups of module statements. Architecture and ABI selection remain [under review](https://github.com/jacogr/xllc/issues/622).
 
-- Consider `&scope { ... }` for explicit case-local lifetimes. Native labels remain independent of lexical scope. See the [current cleanup boundaries](language.md#native-branches-and-lexical-regions).
 - Explore array argument shorthand such as `@fmt.write(&addr(~out), %format, [%a, %b])` for an adjacent view and count. A possible lowering fills a temporary fixed array left to right and passes its base and length for the call. Settle empty arrays, inference and lifetime rules before adopting syntax. I5 uses explicit wrappers.
 - Defer `&offsetof` and language-level test discovery.
 - Revisit `&for`, `&switch` and short-circuit conditions against real scanner or dispatch code. Use `&while true` for unconditional loops. Leave implicit dereferencing, slice ranges and bounds checks out of the initial subset.
