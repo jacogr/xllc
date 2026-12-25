@@ -59,3 +59,38 @@ marker	contains	stderr	"expected &hook destroy"
 placement	run	["python3","{bootstrap}","build","{dir}/../misplaced.xlls","-o","out.bc"]
 placement	exit	1
 placement	contains	stderr	"&hook destroy requires an ordinary function"
+
+# Failed guard (132), sibling (21), success (1342), continue/fallthrough/break (05 56 05).
+moves	run	["python3","{bootstrap}","build","{dir}/moves.xlls","-o","bootstrap.bc"]
+moves	run	["{lli}","bootstrap.bc"]
+moves	exit	42
+moves	eq	stdout	"132211342055605"
+moves	run	["{xllc}","build","{dir}/moves.xlls","-o","native.bc"]
+moves	run	["{lli}","native.bc"]
+moves	exit	42
+moves	eq	stdout	"132211342055605"
+
+borrow	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/moves/move-borrow.xlls","-o","out.bc"]
+borrow	exit	1
+borrow	contains	stderr	"&move requires a whole owning local"
+
+partial	run	["python3","{bootstrap}","build","{dir}/partial.xlls","-o","out.bc"]
+partial	exit	1
+partial	contains	stderr	"&move requires a whole owning local"
+
+replace	run	["python3","{bootstrap}","build","{dir}/replace.xlls","-o","out.bc"]
+replace	exit	1
+replace	contains	stderr	"&move requires a fresh mutable local"
+
+mismatch	run	["python3","{bootstrap}","build","{dir}/mismatch.xlls","-o","out.bc"]
+mismatch	exit	1
+mismatch	contains	stderr	"incompatible &move destination type"
+
+return-move	run	["python3","{bootstrap}","build","{dir}/return-move.xlls","-o","out.bc"]
+return-move	exit	1
+return-move	contains	stderr	"&move requires a fresh local initializer"
+
+restore	run	["python3","{bootstrap}","build","{dir}/restore.xlls","-o","out.bc"]
+restore	exit	1
+restore	contains	stderr	"&move requires a fresh mutable local"
+restore	run	["{xllc}","check","{dir}/restore.xlls"]

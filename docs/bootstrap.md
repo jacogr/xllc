@@ -56,7 +56,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=selfhost` for [native reproduction](tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
 
-The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers remain separate, deferred decisions.
+The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Read-only qualifiers and ownership transfers across function boundaries remain separate, deferred decisions.
 
 ## G11 ordinary lexical cleanup
 
@@ -65,7 +65,7 @@ The [Python bootstrap](https://github.com/jacogr/xllc/issues/109) emits ordinary
 - Save the call and its binding identities when execution reaches the directive. Evaluate the receiver and arguments on exit. A saved SSA value retains its earlier value while a mutable read observes the latest value.
 - Use cleanup marks alongside existing lexical scopes. Emit reached calls once, in reverse order, before releasing the corresponding storage. Normal fallthrough leaves only that scope. Each iteration starts fresh. Break and continue unwind through the nearest loop body.
 - Materialize the return value before cleanup. Successful results retain the captured value. On `&fail` or failed `&try`, unwind all active scopes without publishing a payload. Emitting a failure edge must leave the continuing path's registrations intact.
-- Use structured exits in controlled sources and reject obvious bypasses. Leave comprehensive native edge validation to Stage 2. Keep G10's supported status forms. Do not introduce deferred blocks, propagation inside cleanup, permission analysis or ownership flags.
+- Use structured exits in controlled sources and reject obvious bypasses. Leave comprehensive native edge validation to Stage 2. Keep G10's supported status forms. Do not introduce deferred blocks, propagation inside cleanup, permission analysis or ownership flags for ordinary defers.
 
 Compare observable call order and argument values for Python-built and native-built fixtures. Exercise normal, early and failed exits and repeated iterations. Verify clean reproduction as well, since matching A and B output alone cannot prove that cleanup ran inside A. Keep essential I/O, process handling and state restoration explicit during the pilot.
 
@@ -73,15 +73,29 @@ Compare observable call order and argument values for Python-built and native-bu
 
 Python `build` accepts `&hook destroy` immediately before an ordinary, non-generic `void` declaration or definition with one writable `&ref` parameter of a concrete named type. The translator collects hooks before expanding bodies. Aliases resolve to the same receiver, so a second registration conflicts even under another spelling.
 
-The only accepted owning local is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. The ordinary initializer runs first. The translator then registers a direct call with the same captured slot as an explicit `&defer @finish(~name)`. An early return before the declaration owes no cleanup. A failed `&try` after it runs the hook in reverse order with other reached defers. Ordinary storage of the same type stays unowned.
+The only explicit adoption form is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. The ordinary initializer runs first. The translator then registers a direct call with the same captured slot as an explicit `&defer @finish(~name)`. An early return before the declaration owes no cleanup. A failed `&try` after it runs the hook in reverse order with other reached defers. Ordinary storage of the same type stays unowned.
 
-The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. This subset has no ownership checker or activation flags. Keep transfers, inferred owners, other initializers, owning parameters and results, generic hooks and trait lookup outside bootstrap sources. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
+The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
+
+## MS5a local moves
+
+Move a whole concrete owner into a fresh mutable local. An annotation must resolve to the source type, including through an alias. The move itself registers cleanup at the destination.
+
+```llvm
+&owned ~first: %Cell = zeroinitializer
+~second = &move ~first
+~last: %Cell = &move ~second
+```
+
+Each owning slot has a runtime activity bit. Initialization sets it on every acquisition, including each loop iteration. A move loads the object before clearing the source bit, stores the value and activates the destination. An inactive slot skips only its automatic destructor. Ordinary defers retain their lexical positions. The [move trace](../tests/suite/lifetime/hooks/bootstrap/moves.xlls) uses a meaningful zero value to detect extra destruction.
+
+Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, moves into calls or returns, owning parameters and results, generic hooks and trait lookup outside this subset.
 
 ## Conditional cleanup
 
 The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and concrete `!R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection or `&fail` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` return always selects success.
 
-For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and automatic ownership remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
+For a managed call in a boolean or fallible return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions, optional results, conditional bindings and ownership of call results remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
 
 Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable output of [the controlled fixture](../tests/suite/lifetime/cleanup/conditional_defer.xlls) built by Python and the native driver.
 

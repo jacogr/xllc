@@ -953,6 +953,8 @@ class Function:
 		self.counter = 0
 		self.ssa = {}
 		self.storage = {}
+		# Map lexical owner names to runtime flags, including moved slots.
+		self.active = {}
 		self.needs_memmove = False
 		self.allocations = []
 		self.initializers = []
@@ -1568,6 +1570,9 @@ class Function:
 				# The preceding operand already emitted this suffix.
 				continue
 			part = text[span]
+			if part == b"&move":
+				# Calls and returns cannot transfer ownership in the bootstrap.
+				raise ValueError("&move requires a fresh local initializer")
 			end = span.stop
 			following = text[end:end + 1]
 			if part.startswith((b"'", b'&"', b'&s"', b'&z"')):
@@ -1638,6 +1643,13 @@ class Function:
 		if equal < len(parts):
 			# Skip continuation trivia after the assignment.
 			rhs = text[parts[equal + 1].start:]
+		if rhs and text[parts[equal + 1]] == b"&move":
+			# Consume the complete initializer before ordinary value inference.
+			self.move_local(text, parts, equal)
+			return b""
+		if name in self.active and (equal == 1 or text[parts[1]] == b":"):
+			# Field writes are ordinary updates, but a whole slot cannot be replaced.
+			raise ValueError("cannot replace an owning local")
 		info = None
 		reference = text.startswith(b"&ref")
 		attempt = try_site(rhs)
@@ -1743,12 +1755,48 @@ class Function:
 		# A compact body can end immediately after the final operand.
 		self.terminate(b"\n\tbr label %" + label)
 
-	def defer(self, site, when=None):
+	def acquire(self, name):
+		"""Activate a newly initialized slot at its own lexical cleanup position."""
+		receiver = self.storage[name][0].source
+		target = self.types.destructors.get(receiver)
+		if not target:
+			# An ordinary function name alone confers no cleanup role.
+			raise ValueError(f"missing destroy hook for {receiver!r}")
+		active = self.allocate(self.types.get(b"i1"))
+		self.active[name] = active
+		self.body.append(b"\n\t" + self.store(active, b"true"))
+		self.defer((target, b"(" + name + b")", None), active=active)
+
+	def move_local(self, text, parts, equal):
+		"""Transfer a whole concrete owner without requiring an inert representation."""
+		name = text[parts[0]]
+		typed = equal == 3 and text[parts[1]] == b":"
+		if (not re.fullmatch(rb"~\w+", name) or name in self.storage or
+				text.startswith(b"&ref") or not (equal == 1 or typed)):
+			# A move cannot publish into an alias, SSA value or existing destination.
+			raise ValueError("&move requires a fresh mutable local")
+		source = text[parts[-1]]
+		if len(parts) != equal + 3 or source not in self.active:
+			# A reference to the same object does not own its cleanup.
+			raise ValueError("&move requires a whole owning local")
+		slot = self.storage[source]
+		info = slot[0]
+		if typed and self.types.get(text[parts[2]]).source != info.source:
+			# Resolve aliases but keep distinct named records separate.
+			raise ValueError("incompatible &move destination type")
+		dest = self.allocate(info)
+		value = self.load(slot)
+		self.body.append(self.store(self.active[source], b"false") + b"\n\t")
+		self.body.append(self.store(dest, value))
+		self.storage[name] = dest
+		self.acquire(name)
+
+	def defer(self, site, when=None, *, active=None):
 		"""Capture the current slots and SSA types for a reached cleanup."""
 		if self.native_edge:
 			# A preceding branch could skip the registration.
 			raise ValueError("native branch across &defer")
-		self.deferred.append((when, site, self.storage.copy(), self.ssa.copy()))
+		self.deferred.append((when, site, self.storage.copy(), self.ssa.copy(), active))
 
 	def cleanup(self, mark=0, outcome=b"success"):
 		"""Replay a suffix without consuming registrations needed by sibling paths."""
@@ -1756,7 +1804,7 @@ class Function:
 			# Most exits have no cleanup work.
 			return
 		storage, ssa = self.storage, self.ssa
-		for when, site, bindings, types in reversed(self.deferred[mark:]):
+		for when, site, bindings, types, active in reversed(self.deferred[mark:]):
 			# Skip the entire call, including any receiver and argument effects.
 			if when and when != outcome:
 				# Sibling exits can still select this registration.
@@ -1764,8 +1812,20 @@ class Function:
 			# Restore addresses and annotations, leaving loads and index effects until now.
 			self.storage, self.ssa = bindings, types.copy()
 			self.body.append(b"\n\t")
+			if active:
+				# The executed path decides whether this slot still owns its value.
+				destroy, resume = self.label(), self.label()
+				live = self.load(active)
+				self.terminate(b"br i1 " + live + b", label %" + destroy + b", label %" + resume)
+				self.begin(destroy)
 			self.call(site, standalone=True)
-			self.body.append(b"\n\t")
+			if active:
+				# Both paths continue with the same older registrations.
+				self.branch(resume)
+				self.begin(resume)
+			else:
+				# Ordinary deferred calls remain straight-line instructions.
+				self.body.append(b"\n\t")
 		self.storage, self.ssa = storage, ssa
 
 	def boolean_return(self, value):
@@ -1818,7 +1878,8 @@ class Function:
 		del self.deferred[pending:]
 		while len(self.storage) > mark:
 			# Active names are unique, so later insertions belong to this scope.
-			self.storage.popitem()
+			name, _ = self.storage.popitem()
+			self.active.pop(name, None)
 
 	def conditional(self, text, parts):
 		"""Route falling arms to one end, keeping pending false edges separate."""
@@ -1898,7 +1959,7 @@ class Function:
 				raise ValueError("expected a direct or receiver call after &defer")
 			self.defer(site, when)
 		elif op == b"&owned":
-			# Only a fresh, explicitly typed zero state has unconditional cleanup.
+			# Explicit adoption still requires a fresh, explicitly typed zero state.
 			words = [text[part] for part in parts]
 			if (len(words) != 6 or not re.fullmatch(rb"~\w+", words[1]) or words[2] != b":" or
 					not words[3].startswith(b"%") or words[4:] != [b"=", b"zeroinitializer"]):
@@ -1907,13 +1968,8 @@ class Function:
 			if name in self.storage:
 				# Rebinding could overwrite a pending cleanup's receiver.
 				raise ValueError(f"duplicate local {name!r}")
-			receiver = self.types.get(words[3]).source
-			target = self.types.destructors.get(receiver)
-			if not target:
-				# An ordinary function name alone confers no cleanup role.
-				raise ValueError(f"missing destroy hook for {receiver!r}")
 			self.body.append(self.statement(text, parts[1:]))
-			self.defer((target, b"(" + name + b")", None))
+			self.acquire(name)
 		elif op == b"&if":
 			# All elif and else arms share the same logical statement.
 			self.conditional(text, parts)

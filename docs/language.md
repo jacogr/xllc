@@ -693,7 +693,7 @@ Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Defe
 
 ### Owned bindings
 
-**Experimental native support.** The next three sections cover automatic destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports only a concrete `&hook destroy` and an explicitly typed `&owned` local initialized with `zeroinitializer`. Prefer [explicit cleanup](#lexical-cleanup) for ordinary programs. See the [ownership design](ownership.md) for validation limits.
+**Experimental native support.** The next three sections cover automatic destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks, explicitly typed `&owned` locals initialized with `zeroinitializer` and [whole moves into fresh locals](bootstrap.md#ms5a-local-moves). Prefer [explicit cleanup](#lexical-cleanup) for ordinary programs. See the [ownership design](ownership.md) for validation limits.
 
 Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding then acquires the successful result automatically. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
