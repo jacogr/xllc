@@ -1106,7 +1106,7 @@ define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		&ret true
 	}
 	; A direct call ends availability before any later statement or native edge.
-	&try @move.available(~work, ~owner, ~call/site)
+	&try @move.available(~work, ~owner, ~call/site, zeroinitializer, &CleanupWhen::Always)
 	@region.enter(~work, ~call/site)
 	&ret @move.release(~work, ~owner, ~call/site, &s"destroy")
 }
@@ -1198,10 +1198,11 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		; Bare failure and absence cannot ignore an effectful operand.
 		&ret @call.error(~work, ~extra, ~work/fn[]/signature/return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
 	}
+	%kind = select i1 %failure, &typeof(%Str) &s"fail", &typeof(%Str) &s"none"
 	; A rejection must return every provisional resource intact.
-	&try @transfer.exit(~work, %site, false)
+	&try @transfer.exit(~work, %site, %kind, false)
 	; Failure cleanup leaves the success slot untouched.
-	&try @cleanup.exit(~work, null, %site, &(select i1 %failure, &typeof(%Str) &s"fail", &typeof(%Str) &s"none"), &CleanupWhen::Failure)
+	&try @cleanup.exit(~work, null, %site, %kind, &CleanupWhen::Failure)
 	&ret @section.generated(~work/body, &s"ret i1 false", %site)
 }
 

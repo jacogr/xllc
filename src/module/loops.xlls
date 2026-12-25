@@ -73,7 +73,7 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	; Validate the implicit backedge only when the body falls through.
 	&if !~work/flow/block/terminated {
 		; An outer owner must be ready for the next header.
-		&try @move.backedge(~work, ~targets/join, %site)
+		&try @move.backedge(~work, ~targets/join, %site, &s"fallthrough")
 	}
 	@move.merge(~targets/join, false, true)
 	; A selected report also records changed ownership at the join.
@@ -102,7 +102,7 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 	} &else {
 		~loop[]/continued = ~op
 		; Validate before the enclosing arm restores its snapshot.
-		&try @move.backedge(~work, ~loop[]/join, ~site)
+		&try @move.backedge(~work, ~loop[]/join, ~site, &s"continue")
 	}
 	; Only break bypasses the next condition evaluation.
 	&if %exit { &ret @block.jump(~work, ~loop[]/exit, ~site) }
@@ -212,7 +212,7 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error, %Span ~rejection) {
 	@flow.split(~work/flow, ~op)
 	; Validate every edge, including those targeting an existing return.
-	&try @transfer.exit(~work, ~op, false)
+	&try @transfer.exit(~work, ~op, &s"try_failure", false)
 	; Only cleanup-free, status-only failures can share a return.
 	&if and i1 &(icmp eq ptr ~work/cleanup, null), &(icmp eq ptr ~work/fn[]/signature/error_type, null) {
 		; A nested argument may already have defined the outer guard's target.
@@ -228,7 +228,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	; A replacement runs only here. Its moves cannot reach the successful edge.
 	&if icmp ne i64 ~rejection/end, 0 {
 		&try @call.failure_code(~work, ~rejection)
-		&try @transfer.exit(~work, ~op, false)
+		&try @transfer.exit(~work, ~op, &s"try_failure", false)
 	} &elif icmp ne ptr ~work/fn[]/signature/error_type, null {
 		; Only a matching typed call has a code to read from its private slot.
 		~code: %Value

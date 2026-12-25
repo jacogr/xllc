@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { n: i32 }
+&hook destroy
+declare void @drop(&ref %Cell)
+declare &owned %Cell @make()
+
+; Only the failed guard needs a release.
+define &owned !%Cell @produce(i1 %ok) {
+	~item = @make()
+	&try %ok
+	&ret &move ~item
+}
