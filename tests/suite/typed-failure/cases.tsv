@@ -91,3 +91,23 @@ conflict	contains	stderr	"error[conflicting_function_signatures]:"
 malformed	run	["{xllc}","expand","{dir}/malformed.xlls"]
 malformed	exit	1
 malformed	contains	stderr	"error[invalid_result_marker]:"
+
+typed-optional	run	["{xllc}","expand","{dir}/typed-optional.xlls"]
+typed-optional	exit	1
+typed-optional	eq	stdout	""
+typed-optional	contains	stderr	"typed-optional.xlls:7:14: error[combined_outcome]:"
+
+typed-bare	run	["{xllc}","expand","{dir}/typed-bare.xlls"]
+typed-bare	exit	1
+typed-bare	eq	stdout	""
+typed-bare	contains	stderr	"typed-bare.xlls:7:14: error[combined_outcome]:"
+
+typed-twice	run	["{xllc}","expand","{dir}/typed-twice.xlls"]
+typed-twice	exit	1
+typed-twice	eq	stdout	""
+typed-twice	contains	stderr	"typed-twice.xlls:7:14: error[combined_outcome]:"
+
+attributes	run	["{xllc}","expand","{dir}/attributes.xlls"]
+attributes	contains	stdout	"declare range(i1 0, 1) i1 @bounded(ptr %xllc.out.0, ptr %xllc.err.0)"
+attributes	contains	stdout	"declare dereferenceable(8) ptr @native()"
+attributes	run	["{xllc}","check","{dir}/attributes.xlls"]

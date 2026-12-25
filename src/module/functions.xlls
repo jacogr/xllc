@@ -163,6 +163,19 @@ define private i1 @function.extension(%Str %typ, %Str %attribute) {
 	&ret or i1 &(@str.equal(%typ, &"i8")), &(@str.equal(%typ, &"i1"))
 }
 
+; The marker immediately before the final one can itself carry a domain.
+define private i1 @function.prior_status(&ref %Sources ~files, &ref %Type.Parts ~parts) {
+	; A lone marker cannot overlap another result convention.
+	&try icmp ugt i64 ~parts/len, 1
+	%prior = @span.bytes(~files, ~parts/previous)
+	; A grouped native attribute has its own keyword instead of a failure marker.
+	&if icmp eq i8 %prior/data[0], '(' {
+		&try icmp ugt i64 ~parts/len, 2
+		&ret @str.equal(@span.bytes(~files, ~parts/earlier), &s"!")
+	}
+	&ret or i1 &(@str.equal(%prior, &s"!")), &(@str.equal(%prior, &s"?"))
+}
+
 ; Read the result from the right so native modifiers cannot displace it.
 define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span ~name) {
 	~parts: %Type.Parts
@@ -253,13 +266,9 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		&if or i1 %fallible, &(@str.equal(%marker, &s"?")) {
 			~fn/signature/outcome = select i1 %fallible, i32 &Outcome::Fallible, i32 &Outcome::Optional
 			~fn/signature/return_span/start = ~parts/last/start
-			; Other calling conventions and result attributes need raw calls.
-			&if icmp ugt i64 ~parts/len, 1 {
-				%prior = @span.bytes(~parser/sources[], ~parts/previous)
-				; A single bit cannot represent combined absence and failure.
-				&if or i1 &(@str.equal(%prior, &s"!")), &(@str.equal(%prior, &s"?")) {
-					&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"combined_outcome", &s"multiple result markers", &s"choose either !Type or ?Type")
-				}
+			; A single bit cannot represent two result conventions.
+			&if @function.prior_status(~parser/sources[], ~parts) {
+				&ret @diagnostics.error(~parser/diagnostics[], ~parts/last, &s"combined_outcome", &s"multiple result markers", &s"choose one of !Type, !(E)Type or ?Type")
 			}
 		}
 		; Leave the extension outside the result type and its replacement span.
