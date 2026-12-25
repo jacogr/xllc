@@ -114,6 +114,13 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 		}
 		; The failure or exhaustion edge never enters this scope.
 		&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~test/slot, ~test/name)
+		; A successful binding receives the view before the first body read.
+		&if icmp ne ptr ~test/evidence, null {
+			%slot = sub i64 ~work/bindings/len, 1
+			&ref ~binding: %Binding = ~work/bindings/data[%slot]
+			@storage_path.root(~work/arena, ~work/inputs/sources[], ~test/name, ~binding/storage/selection/path)
+			@borrow.assign(~work, ~binding/storage/selection/path, ~test/evidence)
+		}
 		; Reactivate the owner on every successful loop iteration.
 		&if ~test/owned { &ret @owner.activate(~work, ~test/name, ~test/slot) }
 		&ret true
@@ -126,6 +133,11 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 	&try @ssa.define(~work, %name, ~test/slot/type, ~test/name, &Definition::Outcome)
 	%index = sub i64 ~work/definitions/len, 1
 	~work/definitions/data[%index]/scope = %body
+	; No result exists on rejection or loop exhaustion.
+	&if icmp ne ptr ~test/evidence, null {
+		@storage_path.root(~work/arena, ~work/inputs/sources[], ~test/name, ~work/definitions/data[%index]/path)
+		@borrow.assign(~work, ~work/definitions/data[%index]/path, ~test/evidence)
+	}
 	~work/definitions/scoped = true
 	~value: %Value
 	; A direct result already has the requested register name.

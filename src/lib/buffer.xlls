@@ -10,7 +10,7 @@
 %Buffer = &struct { data: ptr(i8), len: i64, cap: i64 }
 
 ; Borrow the initialized prefix only until the next mutation or destruction.
-define internal %Str @buffer.view(&const %Buffer ~buf) {
+define internal &borrowed %Str @buffer.view(&const %Buffer ~buf) {
 	~view: %Str
 	~view/data = ~buf/data
 	~view/len = ~buf/len
@@ -27,7 +27,7 @@ define internal i1 @buffer.append_byte(&ref %Buffer ~buf, i8 %byte) {
 }
 
 ; Copy borrowed bytes that do not alias the buffer's allocation.
-define internal i1 @buffer.append(&ref %Buffer ~buf, %Str %text) {
+define internal i1 @buffer.append(&ref(invalidate = success) %Buffer ~buf, %Str %text) {
 	; Empty views can have null data pointers unsuitable for memcpy.
 	&if icmp eq i64 %text/len, 0 { &ret true }
 	; Reserve the whole slice so failure cannot append a partial prefix.

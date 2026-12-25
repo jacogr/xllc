@@ -45,10 +45,16 @@
 	parent: ptr(%PathLoop), uses: ptr(%LoopUse), back: %PathJoin, exits: %PathJoin
 }
 
+; Keep outcome effects local to the test that evaluates the call.
+%BorrowEffect = &struct { source: ptr(%StoragePath), site: %Span, next: ptr(%BorrowEffect) }
+; Stale reads share a first use. Conflicts distinguish each input operand.
+%ReportedUse = &struct { path: ptr(%StoragePath), mutation: i64, input: i64, next: ptr(%ReportedUse) }
+
 ; Only the function arena owns these nodes. Names borrow source bytes, never
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
 	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
+	participating: i1, destination: ptr(%StoragePath),
 	children: ptr(%StoragePath), next: ptr(%StoragePath), state: ptr(&const %PathState)
 }
 
@@ -90,6 +96,7 @@ define internal void @storage_path.field(&ref %Arena ~arena, &ref %StorageSelect
 	~use/path = @arena.create(~arena)
 	; Never substitute the parent for a missing child.
 	&if icmp eq ptr ~use/path, null { &ret }
+	~use/path[] = zeroinitializer
 	~use/path[]/parent = %parent
 	~use/path[]/ordinal = ~field/ordinal
 	~use/path[]/name = ~field/name

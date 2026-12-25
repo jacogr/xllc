@@ -1,0 +1,24 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/buffer.xlls"
+
+; No declaration identifies the local storage behind this address.
+declare ptr(%Buffer) @external()
+
+; A computed source remains unknown, even when the result is named.
+define i64 @unknown() {
+	%v = @buffer.view(@external())
+	&ret %v/len
+}
+
+; The next iteration may read from a different backing source.
+define i64 @switch(&ref %Buffer ~left, &ref %Buffer ~right, i1 %running) {
+	~view = @buffer.view(~left)
+	; The changed source is a gap even with a fresh backedge.
+	&while %running {
+		%n = ~view/len
+		~view = @buffer.view(~right)
+	}
+	&ret ~view/len
+}

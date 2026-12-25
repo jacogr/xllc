@@ -81,6 +81,9 @@ define internal ptr(&const %PathState) @path_state.create(&ref %Arena ~arena, pt
 ; Apply one fresh or replayed entry. Replay records the actual incoming
 ; snapshot so a later rewind preserves the enclosing prefix.
 define private void @path_state.apply(&ref %FunctionEmitter ~work, ptr(%PathChange) %entry) {
+	; Count replayed entries as live work, including nested summaries.
+	~work/scans/live = add i64 ~work/scans/live, 1
+	&if icmp ugt i64 ~work/scans/live, ~work/scans/peak_live { ~work/scans/peak_live = ~work/scans/live }
 	%entry[]/previous = ~work/path_changes
 	%entry[]/before = %entry[]/path[]/state
 	%entry[]/path[]/state = %entry[]/after
@@ -96,6 +99,7 @@ define internal i1 @path_state.record(&ref %FunctionEmitter ~work, ptr(%StorageP
 	%entry = @arena.create<%PathChange>(~work/arena)
 	; Allocation failure only loses pilot evidence.
 	&try icmp ne ptr %entry, null
+	~work/scans/changes = add i64 ~work/scans/changes, 1
 	%entry[]/path = %path
 	%entry[]/after = %after
 	%entry[]/replaced = %replaced
@@ -145,6 +149,7 @@ define internal ptr(%PathChange) @path_state.rewind(&ref %FunctionEmitter ~work,
 	; Unwind newest first, leaving the marked entry itself untouched.
 	&while icmp ne ptr ~work/path_changes, %mark {
 		%entry = ~work/path_changes
+		~work/scans/live = sub i64 ~work/scans/live, 1
 		~work/path_changes = %entry[]/previous
 		%entry[]/path[]/state = %entry[]/before
 		%entry[]/previous = ~pending

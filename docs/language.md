@@ -821,14 +821,17 @@ even when the address stays the same. The declaration is trusted and the
 pointer ABI stays unchanged. An input view overlapping the invalidated
 backing is a potential conflict during the same call, even if the caller
 never uses it afterward. The pilot exposes [call effects](tooling.md#inspection-json)
-and accepts such calls without reporting borrow conflicts.
+and reports known overlaps as non-fatal `borrow_conflict` findings.
 
 ### Borrowed results
 
 `&borrowed` relates the successful result to one or more fixed source
 parameters. The pilot checks the declaration and exposes the relationship
-through [inspection](tooling.md#inspection-json). It does not check the
-lifetime of a returned view or diagnose later invalidation.
+through [inspection](tooling.md#inspection-json). For known local views, the
+native compiler reports a non-fatal `borrow_invalidated` finding at the first
+managed use after a declared invalidation. The [Buffer examples](../tests/suite/lifetime/buffer-views/client.xlls)
+show acquisition, refresh and failure preservation. This pilot does not
+prove the lifetime of a returned view or follow arbitrary pointer aliases.
 
 ```llvm
 declare &borrowed ptr @first(ptr)

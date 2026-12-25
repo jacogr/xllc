@@ -125,6 +125,8 @@ Use [`--report PATH`](driver.md#version-2-command-reports) on any native source 
 
 During the storage analysis pilot, only `inspect --symbol` on a definition can display findings in ordinary command output. Text lists them as `finding[code]` after cleanup observations. JSON includes `symbol.findings` only when records exist. The selected body is visited once and callees are outside the query. A separate [command report](driver.md#version-2-command-reports) can include findings from all visited bodies. Findings leave check JSON, diagnostics and the command status unchanged.
 
+The borrowed-view pilot reports `borrow_invalidated` at the first managed use after a declared backing change and `borrow_conflict` when an input view overlaps an invalidating argument. Related locations identify the acquisition and the invalidating argument. For example, a successful `@buffer.append` can invalidate the result of `@buffer.view`. Reacquiring the view repairs that binding. An unsuccessful append preserves the view, and taking the address of the descriptor is independent of its backing. An ordinary content write has no declared invalidation. An empty findings list makes no guarantee about unknown aliases or native instructions.
+
 Use [`--stats`](driver.md#native-phase-timing) for phase timings and aggregate source, memory and emission counts on stderr with any native source command. The flag preserves stdout and the ordinary command status, including for JSON reports.
 
 ## Native executables
