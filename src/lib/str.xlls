@@ -1,26 +1,14 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/bytes.xlls" { @bytes.equal, @bytes.find_byte, @bytes.hash }
+
 ; Borrow len readable bytes for the lifetime of the view. Empty views may use null.
 %Str = &struct { data: ptr(i8), len: i64 }
 
 ; Compare the full payload, including any embedded zero bytes.
 define internal i1 @str.equal(%Str %left, %Str %right) {
-	; A common prefix cannot make unequal lengths equal.
-	&if icmp ne i64 %left/len, %right/len {
-		&ret false
-	}
-	~i: i64 = 0
-	; The equal lengths bound both reads, even for null empty views.
-	&while icmp ult i64 ~i, %left/len {
-		; One differing byte disproves equality regardless of the suffix.
-		&if icmp ne i8 %left/data[~i], %right/data[~i] {
-			&ret false
-		}
-		; All bytes before the next index now match.
-		~i = add i64 ~i, 1
-	}
-	&ret true
+	&ret @bytes.equal(%left/data, %left/len, %right/data, %right/len)
 }
 
 ; Borrow [start, end). The caller must ensure 0 <= start <= end <= text.len.
@@ -33,17 +21,7 @@ define internal %Str @str.slice(%Str %text, i64 %start, i64 %end) {
 
 ; Return the first slice-relative byte index or -1 when the byte is absent.
 define internal i64 @str.find_byte(%Str %text, i8 %byte) {
-	~i: i64 = 0
-	; Stop at the view boundary even when the backing buffer continues.
-	&while icmp ult i64 ~i, %text/len {
-		; Forward traversal makes the first match the lowest valid index.
-		&if icmp eq i8 %text/data[~i], %byte {
-			&ret ~i
-		}
-		; Advance past every nonmatch, including zero.
-		~i = add i64 ~i, 1
-	}
-	&ret -1
+	&ret @bytes.find_byte(%text/data, %text/len, %byte)
 }
 
 ; Consume one UTF-8 scalar from a nonempty suffix. On failure advance past
@@ -108,13 +86,5 @@ define internal i1 @str.utf8(%Str %text) {
 ; Hash exactly the borrowed bytes with 64-bit FNV-1a. Plain LLVM multiplication
 ; wraps modulo 2^64, including for the high-bit-set offset basis.
 define internal i64 @str.hash(%Str %text) {
-	~hash: i64 = 14695981039346656037
-	~i: i64 = 0
-	; Empty keys retain the basis and embedded zeros participate normally.
-	&while icmp ult i64 ~i, %text/len {
-		%byte = zext i8 %text/data[~i] to i64
-		~hash = mul i64 &(xor i64 ~hash, %byte), 1099511628211
-		~i = add i64 ~i, 1
-	}
-	&ret ~hash
+	&ret @bytes.hash(%text/data, %text/len)
 }

@@ -16,9 +16,12 @@ mkdir "$dest"
 work=$(cd "$dest" && pwd -P)
 export BINDINGS_DIR="$work/external headers"
 mkdir "$work/source" "$BINDINGS_DIR"
-# Read the exact gitlink even if the submodule working tree has local edits.
+# Export both pinned revisions even if the submodule trees have local edits.
+helpers=$(git rev-parse "$revision:vendor/xllc-lib")
 pin=$(git rev-parse "$revision:vendor/ll-libc")
 git archive "$revision" -- . ':(exclude)vendor/ll-libc' | tar xf - -C "$work/source"
+mkdir -p "$work/source/vendor/xllc-lib"
+git -C vendor/xllc-lib archive "$helpers" lib | tar xf - -C "$work/source/vendor/xllc-lib"
 git -C vendor/ll-libc archive "$pin:bindings" | tar xf - -C "$BINDINGS_DIR"
 cd "$work/source"
 test ! -e bindings

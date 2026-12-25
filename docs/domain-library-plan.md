@@ -90,3 +90,17 @@ Start D1, F1 and LIB0 independently. Sequence type matcher edits behind the D1 r
 | [LIB5](https://github.com/jacogr/xllc-lib/issues/6) | After LIB0 and a nightly with domains and TR1–TR3. Pilot integer operations with a real consumer |
 
 Keep helpers in lib/ with slice, str, endian, read, write, reader and writer files. Width is explicit on the wire even if a domain changes representation. Avoid arbitrary generic deserialization. Keep compiler-local helpers until the external API is stable. Then review individual migrations against a pinned submodule, including bootstrap compatibility and bitcode verification. Logical library imports remain separate.
+
+## Compiler adoption
+
+The bootstrap must build from pinned sources with no previous compiler. The library can develop against a nightly. Only modules reached from the compiler root constrain the Python subset. The installed compiler needs neither checkout at runtime.
+
+| Work | Gate |
+|---|---|
+| [LA1](https://github.com/jacogr/xllc/issues/1001), [LA2 / LIB6](https://github.com/jacogr/xllc-lib/issues/13), [LA3](https://github.com/jacogr/xllc/issues/1005) | Pin the merged helper revision and import counted byte operations from `vendor/xllc-lib`. Keep the current string API. Verify the depfile, offline build, lookup behaviour and fixpoint before replacing storage types. |
+| [LA4](https://github.com/jacogr/xllc/issues/1004), [LA5](https://github.com/jacogr/xllc/issues/1006) | Support the qualified view declarations and optional results used in the slice module. Review Python growth against actual library imports. Native XLLC remains responsible for access checking. |
+| [LA6](https://github.com/jacogr/xllc/issues/1002), [LA6b](https://github.com/jacogr/xllc/issues/1003) | Move typed allocation and growth forward in parallel. Keep fresh storage distinct from replacement of a live pointer slot. Test failed growth and rejection of writes through protected data. |
+| [LA7](https://github.com/jacogr/xllc/issues/1007), [LA8](https://github.com/jacogr/xllc/issues/1008) | Audit heap and libc interfaces. Write into writable buffers before borrowing them. Use `&typeof(%Str)` where native LLVM needs a physical type. |
+| [LA9](https://github.com/jacogr/xllc/issues/1009), [LA10](https://github.com/jacogr/xllc/issues/1010) | After those gates, adopt library slices and strings. Preserve the compiler's start/end slicing contract when calling start/count operations. Review bitcode identity, tests, build cost and remaining wrappers. |
+
+The initial migration keeps compiler-specific UTF-8 processing and linear-probing indexing local. A library primitive accepts a pointer and a byte count, including zero bytes with a null pointer. Use `build/xllc inspect src/xllc.xlls -I vendor/ll-libc/bindings --refs @bytes.equal` to check the actual call edge. See [source bootstrap](tooling.md#source-bootstrap) for offline layout.

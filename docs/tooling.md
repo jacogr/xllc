@@ -16,7 +16,7 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 | Run an installed compiler for inspection, expansion, help or version | The native executable alone. Supply the source and any bindings needed by the module. |
 | Check or build bitcode, LLVM text, assembly or an object | [Supported Clang](#clang-ir-verification) with the required target support. Check and each build use one IR invocation. |
 | Build a native executable | Clang compiles an object and runs a separate link. Provide the host linker and development files or SDK. |
-| Bootstrap from a checkout | Git with the pinned submodule, GNU Make, Python 3 and the native executable toolchain. See [source archives](#source-bootstrap) for offline inputs. |
+| Bootstrap from a checkout | Git with both pinned submodules, GNU Make, Python 3 and the native executable toolchain. See [source archives](#source-bootstrap) for offline inputs. |
 | Run the full test suite | Add matching `lli`, `opt` and `llvm-dis`. The target checks exercise native and WebAssembly support. Darwin uses `xcrun` for SDK selection. |
 | Run `make bench` | Add `lli` for the prerequisite [fixpoint checks](#native-fixpoint). |
 
@@ -460,11 +460,14 @@ Make checks the metadata on each build and preserves the file timestamp when its
 
 Clone with `git clone --recurse-submodules https://github.com/jacogr/xllc.git`.
 After switching revisions run `git submodule update --init --recursive` to match
-the recorded gitlink. Once the toolchain and sources are present, `make clean`,
+the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolchain and sources are present, `make clean`,
 `make build` and `make verify` work offline. Make never fetches a dependency.
 
-Git source archives omit submodule contents. For this revision, extract the
-[matching library archive](https://github.com/jacogr/xllc-bindings-libc/archive/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6.tar.gz)
+Git source archives omit submodule contents. Extract the
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/e8a3bdc3a8422ebd0e42c6b87b19106ea5cb19a3.tar.gz)
+into `vendor/xllc-lib` so `vendor/xllc-lib/lib/bytes.xlls` exists. The compiler
+imports byte equality, search and hashing directly from that source.
+Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
@@ -476,7 +479,7 @@ make verify
 make test
 ```
 
-The same override works in a Git checkout without initializing the submodule.
+The same override replaces only the libc submodule. The helper sources are still required at build time.
 Point it at the directory containing the marked headers. The installed executable
 and nightly packages ship without a catalogue.
 
@@ -486,7 +489,7 @@ For a clean build with an external catalogue, use the rehearsal below.
 
 ### External binding rehearsal
 
-From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script archives the source without the submodule, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations.
+From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script exports the compiler with the pinned xllc-lib sources, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations.
 
 For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/9de636f9b8f2a03bf2c328a868c3b6a34c040ba6/docs/migration.md) owns the string audit, measurements and ABI probes.
 
