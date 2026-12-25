@@ -1,0 +1,47 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/source/include.xlls"
+
+; Compare a fresh walk with a private traversal over the same preloaded sources.
+define private i1 @test.include() {
+	~inputs: %Inputs = zeroinitializer
+	&defer @inputs.destroy(~inputs)
+	~files: %Sources = zeroinitializer
+	&defer @sources.destroy(~files)
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~first: %Fragments = zeroinitializer
+	&defer @fragments.destroy(~first)
+	~again: %Fragments = zeroinitializer
+	&defer @fragments.destroy(~again)
+	~root: %Str = &s"diamond/main.xlls"
+	; The two arms share a leaf.
+	&try @include.load(~inputs, ~files, ~items, ~first, ~root)
+	&try icmp eq i64 ~files/len, 4
+	&try icmp ne i64 ~first/len, 0
+	; The private index must leave the caller's spans and source bytes intact.
+	&try @include.load(~inputs, ~files, ~items, ~again, ~root)
+	&try icmp eq i64 ~files/len, 4
+	&try icmp eq i64 ~first/len, ~again/len
+	~i: i64 = 0
+	; Compare the ordered fragments after both walks have returned.
+	&while icmp ult i64 ~i, ~first/len {
+		&try @str.equal(@span.bytes(~files, ~first/data[~i]), @span.bytes(~files, ~again/data[~i]))
+		~i = add i64 ~i, 1
+	}
+	~partial: %Fragments = zeroinitializer
+	&defer @fragments.destroy(~partial)
+	; An isolated copy retains its prefix when the first nested file is absent.
+	&if @include.load(~inputs, ~files, ~items, ~partial, &s"broken.xlls") { &ret false }
+	&try icmp eq i64 ~items/len, 1
+	&try @str.equal(~items/data[0]/code, &s"unreadable_source")
+	&try icmp eq i64 ~partial/len, 1
+	&ret @str.equal(@span.bytes(~files, ~partial/data[0]), @span.bytes(~files, ~first/data[0]))
+}
+
+; Return a failing process status for any traversal mismatch.
+define i32 @main() {
+	&if !@test.include() { &ret 1 }
+	&ret 0
+}

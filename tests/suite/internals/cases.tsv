@@ -71,3 +71,8 @@ candidates	run	["{xllc}","build","{dir}/native_candidates.xlls","-I","{bindings}
 candidates	run	["cp","-R","{dir}/data/candidates","."]
 candidates	run	["{lli}","probe.bc"]
 candidates	eq	stderr	""
+include-load	run	["{xllc}","build","{dir}/native_include.xlls","-I","{bindings}","-o","probe.bc"]
+include-load	run	["cp","-R","{dir}/../diamond","diamond"]
+include-load	run	["cp","{dir}/../diamond/main.xlls","broken.xlls"]
+include-load	run	["{lli}","probe.bc"]
+include-load	eq	stderr	""

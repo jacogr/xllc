@@ -76,11 +76,10 @@ define private i1 @inspect.select(&ref %Context ~ctx, &ref %Registration ~row, &
 	&ret true
 }
 
-; Share one projection policy between text and JSON, releasing temporary keys.
+; Keep the selection list in the context and release only the deduplication index.
 define internal i1 @inspect.selections(&ref %Context ~ctx, &ref %Registration ~row, &ref ptr(%Selection) ~first) {
 	~seen: %Index = zeroinitializer
+	&defer @index.destroy(~seen)
 	~first = null
-	%ok = @inspect.select(~ctx, ~row, ~seen, ~first)
-	@index.destroy(~seen)
-	&ret %ok
+	&ret @inspect.select(~ctx, ~row, ~seen, ~first)
 }

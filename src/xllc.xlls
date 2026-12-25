@@ -15,19 +15,18 @@ define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
 	; An unavailable workspace without a sidecar has no report destination.
 	&if xor i1 &(or i1 %explicit, %saved), true { &ret true }
 	~out: %Json = zeroinitializer
-	~ok: i1 = @machine.render(~out, ~ctx, %success)
+	&defer @json.destroy(~out)
 	; Neither destination may receive an incomplete document.
-	&if ~ok {
-		%bytes = @buffer.view(~out/buffer)
-		; Save the operation outcome even when the explicit report path is unsafe.
-		&if %saved { ~ok = @workspace.report(~ctx, %bytes) }
-		; A private write failure must not suppress a valid external report.
-		&if %explicit {
-			%written = @sidecar.write(~ctx, %bytes)
-			~ok = and i1 ~ok, %written
-		}
+	&try @machine.render(~out, ~ctx, %success)
+	%bytes = @buffer.view(~out/buffer)
+	~ok: i1 = true
+	; Save the operation outcome even when the explicit report path is unsafe.
+	&if %saved { ~ok = @workspace.report(~ctx, %bytes) }
+	; A private write failure must not suppress a valid external report.
+	&if %explicit {
+		%written = @sidecar.write(~ctx, %bytes)
+		~ok = and i1 ~ok, %written
 	}
-	@json.destroy(~out)
 	&ret ~ok
 }
 
