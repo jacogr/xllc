@@ -1,0 +1,194 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
+&include "../lib/fmt.xlls"
+&include "../lib/str.xlls"
+&include "../source/span.xlls"
+&include "cleanup_inspection.xlls"
+&include "emitter.xlls"
+&include "lexical.xlls"
+&include "type.xlls"
+
+; A pending argument can be a whole call expression, even one starting with ~.
+define private %Str @obligation.name(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
+	%name = @span.bytes(~work/inputs/sources[], ~owner/call/site)
+	; Only a single storage name denotes a binding the caller can reuse.
+	&if icmp ugt i64 %name/len, 1 {
+		&if and i1 &(icmp eq i8 %name/data[0], '~'), &(@lexical.storage_name(@str.slice(%name, 1, %name/len))) { &ret %name }
+	}
+	&ret zeroinitializer
+}
+
+; Keep the established conflict location and add the origin of the obligation.
+define internal i1 @obligation.conflict(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Span %site, %Span %prior, %Str %note, %Str %code, %Str %message, %Str %help, %Str %exit, i32 %outcome) {
+	~item: %Diagnostic = zeroinitializer
+	~item/code = %code
+	~item/primary = %site
+	~item/message = %message
+	~item/related = %prior
+	~item/note = %note
+	~item/help = %help
+	%name = @obligation.name(~work, ~owner)
+	; Stabilize the composed note along with the diagnostic before returning.
+	&if icmp ne i64 %name/len, 0 {
+		@diagnostic.string(~item, &s"owner", %name)
+		~item/secondary = ~owner/state/acquired
+		~work/scratch/len = 0
+		~status: i32
+		; A deferred use can conflict only on a particular exit.
+		&if icmp ne i64 %exit/len, 0 {
+			%when = @observation.when(%outcome)
+			@obligation.edge(~item, %exit, %when)
+			~status = @fmt.write3(~work/scratch, &s"{} acquired here, conflict at {} (outcome: {})", %name, %exit, %when)
+		} &else {
+			~status = @fmt.write1(~work/scratch, &s"{} acquired here", %name)
+		}
+		; Retain the original diagnostic even if formatting the extra note fails.
+		&if icmp eq i32 ~status, &Fmt::Ok { ~item/secondary_note = @buffer.view(~work/scratch) }
+	}
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
+}
+
+; A local may have already scheduled a release on the opposite outcome.
+define private ptr(%Cleanup) @obligation.scheduled(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
+	~entry: ptr(%Cleanup) = ~work/cleanup
+	; Use the resolved target, never a spelling match on a method name.
+	&while icmp ne ptr ~entry, null {
+		&if icmp eq ptr ~entry[]/release, &addr(~owner) { &ret ~entry }
+		~entry = ~entry[]/next
+	}
+	&ret null
+}
+
+; Suggest a placement only within the uninterrupted region of a fresh local.
+define private void @obligation.repair(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Str %name, %Str %kind, &ref %Diagnostic ~item) {
+	~item/help = &s"transfer or explicitly clean up this owner on the uncovered path"
+	; A join can have both a completed transfer and a live predecessor.
+	&if ~owner/state/maybe {
+		~item/secondary = ~owner/state/site
+		~item/secondary_note = select i1 ~owner/state/destroyed, &typeof(%Str) &s"destroyed on another path", &typeof(%Str) &s"transferred on another path"
+		~item/help = &s"handle the still-live branch before the join, leaving the discharged branch unchanged"
+		ret void
+	}
+	%defer = @obligation.scheduled(~work, ~owner)
+	; Reuse the authored action as evidence without recommending a second call.
+	&if icmp ne ptr %defer, null {
+		~item/secondary = %defer[]/op
+		~item/secondary/end = %defer[]/parts/span/end
+		~item/secondary_note = &s"this scheduled release skips the reported outcome"
+		%call = @span.bytes(~work/inputs/sources[], %defer[]/parts/span)
+		@diagnostic.string(~item, &s"scheduled", %call)
+		~item/help = &s"cover this outcome too, keeping exactly one release or transfer on each path"
+		~work/scratch/len = 0
+		; Quote only the call that was already resolved at this registration.
+		&if icmp eq i32 &(@fmt.write1(~work/scratch, &s"check the filter on {} and keep one release or transfer on each path", %call)), &Fmt::Ok {
+			~item/help = @buffer.view(~work/scratch)
+		}
+		ret void
+	}
+	; A conditional argument stays with its caller until the operation succeeds.
+	&if icmp ne i64 ~owner/state/conditional/end, 0 {
+		~item/secondary = ~owner/state/conditional
+		~item/secondary_note = &s"this argument transfers only on success"
+		~item/help = &s"handle rejection with &else and retry, transfer or clean up the retained owner there"
+		ret void
+	}
+	; A reserved source remains with the caller if a later operand fails.
+	&if icmp ne i64 ~owner/reserved/end, 0 {
+		~item/secondary = ~owner/reserved
+		~item/secondary_note = &s"transfer pending here"
+		~item/help = &s"prepare fallible arguments first and clean up this owner if preparation fails"
+		ret void
+	}
+	; Sibling arms, intervening registrations and replacement bindings need local judgment.
+	&if icmp ne i64 ~work/flow/fresh, ~work/flow/region/id { ret void }
+	&if icmp ne i64 ~work/flow/region/site/start, ~owner/call/site/start { ret void }
+	; The success continuation has not been checked yet. Never assume a transfer.
+	%rollback = @str.equal(%kind, &s"try_failure")
+	&if %rollback {
+		~item/help = &s"handle failure locally and clean up before propagating it"
+		&if !~work/fn[]/signature/owned { ret void }
+		; A terminal owning return can be disjoint from a failure-only defer.
+		&if !@type.equal(@type.canonical(~work/fn[]/signature/result), @type.canonical(~owner/object/type[])) { ret void }
+		~item/help = &s"if success returns this owner with &ret &move, schedule failure-only cleanup with &defer(failure) after acquisition"
+	} &else {
+		~item/help = &s"schedule cleanup with &defer immediately after acquisition or transfer the owner"
+	}
+	; Only a resolved concrete hook in this file supplies a direct, visible example.
+	&if icmp eq ptr ~owner/call/fn, null { ret void }
+	&if icmp ne i32 ~owner/call/fn[]/destroy/file, ~owner/call/site/file { ret void }
+	&if icmp ne ptr ~owner/call/env/scope, null { ret void }
+	&if icmp ne i64 &(@str.find_byte(~owner/call/name, '"')), -1 { ret void }
+	~work/scratch/len = 0
+	%format = select i1 %rollback, &typeof(%Str) &s"if success returns this owner with &ret &move, place &defer(failure) {}({}) immediately after acquisition", &typeof(%Str) &s"place &defer {}({}) immediately after acquisition"
+	; The ordinary advice remains valid if a longer example cannot be formatted.
+	&if icmp eq i32 &(@fmt.write2(~work/scratch, %format, ~owner/call/name, %name)), &Fmt::Ok {
+		~item/help = @buffer.view(~work/scratch)
+	}
+	ret void
+}
+
+; Keep the edge vocabulary shared with cleanup inspection.
+define private void @obligation.edge(&ref %Diagnostic ~item, %Str %kind, %Str %status) {
+	@diagnostic.string(~item, &s"exit", %kind)
+	@diagnostic.string(~item, &s"outcome", %status)
+	ret void
+}
+
+; Report the actual exit and the acquisition independently of inspection mode.
+define internal i1 @obligation.exit(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Span %site, %Str %kind, i32 %outcome, %Str %code) {
+	~item: %Diagnostic = zeroinitializer
+	~item/code = %code
+	~item/primary = %site
+	~item/related = ~owner/state/acquired
+	~item/note = &s"owner acquired here"
+	%name = @obligation.name(~work, ~owner)
+	%status = @observation.when(%outcome)
+	@obligation.edge(~item, %kind, %status)
+	; Name the source operation even for a nested propagation edge.
+	%edge = select i1 &(@str.equal(%kind, &s"try_failure")), &typeof(%Str) &s"&try", &typeof(%Str) %kind
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; Only named owners can be provisional parameters or change across a backedge.
+	&if icmp ne i64 %name/len, 0 { @diagnostic.string(~item, &s"owner", %name) }
+	~reason: %Str = &s"still live"
+	; These contracts have stricter requirements than ordinary local cleanup.
+	&if @str.equal(%code, &s"failure_after_take") {
+		~item/secondary = ~item/related
+		~item/secondary_note = &s"provisional parameter here"
+		~item/related = ~owner/state/site
+		~item/note = &s"committed here"
+		~reason = &s"already committed"
+		~item/help = &s"finish all fallible work before committing any provisional resource"
+	} &elif @str.equal(%code, &s"unconsumed_take") {
+		~item/note = &s"provisional parameter here"
+		~reason = &s"not consumed on every path"
+		~item/help = &s"move this parameter into an owner or forward it to a successful consumer"
+	} &elif @str.equal(%code, &s"loop_owner_state") {
+		~item/secondary = ~owner/state/site
+		; A reactivated owner has no transfer site.
+		&if icmp ne i64 ~owner/state/site/end, 0 {
+			~item/secondary_note = select i1 ~owner/state/destroyed, &typeof(%Str) &s"destroyed here", &typeof(%Str) &s"transferred here"
+		}
+		~reason = &s"changes availability"
+		~item/help = &s"restore the original availability before repeating or exit the loop"
+	} &elif icmp eq i64 %name/len, 0 {
+		; An unnamed result cannot be recovered after later argument preparation fails.
+		~item/help = &s"bind results to named locals and explicitly destroy or transfer each owner on every path"
+		~item/note = &s"unnamed owning result acquired here"
+	} &else {
+		@obligation.repair(~work, ~owner, %name, %kind, ~item)
+	}
+	%label = select i1 &(icmp eq i64 %name/len, 0), &typeof(%Str) &s"unnamed owning result", &typeof(%Str) %name
+	~item/message = &s"ownership obligation violated at exit"
+	; A mixed predecessor is uncovered even if another predecessor discharged it.
+	&if icmp eq i32 &(@fmt.write4(~message, &s"{} {} at {} (outcome: {})", %label, ~reason, %edge, %status)), &Fmt::Ok {
+		~item/message = @buffer.view(~message)
+	}
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
+}

@@ -108,6 +108,7 @@ define internal i1 @owner.register(&ref %FunctionEmitter ~work, %Span %site, %St
 	; Keep the address independent of the resizable mutable binding table.
 	&try icmp ne ptr ~owner, null
 	~owner[] = zeroinitializer
+	~owner[]/state/acquired = %site
 	~owner[]/object = ~object
 	~owner[]/provisional = %provisional
 	&ref ~call: %ResolvedCall = ~owner[]/call
@@ -137,5 +138,6 @@ define internal i1 @owner.reactivate(&ref %FunctionEmitter ~work, ptr(%Owner) ~o
 		&try @observation.change(~work, ~owner[], %site, &s"reactivate")
 	}
 	~owner[]/state = zeroinitializer
+	~owner[]/state/acquired = %site
 	&ret true
 }

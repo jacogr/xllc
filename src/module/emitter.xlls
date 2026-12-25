@@ -87,7 +87,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 ; share a single invocation-local slot across statements and branches.
 %Witness = &struct { impl: ptr(%Impl), owner: ptr(%Type), name: %Str, next: ptr(%Witness) }
 ; A nonempty site records a transfer or an explicit destruction.
-%MoveState = &struct { site: %Span, maybe: i1, destroyed: i1 }
+%MoveState = &struct { acquired: %Span, conditional: %Span, site: %Span, maybe: i1, destroyed: i1 }
 %OwnerJoin = &struct { owner: ptr(%Owner), before: %MoveState, after: %MoveState, seen: i1, next: ptr(%OwnerJoin) }
 %DeferredUse = &struct { owner: ptr(%Owner), site: %Span, next: ptr(%DeferredUse) }
 ; An owner records a storage or SSA identity and its destruction contract.

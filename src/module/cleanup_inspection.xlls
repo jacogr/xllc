@@ -11,7 +11,7 @@
 &include "usage.xlls"
 
 ; Use the same stable vocabulary for registration filters and exit outcomes.
-define private %Str @observation.when(i32 %when) {
+define internal %Str @observation.when(i32 %when) {
 	; An ordinary defer is eligible on every path.
 	&if icmp eq i32 %when, &CleanupWhen::Always { &ret &s"always" }
 	; No branch is emitted for a dynamic result with only unfiltered actions.

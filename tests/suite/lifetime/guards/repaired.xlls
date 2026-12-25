@@ -1,0 +1,91 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Cell = &struct { n: i32 }
+@drops = internal global i32 0
+
+; Count every call, including destruction of a zero value.
+&hook destroy
+define internal void @drop(&ref %Cell ~cell) {
+	%old = load i32, ptr @drops
+	store i32 &(add i32 %old, 1), ptr @drops
+	&ret
+}
+
+; Each caller infers its obligation from this result.
+define internal &owned %Cell @make() {
+	~plain: %Cell = zeroinitializer
+	&ret ~plain
+}
+
+; The scratch release belongs immediately after acquisition.
+define internal void @scratch() {
+	&owned ~temp: %Cell = zeroinitializer
+	&defer @drop(~temp)
+	&ret
+}
+
+; A successful move excludes the rollback.
+define internal &owned !%Cell @produce(i1 %ok) {
+	~item = @make()
+	&defer(failure) @drop(~item)
+	&try %ok
+	&ret &move ~item
+}
+
+; Accept only after the guard.
+define internal !void @accept(&owned(success) %Cell ~input, i1 %ok) {
+	&try %ok
+	~accepted = &move ~input
+	@drop(~accepted)
+	&ret
+}
+
+; Release on rejection in the caller, on acceptance in the callee.
+define internal !void @send(i1 %ok) {
+	~item = @make()
+	&if @accept(&move ~item, %ok) {
+		&ret
+	} &else {
+		@drop(~item)
+		&fail
+	}
+}
+
+; Verify each path independently so two errors cannot cancel.
+define i32 @main() {
+	@scratch()
+	; The unconditional defer ran once.
+	&if icmp ne i32 &(load i32, ptr @drops), 1 { &ret 1 }
+	; Failure releases in the producer.
+	&if ~bad = @produce(false) {
+		@drop(~bad)
+		&ret 2
+	} &else {
+		; Check the rollback before any new acquisition.
+		&if icmp ne i32 &(load i32, ptr @drops), 2 { &ret 3 }
+	}
+	; Success transfers to the caller without running the rollback.
+	&if ~item = @produce(true) {
+		@drop(~item)
+	} &else {
+		&ret 4
+	}
+	; Only the caller release contributes on success.
+	&if icmp ne i32 &(load i32, ptr @drops), 3 { &ret 5 }
+	; Both conditional outcomes account for exactly one more release.
+	&if @send(false) {
+		&ret 6
+	} &else {
+		; The caller cleaned up the rejected value.
+		&if icmp ne i32 &(load i32, ptr @drops), 4 { &ret 7 }
+	}
+	; The accepting callee must perform the final release.
+	&if @send(true) {
+		; Check the total after successful transfer.
+		&if icmp ne i32 &(load i32, ptr @drops), 5 { &ret 8 }
+	} &else {
+		&ret 9
+	}
+	&ret 42
+}

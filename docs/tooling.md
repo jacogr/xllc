@@ -391,6 +391,8 @@ An unreadable root has no source span. Its message starts with `xllc: error[unre
 
 I12a adds optional facts to primary diagnostics. I13 serializes them in a `data` object, using `{}` when there are none. Each key is a unique lower snake_case identifier within that diagnostic. Strings and signed 64-bit integers become JSON strings and numbers. String lists become ordered JSON arrays. Keep each key’s meaning and value type stable for a given code. Consumers must tolerate missing and unfamiliar keys.
 
+For `unreleased_owner`, the primary range identifies the uncovered exit and `related` points to the acquisition. A `secondary` location can identify a conflicting transfer, release or scheduled call. The `exit` and `outcome` strings use the [cleanup inspection](#cleanup-in-selected-definitions) vocabulary. A named owner adds `owner` including the sigil. A skipped release can add its source spelling in `scheduled`. Check the indicated path before adding a defer. In particular a rejected conditional transfer leaves the argument with the caller while success consumes it.
+
 Store up to eight facts. On duplicate keys or overflow, keep the first values, preserve the original diagnostic and emit `data_truncated: true` alongside `data`. Omit the flag otherwise. A list counts as one fact regardless of length. Native expansion records `unknown_field` with `type`, `field` and `available` in declaration order. Preserve human guidance even when facts are present.
 
 Producers supply typed values. The shared diagnostic renderer for `inspect` and `check` escapes and formats them by value kind without dispatching on diagnostic codes. See [fact storage](architecture.md#diagnostic-facts).

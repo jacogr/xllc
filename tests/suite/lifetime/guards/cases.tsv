@@ -35,11 +35,13 @@ missing	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":
 
 partial	run	["{xllc}","check","{dir}/partial.xlls","--json"]
 partial	exit	1
-partial	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":11},"related":{"location":{"line":8}}}]
+partial	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":11},"related":{"location":{"line":8}},"secondary":{"message":"destroyed on another path","location":{"line":10}}}]
+partial	absent	stdout	"&defer"
 
 iteration	run	["{xllc}","check","{dir}/iteration.xlls","--json"]
 iteration	exit	1
-iteration	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":10},"related":{"location":{"line":9}}}]
+iteration	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":10},"related":{"location":{"line":9}},"data":{"owner":"~a","exit":"continue","outcome":"success"}}]
+iteration	absent	stdout	"release resource"
 
 failure	run	["{xllc}","check","{dir}/failure.xlls","--json"]
 failure	exit	1
@@ -55,4 +57,38 @@ released	json	stdout	/diagnostics	[{"code":"use_after_destroy","location":{"line
 
 late-read	run	["{xllc}","check","{dir}/late-read.xlls","--json"]
 late-read	exit	1
-late-read	json	stdout	/diagnostics	[{"code":"use_after_destroy","location":{"line":9},"related":{"location":{"line":10}}}]
+late-read	json	stdout	/diagnostics	[{"code":"use_after_destroy","location":{"line":9},"related":{"location":{"line":10}},"secondary":{"location":{"line":8}},"data":{"owner":"~a","exit":"return","outcome":"success"}}]
+
+# A local concrete hook is visible here. No import or inferred function name is needed.
+scratch	run	["{xllc}","check","{dir}/scratch.xlls","--report","check.json"]
+scratch	exit	1
+scratch	contains	stderr	"scratch.xlls:11:2: error[unreleased_owner]: ~temp still live at return (outcome: success)"
+scratch	contains	stderr	"scratch.xlls:10:9: note: owner acquired here"
+scratch	contains	stderr	"help: place &defer @drop(~temp) immediately after acquisition"
+scratch	json	check.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[277,281]},"related":{"location":{"range":[245,250]}},"data":{"owner":"~temp","exit":"return","outcome":"success"}}]
+
+# The successful terminal move rules out an unconditional defer.
+rollback	run	["{xllc}","check","{dir}/rollback.xlls","--report","check.json"]
+rollback	exit	1
+rollback	contains	stderr	"rollback.xlls:12:2: error[unreleased_owner]: ~item still live at &try (outcome: failure)"
+rollback	contains	stderr	"&defer(failure) @drop(~item) immediately after acquisition"
+rollback	json	check.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[286,294]},"related":{"location":{"range":[269,274]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
+
+# A success-only consuming argument remains with the caller on rejection.
+conditional	run	["{xllc}","inspect","{dir}/conditional.xlls","--symbol","@send","--json"]
+conditional	exit	1
+conditional	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[342,372]},"related":{"location":{"range":[325,330]}},"secondary":{"message":"this argument transfers only on success","location":{"range":[355,366]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
+conditional	contains	stdout	"handle rejection with &else"
+conditional	absent	stdout	"&defer"
+conditional	absent	stdout	"&release"
+
+# Reuse the already resolved source spelling without scheduling a second call.
+filtered	run	["{xllc}","check","{dir}/filtered.xlls","--json"]
+filtered	exit	1
+filtered	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"line":10},"related":{"location":{"line":8}},"secondary":{"location":{"range":[228,259]}},"data":{"owner":"~item","scheduled":"~item.destroy()","outcome":"failure"}}]
+filtered	contains	stdout	"check the filter on ~item.destroy()"
+
+# Compile and execute the scratch, producer and conditional repairs on both outcomes.
+repaired	run	["{xllc}","build","{dir}/repaired.xlls","-o","repair.bc"]
+repaired	run	["{lli}","repair.bc"]
+repaired	exit	42

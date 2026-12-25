@@ -12,6 +12,7 @@
 &include "functions.xlls"
 &include "moves.xlls"
 &include "owners.xlls"
+&include "obligations.xlls"
 &include "regions.xlls"
 &include "type.xlls"
 
@@ -98,7 +99,10 @@ define internal i1 @transfer.enter(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 	&while icmp ne ptr ~item, null {
 		~item[]/owner[]/reserved = zeroinitializer
 		; The caller stays active for provisional arguments until success.
-		&if !~item[]/take {
+		&if ~item[]/take {
+			; Retain the argument range for a rejected transfer.
+			~item[]/owner[]/state/conditional = ~item[]/site
+		} &else {
 			; Release before the callee can run, including on its failure path.
 			&try @move.release(~work, ~item[]/owner, ~item[]/site, &s"transfer_entry")
 			@region.enter(~work, ~item[]/site)
@@ -124,7 +128,7 @@ define internal i1 @transfer.accept(&ref %FunctionEmitter ~work, ptr(%Transfer) 
 }
 
 ; A fallible callee must commit every provisional parameter or reject all.
-define internal i1 @transfer.exit(&ref %FunctionEmitter ~work, %Span %site, i1 %success) {
+define internal i1 @transfer.exit(&ref %FunctionEmitter ~work, %Span %site, %Str %kind, i1 %success) {
 	~entry: ptr(%Cleanup) = ~work/cleanup
 	; Ordinary owners and defers impose no constraints on the status.
 	&while icmp ne ptr ~entry, null {
@@ -137,11 +141,11 @@ define internal i1 @transfer.exit(&ref %FunctionEmitter ~work, %Span %site, i1 %
 		%moved = icmp ne i64 ~owner[]/state/site/end, 0
 		; Rejection after any irreversible consumption would duplicate ownership.
 		&if and i1 %moved, &(xor i1 %success, true) {
-			&ret @flow.error(~work, %site, ~owner[]/state/site, &s"committed here", &s"failure_after_take", &s"failure after provisional transfer", &s"finish all fallible work before committing any provisional resource")
+			&ret @obligation.exit(~work, ~owner[], %site, %kind, &CleanupWhen::Failure, &s"failure_after_take")
 		}
 		; Even a single unconsumed predecessor would leak the accepted value.
 		&if and i1 %success, &(or i1 ~owner[]/state/maybe, &(xor i1 %moved, true)) {
-			&ret @flow.error(~work, %site, ~owner[]/call/site, &s"provisional parameter here", &s"unconsumed_take", &s"success requires every provisional resource to be consumed", &s"move each parameter into an owner or forward it to a successful consumer")
+			&ret @obligation.exit(~work, ~owner[], %site, %kind, &CleanupWhen::Success, &s"unconsumed_take")
 		}
 	}
 	&ret true
