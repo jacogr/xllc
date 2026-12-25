@@ -133,7 +133,7 @@ The [libc coverage backlog](https://github.com/jacogr/xllc-bindings-libc/blob/63
 
 ## Later module work
 
-[Declaration-only imports](https://github.com/jacogr/xllc/issues/445) concern which interfaces cross a dependency edge. [Selective activation of definitions](https://github.com/jacogr/xllc/issues/446) concerns which bodies and transitive helpers reach LLVM. Neither blocks the rollout. Today even an empty import can bring in definitions. Keep executable helpers out of shipped headers so catalogue lookup can stay lazy without changing that rule.
+[Declaration-only imports](https://github.com/jacogr/xllc/issues/445) concern which interfaces cross a dependency edge. The same issue tracks [selective activation](https://github.com/jacogr/xllc/issues/446) as a design question. Measure a separately compiled library against explicit declarations and ordinary linker elimination before adding reachability analysis. Today even an empty import can bring in definitions. Keep executable helpers out of shipped headers so catalogue lookup can stay lazy without changing that rule.
 
 ## User binding registration
 
