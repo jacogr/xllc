@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Generic destruction and trivial elements
 
-This native implementation plan extends [destruction hooks](ownership.md#destruction-hooks-and-ms4). See the [language reference](language.md#traits-and-constrained-calls) for current support. The Python bootstrap keeps its concrete subset.
+**Historical design, retired by [EO6](https://github.com/jacogr/xllc/issues/1036).** This page describes the former table protocol. See [explicit cleanup](ownership.md#explicit-cleanup) and [ordinary generic implementations](language.md#generic-implementations) for current code.
 
 ## One registration, one requirement
 
@@ -33,7 +33,7 @@ When migrating, decorate the actual destructor function and retain its required 
 
 ## Which elements need work?
 
-Native callers classify the canonical argument before looking for a registration. Run `make test TEST=lifetime/trivial` for [concrete arguments](../tests/suite/lifetime/trivial/values.xlls) and [observable receiver effects](../tests/suite/lifetime/trivial/effects.xlls).
+The former compiler classified the canonical argument before looking for a registration. The [historical fixtures](https://github.com/jacogr/xllc/tree/3874124ddf0786e389a9971ca5fec2684913d89d/tests/suite/lifetime/trivial) cover concrete arguments and observable receiver effects.
 
 | Canonical element type | Evidence supplied by the caller |
 |---|---|
@@ -59,7 +59,7 @@ The physical argument list stays the same, but an older callee may dereference a
 
 ## Delivery and review
 
-1. [TD1 #939](https://github.com/jacogr/xllc/issues/939) guards immediate and deferred indirect destruction. The [erased boundary fixture](../tests/suite/lifetime/nullable/boundary.xlls) supplies null and non-null tables through raw LLVM calls. Run `make test TEST=lifetime/nullable` to check the protocol.
+1. [TD1 #939](https://github.com/jacogr/xllc/issues/939) guards immediate and deferred indirect destruction. The [erased boundary fixture](https://github.com/jacogr/xllc/blob/3874124ddf0786e389a9971ca5fec2684913d89d/tests/suite/lifetime/nullable/boundary.xlls) supplies null and non-null tables through raw LLVM calls.
 2. [TD2 #303](https://github.com/jacogr/xllc/issues/303) supplies null arguments for proven trivial values. Check aliases, pointers, missing handle hooks, empty hooks and mixed bounds.
 3. [TD3 #940](https://github.com/jacogr/xllc/issues/940) [compares array cleanup](array-cleanup.md) at `-O0`, `-O1` and `-O3`. The fixtures verify release order, surviving pointees and separate compilation. Loop and branch survival are observations only.
 

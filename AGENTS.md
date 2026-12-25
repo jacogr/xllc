@@ -67,7 +67,7 @@ For concrete receiver lookup, run `make test TEST=lifetime/traits/concrete`. Ins
 
 For domain delegation, name scalar targets explicitly in `&impl`. Only `&const Self` inputs can use the underlying integer. Run `make test TEST=lifetime/traits/delegation` to check the public trait calls and the private adapter targets.
 
-Register a destructor with `&hook destroy` on the function. For native generic cleanup, require `&generic T: &hook destroy`. Inspect the bound and its call sites with `build/xllc inspect tests/suite/lifetime/traits/provider.xlls --symbol @provider --json`.
+Use an ordinary consuming function for cleanup. Keep the pointer ABI with `&owned &ref T`, then end manual cleanup with `&release ~value`. Generic forwarding requires no bound. Request an ordinary trait only for operations the body needs. Inspect ordered bounds with `build/xllc inspect tests/suite/lifetime/traits/provider.xlls --symbol @provider --json`.
 
 Declare managed records with `%Name = &struct { field: Type }`.
 

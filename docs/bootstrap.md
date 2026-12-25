@@ -60,7 +60,7 @@ The bootstrap must preserve the code that generates full native semantics in A a
 
 ## Read-only inputs
 
-Python lowers `&const T ~value` parameters and local borrows such as `&const ~item = ~array[0]` and `&const ~byte: i8 = %address` through the same address path as `&ref`. Both modes support automatic borrowing and receiver calls. Only writable `&ref` can register a [destroy hook](#ms4a-local-cleanup). Neither borrow can receive a [move or owning result](ms5.md).
+Python lowers `&const T ~value` parameters and local borrows such as `&const ~item = ~array[0]` and `&const ~byte: i8 = %address` through the same address path as `&ref`. Both modes support automatic borrowing and receiver calls. A [consuming parameter](#ms4a-local-cleanup) can take writable caller storage with `&owned &ref`. Neither borrow can receive a [move or owning result](ms5.md).
 
 An opaque `ptr(&const)` needs an explicit type for a local borrow. A typed `ptr(&const T)` retains its element for inference. Python erases the permission at each pointer layer while retaining the depth, array extents and resolved types. In the [shared fixture](../tests/suite/lifetime/borrowing/bootstrap/views.xlls), a borrow of a pointer slot follows its replacement while a borrow of the original pointee keeps the earlier address. The generic function returns a typed pointer because returning an erased `T` directly remains unsupported.
 
@@ -87,11 +87,9 @@ Compare observable call order and argument values for Python-built and native-bu
 
 ## MS4a local cleanup
 
-Python `build` accepts `&hook destroy` immediately before an ordinary, non-generic `void` declaration or definition with one writable `&ref` parameter of a concrete named type. The translator collects hooks before expanding bodies. Aliases resolve to the same receiver, so a second registration conflicts even under another spelling.
+Explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the consumer in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the function by its declared function name. Python looks up receiver calls by convention.
 
-Explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. No hook is required. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the hook in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the hook by its declared function name. Python looks up receiver calls by convention.
-
-The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
+The [trace fixture](../tests/suite/lifetime/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/bootstrap`.
 
 ## MS5a local moves
 
@@ -104,9 +102,9 @@ Move a whole concrete owner into a fresh mutable local. An annotation must resol
 &defer @release(~last)
 ```
 
-Python tracks lexical names and emits the load and store for a move. Neither stage generates an activity bit or an implicit destructor. The [move trace](../tests/suite/lifetime/hooks/bootstrap/moves.xlls) uses a meaningful zero value to detect extra destruction.
+Python tracks lexical names and emits the load and store for a move. Neither stage generates an activity bit or an implicit destructor. The [move trace](../tests/suite/lifetime/bootstrap/moves.xlls) uses a meaningful zero value to detect extra destruction.
 
-Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, conditional transfers, generic consumers, generic hooks and trait lookup outside this subset.
+Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, conditional transfers, generic consumers, and trait lookup outside this subset.
 
 A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&owned &ref T ~value` to operate directly on writable caller storage. Both kinds bind an owner for `&release`, forwarding and reset. A foreign declaration can leave the parameter unnamed. Pass the whole local directly or assert ownership with `&move ~value`. A deferred consumer evaluates its argument at exit. Run `make test TEST=lifetime/consuming/trace` to compare both stages on the [same program](../tests/suite/lifetime/consuming/trace.xlls).
 
@@ -126,7 +124,7 @@ A non-generic producer can declare `&owned %Cell` or `&owned !%Cell` for a suppo
 
 The resolved result signature establishes ownership. A fresh mutable binding may infer the type or name a matching type. An explicit `&owned` marker on the binding is redundant. A failed `&try` leaves the destination unregistered. The caller destroys earlier acquisitions on that path.
 
-An ordinary result stays ordinary even if it has the same type. Python rejects explicit adoption of ordinary calls, discarded or nested owning results, owning optional results and generic owning producers. Use the [result trace](../tests/suite/lifetime/hooks/bootstrap/results.xlls) to compare both stages with `make test TEST=lifetime/hooks/bootstrap/result`. See the [scanner pilot and isolated fallible fixture](ms5.md).
+An ordinary result stays ordinary even if it has the same type. Python rejects explicit adoption of ordinary calls, discarded or nested owning results, owning optional results and generic owning producers. Use the [result trace](../tests/suite/lifetime/bootstrap/results.xlls) to compare both stages with `make test TEST=lifetime/bootstrap/result`. See the [scanner pilot and isolated fallible fixture](ms5.md).
 
 ## Conditional cleanup
 

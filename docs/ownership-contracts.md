@@ -55,7 +55,7 @@ external action. Never suggest a bare acknowledgement to silence a leak.
 Reject release of a borrow, a field, a provisional value before commitment
 or an already discharged owner.
 
-Remove `&hook destroy` and the generic destruction bound after migrating
+XLLC retired `&hook destroy` and the generic destruction bound after migrating
 their consumers. No replacement hook. A generic forwarder needs no destructor
 table, even for an erased value. Where a library actually invokes an element
 operation, pass an explicit callback or use an ordinary trait with the required

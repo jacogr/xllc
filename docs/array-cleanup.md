@@ -5,13 +5,15 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Array cleanup with trivial elements
 
+**Historical measurements from before [EO6](https://github.com/jacogr/xllc/issues/1036).** Use [the original sources](https://github.com/jacogr/xllc/tree/3874124ddf0786e389a9971ca5fec2684913d89d) to reproduce them. The current array fixture uses an ordinary trait with an explicit method for every element type.
+
 On Darwin arm64, LLVM 22.1.8 removed the integer element loop at `-O1` when the caller supplied a known null table. With a runtime table, the separately compiled provider still took a branch per element at `-O1`. At `-O3` it tested the table before the loop and skipped the entire traversal for null. All paths retained the backing release.
 
 These are [TD3](https://github.com/jacogr/xllc/issues/940) observations from the emitted bitcode. The [table protocol](hook-bounds.md#passing-the-table) guarantees cleanup behavior independently of those optimizations.
 
 ## Correctness checks
 
-The [client](../tests/suite/lifetime/array-evidence/client.xlls) uses the library's `%Array` and allocator, a fixture `%Buffer` with tracked bytes, and the [ownership ledger](../tests/suite/lifetime/ownership/owner_registry.xlls). The client and [provider](../tests/suite/lifetime/array-evidence/provider.xlls) compile the [same reverse traversal](../tests/suite/lifetime/array-evidence/cleanup.xlls) independently. The provider has no concrete element declarations from the client.
+The [client](https://github.com/jacogr/xllc/blob/3874124ddf0786e389a9971ca5fec2684913d89d/tests/suite/lifetime/array-evidence/client.xlls) uses the library's `%Array` and allocator, a fixture `%Buffer` with tracked bytes, and the [ownership ledger](https://github.com/jacogr/xllc/blob/3874124ddf0786e389a9971ca5fec2684913d89d/tests/suite/lifetime/ownership/owner_registry.xlls). The client and [provider](https://github.com/jacogr/xllc/blob/3874124ddf0786e389a9971ca5fec2684913d89d/tests/suite/lifetime/array-evidence/provider.xlls) compile the [same reverse traversal](https://github.com/jacogr/xllc/blob/3874124ddf0786e389a9971ca5fec2684913d89d/tests/suite/lifetime/array-evidence/cleanup.xlls) independently. The provider has no concrete element declarations from the client.
 
 At each level, four shapes run through four routes. Mode 0 passes concrete evidence. Mode 1 forwards an incoming table locally. Mode 2 sends it to the provider. Mode 3 captures it in an array context, reads the length through an ordinary `%Length` table and destroys the array through the other table. The length must be three.
 

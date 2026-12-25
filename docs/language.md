@@ -565,30 +565,9 @@ Bare calls are supported as standalone statements, initializers, assignments, co
 
 In direct and typed indirect calls, reference parameters borrow matching storage such as `~buf` or accept its address, including `&addr(~buf)`. Ordinary pointer parameters read pointer values. No implicit integer conversions, ownership transfer, alias promises or nullability checks. Report wrong arity, void used as a value, unknown shorthand targets and known incompatible types. Unknown SSA types are not inferred. LLVM verification cannot prove that memory behind an opaque pointer matches an annotation.
 
-In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Check a registered hook first, then the conventional function in the receiver’s provider and the caller’s visible names. A signature or borrow error ends lookup. Native calls and dotted SSA operands retain their LLVM meaning.
+In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Check the conventional function in the receiver’s provider and the caller’s visible names. A signature or borrow error ends lookup. Native calls and dotted SSA operands retain their LLVM meaning.
 
-> To migrate from `&builtin destroy`, put `&hook destroy` on the destructor function, preserve its required bounds and remove the destruction-only trait and implementation. Replace the former destruction bound with `T: &hook destroy`.
-
-In native XLLC, write `&hook destroy` immediately before a function declaration or definition. An optional `&generic` line can go on either side of the marker. Use an ordinary `void` function with one writable `&ref` parameter of a named object type. Each generic parameter must occur in the canonical receiver type. The function can have any valid named spelling. No library, prelude or trait import is required.
-
-```llvm
-&generic T
-%Box = &struct { data: ptr(T) }
-
-&hook destroy
-&generic T
-declare void @release(&ref %Box(T))
-
-; Infer the hidden layout for i32 from the receiver.
-define void @close(&ref %Box(i32) ~box) {
-    ~box.destroy()
-    &ret
-}
-```
-
-A matching registration takes precedence over `@box.destroy`. The calling file must reach the registration through its own dependencies. An empty import such as `&import "provider.xlls" {}` suffices even for a private hook. An unreachable registration is an error. Check writable access after selection. A failed borrow is an error. When no registration matches, use the conventional name. A conventional name alone does not register a hook. Direct calls such as `@box.destroy(&addr(~box))` keep their literal targets. Registrations may not overlap, including through aliases or different generic patterns that match the same application. For [owned bindings](#owned-bindings), native XLLC checks that each path transfers the owner or explicitly invokes the resolved hook, immediately or through `&defer`. Ordinary bindings have no such check.
-
-When no named or generic receiver exists, `~item.destroy()` on writable scalar or pointer storage checks the zero-argument call and evaluates the receiver once, then omits the call instruction. For example, `~items[@index()].destroy()` still calls `@index()`. A bare SSA scalar cannot supply writable storage. Normal receiver selection takes precedence, including an immediate named pointee. A failed operation lookup, unreachable hook or invalid borrow remains an error.
+`destroy` is an ordinary operation name. To migrate a former `&hook destroy` function, remove the directive, use `&owned &ref` for a consuming receiver and finish manual cleanup with `&release`. Use the function’s actual name or the receiver convention. Rebuild both sides of any generic interface that lost a bound.
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a reference, borrow storage as in `~items.append(~source)` for `@array.append(~items, ~source)`, or pass an existing SSA pointer. Use `~p[].operation()` to borrow the pointee of a mutable pointer slot. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
@@ -637,7 +616,7 @@ define i1 @same(&const K ~a, &const K ~b) {
 }
 ```
 
-If neither a hook nor a visible conventional function supplies an operation on a named receiver, native XLLC searches reachable implementations for that receiver. For example, [`~box.read()`](../tests/suite/lifetime/traits/concrete/client.xlls) uses the single matching `%Read` implementation. An empty import can supply the implementation while its target stays private. The compiler checks the public method with the receiver substituted for every `Self` before adapting arguments. Two matching traits are ambiguous even when they use the same target. Write `%Read::read(~box)` to select the trait explicitly.
+If no visible conventional function supplies an operation on a named receiver, native XLLC searches reachable implementations for that receiver. For example, [`~box.read()`](../tests/suite/lifetime/traits/concrete/client.xlls) uses the single matching `%Read` implementation. An empty import can supply the implementation while its target stays private. The compiler checks the public method with the receiver substituted for every `Self` before adapting arguments. Two matching traits are ambiguous even when they use the same target. Write `%Read::read(~box)` to select the trait explicitly.
 
 A receiver whose type is a generic variable uses only its declared bounds. Thus `~box.hash()` can select a visible `@box.hash` while the same value passed to a [generic helper](../tests/suite/lifetime/traits/concrete/shadow.xlls) uses the override in `%Key`.
 
@@ -645,47 +624,20 @@ A receiver whose type is a generic variable uses only its declared bounds. Thus 
 
 | Call | How the compiler selects the operation |
 |---|---|
-| `~slot.hash()` on a named type | Registered hook when applicable, then a visible conventional function, then a unique reachable trait method |
+| `~slot.hash()` on a named type | A visible conventional function, then a unique reachable trait method |
 | `~slot.hash()` on a generic variable | Unique method among the declared bounds |
-| `%Key::hash(~slot)` | Only the named trait, even when a hook or conventional function has the same operation |
+| `%Key::hash(~slot)` | Only the named trait, even when a conventional function has the same operation |
 | `@slot.hash(~slot)` | Direct call to the visible function |
 
 See the [qualified example](../tests/suite/lifetime/traits/qualified/client.xlls) for two traits and a conventional function sharing one method name. An empty import supplies behaviour only. To name the trait, include it, select it explicitly or use a namespace such as `api::%Key::hash(~slot)`. Qualification grants no direct access to private targets.
 
 For a distinct integer or typed enum, an explicit override may delegate each `&const Self` input to the immediate underlying integer. For example, with `%Slot = &alias(distinct) i32`, write `&impl %Key for %Slot { hash = @i32.hash, equal = @i32.equal }`. The target can take `i32` by value or borrow `&const i32`. The [delegation fixture](../tests/suite/lifetime/traits/delegation/keys.xlls) mixes these choices in one equality method.
 
-Callers still pass the original domain for every `Self` argument. A writable `&ref Self` must borrow that exact domain. Fixed parameters and results keep their declared types. A sibling domain with the same width cannot substitute for the underlying integer. Omitted methods use the domain’s own receiver names. The domain inherits no trait implementations or destruction hooks from its scalar.
+Callers still pass the original domain for every `Self` argument. A writable `&ref Self` must borrow that exact domain. Fixed parameters and results keep their declared types. A sibling domain with the same width cannot substitute for the underlying integer. Omitted methods use the domain’s own receiver names. The domain inherits no trait implementations from its scalar.
 
 Resolve overrides and omitted slots in the file containing the implementation. Look up omitted slots under the lowercase owner name. A private target in that file remains callable through the registration. Each concrete caller must reach the implementation through includes or imports, including the implementations needed by nested arguments. Use an empty import such as `&import "str-key.xlls" {}` to bring in behaviour without adding names. Forwarding a received bound requires no new lookup. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or a by-value aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
 
-In native code, `&generic T: &hook destroy` requires destruction evidence for each argument. The bound supplies a single operation, `void @destroy(&ref Self)`. A generic caller can forward its matching bound in any position. Only a function marked `&hook destroy` registers an implementation. Each of its own bounds must hold. A named handle requires a reachable hook even if all its fields are integers. An explicitly empty hook still supplies a real table.
-
-For scalar integers, floating-point values and pointers, the compiler passes `ptr null` as proof of trivial destruction. Transparent aliases follow their canonical targets. This rule applies to the element value alone. For example, `T = ptr(%Buffer)` leaves the buffer intact. A direct receiver call on a pointer can instead select the named pointee under the [receiver rules](#functions-and-direct-calls). Trivial evidence grants no new permission to use `&owned` on a bare pointer or scalar. Arrays, vectors, aggregates and opaque objects do not gain evidence from their representation.
-
-No trait import is required. A user-defined `%Destroy` is an ordinary trait. If another bound also supplies `destroy`, an explicit `~item.destroy()` is ambiguous. Forward to a helper with just the hook bound to request that operation.
-
-Write bounds in source order, for example `&generic T: &hook destroy + %Key, V`. After the source operands and both layout pairs, pass one implementation pointer for each bound, first for `&hook destroy` and then for `%Key`. A constrained caller can pass its own matching table. For a concrete implementation, calls share an immutable table for that trait and type. Each indirect call loads its slot in declaration order and passes that same table as the final `ptr` context. Output and status use the ordinary calling convention. Direct generic destroy calls remain available independently of trait dispatch.
-
-**Separately compiled destruction hooks.** The native compiler accepts a null table only for the `&hook destroy` bound. A call through this bound evaluates its receiver and tests the table before accessing the first slot. A null table skips the operation. For a deferred call the test happens when the defer runs, and older selected defers still run. Forwarding and nested contexts preserve the original pointer. Ordinary trait tables remain mandatory.
-
-The physical argument list is unchanged. Rebuild older consumers before passing null across a module boundary because they load the slot unconditionally. See the [table protocol](hook-bounds.md#passing-the-table).
-
-**Handwritten LLVM phi inputs.** A generic `~item.destroy()` through a hook bound now splits the current block even when the caller supplies a non-null table. A previously valid `phi` that names the original block (`%cleanup` below) as its incoming predecessor can therefore fail LLVM verification. XLLC leaves handwritten predecessor labels unchanged. As with `&try`, branch through a fresh explicit label after the last block split and use that label in the `phi`. Direct concrete destructor calls and ordinary trait calls do not introduce this guard.
-
-```llvm
-entry:
-    br i1 %cond, label %cleanup, label %done
-cleanup:
-    ~item.destroy()
-    br label %after_drop
-after_drop:
-    br label %done
-done:
-    %result = phi i32 [ 0, %entry ], [ 1, %after_drop ]
-    &ret %result
-```
-
-The [complete fixture](../tests/suite/lifetime/nullable/phi.xlls) verifies both table values and the direct edge from `%entry`.
+Write bounds in source order. For `&generic T: %Bump + %Key, V` the hidden arguments are size and alignment for T, size and alignment for V, then the tables for `%Bump` and `%Key`. The [dispatch fixture](../tests/suite/lifetime/traits/traits.xlls) exercises both slots and forwards only `%Key` to a helper.
 
 #### Generic implementations
 
@@ -700,11 +652,6 @@ Place the binder list immediately before the implementation. For example, the [s
 define internal !i64 @read_box(&const %Box(V) ~box, i1 %ready) {
     &ret &try ~box/child[].read(%ready)
 }
-
-; This independent registration supplies the destroy capability.
-&hook destroy
-&generic T: &hook destroy
-declare void @drop_box(&ref %Box(T))
 ```
 
 Every binder must occur in the canonical receiver. Declare bounds explicitly. A method's binders correspond by position and its bounds may be a reordered subset of the implementation's bounds. Reject overlapping receiver patterns, including aliases. A request for the same trait on the same variable through a blanket implementation cannot make progress. In contrast, the obligations for `%Box(%Box(%Buffer))` shrink to `%Box(%Buffer)` and then `%Buffer`. The last step requires a leaf implementation.
@@ -777,7 +724,7 @@ Use `&defer` with one ordinary direct, callback or receiver call. Reaching the s
 &ret ~n
 ```
 
-In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Run selected calls in reverse registration order, including explicitly deferred hooks. Only selected calls evaluate their arguments, including borrowed indices and explicit addresses. Bind a local reference before registration to capture an address early. Each registration requires valid bindings. A pending borrow prevents moving its owner except when a successful terminal [owning return](#owned-bindings) excludes the failure-only defer that holds the borrow.
+In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Run selected calls in reverse registration order, including deferred consumers. Only selected calls evaluate their arguments, including borrowed indices and explicit addresses. Bind a local reference before registration to capture an address early. Each registration requires valid bindings. A pending borrow prevents moving its owner except when a successful terminal [owning return](#owned-bindings) excludes the failure-only defer that holds the borrow.
 
 A normal scope end selects success for that scope. Each loop iteration starts fresh. `&break` and `&continue` select success through the nearest loop body, leaving outer registrations active. A plain `i1` return evaluates its operand once before cleanup. The saved bit selects success for `true` and failure for `false`, even if cleanup changes the source. In fallible and optional functions, `&ret` selects success even for a `false` payload. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, select failure for all scopes being left without publishing a result. Handling a rejection locally leaves the outer scope active. A later failure cannot replay cleanup from a completed scope.
 
@@ -785,7 +732,7 @@ Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Defe
 
 ### Owned bindings
 
-**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports concrete destruction hooks, explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves), [concrete owning results](bootstrap.md#ms5b-concrete-owning-results) and unconditional concrete consuming parameters. Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](ownership.md) for validation limits.
+**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves), [concrete owning results](bootstrap.md#ms5b-concrete-owning-results) and unconditional concrete consuming parameters. Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](ownership.md) for validation limits.
 
 Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding infers ownership from the successful result. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
@@ -801,13 +748,13 @@ Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable val
 
 A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in the body. For an ordinary unowned result, use `&if &owned ~r = @lookup()` to adopt it explicitly. Account for the owner on every path leaving that body, including break, continue and fallthrough. Failure and absence create no obligation.
 
-Ownership requires no destructor. Integer handles, pointers and unconstrained generic values can carry an obligation. An ordinary generic forwarder needs no destruction bound or extra witness argument. A call to a hook still requires the corresponding operation and its evidence.
+Ownership requires no destructor. Integer handles, pointers and unconstrained generic values can carry an obligation. An ordinary generic forwarder needs no destruction bound or extra witness argument.
 
 After manual cleanup or publication, write `&release ~resource` to acknowledge that responsibility has ended. The compiler trusts the external operation. The acknowledgement emits no instruction. Use `&release ~resource = zeroinitializer` or another suitable final value to request an ordinary checked store before release. If the expression fails, the failure path still owes cleanup. The compiler cannot prove that the stored value is inert.
 
 Release only a live whole owner. A borrow, a field, a provisional parameter and an owner needed by a pending defer cannot be released. Even after a reset, reading the binding is invalid. A fresh acquisition can reuse the mutable slot.
 
-Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call its resolved hook on the whole owner, directly or via an ordinary defer, or transfer ownership. A method name alone cannot discharge it. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or replace a live owner. Call a consuming function on the whole owner, directly or through `&defer`, transfer it elsewhere or finish manual cleanup with `&release`. A method name alone cannot discharge it. Owned SSA bindings and discarded owned results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
 

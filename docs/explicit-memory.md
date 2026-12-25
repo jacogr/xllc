@@ -44,9 +44,8 @@ same obligation. A failed acquisition creates none.
 ```
 
 The defer requests the call. The owner lets the compiler check it. An explicit
-call to the registered hook at the last use is equally valid. Identify the
-hook by the resolved operation on the whole owner. A name ending in
-`.destroy` alone proves nothing.
+call to a consuming function at the last use is equally valid. Its parameter
+contract transfers the whole owner. A name ending in `.destroy` alone proves nothing.
 
 ```llvm
 ; Inside a producer returning &owned !%Buffer.
@@ -76,8 +75,8 @@ consumed by [fclose](https://man7.org/linux/man-pages/man3/fclose.3.html)
 even when the final flush fails. Keep the status visible. Never retry
 destruction just because a call reported failure.
 
-The current `&hook destroy` contract takes one writable reference and returns
-void. The libc declaration `declare i32 @fclose(ptr(%FILE))` takes the handle
+An ordinary cleanup function can take `&owned &ref %Buffer` for mutable storage.
+The libc declaration `declare i32 @fclose(ptr(%FILE))` takes the handle
 by value. Leave that ABI intact. The [planned foreign contracts](ownership-contracts.md#acquisition-at-the-abi-boundary)
 use consuming parameters. Avoid hard-coded libc names and type-wide ownership
 of ordinary pointers or integers.

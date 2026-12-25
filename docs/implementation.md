@@ -108,7 +108,7 @@ The G track extends the build-only Python bootstrap. [Language and ABI design](e
 
 Use the [native delivery and adoption index](native-plan.md) for issues, dependencies and measurement points. The [driver](driver.md), [inputs](inputs.md) and [query rules](queries.md) extend the baseline in stages.
 
-**R5 retained the scanner. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) shipped. [R7](r7-pilot.md) retained one explicit cleanup. [MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) supersede G12.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retained G1–G9. The optional Python depfile in F3 is build integration.
+**R5 retained the scanner. [G11](bootstrap.md#g11-ordinary-lexical-cleanup) shipped. [R7](r7-pilot.md) retained one explicit cleanup. [MS4](ownership.md#explicit-cleanup) and [MS5](ms5.md) supersede G12.** The [G4 decision](https://github.com/jacogr/xllc/issues/102#issuecomment-7890883188) retained typed output inference. The [G6 decision](https://github.com/jacogr/xllc/issues/104#issuecomment-7891285385) retained shared headers and aliases for compatible policies. The [G9 pilot](g9-pilot.md) demonstrated identical IR across append spellings and same-source compiler parity. The [review](https://github.com/jacogr/xllc/issues/107#issuecomment-7891971349) retained G1–G9. The optional Python depfile in F3 is build integration.
 
 ### 1. Translate the computational subset
 
@@ -158,7 +158,7 @@ Follow the [G11 bootstrap contract](bootstrap.md#g11-ordinary-lexical-cleanup). 
 |---|---|---|
 | [G11](https://github.com/jacogr/xllc/issues/109) after [M2a](https://github.com/jacogr/xllc/issues/306) | Emit ordinary direct and receiver `&defer` calls at structured exits | [R7](r7-pilot.md) verified observable cleanup inside A and B. |
 | [Read-only bootstrap support](https://github.com/jacogr/xllc/issues/335) | Preserve reference passing and pointer shapes | Pilot existing read-only inputs in [R6](https://github.com/jacogr/xllc/issues/202). |
-| [MS4](ownership.md#destruction-hooks-and-ms4) and [MS5](ms5.md) | Schedule explicit cleanup for supported locals and test whole-owner moves separately | Compare destruction traces as well as stage 2 and final bitcode. |
+| [MS4](ownership.md#explicit-cleanup) and [MS5](ms5.md) | Schedule explicit cleanup for supported locals and test whole-owner moves separately | Compare destruction traces as well as stage 2 and final bitcode. |
 
 ### 3. Evaluate separately and complete native semantics
 
@@ -207,7 +207,7 @@ define private i1 @example.first(&ref %Sources ~files, &ref %Diagnostics ~items,
 
 ### Ordinary cleanup adoption
 
-Use `&owned` for fresh sole owners with a registered destructor and `&defer` for an existing cleanup call. Add `&scope` when the last use comes well before the surrounding block ends. Keep explicit teardown of aggregate members, replacement and detachment, checked closes and transactional rollback. No language changes are needed.
+Use `&owned` for fresh sole owners and `&defer` for an existing cleanup call. Add `&scope` when the last use comes well before the surrounding block ends. Keep explicit teardown of aggregate members, replacement and detachment, checked closes and transactional rollback. No language changes are needed.
 
 | Batch | Work | Prerequisite |
 |---|---|---|
