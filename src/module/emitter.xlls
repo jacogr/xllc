@@ -38,14 +38,12 @@
 ; declaration identity remain on the permanent method.
 %Dispatch = &struct { implementation: ptr(%Impl), bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
-	provider: %Span, selected: ptr(%Decl), trivial_destroy: ptr(%Signature), callback: ptr(%Signature), callback_site: %Span,
+	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, rejection: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
 
-; A resolved call retains its contract even when no instruction is needed.
+; Use the signature selected by the call form.
 define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
-	; Trivial destruction has a writable receiver but no physical target.
-	&if icmp ne ptr ~call/trivial_destroy, null { &ret ~call/trivial_destroy }
 	; A callback has no statically selected declaration.
 	&if icmp ne ptr ~call/callback, null { &ret ~call/callback }
 	; Dispatch already replaced Self with the caller's rigid variable.
@@ -87,11 +85,11 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 ; share a single invocation-local slot across statements and branches.
 %Witness = &struct { impl: ptr(%Impl), owner: ptr(%Type), name: %Str, next: ptr(%Witness) }
 ; A nonempty site records a transfer or an explicit discharge.
-%MoveState = &struct { acquired: %Span, conditional: %Span, site: %Span, maybe: i1, destroyed: i1, released: i1 }
+%MoveState = &struct { acquired: %Span, conditional: %Span, site: %Span, maybe: i1, released: i1 }
 %OwnerJoin = &struct { owner: ptr(%Owner), before: %MoveState, after: %MoveState, seen: i1, next: ptr(%OwnerJoin) }
 %DeferredUse = &struct { owner: ptr(%Owner), site: %Span, next: ptr(%DeferredUse) }
-; Declaration identity survives reacquisition. An optional hook identifies legacy calls.
-%Owner = &struct { action: i64, provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, site: %Span, hook: ptr(%Function) }
+; Declaration identity survives reacquisition.
+%Owner = &struct { action: i64, provisional: i1, reserved: %Span, state: %MoveState, object: %Storage, site: %Span }
 
 ; Prepared moves are private to the pending call, including nested calls.
 %Transfer = &struct { owner: ptr(%Owner), site: %Span, take: i1, next: ptr(%Transfer) }
@@ -104,7 +102,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 %Cleanup = &struct {
 	when: i32, action: i64, target: %Str, slot: i64,
 	op: %Span, parts: %Type.Parts, bindings: i64, aliases: i64, definitions: i64,
-	owner: ptr(%Owner), release: ptr(%Owner), transfers: ptr(%Transfer), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
+	owner: ptr(%Owner), transfers: ptr(%Transfer), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
 }
 
 %FunctionEmitter = &struct {

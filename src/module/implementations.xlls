@@ -8,7 +8,7 @@
 &include "traits.xlls"
 &include "signatures.xlls"
 &include "contexts.xlls"
-&include "builtins.xlls"
+&include "patterns.xlls"
 &include "resolve.xlls"
 &include "diagnostics.xlls"
 
@@ -131,7 +131,7 @@ define internal i1 @impl.find(&ref %Module ~module, &ref %Trait ~trait, &ref %Ty
 }
 
 ; Validate the whole table before making any slot available for lookup.
-define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, &ref %Trait ~trait, &ref %Type ~owner, %Span %site, %Span ~body, ptr(%Generics) ~scope, ptr(%Function) %derived, &ref i64 ~number) {
+define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, &ref %Trait ~trait, &ref %Type ~owner, %Span %site, %Span ~body, ptr(%Generics) ~scope, &ref i64 ~number) {
 	&ref ~module: %Module = ~ctx/module
 	~prior: ptr(%Impl)
 	; Reject intersecting patterns before selecting any target.
@@ -158,7 +158,6 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 		~impl/slots[~i] = zeroinitializer
 		~i = add i64 ~i, 1
 	}
-	~impl/slots[]/target = %derived
 	; Only explicit implementations can have a source override list.
 	&if icmp ne i64 ~body/end, 0 {
 		~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(~body))
@@ -184,8 +183,7 @@ define private i1 @impl.register(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 		&if icmp eq ptr ~slot/target, null {
 			&ret @resolve.conflict(~parser/diagnostics[], %site, ~method/site, &s"missing_trait_method", &s"missing trait method", &s"provide an override or declare the conventional receiver function")
 		}
-		; Only a written override has an association site. Conventional methods
-		; and derived hooks must always match the nominal owner.
+		; Only a written override has an association site.
 		%explicit = icmp ne i64 ~slot/site/end, 0
 		&if !@signature.implements(~method/signature, ~slot/target[]/signature, ~impl/owner, ~impl/scope, %explicit) {
 			&ret @resolve.conflict(~parser/diagnostics[], ~module/data[~slot/target[]/decl]/name_span, ~method/site, &s"incompatible_trait_method", &s"incompatible trait method", &s"match access modes, receiver binders, types and return convention")
@@ -258,7 +256,7 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 		&while icmp ult i64 ~i, ~item/scope[]/len {
 			&ref ~binder: %Generic = ~item/scope[]/data[~i]
 			; An unbound layout has no value at the table construction site.
-			&if !@builtin.mentions(~owner[], &addr(~binder)) {
+			&if !@pattern.mentions(~owner[], &addr(~binder)) {
 				&ret @resolve.conflict(~parser/diagnostics[], ~binder/span, ~head, &s"uninferred_implementation", &s"receiver does not determine the binder", &s"use every parameter in the canonical receiver")
 			}
 			~i = add i64 ~i, 1
@@ -272,10 +270,10 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 		&ret @diagnostics.error(~parser/diagnostics[], ~head, &s"invalid_implementation", &s"invalid implementation type", &s"use a concrete named object or scalar")
 	}
 	&ref ~trait: %Trait = &addr(~module/data[~id]/trait[])
-	&ret @impl.register(~parser, ~ctx, ~trait, ~owner[], ~item/full, ~item/body, ~item/scope, null, ~number)
+	&ret @impl.register(~parser, ~ctx, ~trait, ~owner[], ~item/full, ~item/body, ~item/scope, ~number)
 }
 
-; Explicit membership and hook-derived membership use the same registry.
+; Register explicit implementations in declaration order.
 define internal i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Context ~ctx) {
 	&ref ~module: %Module = ~ctx/module
 	~number: i64 = 0
@@ -290,15 +288,6 @@ define internal i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Context ~ctx) 
 			; Invalid implementations must fail before emission.
 			&try @impl.explicit(~parser, ~ctx, ~item, ~number)
 		}
-	}
-	; Without a hook bound, direct calls need no adapter or table.
-	&if icmp eq ptr ~module/destroy_trait, null { &ret true }
-	~fn: ptr(%Function) = ~module/destroyers
-	; Only canonical registrations can supply the compiler-owned slot.
-	&while icmp ne ptr ~fn, null {
-		; The adapter captures the same layout and bound order as a direct call.
-		&try @impl.register(~parser, ~ctx, ~module/destroy_trait[], @type.canonical(~fn[]/signature/args[]/typ), ~fn[]/destroy, zeroinitializer, ~fn[]/signature/generics, ~fn, ~number)
-		~fn = ~fn[]/next_destroy
 	}
 	&ret true
 }

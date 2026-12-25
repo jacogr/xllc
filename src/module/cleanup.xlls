@@ -170,17 +170,10 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 			~entry = ~entry[]/next
 			&continue
 		}
-		; Selected hooks must be disjoint even when registered through aliases.
-		&if icmp ne ptr ~entry[]/release, null {
-			; The newest hook runs first.
-			&if ~entry[]/release[]/state/destroyed {
-				&ret @obligation.conflict(~work, ~entry[]/release[], ~entry[]/op, ~entry[]/release[]/state/site, &s"destroyed here", &s"duplicate_destroy", &s"owner destroyed twice", &s"keep one destruction on each path", %kind, %outcome)
-			}
-		}
 		; Check captured uses even on the first exit, which reuses precomputed IR.
 		~use: ptr(%DeferredUse) = ~entry[]/uses
 		&while icmp ne ptr ~use, null {
-			; A newer deferred hook may already have consumed this value.
+			; A newer deferred consumer may already have consumed this value.
 			&try @move.available(~work, ~use[]/owner, ~use[]/site, %kind, %outcome)
 			~use = ~use[]/next
 		}
@@ -207,13 +200,6 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 			}
 			&try @move.release(~work, ~pending[]/owner, ~pending[]/site, &s"transfer_entry")
 			~pending = ~pending[]/next
-		}
-		; Only a selected, executed hook retires the captured acquisition.
-		&if icmp ne ptr ~entry[]/release, null {
-			; A duplicate release may arrive via an alias.
-			&try @move.available(~work, ~entry[]/release, ~entry[]/op, %kind, %outcome)
-			~entry[]/release[]/state/site = ~entry[]/op
-			~entry[]/release[]/state/destroyed = true
 		}
 		~entry = ~entry[]/next
 	}

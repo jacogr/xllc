@@ -165,12 +165,6 @@ define private i1 @inspect.function(&ref %Buffer ~out, &ref %Sources ~files, &re
 	%result = @span.bytes(~files, ~fn/signature/return_span)
 	; Report the source result even when a call would emit only ptr.
 	&try icmp eq i32 &(@fmt.write4(~out, &s"{} {} {} -> {}\0A", ~status, ~fn/linkage, ~item/name, %result)), &Fmt::Ok
-	; Report role membership only for explicitly marked callables.
-	&if icmp ne i64 ~fn/destroy/end, 0 {
-		; Preserve the marker's own physical source location.
-		&try @inspect.position(~out, ~files, ~fn/destroy, true)
-		&try @buffer.append(~out, &s"hook destroy\0A")
-	}
 	; List any type variables before their uses.
 	&try @inspect.generics(~out, ~files, ~fn/signature/generics)
 	~i: i64 = 0
@@ -257,10 +251,10 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 		&try @buffer.append(~out, &s"cleanup #")
 		; IDs are one-based within the function.
 		&try @buffer.append_decimal(~out, ~action[]/id)
-		; An owner can have no destruction target.
+		; Only deferred calls have a target.
 		&try icmp eq i32 &(@fmt.write1(~out, &s" {}", ~action[]/kind)), &Fmt::Ok
 		&if icmp ne i64 ~action[]/target/len, 0 {
-			; Preserve the target spelling for hooks and ordinary defers.
+			; Preserve the target spelling for defers.
 			&try icmp eq i32 &(@fmt.write1(~out, &s" {}", ~action[]/target)), &Fmt::Ok
 		}
 		; Label the authored filter once on the registration.
@@ -268,7 +262,7 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 			; Owner lifetime guards remain separate from outcome selection.
 			&try icmp eq i32 &(@fmt.write1(~out, &s" filter {}", ~action[]/filter)), &Fmt::Ok
 		}
-		; Generic destruction goes through an existing method slot.
+		; A deferred trait call identifies its method slot.
 		&if icmp ne i64 ~action[]/slot, -1 {
 			; The target identifies the trait itself.
 			&try @buffer.append(~out, &s" slot ")
@@ -303,7 +297,7 @@ define private i1 @inspect.cleanup(&ref %Buffer ~out, &ref %Sources ~files, &ref
 		~step: ptr(%InspectStep) = ~event[]/steps
 		; Show the exact emitted suffix and its static state.
 		&while icmp ne ptr ~step, null {
-			; A guarded site can skip destruction at runtime.
+			; A guarded site can skip cleanup at runtime.
 			&try @buffer.append(~out, &s" -> #")
 			; Direct defers share their original call record.
 			&try @buffer.append_decimal(~out, ~step[]/id)
@@ -332,12 +326,8 @@ define private i1 @inspect.calls(&ref %Buffer ~out, &ref %Sources ~files, &ref %
 		}
 		; Include the authored spelling even for unknown or indirect calls.
 		&try icmp eq i32 &(@fmt.write3(~out, &s"call {} {} {}", ~row[]/kind, ~row[]/use, @span.bytes(~files, ~row[]/site))), &Fmt::Ok
-		; Navigate to the request instead of inventing a method declaration.
-		&if icmp ne i64 ~row[]/hook/end, 0 {
-			&try @buffer.append(~out, &s" -> ")
-			&try @inspect.position(~out, ~files, ~row[]/hook, false)
-			&try @buffer.append(~out, &s"&hook destroy\0A")
-		} &elif icmp eq i64 ~row[]/candidate, -1 {
+		; Indirect calls may have no known declaration.
+		&if icmp eq i64 ~row[]/candidate, -1 {
 			; Do not infer a target from the name of an SSA operand.
 			&try @buffer.append(~out, &s" -> unknown\0A")
 		} &else {

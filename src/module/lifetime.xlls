@@ -94,7 +94,7 @@ define internal i1 @lifetime.extract(&ref %FunctionEmitter ~work, %Span %site, p
 	&if and i1 &(icmp ne i32 ~actual/kind, &Type::Named), &(icmp ne i32 ~actual/kind, &Type::Variable) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extracted_type", &s"expected an object for extraction", &s"extract a named resource or a generic object")
 	}
-	; A relocation must not change the destructor or the element layout.
+	; A relocation must not change the element layout.
 	&if !@type.equal(~actual, @type.canonical(%expected)) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"extraction_type_mismatch", &s"extracted object does not match the destination", &s"use the same object type for both slots")
 	}

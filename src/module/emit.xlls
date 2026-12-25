@@ -950,29 +950,16 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			&if icmp uge i64 ~item/full/start, %end { &break }
 			~gap/end = ~item/full/start
 			~scope: ptr(%Generics) = ~item/scope
-			~role: %Span = zeroinitializer
 			; Only a collected directive can be erased from the source gap.
 			&if icmp eq i32 ~item/kind, &Decl::Function {
 				~scope = ~item/function[]/signature/generics
-				~role = ~item/function[]/destroy
 			} &elif icmp eq i32 ~item/kind, &Decl::Type {
 				; Fixed generic records keep one erased LLVM layout.
 				~scope = ~item/type_def[]/generics
 			}
-			; Consume both prefix directives in source order without swallowing
-			; intervening comments, import sites or their physical newlines.
-			&while or i1 &(icmp ne ptr ~scope, null), &(icmp ne i64 ~role/end, 0) {
-				~skip: %Span = ~role
-				; A later role stays pending until the binder has been erased.
-				&if icmp ne ptr ~scope, null {
-					; A lone scope or an earlier binder is the next directive.
-					&if or i1 &(icmp eq i64 ~role/end, 0), &(icmp ult i64 ~scope[]/site/start, ~role/start) {
-						~skip = ~scope[]/site
-						~scope = null
-					}
-				}
-				; Each selected role is consumed once.
-				&if icmp eq i64 ~skip/end, ~role/end { ~role = zeroinitializer }
+		; Erase only the binder and keep surrounding comments and newlines.
+		&if icmp ne ptr ~scope, null {
+			~skip: %Span = ~scope[]/site
 				~gap/end = ~skip/start
 				; Leave unrelated native operands in the ordinary token stream.
 				&try @emit.gap(~out, ~gap, ~next)

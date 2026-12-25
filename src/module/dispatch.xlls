@@ -11,11 +11,7 @@
 
 ; Specialize only the source expectations. The slot ABI remains address-based.
 define internal i1 @dispatch.select(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
-	&ret @dispatch.method(~work, ~owner, ~call, @span.bytes(~work/inputs/sources[], ~call/receiver/operation), false)
-}
-
-; Synthetic destruction requires the compiler role even when other traits share its name.
-define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call, %Str %name, i1 %destroy) {
+	%name = @span.bytes(~work/inputs/sources[], ~call/receiver/operation)
 	%site = ~call/receiver/operation
 	~bound: ptr(%Bound) = ~owner/variable[]/bounds
 	~selected: ptr(%Method) = null
@@ -23,19 +19,12 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	; Search only constraints written on this variable.
 	&while icmp ne ptr ~bound, null {
 		&ref ~trait: %Trait = ~bound[]/trait[]
-		; An unrelated method named destroy cannot discharge ownership.
-		&if and i1 %destroy, &(icmp ne ptr ~bound[]/trait, ~work/inputs/module[]/destroy_trait) {
-			~bound = ~bound[]/next
-			&continue
-		}
 		%slot = @trait.slot(~trait, %name)
 		; Two traits declaring an operation require disambiguation.
 		&if icmp ne i64 %slot, -1 {
 			; Never select by bound order alone.
 			&if icmp ne ptr ~selected, null {
-				; A hook has only the requesting bound as its source location.
-				%prior = select i1 &(icmp eq i64 ~selected[]/decl, -1), %Span ~chosen[]/site, %Span ~selected[]/site
-				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %prior, &s"ambiguous_trait_method", &s"ambiguous method", &s"select a visible trait explicitly with %Trait::method(receiver, ...)")
+				&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~selected[]/site, &s"ambiguous_trait_method", &s"ambiguous method", &s"select a visible trait explicitly with %Trait::method(receiver, ...)")
 			}
 			~selected = &addr(~trait/methods[%slot])
 			~chosen = ~bound
@@ -44,10 +33,6 @@ define internal i1 @dispatch.method(&ref %FunctionEmitter ~work, &ref %Type ~own
 	}
 	; Never infer a new constraint from a use.
 	&if icmp eq ptr ~selected, null {
-		; An ordinary trait cannot fulfill an ownership obligation.
-		&if %destroy {
-			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_constraint", &s"ownership requires a destroy hook", &s"add &hook destroy to the generic parameter's bounds")
-		}
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_constraint", &s"no bound provides this method", &s"add the required trait to the generic parameter")
 	}
 	&ret @dispatch.bind(~work, ~owner, ~call, %name, ~chosen, ~selected, null)
@@ -64,7 +49,7 @@ define private i1 @dispatch.bind(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	; Qualified calls already recorded the written trait at name lookup.
 	%implicit = icmp ne ptr ~call/receiver/actual, null
 	; Only implicit calls to authored methods need a synthetic trait reference.
-	&if and i1 %implicit, &(and i1 &(icmp ne ptr ~module/usage/filter, null), &(icmp ne i64 ~selected[]/decl, -1)) {
+	&if and i1 %implicit, &(icmp ne ptr ~module/usage/filter, null) {
 		&try @usage.record(~module/usage, %site, ~selected[]/decl, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
 	}
 	~dispatch/implementation = ~impl
@@ -79,12 +64,6 @@ define private i1 @dispatch.bind(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	~env/remaining = &Substitution.MaxNodes
 	; Only the resulting types outlive the one-entry Self environment.
 	&try @signature.substitute(~work/arena, ~work/inputs/diagnostics[], ~env, ~selected[]/signature, ~dispatch/signature)
-	; Only the specialized copy can carry this request's diagnostic sites.
-	&if icmp eq ptr ~chosen[]/trait, ~work/inputs/module[]/destroy_trait {
-		~dispatch/signature[]/parameters = ~chosen[]/site
-		~dispatch/signature[]/return_span = ~chosen[]/site
-		~dispatch/signature[]/args[]/span = ~chosen[]/site
-	}
 	~call/name = %name
 	&ret true
 }
@@ -96,7 +75,7 @@ define private i1 @dispatch.concrete(&ref %FunctionEmitter ~work, &ref %Type ~ow
 	&ref ~trait: %Trait = ~impl/trait[]
 	&ref ~contract: %Decl = ~module/data[~trait/decl]
 	; Record the behavior edge even when a private target has no visible spelling.
-	&try @dispatch.reachable(~work, %site, ~impl/site, &s"implementation", ~contract/name, false)
+	&try @dispatch.reachable(~work, %site, ~impl/site, ~contract/name)
 	; A bare implementation must not erase protected arguments.
 	&if icmp eq ptr ~impl/scope, null {
 		&try @dispatch.access(~work, ~impl/owner[], ~owner, %site, ~impl/site)
@@ -120,7 +99,7 @@ define private i1 @dispatch.concrete(&ref %FunctionEmitter ~work, &ref %Type ~ow
 }
 
 ; Qualification selects a contract before considering membership. It never
-; searches hooks, conventional functions or other traits with the same slot.
+; searches conventional functions or other traits with the same slot.
 define internal i1 @dispatch.qualified(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call, &ref %Trait ~trait) {
 	%site = ~call/receiver/operation
 	%name = @span.bytes(~work/inputs/sources[], %site)
@@ -163,14 +142,11 @@ define internal i1 @dispatch.fallback(&ref %FunctionEmitter ~work, &ref %Type ~o
 	~entry: ptr(%Impl) = ~module/implementations
 	~chosen: ptr(%Impl) = null
 	~slot: i64 = -1
-	; Destruction hooks were considered before convention lookup.
 	&while icmp ne ptr ~entry, null {
 		&ref ~impl: %Impl = ~entry[]
 		~entry = ~impl/next
 		; Skip unrelated identities before looking up the method.
 		&if icmp ne ptr ~impl/owner[]/identity, ~owner/identity { &continue }
-		; Hook registrations never compete with user traits.
-		&if icmp eq ptr ~impl/trait, ~module/destroy_trait { &continue }
 		; Behavior may arrive by empty import, independently of name visibility.
 		&if !@bitrows.test(~module/access/view[]/reachable, %source, &(zext i32 ~impl/site/file to i64)) { &continue }
 		%index = @trait.slot(~impl/trait[], %name)
@@ -202,17 +178,13 @@ define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~for
 
 ; A deferred declaration has no ordinary output slot. Its authored signature
 ; still supplies the requester for every nested lookup, including inferred types.
-define internal i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site, %Span %provider, %Str %kind, %Str %name, i1 %destroy) {
+define private i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site, %Span %provider, %Str %name) {
 	%requester = zext i32 ~work/fn[]/signature/return_span/file to i64
 	%file = zext i32 %provider/file to i64
 	; An import can supply behaviour without exposing a single spelling.
 	&if @bitrows.test(~work/inputs/module[]/access/view[]/reachable, %requester, %file) {
 		; The owning signature identifies the requester even for nested evidence.
-		&ret @usage.behavior(~work/inputs/module[]/usage, ~work/fn[]/signature/return_span/file, %site, %provider, %kind, %name)
-	}
-	; Receiver calls, ownership checks and bound proofs can all request a hook.
-	&if %destroy {
-		&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %provider, &s"unreachable_implementation", &s"destroy hook is not reachable from this file", &s"add an empty import of the hook provider with &import \22provider.xlls\22 {}")
+		&ret @usage.behavior(~work/inputs/module[]/usage, ~work/fn[]/signature/return_span/file, %site, %provider, &s"implementation", %name)
 	}
 	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
 }
@@ -245,52 +217,9 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 	&ret %valid
 }
 
-; A caller can forward a bound only for a variable. Nontrivial concrete types need a registration.
-define private i1 @dispatch.missing_destroy(&ref %Diagnostics ~items, %Span %site, %Span %required, &ref %Type ~owner) {
-	; Use the caller's binder even when a nested requirement uses another name.
-	&if icmp eq i32 ~owner/kind, &Type::Variable {
-		~help: %Buffer = zeroinitializer
-		&defer @buffer.destroy(~help)
-		~hint: %Str = &s"forward the requirement with {}: &hook destroy on the caller"
-		; Extend an existing list without introducing a second colon.
-		&if icmp ne ptr ~owner/variable[]/bounds, null {
-			~hint = &s"append + &hook destroy to the caller's bounds on {}"
-		}
-		&try icmp eq i32 &(@fmt.write1(~help, ~hint, ~owner/variable[]/name)), &Fmt::Ok
-		&ret @resolve.conflict(~items, %site, %required, &s"missing_implementation", &s"missing destroy bound", @buffer.view(~help))
-	}
-	; Only a named receiver can register its own hook.
-	&if icmp eq i32 ~owner/kind, &Type::Named {
-		&ret @resolve.conflict(~items, %site, %required, &s"missing_implementation", &s"missing destroy hook", &s"register &hook destroy on a void function with one writable &ref parameter of this type")
-	}
-	&ret @resolve.conflict(~items, %site, %required, &s"missing_implementation", &s"missing destroy hook", &s"pass a named type with a registered &hook destroy")
-}
-
-; A positive proof applies to the element value alone. Never inspect a
-; pointee or infer a named resource's obligations from its representation.
-define internal i1 @dispatch.trivial_destroy(&ref %Type ~object) {
-	&ref ~typ: %Type = @type.canonical(~object)
-	; Raw and annotated pointers have the same destruction semantics.
-	&if icmp eq i32 ~typ/kind, &Type::Pointer { &ret true }
-	; Direct native leaves are non-void scalars or address-space pointers.
-	&try icmp eq i32 ~typ/kind, &Type::Native
-	&ret @type.direct(~typ)
-}
-
 ; Validate the bound and materialize its witness only for a physical operand.
 define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bound, &ref %Type ~owner, %Span %site, i1 %emit, &ref %Str ~name) {
 	&ref ~module: %Module = &addr(~work/inputs/module[])
-	%destroy = icmp eq ptr ~bound/trait, ~module/destroy_trait
-	; Only destruction accepts trivial evidence. A failed implementation
-	; lookup below must remain an error for every contract.
-	&if %destroy {
-		; Both proof-only checks and captured contexts use the canonical value.
-		&if @dispatch.trivial_destroy(~owner) {
-			; The existing table operand carries the complete proof.
-			&if %emit { ~name = &s"null" }
-			&ret true
-		}
-	}
 	; Caller variables supply exactly the tables declared in their own ABI.
 	&if icmp eq i32 ~owner/kind, &Type::Variable {
 		~incoming: ptr(%Bound) = ~owner/variable[]/bounds
@@ -312,7 +241,7 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 		; Only a referenced implementation needs a physical table.
 		&if icmp ne ptr ~entry, null {
 			; Validate before any used flag, worker cache or shared constant lookup.
-			&try @dispatch.reachable(~work, %site, ~entry[]/site, &s"implementation", ~bound/name, %destroy)
+			&try @dispatch.reachable(~work, %site, ~entry[]/site, ~bound/name)
 			; Structural overlap includes every application of a bare header.
 			; At use sites the ordinary access rule also applies to nested requests.
 			&if icmp eq ptr ~entry[]/scope, null {
@@ -328,8 +257,6 @@ define internal i1 @dispatch.table(&ref %FunctionEmitter ~work, &ref %Bound ~bou
 			&ret @dispatch.materialize(~work, ~entry[], ~owner, %site, ~name)
 		}
 	}
-	; A missing hook cannot supply a table, even when no operand is emitted.
-	&if %destroy { &ret @dispatch.missing_destroy(~work/inputs/diagnostics[], %site, ~bound/site, ~owner) }
 	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~bound/site, &s"missing_implementation", &s"missing trait implementation", &s"provide an implementation or declare the bound on the caller")
 }
 
@@ -361,7 +288,7 @@ define internal i1 @dispatch.bounds(&ref %FunctionEmitter ~work, &ref %Generics 
 			~name: %Str
 			; Validate membership even when the callee never calls a slot.
 			&try @dispatch.table(~work, ~bound[], @type.canonical(~arg/typ[]), ~arg/origin, %emit, ~name)
-			; Direct destruction checks the association without extending its method ABI.
+			; Proof-only requests do not extend the physical argument list.
 			&if %emit {
 				; The layout prefix is always nonempty here.
 				&try @section.generated(~work/body, &s", ptr ", ~arg/origin)

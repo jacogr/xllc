@@ -287,45 +287,16 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 	&ret true
 }
 
-; Receiver evaluation is complete. A null destroy table skips the whole slot
-; access and rejoins the caller before any older cleanup action runs.
-define private i1 @call.guard_destroy(&ref %FunctionEmitter ~work, %Str %table, %Span %site, &ref %Str ~resume) {
-	~present: %Str
-	~invoke: %Str
-	; Test the original context pointer before computing the slot address.
-	&try @name.temp(~work, ~present)
-	; Only the non-null successor may access the table.
-	&try @name.label(~work, ~invoke)
-	; Both paths resume after this void operation.
-	&try @name.label(~work, ~resume)
-	~work/scratch/len = 0
-	; Attribute the generated test to the receiver call or owner.
-	&try icmp eq i32 &(@fmt.write2(~work/scratch, &s"{} = icmp ne ptr {}, null\0A\09", ~present, %table)), &Fmt::Ok
-	; Finish the comparison before branching on its result.
-	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
-	; Ordinary trait calls have no nullable destroy witness.
-	&try @block.branch(~work, %site, %site, ~present, ~invoke, ~resume)
-	&ret @block.label(~work, ~invoke, %site)
-}
-
 ; Emit the callee and its retained ABI spellings only after all children finish.
 define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	&ref ~signature: %Signature = @call.signature(~call)
-	; Argument validation and all receiver effects precede this omission.
-	&if icmp ne ptr ~call/trivial_destroy, null { &ret true }
 	%name = ~call/name
 	%site = ~call/site
 	%use = ~call/use
 	~result: %Storage = zeroinitializer
 	~callee: %Str = %name
-	~resume: %Str = zeroinitializer
 	; An indirect slot is loaded only during final materialization.
 	&if icmp ne ptr ~call/dispatch, null {
-		&ref ~bound: %Bound = ~call/dispatch[]/bound[]
-		; Only the compiler-owned destruction contract admits a null table.
-		&if icmp eq ptr ~bound/trait, ~work/inputs/module[]/destroy_trait {
-			&try @call.guard_destroy(~work, ~bound/argument, %site, ~resume)
-		}
 		; Finish both SSA instructions before naming a call result.
 		&try @dispatch.load(~work, ~call/dispatch[], %site, ~callee)
 	}
@@ -422,11 +393,6 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(~work/body, &s")", %site)
-	; Destruction has no result or status to merge at the continuation.
-	&if icmp ne i64 ~resume/len, 0 {
-		&try @block.jump(~work, ~resume, %site)
-		&ret @block.label(~work, ~resume, %site)
-	}
 	; A local test branches on status before binding the independent output.
 	&if icmp eq i32 %use, &CallUse::Local {
 		~work/condition[]/accepts = ~call/transfers
@@ -765,8 +731,6 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 			~row/implementation = ~impl/site
 			~row/physical = ~impl/slots[~row/slot]/target[]/decl
 		}
-		; The bound is the only authored target for generic destruction.
-		&if icmp eq i64 %candidate, -1 { ~row/hook = ~call/dispatch[]/bound[]/site }
 	} &elif icmp ne i64 ~call/receiver/operation/end, 0 {
 		; Both ordinary and builtin operations keep the authored operation token.
 		~row/kind = &s"receiver"
@@ -779,10 +743,8 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		&if and i1 &(icmp eq i64 ~call/site/start, %outer/start), &(icmp eq i64 ~call/site/end, %outer/end) {
 			; The authored callback name remains valid across cleanup replay.
 			~work/registering[]/target = ~call/name
-			; A compiler-owned method has no physical declaration.
-			&if icmp ne i64 ~row/hook/end, 0 {
-				~work/registering[]/target = ~call/dispatch[]/bound[]/name
-			} &elif icmp ne i64 %candidate, -1 {
+			; A declaration supplies a stable name even during replay.
+			&if icmp ne i64 %candidate, -1 {
 				; Direct and trait calls retain the permanent declaration name.
 				&ref ~decl: %Decl = @candidate.origin(~work/inputs/module[], %candidate)
 				~work/registering[]/target = ~decl/name
@@ -942,13 +904,6 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		&try @receiver.select(~work, ~parts, %explicit, ~call)
 		~head = ~call/receiver/operation
 		~selected = ~call/selected
-		; Direct hooks supply their physical name, including quoted names.
-		&if icmp ne ptr ~call/fn, null {
-			; Other receiver calls already carry their selected declaration.
-			&if icmp ne i64 ~call/fn[]/destroy/end, 0 {
-				~selected = &addr(~work/inputs/module[]/data[~call/fn[]/decl])
-			}
-		}
 	} &elif xor i1 %local, true {
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
@@ -985,14 +940,11 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~decl: %Span = ~signature/parameters
 	~candidate_id: i64 = -1
 	~allowed: i1 = ~signature/ordinary_abi
-	; A hook bound supplies its own diagnostic site without a declaration.
+	; Bound calls retain the source method as their candidate.
 	&if icmp ne ptr ~call/dispatch, null {
-		; Ordinary traits keep their authored inspection target.
 		%contract = ~call/dispatch[]/method[]/decl
-		&if icmp ne i64 %contract, -1 {
-			~decl = ~work/inputs/module[]/data[%contract]/name_span
-			~candidate_id = ~work/inputs/module[]/data[%contract]/candidate
-		}
+		~decl = ~work/inputs/module[]/data[%contract]/name_span
+		~candidate_id = ~work/inputs/module[]/data[%contract]/candidate
 	} &elif icmp ne ptr ~call/fn, null {
 		; Only a physical callable supplies a declaration candidate.
 		~origin: ptr(%Decl) = ~selected
@@ -1085,36 +1037,6 @@ define private i1 @call.acquire(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	&ret @call.error(~work, ~call/site, ~signature/return_span, &s"unbound_owner", &s"owned result requires a fresh mutable binding", &s"initialize a new ~name or forward the result from an &owned function")
 }
 
-; Only a resolved destruction role on the whole storage discharges its owner.
-define private i1 @call.live(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %mark) {
-	&ref ~signature: %Signature = @call.signature(~call)
-	; Neither a callback nor a trivial value selects a registered destructor.
-	&if or i1 &(icmp ne ptr ~call/callback, null), &(icmp ne ptr ~call/trivial_destroy, null) { &ret true }
-	; Only a single writable borrow can match a destructor signature.
-	&if icmp ne i64 ~signature/count, 1 { &ret true }
-	~owner: ptr(%Owner) = @owner.find(~work, ~work/replacements/data[%mark]/value)
-	; Untracked storage still accepts explicit destroy calls.
-	&if icmp eq ptr ~owner, null { &ret true }
-	; Physical aliases and bound destroy slots both consume the live object.
-	~destroy: i1
-	; Unrelated trait methods have no direct target to compare.
-	&if icmp ne ptr ~call/dispatch, null {
-		~destroy = icmp eq ptr ~call/dispatch[]/bound[]/trait, ~work/inputs/module[]/destroy_trait
-	} &else {
-		~destroy = or i1 &(icmp eq ptr ~owner[]/hook, ~call/fn), &(icmp ne i64 ~call/fn[]/destroy/end, 0)
-	}
-	; Registration captures the target. Replay is accounted for at the selected exit.
-	&if or i1 ~work/replaying, &(xor i1 ~destroy, true) { &ret true }
-	&if icmp ne ptr ~work/registering, null {
-		~work/registering[]/release = ~owner
-		&ret true
-	}
-	; A direct call ends availability before any later statement or native edge.
-	&try @move.available(~work, ~owner, ~call/site, zeroinitializer, &CleanupWhen::Always)
-	@region.enter(~work, ~call/site)
-	&ret @move.release(~work, ~owner, ~call/site, &s"destroy")
-}
-
 ; Materialize the chosen call once, unwinding the replacement stack on failure.
 define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, ptr(%Type) %context, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	~call: %ResolvedCall
@@ -1154,8 +1076,6 @@ define internal i1 @call.expand(&ref %FunctionEmitter ~work, &ref %Type.Parts ~p
 	&if ~ok { ~ok = @call.arguments(~work, ~call, ~scan) }
 	~work/preparing = %preparing
 	~work/borrowed = %borrowed
-	; Compare completed operand addresses before committing an explicit call.
-	&if and i1 ~ok, &(icmp ne ptr ~work/cleanup, null) { ~ok = @call.live(~work, ~call, %mark) }
 	; Commit only after every argument and the call itself have been validated.
 	&if ~ok { ~ok = @transfer.enter(~work, ~call) }
 	; Earlier temporary owners are now consumed or the expansion failed.

@@ -102,10 +102,6 @@ def index_module(source):
 	for first, last in boundaries(source, 0, len(source), b"\n"):
 		# The final balanced group is a body only after a managed header.
 		kind = source[first]
-		hook = bool(items and items[-1]["kind"] == b"&hook")
-		if hook and kind not in (b"declare", b"define"):
-			# No intervening declaration can inherit this registration.
-			raise ValueError("&hook destroy requires an ordinary function")
 		full = header = slice(first.start, last.stop)
 		body = None
 		if kind.startswith(b"@"):
@@ -145,16 +141,12 @@ def index_module(source):
 				header = slice(first.start, last.start)
 				body = last
 		elif kind == b"&hook":
-			# Only the standalone concrete destruction marker is supported.
-			if [source[part] for part in pieces(source, first.stop, last.stop)] != [b"destroy"]:
-				raise ValueError("expected &hook destroy")
+			# Cleanup is always an explicit operation.
+			raise ValueError("removed &hook directive")
 		elif kind not in (b"declare", b"&generic"):
 			# Metadata, attributes and directives pass through verbatim.
 			continue
-		items.append(dict(kind=kind, name=source[first], full=full, header=header, body=body, hook=hook))
-	if items and items[-1]["kind"] == b"&hook":
-		# A marker at EOF has no receiver to register.
-		raise ValueError("missing function after &hook destroy")
+		items.append(dict(kind=kind, name=source[first], full=full, header=header, body=body))
 	return items
 
 
@@ -209,7 +201,6 @@ class Types:
 		self.cache = {}
 		self.constructors = {}
 		self.aliases = {}
-		self.destructors = {}
 
 	def template(self, name):
 		"""Resolve each alias definition once, stopping at named struct identity."""
@@ -583,10 +574,7 @@ def collect(source, types):
 	layouts = {}
 	for item in items:
 		# Globals stay raw until literal substitution is available.
-		if item["kind"] == b"&hook":
-			# The following function keeps its ordinary ABI.
-			item["lowered"] = b""
-		elif item["kind"] == b"&generic":
+		if item["kind"] == b"&generic":
 			# The directive supplies ordered variables for the following declaration.
 			header = item["header"]
 			item["lowered"] = b""
@@ -616,8 +604,6 @@ def collect(source, types):
 				# Only named headers support an erased application.
 				types.constructors[item["name"]] = tuple(layouts)
 			layouts = {}
-	# Only concrete record names survive alias resolution as hook identities.
-	concrete = {item["name"] for item in items if item["kind"] in (b"&struct", b"type") and not item.get("layouts")}
 	for item in items:
 		# Resolve interfaces against the complete constructor table.
 		if item["kind"] == b"&alias":
@@ -630,18 +616,6 @@ def collect(source, types):
 		elif item["kind"] in (b"declare", b"define"):
 			# Definitions and external declarations share the same call lookup.
 			collect_signature(source, item, types)
-			if item["hook"]:
-				# Validate even unused registrations before lowering any owner.
-				args = item["args"]
-				if (item["layouts"] or not item["eligible"] or item["outcome"] or
-						item["result"].source != b"void" or len(args) != 1 or
-						args[0]["owned"] or args[0]["mode"] != b"&ref" or args[0]["type"].source not in concrete):
-					raise ValueError("expected ordinary void &hook destroy with one concrete &ref receiver")
-				receiver = args[0]["type"].source
-				if receiver in types.destructors:
-					# Aliases of the same record share a single registration.
-					raise ValueError(f"duplicate destroy hook for {receiver!r}")
-				types.destructors[receiver] = item["name"]
 			prior = calls.get(item["name"])
 			# Ownership is part of the declaration even when the LLVM types agree.
 			item["transfers"] = [(a["mode"] == b"&ref", a["type"].source) if a["owned"] else None
@@ -1734,7 +1708,7 @@ class Function:
 					self.bind_owner(name, info, value)
 					return b""
 			if explicit:
-				# A hook on the type alone cannot make an ordinary result owning.
+				# Only an explicitly owned result can transfer ownership.
 				raise ValueError("expected &owned ~name: %Type = zeroinitializer or an owning call")
 		if rhs and text[parts[equal + 1]] == b"&move":
 			# Consume the complete initializer before ordinary value inference.
@@ -1880,7 +1854,7 @@ class Function:
 		source = text[parts[-1]]
 		if (len(parts) != 3 or text[parts[1]] != b"&move" or source not in self.owners or
 				self.storage[source][0].source != self.result.source):
-			# Neither a copy nor a different hook can satisfy the result contract.
+			# A copy cannot satisfy the result contract.
 			raise ValueError("owning return requires &move of a matching owner")
 		return self.load(self.storage[source])
 
