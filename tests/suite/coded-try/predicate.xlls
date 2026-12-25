@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Error = &enum i8 { Bad }
+declare i1 @ready()
+
+; A boolean guard cannot supply an assignment payload.
+define !(%Error)i1 @bad() { &ret &try(&Error::Bad) @ready() }

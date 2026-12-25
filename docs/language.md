@@ -141,13 +141,13 @@ declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" 
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
 reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
-ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ "&try" ] call | path | address | size | nested))
+ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ tryMarker ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
 nativePair  = "&operand" "(" operand ")"
 nativeType  = "&typeof" "(" (type | queryValue) ")"
 localAlias  = namedType "=" "&alias" type
 queryValue  = local | path | address | literal | constantUse
-nested      = "&(" (instruction | [ "&try" ] call) ")"
+nested      = "&(" (instruction | [ tryMarker ] call) ")"
 assignment  = storage "=" rhs | "&init" path "=" rhs
 access      = "/" name | "[" [ [integerType] operand ] "]"
 namedPath   = mutable { access } | local access { access }
@@ -158,10 +158,11 @@ typeArgs    = "<" typeArg { "," typeArg } [ "," ] ">"
 receiver    = (namedPath | local) "." name
 callHead    = (global | qualified | receiver) [ typeArgs ] | local | mutable
 call        = callHead "(" [ argument { "," argument } [ "," ] ] ")"
-argument    = [ type ] (operand | [ "&try" ] call) | "&move" mutable
+argument    = [ type ] (operand | [ tryMarker ] call) | "&move" mutable
 rhs         = argument | instruction | "&extract" path
 condition   = [ "!" ] rhs | (local | [ "&owned" ] mutable) "=" call
-propagate   = "&try" [ "!" ] rhs
+tryMarker   = "&try" [ "(" rhs ")" ]
+propagate   = tryMarker [ "!" ] rhs
 return      = "&ret" [ rhs ] | "&fail" [ rhs ] | "&none"
 scope       = "&scope" block
 conditional = "&if" condition block { "&elif" condition block } [ "&else" [ local ] block ]
@@ -720,7 +721,23 @@ define !(%ParseError)i32 @parse() {
 }
 ```
 
-For local handling, write an immediate `&else %err { ... }` with one fresh SSA name. Omit the success binding for void. Use `&try` to propagate between producers of the same error domain, including through a nested call. Different domains, bare failures, optional absence and boolean guards require explicit handling.
+For local handling, write an immediate `&else %err { ... }` with one fresh SSA name. Omit the success binding for void. Use `&try` to propagate between producers of the same error domain, including through a nested call. Use a local handler to translate a different domain or a bare failure.
+
+In a native typed producer, `&try(code)` turns optional absence or a false boolean guard into `&fail code`. The compiler checks the expression against the enclosing error domain. It evaluates the expression exactly once on rejection, after the test and before failure cleanup. A present `false` is a successful optional value. A standalone optional call tests presence alone. An ordinary boolean guard supplies no value for an assignment. A fallible call cannot take a replacement code, even within the same domain.
+
+```llvm
+; Read through a snapshot so the caller sees progress only after both fields.
+define !(%DecodeError)i32 @decode(&ref %Reader ~r) {
+	~snapshot: %Reader = ~r
+	%length = &try(&DecodeError::Truncated) ~snapshot.byte()
+	&try(&DecodeError::InvalidLength) icmp ule i32 %length, 20
+	%value = &try(&DecodeError::Truncated) ~snapshot.byte()
+	~r = ~snapshot
+	&ret %value
+}
+```
+
+Cleanup does not rewind a reader. The [complete reader test](../tests/suite/coded-try/reader.xlls) checks the cursor, call count, prior owner and both output slots when the second read fails.
 
 | Source result | LLVM signature |
 | --- | --- |

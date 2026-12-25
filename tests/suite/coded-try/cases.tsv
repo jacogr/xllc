@@ -1,0 +1,46 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+reader	run	["{xllc}","build","{dir}/reader.xlls","-o","out.bc"]
+reader	run	["{lli}","out.bc"]
+reader	exit	42
+
+lazy	run	["{xllc}","build","{dir}/lazy.xlls","-o","out.bc"]
+lazy	run	["{lli}","out.bc"]
+lazy	exit	42
+
+forward	run	["{xllc}","build","{dir}/forward.xlls","-o","out.bc"]
+forward	run	["{lli}","out.bc"]
+forward	exit	42
+
+move	run	["{xllc}","build","{dir}/move.xlls","-o","out.bc"]
+move	run	["{lli}","out.bc"]
+move	exit	42
+
+replace	run	["{xllc}","expand","{dir}/replace.xlls"]
+replace	exit	1
+replace	contains	stderr	"error[invalid_try_replacement]:"
+
+different	run	["{xllc}","expand","{dir}/different.xlls"]
+different	exit	1
+different	contains	stderr	"error[invalid_try_replacement]:"
+
+failure	run	["{xllc}","expand","{dir}/failure.xlls"]
+failure	exit	1
+failure	contains	stderr	"error[invalid_try_replacement]:"
+
+wrong	run	["{xllc}","expand","{dir}/wrong.xlls"]
+wrong	exit	1
+wrong	contains	stderr	"error[error_type_mismatch]: expected %A, got %B"
+
+missing	run	["{xllc}","expand","{dir}/missing.xlls"]
+missing	exit	1
+missing	contains	stderr	"error[missing_error_value]:"
+
+bare	run	["{xllc}","expand","{dir}/bare.xlls"]
+bare	exit	1
+bare	contains	stderr	"error[invalid_try_result]:"
+
+predicate	run	["{xllc}","expand","{dir}/predicate.xlls"]
+predicate	exit	1
+predicate	contains	stderr	"error[invalid_try_operand]:"

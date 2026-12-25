@@ -121,6 +121,30 @@ define private i1 @control.failure(&ref %FunctionEmitter ~work, &ref %Str ~label
 	&ret true
 }
 
+; Split an optional rejection expression from the operand without evaluating it.
+define internal i1 @control.operand(&ref %FunctionEmitter ~work, %Span ~range, &ref %Type.Parts ~parts, &ref %Span ~code) {
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	&try @type.parts(~parser, ~range, ~parts)
+	; Leave empty guards to the ordinary missing-condition diagnostic.
+	&if icmp eq i64 ~parts/len, 0 { &ret true }
+	%group = ~parts/first[0]
+	%first = @span.bytes(~parser/sources[], %group)
+	; A bare marker retains the original propagation contract.
+	&if icmp ne i8 %first/data[0], '(' { &ret true }
+	; The destination must provide an independent error slot.
+	&if icmp eq ptr ~work/fn[]/signature/error_type, null {
+		&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_try_result", &s"coded rejection requires a typed failure result", &s"declare !(E)T or handle the rejection locally")
+	}
+	&try @type.parts(~parser, @type.interior(%group), ~parts)
+	; Even a zero code must be written explicitly.
+	&if icmp eq i64 ~parts/len, 0 {
+		&ret @diagnostics.error(~parser/diagnostics[], %group, &s"missing_error_value", &s"missing failure code", &s"supply an expression of the declared error domain")
+	}
+	~code = ~parts/span
+	~range/start = %group/end
+	&ret @type.parts(~parser, ~range, ~parts)
+}
+
 ; Standalone propagation resumes without changing scope or loop targets.
 define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %Span ~op) {
 	; A failed boolean guard may signal failure, never optional absence.
@@ -132,13 +156,12 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	}
 	~range: %Span = %site
 	~range/start = ~op/end
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
-	; Trim trivia while retaining the complete condition and its original offsets.
-	&try @type.parts(~parser, ~range, ~parts)
+	; Keep the rejection expression outside the boolean test.
+	&try @control.operand(~work, ~range, ~parts, ~work/rejection)
 	; A standalone call tests its status directly, without reading its payload.
 	&if icmp uge i64 ~parts/len, 2 {
-		%first = @span.bytes(~parser/sources[], ~parts/first[0])
+		%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
 		; Negations, typed operands and instruction wrappers remain boolean tests.
 		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work/inputs/module[], ~parts/first[0], %first/data[0]))), -1 {
 			~work/propagation = ~parts/span
@@ -157,19 +180,20 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	&if and i1 &(icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Optional), &(icmp ne i32 ~work/guard, &Guard::Status) {
 		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard cannot propagate absence", &s"use &try on an optional call or return &none explicitly")
 	}
-	; An ordinary boolean carries no code for the caller.
-	&if and i1 &(icmp ne ptr ~work/fn[]/signature/error_type, null), &(icmp ne i32 ~work/guard, &Guard::Status) {
+	; An ordinary boolean needs an explicit code for a typed caller.
+	%bare = icmp eq i64 ~work/rejection/end, 0
+	&if and i1 %bare, &(and i1 &(icmp ne ptr ~work/fn[]/signature/error_type, null), &(icmp ne i32 ~work/guard, &Guard::Status)) {
 		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard has no error code", &s"use &if and return &fail with an explicit code")
 	}
 	%accepts = ~work/accepts
 	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
-	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error)
+	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection)
 	&ret @transfer.accept(~work, %accepts)
 }
 
 ; Value propagation splits after the call and before any result read.
-define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status, &ref %Storage ~error) {
+define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status, &ref %Storage ~error, %Span %code) {
 	~success: %Str
 	~failure: %Str
 	; Each successful call needs its own continuation for the result read.
@@ -180,11 +204,11 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 	&try @section.synthetic(~work/body, &s"\0A\09")
 	; Only the continuation can publish a result to the original destination.
 	&try @block.branch(~work, %site, %site, %status, ~success, ~failure)
-	&ret @control.resume(~work, %site, %site, ~failure, ~success, ~error)
+	&ret @control.resume(~work, %site, %site, ~failure, ~success, ~error, %code)
 }
 
 ; Both boolean guards and fallible calls return false on the negative edge.
-define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error) {
+define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error, %Span ~rejection) {
 	@flow.split(~work/flow, ~op)
 	; Validate every edge, including those targeting an existing return.
 	&try @transfer.exit(~work, ~op, false)
@@ -196,14 +220,26 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	}
 	; Keep the failure return separate from the successful continuation.
 	&try @block.label(~work, ~failure, ~op)
-	; Only this negative edge can read the callee's error slot.
-	&if icmp ne ptr ~work/fn[]/signature/error_type, null {
+	%region = ~work/flow/region
+	~join: ptr(%OwnerJoin) = null
+	; A replacement runs only here. Its moves cannot reach the successful edge.
+	&if icmp ne i64 ~rejection/end, 0 {
+		&try @move.snapshot(~work, ~join)
+		&try @call.failure_code(~work, ~rejection)
+		&try @transfer.exit(~work, ~op, false)
+	} &elif icmp ne ptr ~work/fn[]/signature/error_type, null {
+		; Only a matching typed call has a code to read from its private slot.
 		~code: %Value
 		&try @storage.finish(~work, ~error, %site, false, zeroinitializer, ~code)
 		&try @storage.failure(~work, %site, ~code/value)
 	}
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(~work, null, %site, &s"try_failure", &CleanupWhen::Failure)
+	; A move inside the code changes only the terminating edge.
+	&if icmp ne i64 ~rejection/end, 0 {
+		@move.merge(~join, false, true)
+		~work/flow/region = %region
+	}
 	; A failed condition always returns the same boolean value.
 	&try @section.generated(~work/body, &s"ret i1 false", %site)
 	@block.close(~work, %site)

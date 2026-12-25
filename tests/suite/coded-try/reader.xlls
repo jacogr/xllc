@@ -1,0 +1,67 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lifetime/ownership/owner_library.xlls"
+
+%DecodeError = &enum i8 { Truncated, InvalidLength = 9 }
+%Reader = &struct { data: ptr(i8), remaining: i64 }
+@reads = internal global i32 0
+@bytes = internal constant [2 x i8] [i8 20, i8 22]
+
+; Count attempts independently of the borrowed cursor.
+define ?i32 @reader.byte(&ref %Reader ~r) {
+	%n = load i32, ptr @reads
+	store i32 &(add i32 %n, 1), ptr @reads
+	; An absent byte leaves this cursor alone.
+	&if icmp eq i64 ~r/remaining, 0 { &none }
+	%value = zext i8 ~r/data[0] to i32
+	~r/data = &addr(~r/data[1])
+	~r/remaining = sub i64 ~r/remaining, 1
+	&ret %value
+}
+
+; Commit the snapshot only after both fields and the length check succeed.
+define !(%DecodeError)i32 @decode(&ref %Reader ~r, i32 %limit) {
+	~snapshot: %Reader = ~r
+	%first = &try(&DecodeError::Truncated) ~snapshot.byte()
+	~owner = @create(1)
+	&try(&DecodeError::InvalidLength) icmp ule i32 %first, %limit
+	~second = &try(&DecodeError::Truncated) ~snapshot.byte()
+	~r = ~snapshot
+	&ret add i32 %first, ~second
+}
+
+; Raw sentinels expose premature publication and duplicate reads.
+define i32 @main() {
+	~r: %Reader = zeroinitializer
+	~r/data = @bytes
+	~r/remaining = 1
+	~out: i32 = 99
+	~err: i8 = 55
+	%a = call i1 @decode(ptr &addr(~out), ptr &addr(~err), ptr &addr(~r), i32 20)
+	; The second read fails and the earlier owner is destroyed once.
+	&if %a { &ret 1 }
+	&if icmp ne i8 ~err, 0 { &ret 2 }
+	&if icmp ne i32 ~out, 99 { &ret 3 }
+	&if icmp ne i64 ~r/remaining, 1 { &ret 4 }
+	&if icmp ne ptr ~r/data, @bytes { &ret 5 }
+	&if !@expect(1) { &ret 6 }
+	&if icmp ne i32 &(load i32, ptr @reads), 2 { &ret 7 }
+	~r/remaining = 2
+	%b = call i1 @decode(ptr &addr(~out), ptr &addr(~err), ptr &addr(~r), i32 19)
+	; An invalid first field skips the second call.
+	&if %b { &ret 8 }
+	&if icmp ne i8 ~err, 9 { &ret 9 }
+	&if icmp ne i32 ~out, 99 { &ret 10 }
+	&if icmp ne i64 ~r/remaining, 2 { &ret 11 }
+	&if !@expect(1) { &ret 12 }
+	&if icmp ne i32 &(load i32, ptr @reads), 3 { &ret 13 }
+	%c = call i1 @decode(ptr &addr(~out), ptr &addr(~err), ptr &addr(~r), i32 20)
+	; A successful retry commits both reads and leaves the code alone.
+	&if !%c { &ret 14 }
+	&if icmp ne i8 ~err, 9 { &ret 15 }
+	&if icmp ne i64 ~r/remaining, 0 { &ret 16 }
+	&if !@expect(1) { &ret 17 }
+	&if icmp ne i32 &(load i32, ptr @reads), 5 { &ret 18 }
+	&ret ~out
+}
