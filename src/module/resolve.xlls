@@ -382,6 +382,15 @@ define internal i1 @resolve.function(&ref %Type.Parser ~parser, &ref %Module ~mo
 	}
 	; Finalize the result even for a declaration without parameters.
 	&try @resolve.signature(~parser, ~module, ~fn, ~fn/signature/result)
+	; Follow transparent aliases but require one fixed nominal integer identity.
+	&if icmp ne ptr ~fn/signature/error_type, null {
+		&ref ~error: %Type = &addr(~fn/signature/error_type[])
+		&try @resolve.type(~parser, ~module, ~error)
+		; Untyped integers cannot distinguish independent error domains.
+		&if !@type.domain(@type.canonical(~error)) {
+			&ret @diagnostics.error(~parser/diagnostics[], ~error/span, &s"invalid_error_domain", &s"expected a named integer error domain", &s"use a distinct integer alias or typed enum")
+		}
+	}
 	; A pointer never transfers ownership of its pointee implicitly.
 	&if ~fn/signature/owned {
 		&ref ~result: %Type = @type.canonical(~fn/signature/result)

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%E = &enum i8 { Bad }
+declare !(%E)void @read()
+
+; A bare producer has no destination for the code.
+define !void @bad() {
+	&try @read()
+	&ret
+}

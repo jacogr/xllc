@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%E = &enum i8 { Bad }
+declare !(%E)void @read()
+
+; The error name must be fresh.
+define void @bad(%E %err) {
+	&if @read() { &ret } &else %err { &ret }
+}

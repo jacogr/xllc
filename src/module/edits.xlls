@@ -119,7 +119,7 @@ define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %
 	; Consume the delimiter so preceding trivia is emitted before the pairs.
 	&try @edits.replace(~edits, %site, zeroinitializer)
 	~i: i64 = 0
-	~separator: i1 = or i1 ~fn/signature/indirect, &(icmp ne i64 ~fn/signature/count, 0)
+	~separator: i1 = or i1 &(or i1 ~fn/signature/indirect, &(icmp ne ptr ~fn/signature/error_type, null)), &(icmp ne i64 ~fn/signature/count, 0)
 	; An ellipsis after fixed arguments already has its own preceding comma.
 	&if and i1 ~fn/signature/variadic, &(icmp ne i64 ~fn/signature/count, 0) { ~separator = false }
 	; Associate each incoming pair with its own declaration site.
@@ -165,17 +165,24 @@ define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %
 define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span ~site, i8 %byte) {
 	; Ownership, status and ordinary erased returns replace the complete authored result.
 	&if or i1 ~fn/signature/owned, &(or i1 ~fn/signature/indirect, &(icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary)) {
-		; A fallible void signature changes only the return type.
+		; All status producers return the same bit.
 		&if icmp eq i64 ~site/start, ~fn/signature/return_span/start { &ret @edits.replace(~edits, ~fn/signature/return_span, ~fn/signature/abi) }
 	}
 	; An independent output always precedes source parameters and layout pairs.
-	&if ~fn/signature/indirect {
+	%typed = icmp ne ptr ~fn/signature/error_type, null
+	&if or i1 ~fn/signature/indirect, %typed {
 		; The output address is always first.
 		&if icmp eq i64 ~site/start, ~fn/signature/parameters/start {
 			; Emit the opening delimiter before the hidden address.
 			&try @edits.replace(~edits, ~site, &s"(ptr ")
 			; Attribute the incoming storage to the result type.
-			&try @section.generated(~edits/out[], ~fn/output, ~fn/signature/result/span)
+			&if ~fn/signature/indirect {
+				&try @section.generated(~edits/out[], ~fn/output, ~fn/signature/result/span)
+				; The success address precedes the failure address.
+				&if %typed { &try @section.generated(~edits/out[], &s", ptr ", ~site) }
+			}
+			; Void producers have only this output.
+			&if %typed { &try @section.generated(~edits/out[], ~fn/error_output, ~fn/signature/error_type[]/span) }
 			; The layout suffix supplies its own separator for a nullary function.
 			%tail = and i1 ~fn/signature/variadic, &(icmp eq ptr ~fn/signature/generics, null)
 			; A lone variadic tail still needs a comma after the output.

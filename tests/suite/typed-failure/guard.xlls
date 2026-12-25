@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%E = &enum i8 { Bad }
+
+; A bare predicate supplies no code.
+define !(%E)void @bad(i1 %ok) {
+	&try %ok
+	&ret
+}

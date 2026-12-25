@@ -80,7 +80,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 %QueryName = &struct { key: %Str, site: %Span, next: ptr(%QueryName) }
 
 ; A condition borrows one call output until its success edge opens.
-%Condition = &struct { accepts: ptr(%Transfer), call: %Span, name: %Span, slot: %Storage, owned: i1, fallible: i1, loop: i1 }
+%Condition = &struct { accepts: ptr(%Transfer), call: %Span, name: %Span, slot: %Storage, error: %Storage, owned: i1, fallible: i1, loop: i1 }
 
 ; In-progress entries detect recursive evidence requests. Completed entries
 ; share a single invocation-local slot across statements and branches.
@@ -119,7 +119,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), moving: ptr(%Owner), move_site: %Span,
 	; Only nested fallible operands of a plain boolean return can reject it.
 	boolean_return: i1,
-	acquisition: %Span, acquired: i1, propagation: %Span, guard: i32, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
+	acquisition: %Span, acquired: i1, propagation: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }

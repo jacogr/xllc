@@ -1,0 +1,93 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+sentinel	run	["{xllc}","expand","{dir}/sentinel.xlls","-o","out.ll"]
+sentinel	contains	out.ll	"define i1 @forward(ptr %xllc.out.0, ptr %xllc.err.0, i8 %a, i8 %b)"
+sentinel	contains	out.ll	"define i1 @guard(ptr %xllc.err.0, i8 %a)"
+sentinel	absent	out.ll	"call i1 @produce(ptr %xllc.out.0"
+sentinel	run	["{xllc}","build","{dir}/sentinel.xlls","-o","out.bc"]
+sentinel	run	["{lli}","out.bc"]
+sentinel	exit	42
+
+inspect	run	["{xllc}","inspect","{dir}/sentinel.xlls","--symbol","@forward","--json"]
+inspect	json	stdout	/symbol	{"outcome":"fallible","error_domain":"%Error","error_type":{"name":"%Alias","llvm":"i8"}}
+inspect	run	["{xllc}","inspect","{dir}/remap.xlls","--symbol","@parse","--json"]
+inspect	json	stdout	/symbol/error_type	{"name":"%Target","llvm":"i16"}
+inspect	json	stdout	/symbol/locals/0	{"name":"%why","type":"%Source","mode":"ssa"}
+inspect	json	stdout	/symbol/calls/0/target/error_type	{"name":"%Source","llvm":"i8"}
+
+remap	run	["{xllc}","build","{dir}/remap.xlls","-o","out.bc"]
+remap	run	["{lli}","out.bc"]
+remap	exit	42
+
+generic	run	["{xllc}","expand","{dir}/generic.xlls","-o","out.ll"]
+generic	contains	out.ll	"@copy(ptr %xllc.out.0, ptr %xllc.err.0, ptr %xllc.arg.0, i64 %xllc.size.0, i64 %xllc.align.0)"
+generic	run	["{xllc}","build","{dir}/generic.xlls","-o","out.bc"]
+generic	run	["{lli}","out.bc"]
+generic	exit	42
+
+dispatch	run	["{xllc}","expand","{dir}/dispatch.xlls","-o","out.ll"]
+dispatch	contains	out.ll	"call i1 @buffer.read(ptr %out, ptr %err, ptr %arg0)"
+dispatch	run	["{xllc}","build","{dir}/dispatch.xlls","-o","out.bc"]
+dispatch	run	["{lli}","out.bc"]
+dispatch	exit	42
+
+ownership	run	["{xllc}","build","{dir}/ownership.xlls","-o","out.bc"]
+ownership	run	["{lli}","out.bc"]
+ownership	exit	42
+
+wrong	run	["{xllc}","expand","{dir}/wrong.xlls"]
+wrong	exit	1
+wrong	contains	stderr	"error[error_type_mismatch]:"
+
+missing	run	["{xllc}","expand","{dir}/missing.xlls"]
+missing	exit	1
+missing	contains	stderr	"error[missing_error_value]:"
+
+native	run	["{xllc}","expand","{dir}/native.xlls"]
+native	exit	1
+native	contains	stderr	"error[invalid_error_domain]:"
+
+cross	run	["{xllc}","expand","{dir}/cross.xlls"]
+cross	exit	1
+cross	contains	stderr	"error[try_error_mismatch]:"
+
+loss	run	["{xllc}","expand","{dir}/loss.xlls"]
+loss	exit	1
+loss	contains	stderr	"error[try_error_mismatch]:"
+
+bare	run	["{xllc}","expand","{dir}/bare.xlls"]
+bare	exit	1
+bare	contains	stderr	"error[try_error_mismatch]:"
+
+optional	run	["{xllc}","expand","{dir}/optional.xlls"]
+optional	exit	1
+optional	contains	stderr	"error[try_error_mismatch]:"
+
+guard	run	["{xllc}","expand","{dir}/guard.xlls"]
+guard	exit	1
+guard	contains	stderr	"error[invalid_try_result]:"
+
+scope	run	["{xllc}","expand","{dir}/scope.xlls"]
+scope	exit	1
+scope	contains	stderr	"error[condition_scope]:"
+
+duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls"]
+duplicate	exit	1
+duplicate	contains	stderr	"error[duplicate_condition_ssa]:"
+
+mutable	run	["{xllc}","expand","{dir}/mutable.xlls"]
+mutable	exit	1
+mutable	contains	stderr	"error[invalid_error_binding]:"
+
+unbound	run	["{xllc}","expand","{dir}/unbound.xlls"]
+unbound	exit	1
+unbound	contains	stderr	"error[missing_error_binding]:"
+
+conflict	run	["{xllc}","expand","{dir}/conflict.xlls"]
+conflict	exit	1
+conflict	contains	stderr	"error[conflicting_function_signatures]:"
+
+malformed	run	["{xllc}","expand","{dir}/malformed.xlls"]
+malformed	exit	1
+malformed	contains	stderr	"error[invalid_result_marker]:"

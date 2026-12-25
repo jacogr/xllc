@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%A = &alias(distinct) i8
+%B = &alias(distinct) i8
+declare !(%A)i32 @read()
+
+; Equal width cannot justify implicit conversion.
+define !(%B)i32 @bad() { &ret &try @read() }

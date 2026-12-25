@@ -19,8 +19,9 @@
 &include "type.xlls"
 
 ; A missing failure arm must point back to the call even at the end of a chain.
-define internal i1 @outcome.missing(&ref %FunctionEmitter ~work, %Span %call) {
-	&ret @diagnostics.error(~work/inputs/diagnostics[], %call, &s"missing_failure_arm", &s"fallible condition requires an explicit failure arm", &s"add &else { ... } immediately after the successful arm")
+define internal i1 @outcome.missing(&ref %FunctionEmitter ~work, %Span %call, &ref %Storage ~error) {
+	%help = select i1 &(icmp ne ptr ~error/type, null), %Str &s"add &else %err { ... } immediately after the successful arm", %Str &s"add &else { ... } immediately after the successful arm"
+	&ret @diagnostics.error(~work/inputs/diagnostics[], %call, &s"missing_failure_arm", &s"fallible condition requires an explicit failure arm", %help)
 }
 
 ; Split only a leading name and equals sign. All nested operands belong to the call.
@@ -78,12 +79,12 @@ define internal i1 @outcome.call(&ref %FunctionEmitter ~work, &ref %Condition ~t
 	&ret @call.expand(~work, ~parts, ~test/call, null, zeroinitializer, false, ~status, null)
 }
 
-; The caller opens the successful block and saves the previous scope first.
+; The caller opens the selected block and saves the previous scope first.
 define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~test, %Span %body) {
 	; Ordinary tests and !void do not expose any new name.
 	&if icmp eq i64 ~test/name/end, 0 { &ret true }
 	%name = @span.bytes(~work/inputs/sources[], ~test/name)
-	; A condition introduces its result only in the successful body.
+	; Report the binding in the arm where its slot is initialized.
 	&if icmp ne ptr ~work/inspection, null {
 		~declaration: %Span = ~test/name
 		~declaration/end = ~test/call/end
@@ -119,18 +120,18 @@ define internal i1 @outcome.bind(&ref %FunctionEmitter ~work, &ref %Condition ~t
 	~work/definitions/data[%index]/scope = %body
 	~work/definitions/scoped = true
 	~value: %Value
-	; Only success permits loading the independent result into the requested name.
+	; Only the selected arm can load its independent result into the requested name.
 	&try @storage.finish(~work, ~test/slot, ~test/name, false, %name, ~value)
 	&ret @section.synthetic(~work/body, &s"\0A\09")
 }
 
-; A name introduced by a status test exists only inside its successful body.
+; A name introduced by a status test exists only inside its binding arm.
 define internal i1 @outcome.visible(&ref %FunctionEmitter ~work, &ref %Definition ~def, %Span ~use) {
 	; Ordinary SSA annotations continue to have function-wide visibility.
 	&if icmp ne i32 ~def/kind, &Definition::Outcome { &ret true }
-	; Nested successful bodies are contained in this same source interval.
+	; Nested bodies are contained in this same source interval.
 	&if and i1 &(icmp uge i64 ~use/start, ~def/scope/start), &(icmp ule i64 ~use/end, ~def/scope/end) { &ret true }
-	&ret @flow.error(~work, ~use, ~def/site, &s"condition binding declared here", &s"condition_scope", &s"condition value is outside its success body", &s"use the value inside the successful arm or copy it to outer storage there")
+	&ret @flow.error(~work, ~use, ~def/site, &s"condition binding declared here", &s"condition_scope", &s"condition value is outside its binding arm", &s"use the value inside its binding arm or copy it to outer storage there")
 }
 
 ; Classify native type positions while the instruction scanner still owns its

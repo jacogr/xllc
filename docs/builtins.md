@@ -59,13 +59,13 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 | `&scope` | Both | `&scope { … }` executes once in the current block and runs local cleanup on exit. |
 | `&if` | Both | `&if !%valid { … }` branches on a condition. Native code can also bind an outcome. |
 | `&elif` | Both | `&elif %ready { … }` tests another condition in the same chain. |
-| `&else` | Both | `&else { … }` handles the remaining path. |
+| `&else` | Both | `&else { … }` handles the remaining path. Native typed failures require `&else %err { … }`. |
 | `&while` | Both | `&while %more { … }` tests before each iteration. |
 | `&break` | Both | Exit the nearest loop. |
 | `&continue` | Both | Return to the nearest loop test. |
 | `&ret` | Both | `&ret ~result` returns a value or publishes a successful payload. Use `&ret` alone for void. |
-| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Native optional producers can also propagate absence from optional calls. |
-| `&fail` | Both | Return failure from a fallible producer. |
+| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Native optional producers can propagate absence. Typed failures propagate within the same error domain. |
+| `&fail` | Both | Return failure from a fallible producer. Native `!(E)T` requires `&fail code`. |
 | `&none` | Native | Return absence from an optional producer. |
 | `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome in [both stages](bootstrap.md#conditional-cleanup). |
 

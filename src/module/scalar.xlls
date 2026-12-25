@@ -916,7 +916,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; A type and value alone cannot define a native instruction.
 	&if @str.equal(%name, &s"&operand") { &ret @operand.misplaced(~scan/diagnostics[], ~stmt/first) }
 	%failure = @str.equal(%name, &s"&fail")
-	; A failed or absent result is a terminator without a value.
+	; A typed failure alone carries an operand on the negative edge.
 	&if or i1 %failure, &(@str.equal(%name, &s"&none")) {
 		&ret @call.negative(~work, ~stmt/span, ~stmt/first, ~stmt/second, %failure)
 	}
