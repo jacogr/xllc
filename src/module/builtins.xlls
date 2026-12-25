@@ -2,9 +2,9 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "../diagnostics/diagnostic.xlls"
+&include "../lib/heap.xlls"
 &include "../lib/str.xlls"
 &include "module.xlls"
-&import <stdlib.h> { @calloc, @free }
 
 ; Keep both directive spans independent of the functions' names and locations.
 define internal i1 @builtin.duplicate(&ref %Diagnostics ~items, %Span %later, %Span %first) {
@@ -202,11 +202,11 @@ define internal i1 @pattern.compare(&ref %Type ~self, ptr(%Generics) ~scope, &re
 		~found = @type.equal(~self, ~other)
 		&ret true
 	}
-	~match/data = @calloc(~count, &sizeof(%RoleBinding))
+	~match/data = @heap.zero(~count)
 	; Never match against an incomplete equation table.
 	&try icmp ne ptr ~match/data, null
 	~found = @builtin.match(~match, &addr(~self), &addr(~other))
-	@free(~match/data)
+	@heap.release(~match/data)
 	&ret true
 }
 

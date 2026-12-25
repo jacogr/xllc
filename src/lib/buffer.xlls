@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "array.xlls"
-&import <stdlib.h> { @free }
+&include "heap.xlls"
 &import <string.h> { @memcpy }
 &import "str.xlls" { %Str }
 
@@ -59,7 +59,7 @@ define internal i1 @buffer.append_decimal(&ref %Buffer ~buf, i64 ~value) {
 ; Release owned bytes and restore the reusable zero state.
 &hook destroy
 define internal void @buffer.destroy(&ref %Buffer ~buf) {
-	@free(~buf/data)
+	@heap.release(~buf/data)
 	~buf = zeroinitializer
 	ret void
 }

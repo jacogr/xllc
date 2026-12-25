@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "array.xlls"
+&include "heap.xlls"
 &include "str.xlls"
-&import <stdlib.h> { @calloc, @free }
 
 ; Keys borrow immutable bytes until destruction. Zero denotes a vacant slot,
 ; leaving every nonnegative signed ID representable as its unsigned successor.
@@ -49,10 +49,7 @@ define internal i1 @index.reserve(&ref %Index ~table, i64 %count) {
 	}
 	; Keep the current allocation when its load limit suffices.
 	&if icmp eq i64 ~cap, ~table/cap { &ret true }
-	~bytes: i64
-	; A representable slot count can still overflow its byte size.
-	&try @array.bytes(~cap, &sizeof(%Index.Entry), ~bytes)
-	~data: ptr(%Index.Entry) = @calloc(1, ~bytes)
+	~data: ptr(%Index.Entry) = @heap.zero(~cap)
 	; The original allocation remains authoritative until rehash completes.
 	&try icmp ne ptr ~data, null
 	~i: i64 = 0
@@ -65,7 +62,7 @@ define internal i1 @index.reserve(&ref %Index ~table, i64 %count) {
 		}
 		~i = add i64 ~i, 1
 	}
-	@free(~table/data)
+	@heap.release(~table/data)
 	~table/data = ~data
 	~table/cap = ~cap
 	&ret true
@@ -108,7 +105,7 @@ define internal i1 @index.insert(&ref %Index ~table, %Str %key, i64 %id, &ref i6
 
 ; Free only slots, never the owner's borrowed bytes.
 define internal void @index.destroy(&ref %Index ~table) {
-	@free(~table/data)
+	@heap.release(~table/data)
 	~table = zeroinitializer
 	ret void
 }

@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "array.xlls"
+&import <stdlib.h> { @calloc, @free }
+
+; Allocate fresh zeroed elements. Grow live storage with @array.reserve.
+&generic T
+define internal ptr(T) @heap.zero(i64 %count) {
+	; Empty requests have no owner regardless of the host calloc convention.
+	&if icmp eq i64 %count, 0 { &ret null }
+	; Require the same alignment guarantee as subsequent array growth.
+	&if icmp ugt i64 &alignof(T), 8 { &ret null }
+	~bytes: i64
+	; Reject zero stride and byte counts outside the signed index range.
+	&if !@array.bytes(%count, &sizeof(T), ~bytes) { &ret null }
+	&ret @calloc(1, ~bytes)
+}
+
+; Consume only the owning base slot from heap.zero or array.reserve.
+; The caller owns any nested cleanup. Never pass a view or arena address.
+&generic T
+define internal void @heap.release(&ref ptr(T) ~owner) {
+	; Empty and previously released slots have no allocation.
+	&if icmp eq ptr ~owner, null { &ret }
+	@free(~owner)
+	~owner = null
+	&ret
+}

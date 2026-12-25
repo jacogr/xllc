@@ -3,9 +3,9 @@
 
 &include "arena.xlls"
 &include "array.xlls"
+&include "heap.xlls"
 &include "index.xlls"
 &import "str.xlls" { %Str }
-&import <stdlib.h> { @free }
 &import <string.h> { @memcpy }
 
 ; Store descriptors in first insertion order. IDs survive growth, slot addresses do not.
@@ -52,7 +52,7 @@ define internal i64 @string_set.intern(&ref %StringSet ~set, &ref %Arena ~arena,
 ; Release only descriptors and index slots, before releasing the backing bytes.
 define internal void @string_set.destroy(&ref %StringSet ~set) {
 	@index.destroy(~set/index)
-	@free(~set/items/data)
+	@heap.release(~set/items/data)
 	~set/items = zeroinitializer
 	ret void
 }

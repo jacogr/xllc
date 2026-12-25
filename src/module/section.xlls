@@ -3,10 +3,10 @@
 
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
+&include "../lib/heap.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
-&import <stdlib.h> { @free }
 
 &enum Mapping { Exact, Generated, Synthetic }
 %Mapping = &struct { offset: i64, kind: i32, site: %Span }
@@ -123,7 +123,7 @@ define internal i32 @section.lookup(&ref %Section ~out, i64 %offset, &ref %Span 
 ; Both allocations are independent and may still be empty after failure.
 define internal void @section.destroy(&ref %Section ~out) {
 	@buffer.destroy(~out/bytes)
-	@free(~out/data)
+	@heap.release(~out/data)
 	~out = zeroinitializer
 	ret void
 }

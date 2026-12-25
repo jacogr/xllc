@@ -3,9 +3,9 @@
 
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
+&include "../lib/heap.xlls"
 &include "../lib/str.xlls"
 &include "../source/span.xlls"
-&import <stdlib.h> { @free }
 &import <string.h> { @memcpy }
 
 ; Keys and codes borrow static literals. Only string payloads need stabilization.
@@ -193,7 +193,7 @@ define internal i1 @diagnostics.add(&ref %Diagnostics ~items, &ref %Diagnostic ~
 
 ; Drop the record array and its private strings without touching borrowed sources.
 define internal void @diagnostics.destroy(&ref %Diagnostics ~items) {
-	@free(~items/data)
+	@heap.release(~items/data)
 	@arena.destroy(~items/text)
 	~items = zeroinitializer
 	ret void

@@ -6,6 +6,7 @@
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
 &include "../lib/fmt.xlls"
+&include "../lib/heap.xlls"
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
 &include "binding.xlls"
@@ -21,7 +22,7 @@
 
 ; Release the ordered spans separately from the source buffers.
 define internal void @fragments.destroy(&ref %Fragments ~parts) {
-	@free(~parts/data)
+	@heap.release(~parts/data)
 	~parts = zeroinitializer
 	ret void
 }

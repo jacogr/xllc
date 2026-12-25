@@ -3,6 +3,7 @@
 
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
+&include "../lib/heap.xlls"
 &include "../lib/index.xlls"
 &include "../lib/str.xlls"
 &include "../source/source.xlls"
@@ -11,7 +12,6 @@
 &include "lexical.xlls"
 &include "typedef.xlls"
 &include "usage.xlls"
-&import <stdlib.h> { @free }
 &import <string.h> { @memcpy }
 
 ; IDs, not pointers into the growable declaration array, link stable records.
@@ -340,7 +340,7 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 ; Release indexes before their borrowed source and arena keys expire.
 define internal void @module.destroy(&ref %Module ~module) {
 	@index.destroy(~module/usage/keys)
-	@free(~module/usage/data)
+	@heap.release(~module/usage/data)
 	; Each source owns independent hash slots, with arena-backed keys.
 	&while icmp ne i64 ~module/selection_count, 0 {
 		~module/selection_count = sub i64 ~module/selection_count, 1
@@ -349,11 +349,11 @@ define internal void @module.destroy(&ref %Module ~module) {
 	@index.destroy(~module/qualified)
 	@index.destroy(~module/requests)
 	@index.destroy(~module/physical)
-	@free(~module/candidates/data)
+	@heap.release(~module/candidates/data)
 	@index.destroy(~module/names)
 	@index.destroy(~module/symbols/keys)
-	@free(~module/data)
-	@free(~module/symbols/data)
+	@heap.release(~module/data)
+	@heap.release(~module/symbols/data)
 	~module = zeroinitializer
 	ret void
 }
