@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "functions.xlls"
 &include "type.xlls"
 
@@ -44,6 +44,8 @@ define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~to, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%Type) ~owner, ptr(%Type) ~scalar, i32 %check) {
 	; Even a directional callback match must preserve fixed operand extensions.
 	&try @str.equal(~from/extension, ~to/extension)
+	; Callback and trait conversions must preserve backing guarantees.
+	&try icmp eq i32 ~from/invalidation, ~to/invalidation
 	; Ownership transfers always agree on their commitment point.
 	&if or i1 &(@parameter.transfers(~from/mode)), &(@parameter.transfers(~to/mode)) {
 		; Neither a copy nor a different transfer can replace the original.
@@ -175,6 +177,15 @@ define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signat
 	&ret @signature.compare(~required, ~target, ~scope, ~owner, ~scalar, &SignatureCheck::Trait)
 }
 
+; Keep the complete reference contract visible in text and mismatch diagnostics.
+define internal %Str @parameter.label(&ref %Parameter ~arg) {
+	; An unqualified reference promises no invalidation.
+	&if icmp eq i32 ~arg/invalidation, &InvalidateWhen::None { &ret @parameter.mode(~arg/mode) }
+	; A conditional replacement preserves backing on rejection.
+	&if icmp eq i32 ~arg/invalidation, &InvalidateWhen::Success { &ret &s"&ref(invalidate = success)" }
+	&ret &s"&ref(invalidate)"
+}
+
 ; Reconstruct a function type from source modes and canonical child shapes.
 define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref %Signature ~signature, i1 %canonical) {
 	; Retain the source conventions that an erased pointer would otherwise hide.
@@ -237,7 +248,7 @@ define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, 
 		; Transfers and borrows are visible in callback mismatch diagnostics.
 		&if or i1 &(icmp eq i32 ~arg/passing, &Passing::Reference), &(@parameter.transfers(~arg/mode)) {
 			; Preserve the authored permission independently of the object type.
-			&try @buffer.append(~out, @parameter.mode(~arg/mode))
+			&try @buffer.append(~out, @parameter.label(~arg))
 			; Separate the directive from the object.
 			&try @buffer.append_byte(~out, ' ')
 		}

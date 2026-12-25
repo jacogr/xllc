@@ -77,8 +77,13 @@ define internal i1 @block.test(&ref %FunctionEmitter ~work, %Span %site, %Span ~
 	~value: %Value
 	~context: %Type
 	@default.native(~context, &s"i1", ~condition)
-	; Finish each prerequisite before the conditional branch.
-	&try @value.context(~work, ~condition, &addr(~context), zeroinitializer, ~value)
+	; Only a call spanning the whole predicate controls these successors.
+	~work/predicate = ~condition
+	~work/inverted = %negate
+	%resolved = @value.context(~work, ~condition, &addr(~context), zeroinitializer, ~value)
+	~work/predicate = zeroinitializer
+	~work/inverted = false
+	&try %resolved
 	; Unknown native instruction results remain under LLVM verification.
 	&if icmp ne ptr ~value/type, null {
 		; Known conditions never gain an implicit comparison or conversion.

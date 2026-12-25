@@ -401,7 +401,7 @@ def integer_extension(typ, attribute):
 	return typ in (b"i1", b"i8", b"i16") and attribute in (b"zeroext", b"signext")
 
 
-def parameter(source, span, ordinal, types):
+def parameter(source, span, ordinal, types, status):
 	"""Separate the incoming ABI from the binding needed at function entry."""
 	parts = pieces(source, span.start, span.stop)
 	mode = b"ssa"
@@ -423,6 +423,16 @@ def parameter(source, span, ordinal, types):
 	if source[parts[0]] in _references:
 		# References alone change the incoming pointer ABI.
 		mode = source[parts.pop(0)]
+		if parts and source[parts[0]].startswith(b"("):
+			# Erase backing effects without changing the writable reference ABI.
+			group = parts.pop(0)
+			effect = [source[p] for p in pieces(source, group.start + 1, group.stop - 1)]
+			if owned or mode != b"&ref" or effect not in ([b"invalidate"], [b"invalidate", b"=", b"success"]):
+				# Read-only and consuming parameters have separate contracts.
+				raise ValueError("invalid reference effect")
+			if len(effect) == 3 and not status:
+				# Require a success edge even though no runtime work is emitted.
+				raise ValueError("reference effect requires a success result")
 		if not parts:
 			# A reference must identify its storage type.
 			raise ValueError(f"missing {mode.decode()} type")
@@ -563,7 +573,9 @@ def collect_signature(source, item, types):
 		if payload and not args:
 			# Only the first authored argument needs an inserted separator.
 			output.append(b", ")
-		arg = parameter(source, span, len(args), types)
+		# Only a status convention or ordinary predicate supplies a success edge.
+		status = outcome or sentinel or (not owned and result.llvm == b"i1")
+		arg = parameter(source, span, len(args), types, status)
 		if arg["provisional"] and (not sentinel or arg["mode"] in _references):
 			# Bootstrap only translates provisional values on sentinel declarations.
 			raise ValueError("unsupported owning parameter")

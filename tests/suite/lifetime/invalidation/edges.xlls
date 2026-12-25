@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "client.xlls"
+
+; A saved result is independent of the enclosing branch.
+define internal i1 @identity(i1 %value) { &ret %value }
+
+; The read may overlap the backing replaced by this same call.
+define internal void @replace(&const %Box ~source, &ref(invalidate) %Box ~target) {
+	~target/n = ~source/n
+	&ret
+}
+
+; Relate actual storage to the successful successor of each test.
+define i1 @edges(&ref %Box ~box) {
+	; A direct test takes the first branch on success.
+	&if @box.grow(~box, true) { @replace(~box, ~box) }
+	; A receiver occupies argument zero.
+	&if !~box.grow(false) { @plain(~box) }
+	; The success edge enters the body.
+	&while ~box.grow(false) { &break }
+	; The success edge leaves the loop.
+	&while !@box.grow(~box, true) { &break }
+	%saved = @box.grow(~box, false)
+	; A nested result need not agree with the outer predicate.
+	&if @identity(~box.grow(false)) { &ret false }
+	&ret %saved
+}

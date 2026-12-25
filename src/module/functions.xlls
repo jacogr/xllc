@@ -17,8 +17,10 @@
 &enum Parameter { Ordinary, Mutable, Reference, Input, Own, Take, OwnRef }
 ; Passing follows the declared template even for a concrete instantiation.
 &enum Passing { Direct, Reference, Indirect }
+; Invalidation changes backing guarantees without changing reference passing.
+&enum InvalidateWhen { None, Always, Success }
 %Parameter = &struct {
-	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32,
+	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32, invalidation: i32,
 	typ: %Type, abi: %Str, extension: %Str, expected: ptr(%Type)
 }
 ; Ownership is part of the source contract even for a by-value ABI.
@@ -568,6 +570,34 @@ define private i1 @function.ownership(&ref %Type.Parser ~parser, &ref %Function 
 	&ret true
 }
 
+; A writable reference can end backing guarantees on completion or success.
+define private i1 @function.invalidation(&ref %Type.Parser ~parser, &ref %Parameter ~arg, %Span %group) {
+	~effect: %Type.Parts
+	&try @type.parts(~parser, @type.interior(%group), ~effect)
+	; Reject selectors on read-only parameters and unknown assignments.
+	&if and i1 &(icmp eq i32 ~arg/mode, &Parameter::Reference), &(icmp ne i64 ~effect/len, 0) {
+		; Both accepted forms start with a single effect name.
+		&if @str.equal(@span.bytes(~parser/sources[], ~effect/first[0]), &s"invalidate") {
+			; The short form applies on both outgoing edges.
+			&if icmp eq i64 ~effect/len, 1 {
+				~arg/invalidation = &InvalidateWhen::Always
+				&ret true
+			}
+			; Only a success filter can preserve the old backing on failure.
+			&if icmp eq i64 ~effect/len, 3 {
+				%equal = @span.bytes(~parser/sources[], ~effect/previous)
+				%value = @span.bytes(~parser/sources[], ~effect/last)
+				; Validate the separator before recording the filter.
+				&if and i1 &(@str.equal(%equal, &s"=")), &(@str.equal(%value, &s"success")) {
+					~arg/invalidation = &InvalidateWhen::Success
+					&ret true
+				}
+			}
+		}
+	}
+	&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_invalidation", &s"invalid reference effect", &s"use &ref(invalidate) or &ref(invalidate = success)")
+}
+
 ; Parse one fixed argument in place. A single named type can be anonymous.
 define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function ~fn, &ref %Parameter ~arg, %Span %span) {
 	~arg = zeroinitializer
@@ -594,6 +624,15 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		&try @function.ownership(~parser, ~fn, ~arg, ~parts)
 	}
 	~index: i64 = zext i1 &(icmp ne i32 ~arg/mode, &Parameter::Ordinary) to i64
+	; An effect group belongs to the reference, before the object type.
+	&if and i1 %ref, &(icmp ugt i64 ~parts/len, 1) {
+		%selector = @span.bytes(~parser/sources[], ~parts/first[1])
+		; Plain references keep their original parameter layout.
+		&if icmp eq i8 %selector/data[0], '(' {
+			&try @function.invalidation(~parser, ~arg, ~parts/first[1])
+			~index = 2
+		}
+	}
 	; A consuming reference and a provisional transfer each have two prefixes.
 	&if or i1 &(icmp eq i32 ~arg/mode, &Parameter::OwnRef), &(icmp eq i32 ~arg/mode, &Parameter::Take) { ~index = 2 }
 	; A bare directive cannot determine an incoming type.

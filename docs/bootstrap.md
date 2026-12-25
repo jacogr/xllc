@@ -108,6 +108,13 @@ Use native checking for pending borrows, use after move and control-flow joins. 
 
 A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&owned &ref T ~value` to operate directly on writable caller storage. Both kinds bind an owner for `&release`, forwarding and reset. A foreign declaration can leave the parameter unnamed. Pass the whole local directly or assert ownership with `&move ~value`. A deferred consumer evaluates its argument at exit. Run `make test TEST=lifetime/consuming/trace` to compare both stages on the [same program](../tests/suite/lifetime/consuming/trace.xlls).
 
+## Reference invalidation
+
+The bootstrap checks the [reference effect](language.md#reference-invalidation)
+and erases it before lowering the ordinary writable pointer. Run
+`make test TEST=lifetime/invalidation/abi` to compare pointer signatures,
+guard outcomes and deferred execution in both stages.
+
 ## External failure sentinels
 
 The bootstrap erases [borrowed source lists](language.md#borrowed-results)

@@ -211,6 +211,55 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	&ret @section.synthetic(~work/body, &s"\0A\09")
 }
 
+; Map a declared effect to the consumer of this call's own status.
+define private %Str @call.invalidation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i32 %effect) {
+	; Unfiltered replacement ends backing guarantees even on failure.
+	&if icmp eq i32 %effect, &InvalidateWhen::Always { &ret &s"completion" }
+	; Propagated payloads and status guards continue only on success.
+	&if or i1 &(icmp eq i32 ~call/use, &CallUse::Propagate), &(icmp eq i32 ~call/use, &CallUse::Guard) { &ret &s"continue" }
+	%whole = and i1 &(icmp eq i64 ~work/predicate/start, ~call/site/start), &(icmp eq i64 ~work/predicate/end, ~call/site/end)
+	; A nested, discarded or saved result provides no usable failure edge.
+	&if !%whole {
+		; Local payload bindings branch directly on their producer's status.
+		&if icmp ne i32 ~call/use, &CallUse::Local { &ret &s"conservative" }
+	}
+	; An inverted boolean guard rejects when the producer succeeds.
+	&if icmp eq ptr ~work/condition, null {
+		; A false guard takes the early return.
+		&if ~work/inverted { &ret &s"reject" }
+		&ret &s"continue"
+	}
+	; A loop's false edge leaves the loop.
+	&if ~work/condition[]/loop {
+		; Inversion sends producer success to loop exhaustion.
+		&if ~work/inverted { &ret &s"exit" }
+		&ret &s"body"
+	}
+	; Negation swaps successors without changing the producer's contract.
+	&if ~work/inverted { &ret &s"else" }
+	&ret &s"then"
+}
+
+; Keep actuals in source order without retaining worker selections across replay.
+define private i1 @call.effect(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %index, %Span %site, i32 %effect) {
+	&ref ~row: %InspectCall = &addr(~call/observed[])
+	~item: ptr(%InspectInvalidation) = @arena.create(~work/inputs/permanent[])
+	&try icmp ne ptr ~item, null
+	~item[]/parameter = %index
+	~item[]/site = %site
+	~item[]/edge = @call.invalidation(~work, ~call, %effect)
+	~item[]/next = null
+	; The first effect anchors the list on its owning call.
+	&if icmp eq ptr ~row/tail, null {
+		~row/invalidations = ~item
+	} &else {
+		; Append later actuals after the preceding effect.
+		~row/tail[]/next = ~item
+	}
+	~row/tail = ~item
+	&ret true
+}
+
 ; Materialize a complete argument before appending its stable replacement.
 define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
 	&ref ~signature: %Signature = @call.signature(~call)
@@ -255,6 +304,11 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&if !@call.matches(~expected[], ~value) {
 				&ret @call.argument_error(~work, ~param, ~arg, ~expected, ~value)
 			}
+		}
+		; Ordinary references contribute no effect to the focused call.
+		&if and i1 &(icmp ne ptr ~call/observed, null), &(icmp ne i32 ~param/invalidation, &InvalidateWhen::None) {
+			; Observe the original registration once, independent of cleanup exits.
+			&if !~work/replaying { &try @call.effect(~work, ~call, ~i, ~arg, ~param/invalidation) }
 		}
 		; A preceding argument still needs its SSA handle at call entry.
 		&if icmp ne ptr ~value/owner, null {
@@ -813,7 +867,10 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 		; Local binding exposes the payload only on the success edge.
 		~row/use = &s"condition"
 	}
-	&ret @outgoing.add(~work/inspection[], ~work/inputs/permanent[], ~row)
+	; Remember the prepended row before nested argument calls add their own.
+	&try @outgoing.add(~work/inspection[], ~work/inputs/permanent[], ~row)
+	~call/observed = ~work/inspection[]/calls
+	&ret true
 }
 
 ; Resolve a written trait and discover Self without consuming the first

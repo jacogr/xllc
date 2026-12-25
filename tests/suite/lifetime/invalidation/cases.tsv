@@ -1,0 +1,51 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Both stages pass exactly one writable pointer and preserve the original status.
+abi	run	["{xllc}","build","{dir}/client.xlls","-o","native.bc"]
+abi	run	["python3","{bootstrap}","build","{dir}/client.xlls","-o","bootstrap.bc"]
+abi	run	["{lli}","native.bc"]
+abi	run	["{dis}","native.bc","-o","-"]
+abi	contains	stdout	"define i1 @box.grow(ptr %xllc.arg.0, i1 %ok)"
+abi	contains	stdout	"define void @reset(ptr %xllc.arg.0)"
+abi	contains	stdout	"define void @plain(ptr %xllc.arg.0)"
+abi	absent	stdout	"invalidate"
+abi	run	["{lli}","bootstrap.bc"]
+abi	run	["{dis}","bootstrap.bc","-o","-"]
+abi	contains	stdout	"define i1 @box.grow(ptr %xllc.arg.0, i1 %ok)"
+abi	contains	stdout	"define void @reset(ptr %xllc.arg.0)"
+abi	contains	stdout	"define void @plain(ptr %xllc.arg.0)"
+abi	absent	stdout	"invalidate"
+
+# The effect is independent of passing mode and absent for a plain write.
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@plain","--json"]
+inspect	json	stdout	/symbol/parameters	[{"mode":"&ref","abi":"ptr"}]
+inspect	absent	stdout	"invalidate"
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@box.grow"]
+inspect	contains	stdout	"param &ref(invalidate = success) %Box ~box"
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@probe","--json"]
+inspect	json	stdout	/symbol/calls	[{"spelling":"@plain"},{"deferred":true,"invalidations":[{"parameter":0,"edge":"completion"}],"target":{"parameters":[{"mode":"&ref","invalidate":"always","abi":"ptr"}]}},{"invalidations":[{"edge":"reject"}],"target":{"parameters":[{"mode":"&ref","invalidate":"success","abi":"ptr"},{"mode":"ordinary"}]}},{"invalidations":[{"edge":"continue"}]}]
+
+# Same-call overlap is accepted during the pilot. Only argument one replaces backing.
+edges	run	["{xllc}","inspect","{dir}/edges.xlls","--symbol","@edges","--json"]
+edges	json	stdout	/symbol/calls	[{"invalidations":[{"edge":"then"}]},{"spelling":"@replace","invalidations":[{"parameter":1,"range":[599,603],"edge":"completion"}]},{"spelling":"grow","invalidations":[{"parameter":0,"range":[651,655],"edge":"else"}]},{"spelling":"@plain"},{"invalidations":[{"edge":"body"}]},{"invalidations":[{"edge":"exit"}]},{"invalidations":[{"edge":"conservative"}]},{"spelling":"@identity"},{"invalidations":[{"edge":"conservative"}]}]
+
+# The hidden payload slot never shifts either authored ordinal.
+status	run	["{xllc}","inspect","{dir}/status.xlls","--symbol","@status","--json"]
+status	json	stdout	/symbol/calls	[{"use":"condition","invalidations":[{"parameter":0,"edge":"completion"},{"parameter":1,"edge":"then"}]},{"use":"guard","invalidations":[{"edge":"continue"}]},{"use":"propagate","invalidations":[{"parameter":0,"edge":"completion"},{"parameter":1,"edge":"continue"}]}]
+
+bad	run	["{xllc}","check","{dir}/bad.xlls","--json"]
+bad	exit	1
+bad	json	stdout	/diagnostics	[{"code":"invalid_invalidation","location":{"range":[103,133]}}]
+
+filter	run	["{xllc}","check","{dir}/filter.xlls","--json"]
+filter	exit	1
+filter	json	stdout	/diagnostics	[{"code":"invalid_invalidation","location":{"range":[105,127]}}]
+
+readonly	run	["{xllc}","check","{dir}/readonly.xlls","--json"]
+readonly	exit	1
+readonly	json	stdout	/diagnostics	[{"code":"invalid_invalidation","location":{"range":[109,121]}}]
+
+mismatch	run	["{xllc}","check","{dir}/mismatch.xlls","--json"]
+mismatch	exit	1
+mismatch	json	stdout	/diagnostics	[{"code":"conflicting_function_signatures","location":{"range":[129,136]}}]
