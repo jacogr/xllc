@@ -1,0 +1,58 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &struct { n: i32, items: [2 x i32] }
+&const Text = &z"static"
+
+; A local slot has its own address even if it holds an unmanaged pointer.
+define void @local(ptr %raw) {
+	~slot: ptr = %raw
+	&owned ~bad = &addr(~slot)
+	&ret
+}
+
+; An inline field has the lifetime of the enclosing record.
+define void @field() {
+	~box: %Box = zeroinitializer
+	&owned ~bad = &addr(~box/n)
+	&ret
+}
+
+; The element address survives an SSA capture and a change of pointer type.
+define void @element() {
+	~box: %Box = zeroinitializer
+	%p = &addr(~box/items[1])
+	%q = ptr(i8) %p
+	&owned ~bad = %q
+	&ret
+}
+
+; Writable access to a caller's object does not transfer it.
+define void @reference(&ref i32 ~input) {
+	&owned ~bad = &addr(~input)
+	&ret
+}
+
+; Keeping read-only access also leaves responsibility with the caller.
+define void @protected(&const i32 ~input) {
+	&owned ~bad: ptr(&const i32) = &addr(~input)
+	&ret
+}
+
+; A pointer to a named constant still addresses static backing bytes.
+define void @named() {
+	&owned ~bad = &Text
+	&ret
+}
+
+; A terminated inline literal has no allocation to transfer.
+define void @literal() {
+	&owned ~bad = &z"static"
+	&ret
+}
+
+; A pointer view cannot remove read-only access before the ownership check.
+define void @weaken(&const i32 ~input) {
+	&owned ~bad = ptr(i32) &addr(~input)
+	&ret
+}

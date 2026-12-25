@@ -138,7 +138,7 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 	; Taking an address cannot turn a tracked or borrowed object into a backing slot.
 	~out/origin = ~object/origin
 	; A pointer to a cell and the contents of that cell are distinct values.
-	&if and i1 %address, ~work/tracking {
+	&if %address {
 		; Preserve indirect aliases even when the pointer itself is untracked.
 		&try @origin.address(~work, ~object, ~out/origin)
 	}

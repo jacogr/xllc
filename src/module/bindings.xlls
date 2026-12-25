@@ -13,7 +13,9 @@
 
 ; A pointer value and its pointee are distinct cells. A field projection
 ; stays stable across separate address calculations and binding growth.
-%Origin = &struct { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1 }
+; borrowed constrains slot lifetimes across aliases. nonowning describes
+; only the address value itself and never propagates by graph union.
+%Origin = &struct { parent: ptr(%Origin), children: ptr(%Projection), borrowed: i1, nonowning: i1 }
 %RawOrigin = &struct { key: %Str, cell: %Origin, next: ptr(%RawOrigin) }
 %Projection = &struct { key: i64, child: ptr(%Origin), other: ptr(%Origin), next: ptr(%Projection) }
 %LifetimeUse = &struct { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }

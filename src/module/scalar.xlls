@@ -217,6 +217,10 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&try @default.resolve(~work, %expr, %first, %expected, %legacy, ~out/type)
 	; Context-only values and native operands can still have no known type.
 	&if icmp eq ptr ~out/type, null { &ret true }
+	; Only terminated byte literals default to a pointer, including named and embedded bytes.
+	&if icmp eq i32 ~out/type[]/kind, &Type::Pointer {
+		&try @origin.mark(~work, ~out/origin)
+	}
 	&ret @default.check(~work, %expr, ~out/type[], ~out/value)
 }
 
@@ -584,7 +588,7 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], %name, ~target, ~stmt/first)
 	~work/bindings/data[%index]/reference = true
 	; A local reference names the pointed-to cell, including a descriptor field.
-	&if icmp ne ptr ~address/origin, null {
+	&if and i1 ~work/tracking, &(icmp ne ptr ~address/origin, null) {
 		; Resolve the alias without replaying the captured expression.
 		&try @origin.step(~work, ~address/origin, -1, ~work/bindings/data[%index]/origin)
 	}
@@ -671,7 +675,7 @@ define private i1 @scalar.elements(&ref %FunctionEmitter ~work, &ref %Scanner ~s
 		&try @value.materialize(~work, ~site, ~slot/type, zeroinitializer, ~value)
 		&try @storage.store(~work, ~slot, ~value/value, ~site)
 		; All indices share the same conservative array projection.
-		&if icmp ne ptr ~value/origin, null {
+		&if and i1 ~work/tracking, &(icmp ne ptr ~value/origin, null) {
 			&try @origin.ensure(~work, ~origin)
 			&try @origin.step(~work, ~origin, -2, ~slot/origin)
 			&try @origin.store(~work, ~slot/origin, ~value/origin, &(icmp eq i32 ~slot/type[]/kind, &Type::Pointer))
@@ -830,6 +834,13 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			} &else {
 				; Fixed objects retain the ordinary direct-value checks.
 				&try @value.materialize(~work, ~stmt/rhs, ~target/type, zeroinitializer, ~value)
+			}
+			; Validate access and type before deciding whether this value can be owned.
+			&if ~stmt/owned {
+				; SSA snapshots and explicit pointer views retain the source address.
+				&if @origin.borrowed(~value/origin) {
+					&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/rhs, &s"borrowed_owner", &s"cannot adopt a non-owning address", &s"keep the address borrowed or acquire independent storage")
+				}
 			}
 			~origin = ~value/origin
 			; The final write remains at the original execution point.

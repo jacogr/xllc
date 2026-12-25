@@ -1,0 +1,20 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Check the actual owner initializer and keep access errors independent.
+addresses	run	["{xllc}","check","{dir}/addresses.xlls","--json"]
+addresses	exit	1
+addresses	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[294,306]}},{"code":"borrowed_owner","location":{"range":[444,457]}},{"code":"borrowed_owner","location":{"range":[657,659]}},{"code":"borrowed_owner","location":{"range":[787,800]}},{"code":"borrowed_owner","location":{"range":[957,970]}},{"code":"borrowed_owner","location":{"range":[1088,1093]}},{"code":"borrowed_owner","location":{"range":[1204,1214]}},{"code":"storage_type_mismatch","location":{"range":[1365,1378]}}]
+
+# External slot tracking must retain the same address evidence.
+tracked	run	["{xllc}","check","{dir}/tracked.xlls","--json"]
+tracked	exit	1
+tracked	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[323,334]}},{"code":"borrowed_owner","location":{"range":[530,551]}},{"code":"borrowed_owner","location":{"range":[770,780]}},{"code":"borrowed_owner","location":{"range":[938,962]}},{"code":"borrowed_owner","location":{"range":[1242,1253]}}]
+
+# A loaded pointer can reach independent storage in either mode.
+loaded	run	["{xllc}","build","{dir}/loaded.xlls","-o","loaded.bc"]
+loaded	run	["{lli}","loaded.bc"]
+loaded	exit	42
+loaded	run	["{opt}","-O2","loaded.bc","-o","opt.bc"]
+loaded	run	["{lli}","opt.bc"]
+loaded	exit	42
