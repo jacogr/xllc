@@ -89,7 +89,7 @@ Compare observable call order and argument values for Python-built and native-bu
 
 Python `build` accepts `&hook destroy` immediately before an ordinary, non-generic `void` declaration or definition with one writable `&ref` parameter of a concrete named type. The translator collects hooks before expanding bodies. Aliases resolve to the same receiver, so a second registration conflicts even under another spelling.
 
-The only explicit adoption form is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. Write `&defer @finish(~name)` after initialization to run the hook in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned.
+The only explicit adoption form is `&owned ~name: %Type = zeroinitializer`. Its resolved type must have a hook. Write `&defer @finish(~name)` after initialization to run the hook in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the hook by its declared function name. Python looks up receiver calls by convention.
 
 The [trace fixture](../tests/suite/lifetime/hooks/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/hooks/bootstrap`. Compiler adoption requires [separate review](ownership.md#destruction-hooks-and-ms4).
 

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Access, cleanup and ownership
 
-> [Explicit memory management](explicit-memory.md) supersedes automatic destruction as the design target. The pilots below describe the earlier implementation.
+> [Explicit memory management](explicit-memory.md) describes the current rules. The MS4 pilot record below predates explicit cleanup for tracked owners.
 
 This is a compiler design reference. [Ordinary lexical cleanup](#ordinary-lexical-cleanup) is available in both the Python bootstrap and native XLLC. The [R7 review](r7-pilot.md) retained one explicit cleanup in `@edits.incoming`.
 
@@ -71,7 +71,7 @@ Use one ordered function-local collection. Entering a lexical scope records its 
 | `&ret` | Evaluate and preserve the result first, complete any transfer, clean up, then return |
 | `&fail`, `&none`, failed `&try` | Preserve caller ownership of rejected transfers, run active function cleanups, return the correct status |
 
-Preserve the result before cleanup and ensure any returned address remains valid afterward. [P4](p4-failure-returns.md) shares native propagation failures only when no cleanup is active. Cleanup-bearing exits remain inline after the [P5 review](p5-cleanup-tails.md). Python emits ordinary deferred calls into the intermediate executable. Automatic owner cleanup is native only.
+Preserve the result before cleanup and ensure any returned address remains valid afterward. [P4](p4-failure-returns.md) shares native propagation failures only when no cleanup is active. Cleanup-bearing exits remain inline after the [P5 review](p5-cleanup-tails.md). Both stages emit only the deferred calls scheduled by the source. Native XLLC additionally checks ownership on each exit.
 
 Require structured returns where cleanup is pending. Native labels create no lexical scope. Assign a fresh region ID after each registration, including synthetic cleanups. Native edges can stay inside the same structured region and cleanup state. Reject forward jumps skipping registration, backward jumps repeating it, and unprovable indirect or exceptional exits in protected code. Python may assume controlled native edges and reject obvious bypasses. Stage 2 validates the edges with source locations. No exception unwinding is implied.
 
@@ -102,13 +102,13 @@ define internal void @buffer.destroy(&ref %Buffer ~buf) {
 
 The hook gives the operation its meaning. The single writable reference identifies the canonical receiver, including through aliases. The function can have any valid named spelling. The compiler checks for an ordinary void result, reachable registration and non-overlapping receiver patterns. A hook on a declaration is sufficient for an external implementation. A conventional name alone grants no cleanup responsibility.
 
-**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) provides direct function registration, diagnostics and inspection. [H2](hook-bounds.md) supplies a compiler-owned contract for generic callers. The bound `&generic T: &hook destroy` requests destruction without registering a second implementation. The concrete MS4 pilot proceeds independently.
+**One registration per receiver.** [H1](https://github.com/jacogr/xllc/issues/926) provides direct function registration, diagnostics and inspection. [H2](hook-bounds.md) supplies a compiler-owned contract for generic callers. The bound `&generic T: &hook destroy` requests destruction without registering a second implementation. The table below records the earlier MS4 experiments. The current compiler explicitly defers the release in `@include.guard` and emits no owner flags.
 
 | Step | Scope | Gate |
 |---|---|---|
 | [MS4a](https://github.com/jacogr/xllc/issues/928) after H1 | Support the [bootstrap subset](bootstrap.md#ms4a-local-cleanup) and compare destructor identity and order across stages. | Keep compiler sources unchanged. |
-| [Level 1](https://github.com/jacogr/xllc/issues/404) in parallel | Use [proven availability](native-plan.md#planned-conditional-cleanup-and-inspection) at each exit. Retain flag allocation and updates. | Compare matched inputs before and after. Keep the baseline if benefits do not justify the change. |
-| [MS4b](https://github.com/jacogr/xllc/issues/929) after MS4a and MS1–3 | Register the existing buffer destructor and change only `@include.guard` to `&owned ~normalized: %Buffer = zeroinitializer`. Remove its explicit defer. | Check success, failed selectors and early propagation. Verify destruction once per acquisition. Build all three generations and use `make verify` to compare stage 2 and final bitcode. |
+| [Level 1](https://github.com/jacogr/xllc/issues/404) in parallel | Use [proven availability](native-plan.md#planned-conditional-cleanup-and-inspection) at each exit. The experiment retained flag allocation and updates. | Compare matched inputs before and after. Keep the baseline if benefits do not justify the change. |
+| [MS4b](https://github.com/jacogr/xllc/issues/929) after MS4a and MS1–3 | Register the existing buffer destructor and change only `@include.guard` to `&owned ~normalized: %Buffer = zeroinitializer`. The pilot temporarily removed its explicit defer. | Check success, failed selectors and early propagation. Verify destruction once per acquisition. Build all three generations and use `make verify` to compare stage 2 and final bitcode. |
 | [MS4c](https://github.com/jacogr/xllc/issues/930) after MS4b and the Level 1 decision | Compare source clarity, diagnostics, expansion, optimized IR, object size and build cost. | Record a decision before expanding to any other non-transferring scratch locals. |
 
 Review whole-local moves separately, followed by unconditional transfers and then transfers on success. No borrow checker or guard allocation redesign is part of MS4.
@@ -173,13 +173,13 @@ Assume `append` returns `!void` and accepts `&owned(success) T`. Creation failur
 
 ### Collection policy
 
-Keep the two-scalar layout ABI. An array of arena-owned record pointers releases its backing allocation only. Owning a descriptor does not imply ownership of referenced bytes. Require an explicit destruction-aware API for elements transferred into a collection. A plain array destructor can operate on the erased base. A generic `@array.destroy_owned` constrained by `T: &hook destroy` walks live elements in descending current index order, then frees storage. Schedule that operation explicitly with `&defer` when automatic composition is unavailable. Never also register a second backing-store cleanup.
+Keep the two-scalar layout ABI. An array of arena-owned record pointers releases its backing allocation only. Owning a descriptor does not imply ownership of referenced bytes. Require an explicit destruction-aware API for elements transferred into a collection. A plain array destructor can operate on the erased base. A generic `@array.destroy_owned` constrained by `T: &hook destroy` walks live elements in descending current index order, then frees storage. Call that operation explicitly or schedule it with `&defer`. Never also register a second backing-store cleanup.
 
 For a scalar or pointer element the [destruction table](hook-bounds.md#passing-the-table) is null. A collection of pointers leaves all pointees alive, even when their named type has a hook. The collection still needs to release its own storage.
 
-A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Success bindings in loops get per-iteration cleanup. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
+A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Destroy or transfer each successful loop binding before the iteration ends. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
 
-Use [contextual implementation tables](extensions.md#contextual-implementation-tables) for nested generic destruction. An explicitly registered generic destructor can be called directly with its inferred layout and constraints. A slot adapter is needed when passing that operation as behaviour. See the [working generic example](language.md#generic-implementations). Ordinary bindings need explicit cleanup. An owned binding uses its registered destructor automatically. See the [nested collection implementation](../tests/suite/lifetime/ownership/owned_array_library.xlls).
+Use [contextual implementation tables](extensions.md#contextual-implementation-tables) for nested generic destruction. An explicitly registered generic destructor can be called directly with its inferred layout and constraints. A slot adapter is needed when passing that operation as behaviour. See the [working generic example](language.md#generic-implementations). Call the registered destructor explicitly or defer it. For an owned binding the compiler checks that the call or a transfer accounts for every path. See the [nested collection implementation](../tests/suite/lifetime/ownership/owned_array_library.xlls).
 
 ## Binding responsibility and storage lifetime
 
@@ -195,6 +195,7 @@ The native compiler supports [external slot lifetimes](language.md#external-slot
 ; Install an owner, recover it, or relocate between distinct slots.
 &init %destination[] = &move ~value
 ~removed = &extract %source[]
+~removed.destroy()
 &init ~items/data[~hole] = &extract ~items/data[~last]
 ```
 
@@ -223,7 +224,7 @@ define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
 }
 ```
 
-An accepted provisional resource commits the callee to success. Diagnose reachable failures after acceptance and require all provisional transfers to be accounted for. The caller deactivates them together on success. A library may need to finish fallible work even earlier, before leaving its representation temporarily inconsistent.
+An accepted provisional resource commits the callee to success. Diagnose reachable failures after acceptance and require all provisional transfers to be accounted for. The caller transfers all of them together on success. A library may need to finish fallible work even earlier, before leaving its representation temporarily inconsistent.
 
 ### Relocation and collection invariants
 

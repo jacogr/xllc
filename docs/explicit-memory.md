@@ -7,11 +7,10 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 **Ownership is an obligation. Cleanup is an instruction.**
 
-This is the accepted design for [EO1](https://github.com/jacogr/xllc/issues/1029).
-Until that change lands, the [language reference](language.md#owned-bindings)
-describes the existing automatic destruction behaviour. The examples below
-target EO1. Adding explicit destruction to an existing automatic owner before
-the transition can cause a diagnostic or double release.
+[EO1](https://github.com/jacogr/xllc/issues/1029) makes each release explicit.
+The [language reference](language.md#owned-bindings) describes how to discharge
+a tracked obligation. Native XLLC checks the paths. The Python bootstrap
+translates the valid subset.
 
 ## Rules for extensions
 

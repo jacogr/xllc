@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Ownership spelling and the MS5 bootstrap pilot
 
-This plan uses the new spelling throughout. See the [language reference](language.md#owned-bindings) and [bootstrap subset](bootstrap.md#ms4a-local-cleanup) for implemented support.
+This historical pilot predates [explicit memory management](explicit-memory.md). Its activity bits and implicit releases are retired. Current scanner callers explicitly defer `@scanner.destroy`. See the [language reference](language.md#owned-bindings) and [bootstrap subset](bootstrap.md#ms4a-local-cleanup) for implemented support.
 
 ## Y24 · Qualify the binding and mark the transfer
 
