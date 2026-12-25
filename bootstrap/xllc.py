@@ -597,7 +597,7 @@ def collect_signature(source, item, types):
 		seen = set()
 		for entry in selectors or ():
 			# Whole parameters only. Field projections require native path resolution.
-			if len(entry) != 1 or entry[0] not in names or entry[0] in seen:
+			if len(entry) != 1 or names.count(entry[0]) != 1 or entry[0] in seen:
 				raise ValueError("invalid borrowed source")
 			seen.add(entry[0])
 	if args:

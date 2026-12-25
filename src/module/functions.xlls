@@ -276,11 +276,19 @@ define private i1 @function.borrow_sources(&ref %Type.Parser ~parser, &ref %Sign
 			&if icmp ne i64 ~sig/count, 0 { &ret true }
 			&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"missing_borrow_source", &s"no first parameter to borrow", &s"add a fixed parameter or remove &borrowed")
 		}
-		; An unnamed parameter can only be selected by the bare qualifier.
-		&while icmp ult i64 ~source[]/ordinal, ~sig/count {
-			; Preserve the source ordinal even for indirect arguments.
-			&if @str.equal(%word, ~sig/args[~source[]/ordinal]/name) { &break }
-			~source[]/ordinal = add i64 ~source[]/ordinal, 1
+		~source[]/ordinal = ~sig/count
+		~i: i64 = 0
+		; Distinct ABI slots can have the same authored mutable name.
+		&while icmp ult i64 ~i, ~sig/count {
+			; Match every fixed parameter before selecting its position.
+			&if @str.equal(%word, ~sig/args[~i]/name) {
+				; A second match leaves the selector ambiguous.
+				&if icmp ne i64 ~source[]/ordinal, ~sig/count {
+					&ret @diagnostics.error(~parser/diagnostics[], ~source[]/site, &s"ambiguous_borrow_source", &s"ambiguous borrowed source", &s"use a unique parameter name")
+				}
+				~source[]/ordinal = ~i
+			}
+			~i = add i64 ~i, 1
 		}
 		; Never infer a source from a local or positional LLVM argument.
 		&if icmp eq i64 ~source[]/ordinal, ~sig/count {

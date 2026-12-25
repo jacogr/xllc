@@ -36,6 +36,13 @@ inspect	contains	stdout	"call ptr @box.view(ptr %xllc.arg.0, i32 1)"
 inspect	run	["python3","{bootstrap}","build","{dir}/receiver.xlls","-o","receiver.bc"]
 
 # Reject malformed contracts before lowering a declaration.
+ambiguous	run	["{xllc}","check","{dir}/ambiguous.xlls","--json"]
+ambiguous	exit	1
+ambiguous	json	stdout	/diagnostics	[{"code":"ambiguous_borrow_source","location":{"range":[103,105]}}]
+ambiguous	run	["python3","{bootstrap}","build","{dir}/ambiguous.xlls","-o","out.bc"]
+ambiguous	exit	1
+ambiguous	contains	stderr	"invalid borrowed source"
+
 duplicate	run	["{xllc}","check","{dir}/duplicate.xlls","--json"]
 duplicate	exit	1
 duplicate	json	stdout	/diagnostics	[{"code":"duplicate_borrow_source","location":{"range":[107,109]}}]
