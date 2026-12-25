@@ -1,0 +1,53 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only the array, box and pointer slot need storage. Borrowing creates no spills.
+views	run	["python3","{bootstrap}","build","{dir}/views.xlls","-o","bootstrap.bc"]
+views	run	["{dis}","bootstrap.bc","-o","bootstrap.ll"]
+views	count	bootstrap.ll	3	" = alloca "
+views	absent	bootstrap.ll	"load %Box"
+views	absent	bootstrap.ll	"load [2 x i32]"
+views	absent	bootstrap.ll	"readonly"
+views	absent	bootstrap.ll	"noalias"
+views	run	["{lli}","bootstrap.bc"]
+views	exit	42
+views	run	["{xllc}","build","{dir}/views.xlls","-o","native.bc"]
+views	run	["{lli}","native.bc"]
+views	exit	42
+
+# Neither reference spelling can acquire a cleanup obligation.
+const-result	run	["python3","{bootstrap}","build","{dir}/const-result.xlls","-o","bootstrap.bc"]
+const-result	exit	1
+const-result	contains	stderr	"owning result requires a fresh mutable local"
+const-result	missing	bootstrap.bc
+const-result	run	["{xllc}","build","{dir}/const-result.xlls","-o","native.bc","--report","report.json"]
+const-result	exit	1
+const-result	json	report.json	/diagnostics	[{"code":"unbound_owner"}]
+const-result	missing	native.bc
+
+const-move	run	["python3","{bootstrap}","build","{dir}/const-move.xlls","-o","bootstrap.bc"]
+const-move	exit	1
+const-move	contains	stderr	"&move requires a fresh mutable local"
+const-move	missing	bootstrap.bc
+const-move	run	["{xllc}","build","{dir}/const-move.xlls","-o","native.bc","--report","report.json"]
+const-move	exit	1
+const-move	json	report.json	/diagnostics	[{"code":"invalid_move_target"}]
+const-move	missing	native.bc
+
+ref-result	run	["python3","{bootstrap}","build","{dir}/ref-result.xlls","-o","bootstrap.bc"]
+ref-result	exit	1
+ref-result	contains	stderr	"owning result requires a fresh mutable local"
+ref-result	missing	bootstrap.bc
+ref-result	run	["{xllc}","build","{dir}/ref-result.xlls","-o","native.bc","--report","report.json"]
+ref-result	exit	1
+ref-result	json	report.json	/diagnostics	[{"code":"unbound_owner"}]
+ref-result	missing	native.bc
+
+ref-move	run	["python3","{bootstrap}","build","{dir}/ref-move.xlls","-o","bootstrap.bc"]
+ref-move	exit	1
+ref-move	contains	stderr	"&move requires a fresh mutable local"
+ref-move	missing	bootstrap.bc
+ref-move	run	["{xllc}","build","{dir}/ref-move.xlls","-o","native.bc","--report","report.json"]
+ref-move	exit	1
+ref-move	json	report.json	/diagnostics	[{"code":"invalid_move_target"}]
+ref-move	missing	native.bc

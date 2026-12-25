@@ -16,6 +16,7 @@ from typing import NamedTuple, Optional
 # LLVM uses hex escapes for quote bytes, so only a literal matching quote ends text.
 _atom = re.compile(rb""";[^\n]*|\n|(?:[@%]|&[sz]?)?"[^"]*"|'[^']*'|~\w+|[./]\w+|&[A-Z][\w.]*::\w+|[@%&]?[-\w.$]+|\S""")
 _pairs = {b"(": b")", b"[": b"]", b"<": b">", b"{": b"}"}
+_references = (b"&ref", b"&const")
 
 
 def units(source, start, end):
@@ -301,8 +302,14 @@ class Types:
 			# One dereference consumes exactly one annotation layer.
 			group = parts[1]
 			inner = pieces(text, group.start + 1, group.stop - 1)
+			if inner and text[inner[0]] == b"&const":
+				# Erase only the permission on this layer, keeping any nested pointer.
+				inner.pop(0)
+				if not inner:
+					# An opaque protected address supplies no element evidence.
+					return self.get(b"ptr")
 			child = self.get(text[inner[0].start:inner[-1].stop])
-			return Type(text, b"ptr", "pointer", (child,))
+			return self.pointer(child)
 		base = text[parts[0]]
 		applied = len(parts) == 2 and text[parts[1]].startswith(b"(")
 		if base in self.aliases and len(parts) == 1:
@@ -402,12 +409,12 @@ def parameter(source, span, ordinal, types):
 	if source[parts[0]] == b"&unpack":
 		# Keep the ordinary by-value aggregate and select fields at each use.
 		raise ValueError("removed &unpack parameter: use %Type %name and %name/field")
-	if source[parts[0]] == b"&ref":
+	if source[parts[0]] in _references:
 		# References alone change the incoming pointer ABI.
 		mode = source[parts.pop(0)]
 		if not parts:
 			# A reference must identify its storage type.
-			raise ValueError("missing &ref type")
+			raise ValueError(f"missing {mode.decode()} type")
 	name = incoming = b""
 	if len(parts) > 1 and source[parts[-1]].startswith((b"%", b"~")):
 		# A lone named type in a declaration is an unnamed argument.
@@ -425,7 +432,7 @@ def parameter(source, span, ordinal, types):
 	spelling = source[parts[0].start:parts[-1].stop]
 	info = types.get(spelling)
 	abi = info.llvm
-	if mode == b"&ref":
+	if mode in _references:
 		# The caller supplies the address even for scalar references.
 		abi = b"ptr"
 	return dict(mode=mode, name=name, incoming=incoming, type=info, abi=abi, extension=extension,
@@ -505,9 +512,9 @@ def collect_signature(source, item, types):
 			# Only the first authored argument needs an inserted separator.
 			output.append(b", ")
 		arg = parameter(source, span, len(args), types)
-		if arg["type"].source in item["layouts"] and arg["mode"] != b"&ref":
+		if arg["type"].source in item["layouts"] and arg["mode"] not in _references:
 			# Only references can carry a bare variable across this ABI.
-			raise ValueError("erased parameter requires &ref")
+			raise ValueError("erased parameter requires &ref or &const")
 		args.append(arg)
 		abi.append(arg["abi"])
 		eligible = eligible and arg["type"].simple
@@ -981,7 +988,7 @@ class Function:
 				slot = self.allocate(info)
 				self.storage[name] = slot
 				self.initializers.append(self.store(slot, arg["incoming"]))
-			elif arg["mode"] == b"&ref":
+			elif arg["mode"] in _references:
 				# Reference parameters alias the caller's storage directly.
 				self.storage[name] = info, arg["incoming"]
 			elif name.startswith(b"%"):
@@ -1336,7 +1343,7 @@ class Function:
 			raise ValueError(f"missing receiver signature for {name!r}")
 		first = signature["args"][0]
 		formal = first["type"]
-		if first["mode"] == b"&ref":
+		if first["mode"] in _references:
 			# Borrow a slot as a whole, including when it contains a pointer.
 			selected = self.borrow(value)
 			if selected != value:
@@ -1351,7 +1358,7 @@ class Function:
 			elif actual.kind != "pointer":
 				# Never spill a register to satisfy a reference.
 				raise ValueError(f"receiver requires storage for {name!r}")
-		if first["mode"] != b"&ref":
+		else:
 			# Value parameters never take an implicit address or dereference a pointer.
 			if (formal.kind == "pointer") != (actual.kind == "pointer"):
 				# Pointer-to-value conversion needs an explicit storage step.
@@ -1366,7 +1373,7 @@ class Function:
 
 	def argument_type(self, param):
 		"""Normalize reference parameters to the address supplied by a caller."""
-		if param["mode"] == b"&ref":
+		if param["mode"] in _references:
 			# Views decay to element pointers while pointer slots add one level.
 			return self.types.pointer(param["type"])
 		return param["type"]
@@ -1388,7 +1395,7 @@ class Function:
 			# Never silently truncate extra arguments and their side effects.
 			raise ValueError(f"wrong argument count for {name!r}")
 		# Normalize references before evidence collection and actual evaluation.
-		args = [self.borrow(arg) if param["mode"] == b"&ref" else arg
+		args = [self.borrow(arg) if param["mode"] in _references else arg
 			for arg, param in zip(args, signature["args"])]
 		bindings = dict.fromkeys(signature["layouts"])
 		if explicit is not None:
@@ -1642,7 +1649,8 @@ class Function:
 		if name == b"&unpack":
 			# Never reinterpret an existing dotted LLVM identifier as a field read.
 			raise ValueError("removed &unpack statement: use %name/field")
-		if name == b"&ref":
+		reference = name in _references
+		if reference:
 			# Bind the computed address once, with the supplied local interpretation.
 			name = text[parts[1]]
 			parts = parts[1:]
@@ -1661,7 +1669,7 @@ class Function:
 			# Skip continuation trivia after the assignment.
 			rhs = text[parts[equal + 1].start:]
 		attempt = try_site(rhs)
-		if name.startswith(b"~") and not text.startswith(b"&ref"):
+		if name.startswith(b"~"):
 			# Only whole calls into fresh locals can acquire a returned obligation.
 			call = attempt or bare_call(rhs)
 			if call:
@@ -1686,7 +1694,6 @@ class Function:
 			# Field writes are ordinary updates, but a whole slot cannot be replaced.
 			raise ValueError("cannot replace an owning local")
 		info = None
-		reference = text.startswith(b"&ref")
 		if reference and rhs:
 			# A local reference snapshots the selected address immediately.
 			rhs = self.borrow(rhs)
@@ -1806,7 +1813,7 @@ class Function:
 		name = text[parts[0]]
 		typed = equal == 3 and text[parts[1]] == b":"
 		if (not re.fullmatch(rb"~\w+", name) or name in self.storage or
-				text.startswith(b"&ref") or not (equal == 1 or typed)):
+				text.startswith(_references) or not (equal == 1 or typed)):
 			# A transfer cannot publish into an alias, SSA value or existing destination.
 			raise ValueError(f"{origin} requires a fresh mutable local")
 		if typed and self.types.get(text[parts[2]]).source != info.source:
