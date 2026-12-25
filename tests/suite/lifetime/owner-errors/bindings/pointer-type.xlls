@@ -3,6 +3,6 @@
 
 ; An opaque pointer supplies no destructor.
 define void @test() {
-	&own ~x: ptr = null
+	&owned ~x: ptr = null
 	&ret
 }

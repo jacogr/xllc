@@ -4,8 +4,8 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
-declare void @use(&own %R)
+declare &owned %R @make()
+declare void @use(&owned %R)
 
 ; A deferred action cannot reserve a transfer until cleanup.
 define !void @test() {

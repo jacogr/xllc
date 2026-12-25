@@ -4,4 +4,4 @@
 &import "../../traits/contracts.xlls" { %Buffer }
 
 ; Conditional transfer still requires destruction.
-declare !void @accept(&take %Buffer)
+declare !void @accept(&owned(success) %Buffer)

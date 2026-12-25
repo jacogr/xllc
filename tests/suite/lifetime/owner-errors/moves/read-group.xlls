@@ -4,7 +4,7 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
+declare &owned %R @make()
 declare void @read(i32)
 
 ; A grouped field path still refers to the moved owner.

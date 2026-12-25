@@ -5,9 +5,9 @@
 
 ; The bound satisfies the innermost generic obligation.
 &generic V: &hook destroy
-declare &own %Box(%Box(V)) @make()
+declare &owned %Box(%Box(V)) @make()
 
 ; A concrete registration satisfies the same obligation.
-declare &own %Box(%Box(%Buffer)) @create()
+declare &owned %Box(%Box(%Buffer)) @create()
 &hook destroy
 declare void @leaf(&ref %Buffer)

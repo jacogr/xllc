@@ -64,7 +64,7 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 	&if !%move {
 		; An ordinary shallow value cannot create an implicit owner.
 		&if !~work/acquired {
-			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_transfer", &s"expected an owning argument", &s"pass &move ~name or an owned result to &own")
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"missing_transfer", &s"expected an owning argument", &s"pass &move ~name or an owned result to &owned")
 		}
 		~slot: %Storage = zeroinitializer
 		~slot/type = ~expected

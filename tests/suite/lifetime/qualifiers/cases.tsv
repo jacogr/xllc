@@ -1,0 +1,48 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+legacy-local	run	["{xllc}","expand","{dir}/legacy-local.xlls"]
+legacy-local	exit	1
+legacy-local	contains	stderr	"error[removed_own]"
+legacy-local	contains	stderr	"help: use &owned"
+legacy-local	run	["python3","{bootstrap}","build","{dir}/legacy-local.xlls","-o","out.bc"]
+legacy-local	exit	1
+legacy-local	contains	stderr	"use &owned"
+
+legacy-transfer	run	["{xllc}","expand","{dir}/legacy-transfer.xlls"]
+legacy-transfer	exit	1
+legacy-transfer	contains	stderr	"error[removed_take]"
+legacy-transfer	contains	stderr	"help: use &owned(success)"
+legacy-transfer	run	["python3","{bootstrap}","build","{dir}/legacy-transfer.xlls","-o","out.bc"]
+legacy-transfer	exit	1
+legacy-transfer	contains	stderr	"use &owned(success)"
+
+failure	run	["{xllc}","expand","{dir}/failure.xlls"]
+failure	exit	1
+failure	contains	stderr	"error[invalid_owner_filter]"
+
+empty	run	["{xllc}","expand","{dir}/empty.xlls"]
+empty	exit	1
+empty	contains	stderr	"error[invalid_owner_filter]"
+
+result	run	["{xllc}","expand","{dir}/result.xlls"]
+result	exit	1
+result	contains	stderr	"error[invalid_owned_result]"
+
+condition	run	["{xllc}","expand","{dir}/condition.xlls"]
+condition	exit	1
+condition	contains	stderr	"error[invalid_owner]"
+
+local	run	["{xllc}","expand","{dir}/local.xlls"]
+local	exit	1
+local	contains	stderr	"error[invalid_owner]"
+local	run	["python3","{bootstrap}","build","{dir}/local.xlls","-o","out.bc"]
+local	exit	1
+local	contains	stderr	"expected &owned ~name"
+
+quoted	run	["{xllc}","check","{dir}/quoted.xlls"]
+quoted	run	["python3","{bootstrap}","build","{dir}/quoted.xlls","-o","out.bc"]
+
+provisional	run	["python3","{bootstrap}","build","{dir}/../owner-errors/parameters/take-infallible.xlls","-o","out.bc"]
+provisional	exit	1
+provisional	contains	stderr	"unsupported owning parameter"

@@ -7,6 +7,6 @@ declare void @release(&ref %Cell)
 
 ; The bootstrap has no adoption rule for a nonzero initializer.
 define void @test() {
-	&own ~cell: %Cell = { i32 1 }
+	&owned ~cell: %Cell = { i32 1 }
 	&ret
 }

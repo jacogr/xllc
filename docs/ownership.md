@@ -19,8 +19,8 @@ Access controls operations through a path. Ownership assigns responsibility for 
 | `T ~v` | Independent shallow copy | Writable local |
 | `&const T ~v` | Borrowed address | Read-only object |
 | `&ref T ~v` | Borrowed address | Writable object |
-| `&own T ~v` | Transferred value | Callee owns from entry |
-| `&take T ~v` | Provisional value | Caller retains ownership on failure |
+| `&owned T ~v` | Transferred value | Callee owns from entry |
+| `&owned(success) T ~v` | Provisional value | Caller retains ownership on failure |
 
 Raw pointers carry no implicit ownership. Borrowed access does not imply exclusivity or prevent escape through other aliases. Defer a separate `&borrow` until lifetime semantics are defined. Do not infer LLVM `readonly`, `noalias` or similar promises from source modes.
 
@@ -106,7 +106,7 @@ The hook gives the operation its meaning. The single writable reference identifi
 |---|---|---|
 | [MS4a](https://github.com/jacogr/xllc/issues/928) after H1 | Support the [bootstrap subset](bootstrap.md#ms4a-local-cleanup) and compare destructor identity and order across stages. | Keep compiler sources unchanged. |
 | [Level 1](https://github.com/jacogr/xllc/issues/404) in parallel | Use [proven availability](native-plan.md#planned-conditional-cleanup-and-inspection) at each exit. Retain flag allocation and updates. | Compare matched inputs before and after. Keep the baseline if benefits do not justify the change. |
-| [MS4b](https://github.com/jacogr/xllc/issues/929) after MS4a and MS1–3 | Register the existing buffer destructor and change only `@include.guard` to `&own ~normalized: %Buffer = zeroinitializer`. Remove its explicit defer. | Check success, failed selectors and early propagation. Verify destruction once per acquisition. Build all three generations and use `make verify` to compare stage 2 and final bitcode. |
+| [MS4b](https://github.com/jacogr/xllc/issues/929) after MS4a and MS1–3 | Register the existing buffer destructor and change only `@include.guard` to `&owned ~normalized: %Buffer = zeroinitializer`. Remove its explicit defer. | Check success, failed selectors and early propagation. Verify destruction once per acquisition. Build all three generations and use `make verify` to compare stage 2 and final bitcode. |
 | [MS4c](https://github.com/jacogr/xllc/issues/930) after MS4b and the Level 1 decision | Compare source clarity, diagnostics, expansion, optimized IR, object size and build cost. | Record a decision before expanding to any other non-transferring scratch locals. |
 
 Review whole-local moves separately, followed by unconditional transfers and then transfers on success. No borrow checker or guard allocation redesign is part of MS4.
@@ -119,8 +119,8 @@ Register a destructor with [`&hook destroy`](language.md#functions-and-direct-ca
 
 ```llvm
 ; Successful construction transfers an owned result to the caller.
-define internal &own !%Buffer @buffer.create(i64 %capacity) {
-	&own ~buf: %Buffer = zeroinitializer
+define internal &owned !%Buffer @buffer.create(i64 %capacity) {
+	&owned ~buf: %Buffer = zeroinitializer
 	&try ~buf.reserve(%capacity)
 	&ret &move ~buf
 }
@@ -138,13 +138,13 @@ The hook supplies a capability. A particular binding acquires cleanup responsibi
 
 Both modes use ordinary value or indirect snapshot passing. Prepare arguments left to right, reserving pending move sources against conflicting uses. Evaluate all arguments before committing transfers. If argument preparation fails, the outer callee never acquires anything. Retain ownership of any earlier fresh temporary until it is safely consumed. Initially require named owners for fallible acceptance of fresh resources.
 
-| Point | `&own` | `&take` |
+| Point | `&owned` | `&owned(success)` |
 |---|---|---|
 | Call entry | Disable caller cleanup. Callee owns and registers cleanup | Caller remains active. Callee has provisional access |
 | Success | Callee accounts for resource even if it did not move it onward | Disable pending caller cleanups together on the success edge |
 | Failure | Callee cleans up anything it still owns | Caller retains original resources for retry or cleanup |
 
-Restrict `&take` initially to explicitly fallible calls with handled status. A provisional parameter may be inspected or forwarded to another conditional consumer. Do all fallible preparation before irreversibly consuming or publishing it. Do not destroy, mutate the resource through aliases or pass it to an unrestricted writer while failure remains possible. Require successful paths to account for every provisional value. All transfers commit together. A descriptor copy cannot reverse side effects. The Python bootstrap subset omits these parameter modes. Native validation rejects failure after commitment and identifies the earlier move.
+Restrict `&owned(success)` initially to explicitly fallible calls with handled status. A provisional parameter may be inspected or forwarded to another conditional consumer. Do all fallible preparation before irreversibly consuming or publishing it. Do not destroy, mutate the resource through aliases or pass it to an unrestricted writer while failure remains possible. Require successful paths to account for every provisional value. All transfers commit together. A descriptor copy cannot reverse side effects. The Python bootstrap subset omits these parameter modes. Native validation rejects failure after commitment and identifies the earlier move.
 
 ```llvm
 ; The two collections accept ownership only on success.
@@ -164,7 +164,7 @@ define internal !void @queue(
 }
 ```
 
-Assume `append` returns `!void` and accepts `&take T`. Creation failure runs neither cleanup. Either successful insertion leaves the accepting collection responsible. Two rejections run the log then the buffer destructor exactly once. With an `&own` consumer there is no retry after failure. Verify these paths with observable counters, including failed preparation of a later argument.
+Assume `append` returns `!void` and accepts `&owned(success) T`. Creation failure runs neither cleanup. Either successful insertion leaves the accepting collection responsible. Two rejections run the log then the buffer destructor exactly once. With an `&owned` consumer there is no retry after failure. Verify these paths with observable counters, including failed preparation of a later argument.
 
 ### Collection policy
 
@@ -180,7 +180,7 @@ Use [contextual implementation tables](extensions.md#contextual-implementation-t
 
 A live owner is responsible for the value currently in its slot. A destructor capability alone does not create an owner. Reject direct copies of tracked owners, unchecked replacement, moves through borrowed references and ordinary returns claiming an independent owner without an acquisition. Explicit local adoption of an external resource is an author assertion. It cannot bypass known duplication. Keep direct references borrowed. An ordinary writable reference must preserve valid resources on return. The compiler cannot prove that arbitrary library writes or escaping shallow descriptors obey this rule.
 
-Defer `&ref &own`, owning pointer annotations, general borrowing, partial moves and exclusive alias analysis. Ordinary swap, reverse and sorting can permute initialized objects with compatible ownership policies without invoking destruction or cloning. Swap supports identical or disjoint objects. Sorting may require an ordering trait. Keep every comparison or potential failure outside an incomplete permutation.
+Defer `&ref &owned`, owning pointer annotations, general borrowing, partial moves and exclusive alias analysis. Ordinary swap, reverse and sorting can permute initialized objects with compatible ownership policies without invoking destruction or cloning. Swap supports identical or disjoint objects. Sorting may require an ordering trait. Keep every comparison or potential failure outside an incomplete permutation.
 
 ### Initialization and extraction
 
@@ -198,7 +198,7 @@ These are independent examples. Resolve the destination before the source and ea
 ```llvm
 ; Publish the new element only after reserve succeeds.
 &generic T: &hook destroy
-define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~value) {
+define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(success) T ~value) {
     ; Complete all fallible work before accepting the provisional resource.
     &try ~items.reserve(1)
     &init ~items/data[~items/len] = &move ~value
@@ -208,7 +208,7 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &take T ~va
 
 ; Transfer the last live element to the caller.
 &generic T: &hook destroy
-define internal &own ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
+define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
     ; An empty collection transfers nothing.
     &if icmp eq i64 ~items/len, 0 {
         &none
@@ -237,13 +237,13 @@ Skip empty tails. Use an ordinary library `@memory.relocate` with checked or pro
 
 ```llvm
 %Clone = &trait {
-    &own !Self @clone(&const Self)
+    &owned !Self @clone(&const Self)
 }
 
 ; Reserve once and publish only completed clones.
 &generic T: %Clone + &hook destroy
-define internal &own !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~source) {
-    &own ~result: %OwnedArray(T) = zeroinitializer
+define internal &owned !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~source) {
+    &owned ~result: %OwnedArray(T) = zeroinitializer
     &try ~result.reserve(~source/len)
     ; The ordinary destructor rolls back exactly this initialized prefix.
     &while icmp ult i64 ~result/len, ~source/len {

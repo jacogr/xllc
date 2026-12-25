@@ -7,11 +7,11 @@ declare void @drop(&ref %R)
 %Holder = &struct { field: %R }
 &hook destroy
 declare void @release(&ref %Holder)
-declare &own %R @make()
+declare &owned %R @make()
 
 ; An inline field cannot begin an independent lifetime.
 define void @test() {
-	&own ~h: %Holder = zeroinitializer
+	&owned ~h: %Holder = zeroinitializer
 	&init ~h/field = @make()
 	&ret
 }

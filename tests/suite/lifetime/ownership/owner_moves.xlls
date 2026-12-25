@@ -14,14 +14,14 @@ define internal !void @restore(i1 %ok) {
 }
 
 ; Forward an owner through the ordinary value convention.
-define internal &own %Resource @forward() {
+define internal &owned %Resource @forward() {
 	~r = @create(5)
 	&defer @record(6)
 	&ret &move ~r
 }
 
 ; A failing guard leaves responsibility with the producer.
-define internal &own !%Resource @checked(i1 %ok) {
+define internal &owned !%Resource @checked(i1 %ok) {
 	~r = @forward()
 	; Only success transfers to the hidden output.
 	&try %ok
@@ -82,8 +82,8 @@ define internal void @loop() {
 
 ; Preserve the destruction witness across erased transfers.
 &generic T: &hook destroy
-define internal &own T @generic(T ~object) {
-	&own ~a = ~object
+define internal &owned T @generic(T ~object) {
+	&owned ~a = ~object
 	~b = &move ~a
 	&ret &move ~b
 }

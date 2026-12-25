@@ -4,4 +4,4 @@
 &import "../../traits/contracts.xlls" { %Buffer }
 
 ; This unused definition would drop the parameter at return.
-define void @use(&own %Buffer ~b) { &ret }
+define void @use(&owned %Buffer ~b) { &ret }

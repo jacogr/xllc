@@ -5,13 +5,13 @@
 &import "release.xlls" {}
 
 ; All of these boundaries have evidence even when nobody calls them.
-declare &own %Buffer @make()
-declare &own !%Buffer @acquire()
-define &own ?%Buffer @next() { &none }
-declare void @consume(&own %Buffer)
-declare !void @accept(&take %Buffer)
-define void @use(&own %Buffer ~b) { &ret }
+declare &owned %Buffer @make()
+declare &owned !%Buffer @acquire()
+define &owned ?%Buffer @next() { &none }
+declare void @consume(&owned %Buffer)
+declare !void @accept(&owned(success) %Buffer)
+define void @use(&owned %Buffer ~b) { &ret }
 
 ; A generic boundary supplies its own evidence.
 &generic V: &hook destroy
-declare &own V @create()
+declare &owned V @create()

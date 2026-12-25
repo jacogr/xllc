@@ -4,4 +4,4 @@
 &include "hook.xlls"
 
 ; No operation destroys the concrete leaf.
-declare &own %Box(%Box(%Buffer)) @create()
+declare &owned %Box(%Box(%Buffer)) @create()

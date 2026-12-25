@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Cleanup of a local cannot depend on the result.
+define void @bad() {
+	&owned(success) ~r: %R = zeroinitializer
+	&ret
+}

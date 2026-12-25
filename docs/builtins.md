@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 9 additional operations available in the native compiler.
+XLLC has **36 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 8 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -77,8 +77,7 @@ The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports concrete destru
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&hook` | Both | `&hook destroy` registers a function declaration or definition for a named receiver type. In a native [generic bound](language.md#traits-and-constrained-calls) it requests evidence for that type. Scalars and pointer values supply [trivial evidence](hook-bounds.md#which-elements-need-work). |
-| `&own` | Both | `&own ~r: %Resource = zeroinitializer` registers local cleanup. Native also supports inferred owners, owning parameters and results. |
-| `&take` | Native | `&take %Resource ~r` transfers ownership on success. |
+| `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` registers local cleanup. Native also supports inferred owners, owning parameters and results. A native parameter `&owned(success) %Resource ~r` transfers ownership on success. |
 | `&move` | Native | `&move ~r` transfers a whole owner according to the receiving contract. |
 | `&init` | Native | `&init %slot[] = &move ~r` starts a lifetime in external storage. |
 | `&extract` | Native | `~r = &extract %slot[]` removes the live owner from external storage. |

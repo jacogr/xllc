@@ -13,7 +13,7 @@ define internal i1 @operation(i32 %digit, i1 %result) {
 define internal i1 @dynamic(i1 %ready, i1 %result) {
 	&defer @record(1)
 	&defer(success) @record(2)
-	&own ~resource: %Resource = zeroinitializer
+	&owned ~resource: %Resource = zeroinitializer
 	~resource/digit = 3
 	&defer(failure) @record(4)
 	&ret @operation(&try @digit(%ready), %result)

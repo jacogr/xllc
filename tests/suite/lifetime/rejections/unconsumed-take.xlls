@@ -6,6 +6,6 @@
 declare void @drop(&ref %R)
 
 ; Success must commit the provisional transfer.
-define !void @test(&take %R ~r) {
+define !void @test(&owned(success) %R ~r) {
 	&ret
 }

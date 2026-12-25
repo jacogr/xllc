@@ -4,7 +4,7 @@
 &include "owner_library.xlls"
 
 ; Entry transfers are unconditional even on immediate rejection.
-define internal !void @consume(&own %Resource ~r, i32 %value, i1 %ok) {
+define internal !void @consume(&owned %Resource ~r, i32 %value, i1 %ok) {
 	@record(%value)
 	; The callee destroys on both exits.
 	&try %ok
@@ -29,7 +29,7 @@ define internal !void @fresh(i1 %ready) {
 }
 
 ; Both provisional resources are inspected before either is committed.
-define internal !void @pair(&take %Resource ~first, &take %Resource ~second, i1 %ok) {
+define internal !void @pair(&owned(success) %Resource ~first, &owned(success) %Resource ~second, i1 %ok) {
 	@record(~first/digit)
 	; Failure leaves both caller registrations active.
 	&try %ok
@@ -39,7 +39,7 @@ define internal !void @pair(&take %Resource ~first, &take %Resource ~second, i1 
 }
 
 ; Forward the provisional group without taking it on rejection.
-define internal !void @forward(&take %Resource ~a, &take %Resource ~b, i1 %ok) {
+define internal !void @forward(&owned(success) %Resource ~a, &owned(success) %Resource ~b, i1 %ok) {
 	; The forwarder must reject the entire group on failure.
 	&try @pair(&move ~a, &move ~b, %ok)
 	&ret
@@ -63,13 +63,13 @@ define internal !void @retry(i1 %primary, i1 %backup) {
 
 ; A generic consumer receives its own snapshot with the destruction witness.
 &generic T: &hook destroy
-define internal void @generic(&own T ~r) {
+define internal void @generic(&owned T ~r) {
 	&defer @record(6)
 	&ret
 }
 
 ; A successful payload can itself carry the accepted resource.
-define internal &own !%Resource @returning(&take %Resource ~r, i1 %ok) {
+define internal &owned !%Resource @returning(&owned(success) %Resource ~r, i1 %ok) {
 	; Reject before publishing the resource.
 	&try %ok
 	&ret &move ~r
@@ -93,7 +93,7 @@ define internal void @receive(i1 %ok) {
 %Queue = &struct { calls: i32 }
 
 ; Count actual invocations separately from preparation attempts.
-define internal !void @queue.push(&ref %Queue ~q, &own %Resource ~a, &take %Resource ~b, i32 %value, i1 %ok) {
+define internal !void @queue.push(&ref %Queue ~q, &owned %Resource ~a, &owned(success) %Resource ~b, i32 %value, i1 %ok) {
 	~q/calls = add i32 ~q/calls, 1
 	@record(%value)
 	; Reject the second resource while retaining the first.
@@ -117,7 +117,7 @@ define internal !void @mixed(i1 %ready, i1 %ok) {
 
 ; A rigid caller forwards the erased payload through another private snapshot.
 &generic T: &hook destroy
-define internal !void @relay(&take T ~r, i1 %ok) {
+define internal !void @relay(&owned(success) T ~r, i1 %ok) {
 	; A negative edge must leave the caller's bytes and flag untouched.
 	&try %ok
 	@generic(&move ~r)
@@ -135,7 +135,7 @@ define internal !void @propagate(i1 %ok) {
 }
 
 ; Read the independent argument before destroying its private copy.
-define internal i32 @eat(&own %Resource ~r) {
+define internal i32 @eat(&owned %Resource ~r) {
 	&ret ~r/digit
 }
 
@@ -218,7 +218,7 @@ define internal !void @loop_retry(i1 %accept) {
 
 ; An entry owner must unwind even when the generic relay rejects its peer.
 &generic T: &hook destroy
-define internal !void @bridge(&own T ~a, &take T ~b, i32 %marker, i1 %ok) {
+define internal !void @bridge(&owned T ~a, &owned(success) T ~b, i32 %marker, i1 %ok) {
 	@record(%marker)
 	; Only a successful relay consumes the provisional argument.
 	&try @relay(&move ~b, %ok)

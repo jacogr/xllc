@@ -4,12 +4,12 @@
 &include "owned_clone_library.xlls"
 
 ; Build three rows of three distinct owners so both levels must grow.
-define internal &own !%Matrix @make_matrix() {
-	&own ~matrix: %Matrix = zeroinitializer
+define internal &owned !%Matrix @make_matrix() {
+	&owned ~matrix: %Matrix = zeroinitializer
 	~digit: i32 = 1
 	; Assign consecutive digits to rows in acquisition order.
 	&while icmp ult i64 ~matrix/len, 3 {
-		&own ~row: %Row = zeroinitializer
+		&owned ~row: %Row = zeroinitializer
 		; Fill each independent backing block before transferring it.
 		&while icmp ult i64 ~row/len, 3 {
 			~value = @create(~digit)

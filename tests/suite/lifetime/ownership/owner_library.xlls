@@ -44,7 +44,7 @@ define internal void @release_box(&ref %Box(T) ~box) {
 }
 
 ; The caller acquires responsibility for the fresh ordinary result.
-define internal &own %Resource @create(i32 %digit) {
+define internal &owned %Resource @create(i32 %digit) {
 	~value: %Resource = zeroinitializer
 	~value/digit = %digit
 	~value/id = trunc i64 &(@ledger.issue(@owners, null)) to i32
@@ -52,14 +52,14 @@ define internal &own %Resource @create(i32 %digit) {
 }
 
 ; Only success forwards the fresh responsibility to the caller.
-define internal &own !%Resource @acquire(i1 %ok, i32 %digit) {
+define internal &owned !%Resource @acquire(i1 %ok, i32 %digit) {
 	; Failure produces no initialized object.
 	&if !%ok { &fail }
 	&ret @create(%digit)
 }
 
 ; Each successful loop header reuses the result address with a new payload.
-define internal &own ?%Resource @next(&ref i32 ~i, i32 %limit) {
+define internal &owned ?%Resource @next(&ref i32 ~i, i32 %limit) {
 	; Exhaustion must never destroy the prior iteration's object again.
 	&if icmp eq i32 ~i, %limit { &none }
 	~i = add i32 ~i, 1

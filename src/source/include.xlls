@@ -103,7 +103,7 @@ define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %
 	&try @include.take(%line, ~pos, &"(")
 	~expected: %Str
 	~value: %Str
-	&own ~normalized: %Buffer = zeroinitializer
+	&owned ~normalized: %Buffer = zeroinitializer
 	%exact = @include.take(%line, ~pos, &"target")
 	; Restrict each selector to its own vocabulary.
 	&if %exact {

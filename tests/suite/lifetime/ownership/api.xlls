@@ -5,7 +5,7 @@ private %H = &struct { n: i32 }
 @count = private global i32 0
 
 ; Return responsibility only on success.
-define &own !%H @acquire(i1 %ok) {
+define &owned !%H @acquire(i1 %ok) {
 	; Failure leaves the payload uninitialized.
 	&if !%ok { &fail }
 	~v: %H = zeroinitializer
@@ -13,7 +13,7 @@ define &own !%H @acquire(i1 %ok) {
 }
 
 ; Absence has no payload.
-define &own ?%H @next() { &none }
+define &owned ?%H @next() { &none }
 
 ; Count calls even on zeroed payloads.
 &hook destroy

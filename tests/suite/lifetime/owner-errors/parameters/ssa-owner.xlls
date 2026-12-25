@@ -6,4 +6,4 @@
 declare void @drop(&ref %R)
 
 ; An owning parameter must bind mutable storage.
-define void @bad(&own %R %r) { &ret }
+define void @bad(&owned %R %r) { &ret }

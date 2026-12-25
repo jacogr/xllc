@@ -6,6 +6,6 @@ declare void @cell.destroy(&ref %Cell)
 
 ; A conventional receiver spelling alone cannot authorize automatic cleanup.
 define void @test() {
-	&own ~cell: %Cell = zeroinitializer
+	&owned ~cell: %Cell = zeroinitializer
 	&ret
 }

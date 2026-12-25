@@ -4,4 +4,4 @@
 &import "../../traits/contracts.xlls" { %Buffer }
 
 ; The caller would need to destroy this result.
-declare &own %Buffer @make()
+declare &owned %Buffer @make()

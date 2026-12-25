@@ -4,8 +4,8 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
-declare !void @accept(&take %R)
+declare &owned %R @make()
+declare !void @accept(&owned(success) %R)
 
 ; A provisional transfer needs a source to restore on failure.
 define !void @test() {

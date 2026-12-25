@@ -7,7 +7,7 @@ declare void @drop(&ref %R)
 
 ; Automatic destruction already owns the cleanup obligation.
 define void @test() {
-	&own ~r: %R = zeroinitializer
+	&owned ~r: %R = zeroinitializer
 	~r.destroy()
 	&ret
 }

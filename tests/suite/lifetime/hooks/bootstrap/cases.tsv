@@ -34,11 +34,11 @@ generic	contains	stderr	"ordinary void &hook destroy with one concrete &ref rece
 
 initializer	run	["python3","{bootstrap}","build","{dir}/initializer.xlls","-o","out.bc"]
 initializer	exit	1
-initializer	contains	stderr	"expected &own ~name: %Type = zeroinitializer"
+initializer	contains	stderr	"expected &owned ~name: %Type = zeroinitializer"
 
 inferred	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/bindings/no-initializer.xlls","-o","out.bc"]
 inferred	exit	1
-inferred	contains	stderr	"expected &own ~name: %Type = zeroinitializer"
+inferred	contains	stderr	"expected &owned ~name: %Type = zeroinitializer"
 
 parameter	run	["python3","{bootstrap}","build","{dir}/../../owner-errors/parameters/unnamed-owner.xlls","-o","out.bc"]
 parameter	exit	1

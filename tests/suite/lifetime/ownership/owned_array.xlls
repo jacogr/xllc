@@ -13,7 +13,7 @@ define internal i1 @balanced(i32 %digits) {
 
 ; Distinguish a caller cleanup from collection cleanup by a deferred marker.
 define internal !void @early(i1 %reject) {
-	&own ~items: %OwnedArray(%Resource) = zeroinitializer
+	&owned ~items: %OwnedArray(%Resource) = zeroinitializer
 	&defer @record(9)
 	~a = @create(1)
 	store i1 %reject, ptr @reject_growth
@@ -27,7 +27,7 @@ define internal !void @early(i1 %reject) {
 
 ; Reject growth with a full prefix, retry the same owner, then shift an overlapping tail.
 define internal !void @exercise() {
-	&own ~items: %OwnedArray(%Resource) = zeroinitializer
+	&owned ~items: %OwnedArray(%Resource) = zeroinitializer
 	; An empty pop must leave the null descriptor untouched.
 	&if ~empty = ~items.pop() { &fail }
 	~a = @create(1)

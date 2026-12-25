@@ -4,4 +4,4 @@
 &import "../../traits/contracts.xlls" { %Buffer }
 
 ; Only success transfers the buffer.
-declare &own !%Buffer @acquire()
+declare &owned !%Buffer @acquire()

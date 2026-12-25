@@ -176,7 +176,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&extract") { &ret @lifetime.invalid(~work, %expr) }
 	; Whole initializers and returns have already consumed valid moves.
 	&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&move") {
-		&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move into an owning local, a transfer parameter or an &own result")
+		&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move into an owning local, a transfer parameter or an &owned result")
 	}
 	; An explicit operand annotation is local to this use, even for an unknown SSA name.
 	&try @typed.split(~work, ~parts, ~annotation, ~operand)
@@ -900,7 +900,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		&try @type.parts(~parser, ~stmt/span, ~parts)
 		; Even a bare ownership prefix must tell the author how to initialize storage.
 		&if and i1 ~stmt/owned, &(icmp ult i64 ~parts/len, 3) {
-			&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"missing_owner_initializer", &s"owned binding requires an initializer", &s"write &own ~name: T = value")
+			&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"missing_owner_initializer", &s"owned binding requires an initializer", &s"write &owned ~name: T = value")
 		}
 		; A malformed prefix must not become an assignment to an existing name.
 		&if icmp ult i64 ~parts/len, 3 { &ret @emit.unsupported(~scan/diagnostics[], ~stmt/span) }
@@ -910,7 +910,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		&if or i1 &(icmp ne i8 ~scan/data[~stmt/first/start], '~'), &(icmp eq i64 &(@str.find_byte(&s":=", ~scan/data[~stmt/second/start])), -1) {
 			; An owner cannot use an SSA destination or a field.
 			&if ~stmt/owned {
-				&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"invalid_owner", &s"expected an owned mutable binding", &s"write &own ~name: T = value")
+				&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"invalid_owner", &s"expected an owned mutable binding", &s"write &owned ~name: T = value")
 			}
 			&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"invalid_binding", &s"expected a local reference declaration", &s"write &ref ~name: T = address")
 		}
@@ -1303,7 +1303,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			; The directive starts a declaration even with a malformed binding.
 			~stmt/readonly = @str.equal(~previous, &s"&const")
 			; Local ownership uses the same declaration parser as ordinary storage.
-			~stmt/owned = @str.equal(~previous, &s"&own")
+			~stmt/owned = @str.equal(~previous, &s"&owned")
 			~stmt/initialize = @str.equal(~previous, &s"&init")
 			; Even invalid lifetime directives need a located diagnostic.
 			&if or i1 ~stmt/owned, ~stmt/initialize { ~stmt/extended = true }
@@ -1479,7 +1479,7 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 						~mode = select i1 ~stmt/readonly, %Str &s"&const", %Str &s"&ref"
 					} &elif ~stmt/owned {
 						; Ownership stays distinct from ordinary mutable storage.
-						~mode = &s"&own"
+						~mode = &s"&owned"
 					}
 					%inferred = icmp eq i64 ~stmt/second/start, ~stmt/equal/start
 					; Copy the object type before a nested arm restores the binding table.

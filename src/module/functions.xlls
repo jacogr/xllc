@@ -210,13 +210,13 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 	; A status marker belongs to the source result, outside its payload type.
 	~fn/signature/return_span = ~range
 	%prefix = ~parts/first[~index]
-	~fn/signature/owned = @str.equal(@span.bytes(~parser/sources[], %prefix), &s"&own")
+	~fn/signature/owned = @str.equal(@span.bytes(~parser/sources[], %prefix), &s"&owned")
 	; Ownership precedes any status marker and consumes no physical argument.
 	&if ~fn/signature/owned {
 		~index = add i64 ~index, 1
 		; Avoid treating a final ownership marker as a native return type.
 		&if icmp uge i64 ~index, ~parts/len {
-			&ret @diagnostics.error(~parser/diagnostics[], %prefix, &s"missing_return_type", &s"missing owned result", &s"write &own followed by a result type")
+			&ret @diagnostics.error(~parser/diagnostics[], %prefix, &s"missing_return_type", &s"missing owned result", &s"write &owned followed by a result type")
 		}
 	}
 	%start = ~parts/first[~index]
@@ -250,7 +250,7 @@ define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn
 		&if icmp ne i64 ~fn/signature/return_span/start, %start/start {
 			; Never erase unrecognized tokens between ownership and the result.
 			&if ~fn/signature/owned {
-				&ret @diagnostics.error(~parser/diagnostics[], %start, &s"invalid_owned_result", &s"unexpected owned result prefix", &s"write &own Type, &own !Type or &own ?Type")
+				&ret @diagnostics.error(~parser/diagnostics[], %start, &s"invalid_owned_result", &s"unexpected owned result prefix", &s"write &owned Type, &owned !Type or &owned ?Type")
 			}
 			; Other prefixes still require explicit LLVM calls.
 			&if and i1 &(icmp eq i64 ~parts/len, 1), &(@function.extension(%base, %marker)) {
@@ -355,6 +355,29 @@ define private i1 @function.attributes(&ref %Scanner ~scan) {
 	unreachable
 }
 
+; Ownership starts at entry unless a fallible parameter explicitly defers acceptance.
+define private i1 @function.ownership(&ref %Type.Parser ~parser, &ref %Function ~fn, &ref %Parameter ~arg, &ref %Type.Parts ~parts) {
+	~arg/mode = &Parameter::Own
+	; Leave a missing type to the common parameter diagnostic.
+	&if icmp eq i64 ~parts/len, 1 { &ret true }
+	%selector = ~parts/first[1]
+	%next = @span.bytes(~parser/sources[], %selector)
+	; An unqualified owner starts directly with its incoming type.
+	&if icmp ne i8 %next/data[0], '(' { &ret true }
+	~filter: %Type.Parts
+	&try @type.parts(~parser, @type.interior(%selector), ~filter)
+	; Never silently interpret an unknown filter as unconditional.
+	&if !@str.equal(@span.bytes(~parser/sources[], ~filter/span), &s"success") {
+		&ret @diagnostics.error(~parser/diagnostics[], %selector, &s"invalid_owner_filter", &s"unknown ownership condition", &s"use &owned or &owned(success)")
+	}
+	; Only a distinct failure status can reject provisional resources.
+	&if icmp ne i32 ~fn/signature/outcome, &Outcome::Fallible {
+		&ret @diagnostics.error(~parser/diagnostics[], ~arg/span, &s"invalid_take", &s"&owned(success) requires a fallible function", &s"declare !void or !Type, or use &owned for unconditional consumption")
+	}
+	~arg/mode = &Parameter::Take
+	&ret true
+}
+
 ; Parse one fixed argument in place. A single named type can be anonymous.
 define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function ~fn, &ref %Parameter ~arg, %Span %span) {
 	~arg = zeroinitializer
@@ -376,17 +399,13 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	} &elif @str.equal(%first, &s"&unpack") {
 		; Point at the obsolete marker without changing the aggregate ABI.
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"removed_unpack", &s"removed &unpack parameter", &s"pass %Type %name and read %name/field")
-	} &elif @str.equal(%first, &s"&own") {
-		; Responsibility starts at entry even if the callee later fails.
-		~arg/mode = &Parameter::Own
-	} &elif @str.equal(%first, &s"&take") {
-		; Only a distinct failure status can reject provisional resources.
-		&if icmp ne i32 ~fn/signature/outcome, &Outcome::Fallible {
-			&ret @diagnostics.error(~parser/diagnostics[], %span, &s"invalid_take", &s"&take requires a fallible function", &s"declare !void or !Type, or use &own for unconditional consumption")
-		}
-		~arg/mode = &Parameter::Take
+	} &elif @str.equal(%first, &s"&owned") {
+		; The balanced selector, when present, is a separate header unit.
+		&try @function.ownership(~parser, ~fn, ~arg, ~parts)
 	}
 	~index: i64 = zext i1 &(icmp ne i32 ~arg/mode, &Parameter::Ordinary) to i64
+	; Only provisional transfer consumes a selector before the type.
+	&if icmp eq i32 ~arg/mode, &Parameter::Take { ~index = 2 }
 	; A bare directive cannot determine an incoming type.
 	&if icmp eq i64 ~index, ~parts/len {
 		&ret @diagnostics.error(~parser/diagnostics[], %span, &s"missing_parameter_type", &s"missing parameter type", &s"add a type after the directive")
@@ -692,9 +711,9 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 ; Name the source binding mode independently of its erased call operand.
 define internal %Str @parameter.mode(i32 %mode) {
 	; Distinguish the two commitments despite identical LLVM signatures.
-	&if icmp eq i32 %mode, &Parameter::Own { &ret &s"&own" }
+	&if icmp eq i32 %mode, &Parameter::Own { &ret &s"&owned" }
 	; A conditional transfer remains provisional until success.
-	&if icmp eq i32 %mode, &Parameter::Take { &ret &s"&take" }
+	&if icmp eq i32 %mode, &Parameter::Take { &ret &s"&owned(success)" }
 	; Mutable copies receive an incoming value.
 	&if icmp eq i32 %mode, &Parameter::Mutable { &ret &s"mutable" }
 	; Inspection distinguishes input access despite an identical pointer ABI.

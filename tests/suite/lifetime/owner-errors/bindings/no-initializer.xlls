@@ -3,6 +3,6 @@
 
 ; An inferred owner requires an acquisition.
 define void @test() {
-	&own ~r
+	&owned ~r
 	&ret
 }

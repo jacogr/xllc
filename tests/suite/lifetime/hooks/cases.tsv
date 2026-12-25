@@ -46,7 +46,7 @@ legacy	json	result.json	/diagnostics	[{"code":"removed_builtin","location":{"ran
 # A name alone cannot satisfy an ownership obligation.
 convention	run	["{xllc}","check","{dir}/convention.xlls","--json"]
 convention	exit	1
-convention	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[257,262]}}]
+convention	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[259,264]}}]
 convention	contains	stdout	"register &hook destroy"
 
 # Reject both repeated directives and overlapping canonical receiver patterns.
@@ -95,7 +95,7 @@ uninferred	json	stdout	/diagnostics	[{"code":"invalid_destroy_signature","locati
 # A user-defined trait named Destroy remains an ordinary contract.
 ordinary-trait	run	["{xllc}","check","{dir}/ordinary-trait.xlls","--json"]
 ordinary-trait	exit	1
-ordinary-trait	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[322,327]}}]
+ordinary-trait	json	stdout	/diagnostics	[{"code":"missing_destroy","location":{"range":[324,329]}}]
 
 unreachable	run	["{xllc}","check","{dir}/unreachable.xlls","--json"]
 unreachable	exit	1
@@ -129,12 +129,12 @@ method-hook	json	stdout	/diagnostics	[{"code":"invalid_hook","location":{"range"
 
 # A deferred hook has no fabricated prototype, file or inventory entry.
 deferred	run	["{xllc}","inspect","{dir}/forwarding.xlls","--symbol","@later","--json"]
-deferred	json	stdout	/symbol/calls	[{"range":[1238,1245],"deferred":true,"target":{"name":"&hook destroy","range":[1175,1188],"source":0,"slot":0}}]
+deferred	json	stdout	/symbol/calls	[{"range":[1244,1251],"deferred":true,"target":{"name":"&hook destroy","range":[1181,1194],"source":0,"slot":0}}]
 deferred	json	stdout	/symbol/cleanup/actions	[{"kind":"defer","target":"&hook destroy","slot":0}]
 
 references	run	["{xllc}","inspect","{dir}/forwarding.xlls","--refs","@consume","--json"]
 references	json	stdout	/declarations	[{"name":"%Cell"},{"name":"%Destroy"},{"name":"@drops"},{"name":"@cell.destroy"},{"name":"@release"},{"name":"@consume"},{"name":"@forward"},{"name":"@main"},{"name":"@later"}]
-references	json	stdout	/references	[{"source":0,"range":[852,860],"kind":"call","enclosing":6}]
+references	json	stdout	/references	[{"source":0,"range":[856,864],"kind":"call","enclosing":6}]
 
 # Forward the caller's binder, which can differ from the callee's U.
 forward-missing	run	["{xllc}","check","{dir}/forward-missing.xlls","--json"]

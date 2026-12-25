@@ -4,6 +4,6 @@
 ; A type variable needs a destruction constraint before it can be owned.
 &generic T
 define void @test(T ~arg) {
-	&own ~x = ~arg
+	&owned ~x = ~arg
 	&ret
 }

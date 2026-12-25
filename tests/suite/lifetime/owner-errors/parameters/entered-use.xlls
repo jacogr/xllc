@@ -4,8 +4,8 @@
 %R = &struct { n: i32 }
 &hook destroy
 declare void @drop(&ref %R)
-declare &own %R @make()
-declare !void @enter(&own %R)
+declare &owned %R @make()
+declare !void @enter(&owned %R)
 declare void @read(i32)
 
 ; An owning argument transfers on entry even when the call fails.
