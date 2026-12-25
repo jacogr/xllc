@@ -12,8 +12,13 @@ The [language reference](language.md#owned-bindings) describes how to discharge
 a tracked obligation. Native XLLC checks the paths. The Python bootstrap
 translates the valid subset.
 
+Read the [ownership contract plan](ownership-contracts.md) for the next steps after EO1.
+
 ## Rules for extensions
 
+- Start with the explicit code a programmer would naturally write. Add
+  annotations to expose mistakes. Avoid new machinery solely to satisfy the
+  ownership model.
 - Keep acquisition, resource duplication, transfer and release visible in
   source. An extension must not silently allocate on the heap or call a
   resource operation. A shallow descriptor copy still shares backing storage.
@@ -73,8 +78,8 @@ destruction just because a call reported failure.
 
 The current `&hook destroy` contract takes one writable reference and returns
 void. The libc declaration `declare i32 @fclose(ptr(%FILE))` takes the handle
-by value. Leave that ABI intact. Recognition of consuming foreign calls is a
-separate design decision. Avoid hard-coded libc names and type-wide ownership
+by value. Leave that ABI intact. The [planned foreign contracts](ownership-contracts.md#acquisition-at-the-abi-boundary)
+use consuming parameters. Avoid hard-coded libc names and type-wide ownership
 of ordinary pointers or integers.
 
 ## Transition and review
