@@ -144,13 +144,14 @@ define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	~row[]/mode = %mode
 	~row[]/inferred = %inferred
 	~row[]/next = null
-	~text: %Buffer = zeroinitializer
-	~ok: i1 = @type.describe(~text, ~work/inputs/sources[], ~typ, true)
-	; The descriptor and its nested types can belong to the function arena.
-	&if ~ok { ~ok = @context.keep(~work/inputs/permanent[], ~text, ~row[]/typ) }
-	@buffer.destroy(~text)
-	; A missing type spelling would be indistinguishable from an unknown type.
-	&try ~ok
+	; Publish only the permanent spelling, never a view into scratch storage.
+	&scope {
+		&owned ~text: %Buffer = zeroinitializer
+		; A partial description cannot stand in for an unknown type.
+		&try @type.describe(~text, ~work/inputs/sources[], ~typ, true)
+		; Copy before the buffer is destroyed and before linking the row.
+		&try @context.keep(~work/inputs/permanent[], ~text, ~row[]/typ)
+	}
 	; Append in lexical encounter order, preserving repeated names.
 	&if icmp eq ptr ~target/last, null {
 		~target/first = ~row

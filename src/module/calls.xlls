@@ -817,17 +817,6 @@ define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~par
 	&ret true
 }
 
-; Release the argument scanner before recursively completing nested calls.
-define private i1 @call.discover(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %group, %Span %site) {
-	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%group))
-	%before = ~work/calls
-	; Never publish a failed discovery.
-	&try @call.prepare(~work, ~call, ~scan, %site)
-	; A changed list head means at least one child needs completion.
-	&if icmp ne ptr %before, ~work/calls { ~call/group = %group }
-	&ret true
-}
-
 ; A nested call discovered by its parent must reuse the exact same bindings.
 define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, %Span %site, i1 %discard, ptr(%Type) %context, ptr(ptr(%Type)) ~defaults, &ref %ResolvedCall ~call) {
 	~saved: ptr(%ResolvedCall) = @call.find(~work, %site)
@@ -970,8 +959,16 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~call/result = @type.canonical(~signature/result)
 	; Ordinary results are independent of their operands and need no record.
 	&if icmp eq ptr ~env/scope, null { &ret @type.provenance(~work/arena, ~call/provider, ~call/result) }
-	; Prepare the list once before projecting or completing the result.
-	&try @call.discover(~work, ~call, ~parts/last, %site)
+	; Release the argument scanner before recursively completing nested calls.
+	&scope {
+		%arguments = ~parts/last
+		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(%arguments))
+		%before = ~work/calls
+		; Never publish a failed discovery.
+		&try @call.prepare(~work, ~call, ~scan, %site)
+		; Retain the source span only when a child needs completion.
+		&if icmp ne ptr %before, ~work/calls { ~call/group = %arguments }
+	}
 	; A parent requests projections. Root expressions can commit immediately.
 	&if icmp ne ptr ~defaults, null {
 		; Keep missing evidence local until the parent supplies its expectation.
