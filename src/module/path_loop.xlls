@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "path_join.xlls"
+&include "initialization.xlls"
 &include "borrow_findings.xlls"
 
 ; Every trip evaluates the condition. Keep distinct frames even when no
@@ -229,6 +230,7 @@ define internal void @path_loop.finish(&ref %FunctionEmitter ~work, &ref %PathLo
 		; Earlier continues can affect reads discovered later in the walk.
 		&while icmp ne ptr ~use, null {
 			@path_loop.validate(~work, ~use[], ~frame/back/changes)
+			@initialization.loop(~work, ~use[])
 			; A later trip can reach this use through an earlier continue.
 			&if icmp ne ptr ~use[]/stale, null {
 				@borrow.finding(~work, ~use[]/path, ~use[]/site, ~use[]/stale[], false)

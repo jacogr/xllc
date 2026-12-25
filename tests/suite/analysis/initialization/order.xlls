@@ -1,0 +1,30 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @fill(ptr, i32)
+
+define void @native() {
+	~n: i32
+	call void @fill(ptr &addr(~n), i32 ~n)
+	&ret
+}
+
+define void @managed() {
+	~n: i32
+	@fill(&addr(~n), ~n)
+	&ret
+}
+
+define i32 @update() {
+	~n: i32
+	~n = add i32 ~n, 1
+	&ret ~n
+}
+
+declare void @observe(&const i32 ~slot)
+
+define i32 @readonly() {
+	~n: i32
+	@observe(~n)
+	&ret ~n
+}

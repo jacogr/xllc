@@ -54,7 +54,7 @@
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
 	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
-	participating: i1, destination: ptr(%StoragePath),
+	participating: i1, di_tracked: i1, di_reported: i1, destination: ptr(%StoragePath),
 	children: ptr(%StoragePath), next: ptr(%StoragePath), state: ptr(&const %PathState)
 }
 

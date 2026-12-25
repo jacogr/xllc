@@ -446,6 +446,10 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 				}
 			}
 		}
+		; A writable pointer can receive the address of a pending local.
+		&if and i1 ~value/address_of, &(xor i1 ~expected[]/readonly, true) {
+			@initialization.escape(~work, ~value/selection, ~edits/escapes)
+		}
 		; Ordinary references contribute no effect to the focused call.
 		&if and i1 &(icmp ne ptr ~call/observed, null), &(icmp ne i32 ~param/invalidation, &InvalidateWhen::None) {
 			; Observe the original registration once, independent of cleanup exits.
@@ -462,6 +466,8 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		&try @edits.replace(~edits, ~arg, ~value/value)
 		~i = add i64 ~i, 1
 	}
+	; A later argument may have read or changed the slot.
+	@initialization.commit(~work, ~edits/escapes)
 	&ret true
 }
 

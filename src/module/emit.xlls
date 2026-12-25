@@ -293,6 +293,10 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		; Only a staged instruction may emit loads before its source prefix.
 		&if icmp ne ptr ~edits/staged, null {
 			@operand.observe(~policy, ~scan, ~token/kind, %byte, %word)
+			; Only the enclosing opcode determines whether an address escapes.
+			&if icmp eq i64 ~scan/depth, 0 {
+				&if @operand.member(%word, &s"call invoke callbr store atomicrmw cmpxchg") { ~edits/writable = true }
+			}
 			~address: i1 = @str.equal(%word, &s"&addr")
 			~nested: i1 = false
 			; A bare ampersand introduces a nested instruction group.
@@ -502,8 +506,11 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
 	&defer @scanner.destroy(~scan)
 	~ok: i1 = @emit.tokens(~work/inputs, ~edits, ~scan, &addr(~work), &addr(~work), null)
-	; An operand failure must never replay a partial instruction.
-	&if ~ok { ~ok = @operand.replay(~work, %range, %origin, %dest, %mark) }
+	; All operand reads precede native writes. A failed operand prevents replay.
+	&if ~ok {
+		@initialization.commit(~work, ~edits/escapes)
+		~ok = @operand.replay(~work, %range, %origin, %dest, %mark)
+	}
 	~work/replacements/len = %mark
 	&ret ~ok
 }
