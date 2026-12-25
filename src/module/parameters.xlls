@@ -55,7 +55,9 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	~incoming: %Str
 	; Direct references retain this address for the function lifetime.
 	&try @emitter.retain(~work, ~incoming)
-	~storage: %Storage
+	; Owners retain this descriptor independently of the binding copy.
+	; Replacement must start with an empty selection and no alias state.
+	~storage: %Storage = zeroinitializer
 	~storage/type = @type.canonical(~arg/typ)
 	~storage/address = ~incoming
 	%take = icmp eq i32 ~arg/mode, &Parameter::Take
