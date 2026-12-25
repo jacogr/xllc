@@ -1,0 +1,21 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../../src/lib/file.xlls"
+
+; Failed acquisition must neither publish a base nor close an absent stream.
+define i32 @main() {
+	~data: ptr(i32) = null
+	&if @heap.zero(~data, 2) { &ret 1 }
+	&if icmp ne ptr ~data, null { &ret 2 }
+	~out: %Buffer = zeroinitializer
+	&if icmp ne i32 &(@file.read(&z"x", ~out)), &File::OpenError { &ret 3 }
+	&if icmp ne i32 &(@file.write(&z"x", &s"abc")), &File::OpenError { &ret 4 }
+	; Earlier I/O failures survive a failing close.
+	&if icmp ne i32 &(@file.read(&z"e", ~out)), &File::ReadError { &ret 5 }
+	&if icmp ne i32 &(@file.write(&z"e", &s"abc")), &File::WriteError { &ret 6 }
+	; Successful EOF and empty output still report a failing close.
+	&if icmp ne i32 &(@file.read(&z"ok", ~out)), &File::CloseError { &ret 7 }
+	&if icmp ne i32 &(@file.write(&z"ok", zeroinitializer)), &File::CloseError { &ret 8 }
+	&ret 0
+}

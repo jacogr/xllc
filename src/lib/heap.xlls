@@ -4,17 +4,24 @@
 &include "array.xlls"
 &import <stdlib.h> { @calloc, @free }
 
-; Allocate fresh zeroed elements. Grow live storage with @array.reserve.
+; Supply a fresh or empty base slot. Failure leaves it untouched.
+; Release successful allocations with @heap.release or grow with @array.reserve.
 &generic T
-define internal ptr(T) @heap.zero(i64 %count) {
+define internal i1 @heap.zero(&ref ptr(T) ~out, i64 %count) {
 	; Empty requests have no owner regardless of the host calloc convention.
-	&if icmp eq i64 %count, 0 { &ret null }
+	&if icmp eq i64 %count, 0 { &ret false }
 	; Require the same alignment guarantee as subsequent array growth.
-	&if icmp ugt i64 &alignof(T), 8 { &ret null }
+	&if icmp ugt i64 &alignof(T), 8 { &ret false }
 	~bytes: i64
 	; Reject zero stride and byte counts outside the signed index range.
-	&if !@array.bytes(%count, &sizeof(T), ~bytes) { &ret null }
-	&ret @calloc(1, ~bytes)
+	&try @array.bytes(%count, &sizeof(T), ~bytes)
+	; Publish only a successful allocation to the caller's empty base slot.
+	&if %data = @calloc(1, ~bytes) {
+		store ptr %data, ptr &addr(~out)
+		&release %data
+		&ret true
+	}
+	&ret false
 }
 
 ; Consume only the owning base slot from heap.zero or array.reserve.

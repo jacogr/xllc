@@ -5,7 +5,9 @@
 
 ; Owning the record grants no write access through its borrowed fields.
 define void @bad() {
-	~items: ptr(%Record) = @heap.zero(1)
+	~items: ptr(%Record) = null
+	; Only a populated array can expose the protected borrow.
+	&if !@heap.zero(~items, 1) { &ret }
 	~items[0]/first[] = 1
 	&ret
 }

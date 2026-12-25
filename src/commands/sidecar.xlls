@@ -45,9 +45,8 @@ define private i1 @sidecar.probe(&ref %Buffer ~dir, %Str %first, %Str %second) {
 	&if @sidecar.name(~one, %base, %first) {
 		; Both arguments contain only a final component, never a slash.
 		&if @sidecar.name(~two, %base, %second) {
-			%stream = @fopen(~one/data, &z"wx")
 			; Never unlink an entry that was not exclusively created here.
-			&if icmp ne ptr %stream, null {
+			&if %stream = @fopen(~one/data, &z"wx") {
 				%closed = @fclose(%stream)
 				%found = @realpath(~two/data, null)
 				; Only a definite miss establishes distinct names.

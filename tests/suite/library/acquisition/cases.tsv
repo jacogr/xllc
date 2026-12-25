@@ -1,0 +1,11 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# One rejected allocation, four acquired handles and exactly four closes.
+errors	run	["{xllc}","build","{dir}/provider.xlls","-o","provider.bc"]
+errors	run	["{xllc}","build","{dir}/client.xlls","-I","{dir}/bindings","-I","{bindings}/string.xlls","-I","{bindings}/unistd.xlls","-o","native.bc"]
+errors	run	["{lli}","--extra-module=provider.bc","native.bc"]
+errors	eq	stdout	"Aeeoo"
+errors	run	["python3","{bootstrap}","build","{dir}/client.xlls","-I","{dir}/bindings","-I","{bindings}/string.xlls","-I","{bindings}/unistd.xlls","-o","bootstrap.bc"]
+errors	run	["{lli}","--extra-module=provider.bc","bootstrap.bc"]
+errors	eq	stdout	"Aeeoo"
