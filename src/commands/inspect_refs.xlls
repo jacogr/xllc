@@ -14,18 +14,6 @@ define private i1 @refs.before(%Span %a, %Span %b) {
 	&ret icmp ult i64 %a/start, %b/start
 }
 
-; Include function and implementation bounds in the span used for both
-; reference containment and replay of namespace-qualified names.
-define internal %Span @refs.extent(&ref %Decl ~item) {
-	~extent: %Span = ~item/full
-	~scope: ptr(%Generics) = ~item/scope
-	; Functions retain their binders in the signature.
-	&if icmp ne ptr ~item/function, null { ~scope = ~item/function[]/signature/generics }
-	; A generic prefix precedes the declaration's ordinary start.
-	&if icmp ne ptr ~scope, null { ~extent/start = ~scope[]/site/start }
-	&ret ~extent
-}
-
 ; Attach resolved annotations by physical containment, including signatures
 ; resolved out of order and aliases visited through a forward reference.
 define private void @refs.enclose(&ref %Module ~module) {
@@ -34,7 +22,8 @@ define private void @refs.enclose(&ref %Module ~module) {
 	; Provider candidates retain their source spans even without an output slot.
 	&while icmp ult i64 ~id, ~module/candidates/len {
 		&ref ~item: %Decl = @candidate.origin(~module, ~id)
-		%extent = @refs.extent(~item)
+		; The declaration includes all attached trait bounds.
+		%extent = ~item/full
 		~lo: i64 = 0
 		~hi: i64 = ~uses/len
 		; Find the first site at or after this declaration's start.

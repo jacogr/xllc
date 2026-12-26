@@ -96,7 +96,7 @@ define private i1 @call.arity(&ref %FunctionEmitter ~work, %Span %decl, %Span %s
 	&try @buffer.append(~work/scratch, &s" arguments, got ")
 	; Ignore a permitted trailing comma when reporting the actual count.
 	&try @buffer.append_decimal(~work/scratch, %count)
-	; Point at the generic directive for type list errors.
+	; Point at the attached binder list for type list errors.
 	&if %types {
 		&ret @call.error(~work, %site, %decl, &s"wrong_type_arity", @buffer.view(~work/scratch), &s"supply one type per generic parameter in declaration order")
 	}

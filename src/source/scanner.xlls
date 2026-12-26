@@ -348,6 +348,10 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 		&if @str.equal(~word, &s"&none") {
 			&ret @scanner.fail(~scan, ~token/span, &s"removed_none", &s"removed &none directive", &s"use &ret(none)")
 		}
+		; Reject standalone binders before they can become raw LLVM or cross items.
+		&if @str.equal(~word, &s"&generic") {
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_generic", &s"removed &generic directive", &s"attach <T> to define, declare, &struct, &alias or &impl")
+		}
 		; An alias keeps the physical name available to callers.
 		&if @str.equal(~word, &s"&export") {
 			&ret @scanner.fail(~scan, ~token/span, &s"removed_export", &s"removed &export directive", &s"write @local = &alias @physical")

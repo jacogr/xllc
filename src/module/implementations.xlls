@@ -212,10 +212,9 @@ define private i1 @impl.explicit(&ref %Type.Parser ~parser, &ref %Context ~ctx, 
 		}
 		~head/end = ~item/body/start
 	}
-	; Keep one prefix unit before the trait for either binder spelling.
+	; Use the attached binder as the single prefix unit before the trait.
 	&if icmp ne ptr ~item/scope, null {
-		%site = ~item/scope[]/site
-		&if icmp ugt i64 %site/start, ~head/start { ~head/start = %site/start }
+		~head/start = ~item/scope[]/site/start
 	}
 	; Preserve applied named headers as one owner annotation.
 	&try @type.parts(~parser, ~head, ~parts)

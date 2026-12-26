@@ -1548,10 +1548,6 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				&if @str.equal(%directive, &s"alias") {
 					&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"removed_local_alias_prefix", &s"local alias name must precede &alias", &s"write %Name = &alias Type")
 				}
-				; A local alias may use the enclosing binders but cannot add its own.
-				&if @str.equal(%directive, &s"generic") {
-					&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"misplaced_generic", &s"generic declarations require module scope", &s"move the generic template outside the function")
-				}
 				; Registration retains a complete call and forbids nested propagation.
 				~deferred = @str.equal(%directive, &s"defer")
 				; The recursive worker owns the entire balanced statement.

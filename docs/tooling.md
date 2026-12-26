@@ -549,7 +549,7 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 `make build` and `make verify` work offline. Make never fetches a dependency.
 
 Git source archives omit submodule contents. Extract the
-[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/527391b4914117cd52e88a87ce314a1dba44d86f.tar.gz)
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/19373fb6995f68f6701efe388b3340c308d9c48a.tar.gz)
 into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/encoding/decimal.xlls`,
 `lib/encoding/hex.xlls`, `lib/encoding/utf8.xlls`, `lib/hashing/fnv1a.xlls`,
 `lib/size.xlls`, `lib/slice.xlls` and
