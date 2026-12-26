@@ -7,7 +7,7 @@ declare void @read(i32)
 define void @test(i32 %raw) {
 	&scope {
 		&owned %fd: i32 = %raw
-		&release %fd
+		&disown %fd
 	}
 	@read(%fd)
 	&ret

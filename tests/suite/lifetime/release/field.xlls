@@ -6,6 +6,6 @@
 ; A field cannot discharge the enclosing value.
 define void @field() {
 	&owned ~box: %Box = zeroinitializer
-	&release ~box/fd
+	&disown ~box/fd
 	&ret
 }

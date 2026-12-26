@@ -80,7 +80,7 @@ conditional	exit	1
 conditional	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":{"range":[335,365]},"related":{"location":{"range":[318,323]}},"secondary":{"message":"this argument transfers only on success","location":{"range":[348,359]}},"data":{"owner":"~item","exit":"try_failure","outcome":"failure"}}]
 conditional	contains	stdout	"handle rejection with &else"
 conditional	absent	stdout	"&defer"
-conditional	absent	stdout	"&release"
+conditional	absent	stdout	"&disown"
 
 # Reuse the already resolved source spelling without scheduling a second call.
 filtered	run	["{xllc}","check","{dir}/filtered.xlls","--json"]

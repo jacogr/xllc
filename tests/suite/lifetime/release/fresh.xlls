@@ -10,8 +10,8 @@ define &owned i32 @take() {
 ; Both arms discharge before a new acquisition reuses the slot.
 define i32 @main() {
 	~fd = @take()
-	&if true { &release ~fd } &else { &release ~fd = 0 }
+	&if true { &disown ~fd } &else { &disown ~fd = 0 }
 	~fd = @take()
-	&release ~fd
+	&disown ~fd
 	&ret 42
 }

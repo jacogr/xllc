@@ -14,7 +14,7 @@ define internal void @mark(i32 %digit) {
 ; Zero denotes a real identity and must print exactly once per acquisition.
 define internal void @release(&owned &ref %Cell ~cell) {
 	@mark(~cell/digit)
-	&release ~cell
+	&disown ~cell
 	&ret
 }
 

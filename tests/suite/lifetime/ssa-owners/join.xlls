@@ -7,8 +7,8 @@ declare void @read(i32)
 ; One predecessor has already discharged the handle.
 define void @test(i1 %done) {
 	%fd = @open()
-	&if %done { &release %fd }
+	&if %done { &disown %fd }
 	@read(%fd)
-	&release %fd
+	&disown %fd
 	&ret
 }

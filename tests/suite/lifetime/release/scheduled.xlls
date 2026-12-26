@@ -9,6 +9,6 @@ declare void @drop(&owned &ref %Box)
 define void @scheduled() {
 	&owned ~box: %Box = zeroinitializer
 	&defer @drop(~box)
-	&release ~box
+	&disown ~box
 	&ret
 }

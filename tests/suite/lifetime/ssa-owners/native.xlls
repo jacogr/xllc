@@ -5,6 +5,6 @@
 define i32 @main() {
 	&owned %fd: i32 = add i32 40, 1
 	%answer = add i32 %fd, 1
-	&release %fd
+	&disown %fd
 	&ret %answer
 }

@@ -5,6 +5,6 @@
 &generic T
 define void @test(&ref T ~slot) {
 	&owned %value: T = ~slot
-	&release %value
+	&disown %value
 	&ret
 }

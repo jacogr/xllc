@@ -8,7 +8,7 @@ handles	count	stdout	1	"load i32"
 handles	absent	stdout	"call "
 handles	run	["{xllc}","inspect","{dir}/handles.xlls","--symbol","@main","--json"]
 handles	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","target":""},{"id":2,"kind":"owner","target":""},{"id":3,"kind":"owner","target":""}]
-handles	json	stdout	/symbol/cleanup/events	[{"kind":"move","action":1},{"kind":"release","range":[223,242],"action":2},{"kind":"release","range":[282,297],"action":3},{"kind":"return","steps":[]}]
+handles	json	stdout	/symbol/cleanup/events	[{"kind":"move","action":1},{"kind":"release","range":[223,241],"action":2},{"kind":"release","range":[281,295],"action":3},{"kind":"return","steps":[]}]
 handles	run	["{xllc}","inspect","{dir}/handles.xlls","--symbol","@main"]
 handles	contains	stdout	"static release #2"
 handles	contains	stdout	"static release #3"
@@ -80,7 +80,7 @@ scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","related":{"location
 
 clash	run	["{xllc}","check","{dir}/clash.xlls","--json"]
 clash	exit	1
-clash	json	stdout	/diagnostics	[{"code":"borrowed_move","related":{"location":{"line":9,"column":11}}}]
+clash	json	stdout	/diagnostics	[{"code":"borrowed_move","related":{"location":{"line":9,"column":10}}}]
 
 wrong	run	["{xllc}","check","{dir}/wrong.xlls","--json"]
 wrong	exit	1
@@ -93,3 +93,12 @@ join	json	stdout	/diagnostics	[{"code":"possibly_moved","related":{"location":{"
 reset	run	["{xllc}","check","{dir}/reset.xlls","--json"]
 reset	exit	1
 reset	json	stdout	/diagnostics	[{"code":"unreleased_owner","data":{"exit":"try_failure","owner":"~fd"},"related":{"location":{"line":7}}}]
+
+retired	run	["{xllc}","expand","{dir}/retired.xlls","--report","report.json"]
+retired	exit	1
+retired	eq	stdout	""
+retired	json	report.json	/diagnostics/0	{"code":"removed_release","help":"use &disown after manual cleanup or publication","location":{"line":6,"column":2}}
+retired	run	["python3","{bootstrap}","build","{dir}/retired.xlls","-o","old.bc"]
+retired	exit	1
+retired	contains	stderr	"removed &release directive: use &disown"
+retired	missing	old.bc

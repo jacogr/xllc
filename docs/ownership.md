@@ -95,7 +95,7 @@ The compiler uses ordinary consuming functions for buffers and scanners. For exa
 ```llvm
 define internal void @buffer.destroy(&owned &ref %Buffer ~buf) {
     @heap.release(~buf/data)
-    &release ~buf = zeroinitializer
+    &disown ~buf = zeroinitializer
     &ret
 }
 ```
@@ -107,7 +107,7 @@ See [Y24 and MS5](ms5.md) for the ownership spelling migration, whole-local move
 
 ## Owning a binding
 
-An [owned binding](language.md#owned-bindings) establishes an obligation to account for the resource. After manual cleanup or publication, `&release ~name` ends that obligation. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
+An [owned binding](language.md#owned-bindings) establishes an obligation to account for the resource. After manual cleanup or publication, `&disown ~name` ends that obligation. See [parameter transfers](language.md#transferring-arguments) for the call boundary.
 
 ```llvm
 ; Successful construction transfers an owned result to the caller.
@@ -167,7 +167,7 @@ An array of arena-owned record pointers releases its backing allocation only. Ow
 
 A dedicated `%OwnedArray(T)` wrapping `%Array(T)` is an illustrative library option. Its append takes ownership on success, get borrows, pop returns an owned optional, and removal, truncation and clearing must account for each live element. Destroy or transfer each successful loop binding before the iteration ends. Keep element policy out of transparent aliases. Decide the public wrapper versus explicit operations from a real resource-bearing workload.
 
-The [nested collection fixture](../tests/suite/lifetime/ownership/owned_array_library.xlls) uses an ordinary `%Record` trait to track cleanup. Its consuming wrapper ends the descriptor obligation with `&release`. The [contextual implementation tables](extensions.md#contextual-implementation-tables) carry only the explicitly requested operations.
+The [nested collection fixture](../tests/suite/lifetime/ownership/owned_array_library.xlls) uses an ordinary `%Record` trait to track cleanup. Its consuming wrapper ends the descriptor obligation with `&disown`. The [contextual implementation tables](extensions.md#contextual-implementation-tables) carry only the explicitly requested operations.
 
 ## Binding responsibility and storage lifetime
 

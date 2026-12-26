@@ -5,6 +5,6 @@ declare &owned(failure = -1) i32 @get()
 define i1 @test() {
 	%fd = &try @get()
 	%other = &move %fd
-	&release %other
+	&disown %other
 	&ret true
 }

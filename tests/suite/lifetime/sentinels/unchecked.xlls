@@ -4,6 +4,6 @@
 declare &owned(failure = -1) i32 @get()
 define void @test() {
 	%fd = @get()
-	&release %fd
+	&disown %fd
 	&ret
 }

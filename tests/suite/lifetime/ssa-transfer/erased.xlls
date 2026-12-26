@@ -4,6 +4,6 @@
 ; A generic snapshot still needs an addressable binding.
 &generic T
 define void @take(&owned T %item) {
-	&release %item
+	&disown %item
 	&ret
 }

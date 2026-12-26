@@ -7,6 +7,6 @@ declare void @observe(&const i32)
 define void @pending() {
 	&owned ~fd: i32 = 3
 	&defer @observe(~fd)
-	&release ~fd
+	&disown ~fd
 	&ret
 }

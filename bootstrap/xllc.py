@@ -2177,13 +2177,16 @@ class Function:
 				raise ValueError("expected a direct or receiver call after &defer")
 			self.defer(site, when)
 		elif op == b"&release":
+			# Diagnose the retired spelling before raw instruction emission.
+			raise ValueError("removed &release directive: use &disown after manual cleanup or publication")
+		elif op == b"&disown":
 			# Native checking proves availability and validates the control-flow join.
 			if len(parts) < 2 or text[parts[1]] not in self.owners:
-				raise ValueError("expected a whole owner after &release")
+				raise ValueError("expected a whole owner after &disown")
 			if len(parts) > 2:
 				# Translate the last store with ordinary assignment rules.
 				if len(parts) < 4 or text[parts[2]] != b"=":
-					raise ValueError("expected &release ~owner = value")
+					raise ValueError("expected &disown ~owner = value")
 				rhs = text[parts[3].start:]
 				self.body.append(self.assign(self.storage[text[parts[1]]], rhs, try_site(rhs)))
 		elif op == b"&owned":

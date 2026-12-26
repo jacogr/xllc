@@ -7,7 +7,7 @@ declare i32 @putchar(i32)
 define internal void @close(&owned i32 ~fd) {
 	%byte = load i32, ptr &addr(~fd)
 	@putchar(%byte)
-	&release ~fd
+	&disown ~fd
 	&ret
 }
 

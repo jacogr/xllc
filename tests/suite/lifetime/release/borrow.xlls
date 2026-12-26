@@ -3,6 +3,6 @@
 
 ; The caller still owns this handle.
 define void @borrow(&ref i32 ~fd) {
-	&release ~fd
+	&disown ~fd
 	&ret
 }

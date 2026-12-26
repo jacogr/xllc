@@ -5,7 +5,7 @@
 define void @test(i32 %raw) {
 	&owned %fd: i32 = %raw
 	&owned %other: i32 = %fd
-	&release %other
-	&release %fd
+	&disown %other
+	&disown %fd
 	&ret
 }

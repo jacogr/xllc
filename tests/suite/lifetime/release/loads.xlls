@@ -7,7 +7,7 @@ define void @light(ptr %raw) {
 	~cell: ptr = &addr(~n)
 	~cell = %raw
 	&owned ~fd: ptr = ~cell
-	&release ~fd
+	&disown ~fd
 	&ret
 }
 
@@ -18,6 +18,6 @@ define void @tracked(ptr %raw, ptr(i32) %slot) {
 	~cell: ptr = &addr(~n)
 	~cell = %raw
 	&owned ~fd: ptr = ~cell
-	&release ~fd
+	&disown ~fd
 	&ret
 }

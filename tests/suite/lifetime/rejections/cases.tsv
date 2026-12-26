@@ -92,7 +92,7 @@ void-outcome	json	stdout	/diagnostics/0/code	"invalid_defer_outcome"
 
 removed-hook	run	["{xllc}","check","{dir}/removed-hook.xlls","--json"]
 removed-hook	exit	1
-removed-hook	json	stdout	/diagnostics	[{"code":"removed_hook","location":{"range":[119,132]},"help":"use a consuming function with &owned &ref and &release"}]
+removed-hook	json	stdout	/diagnostics	[{"code":"removed_hook","location":{"range":[119,132]},"help":"use a consuming function with &owned &ref and &disown"}]
 removed-hook	run	["python3","{bootstrap}","build","{dir}/removed-hook.xlls","-o","out.bc"]
 removed-hook	exit	1
 removed-hook	contains	stderr	"removed &hook directive"

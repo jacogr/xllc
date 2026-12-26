@@ -6,7 +6,7 @@
 ; The copied payload has no external allocation.
 define internal void @drop(&owned &ref %Box ~item) {
 	~item/n = 0
-	&release ~item
+	&disown ~item
 	&ret
 }
 

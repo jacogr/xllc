@@ -4,7 +4,7 @@
 ; A final store leaves no live resource to acknowledge again.
 define void @twice() {
 	&owned ~fd: i32 = 3
-	&release ~fd = zeroinitializer
-	&release ~fd
+	&disown ~fd = zeroinitializer
+	&disown ~fd
 	&ret
 }

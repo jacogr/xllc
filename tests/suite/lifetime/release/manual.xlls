@@ -7,6 +7,6 @@ declare void @close(ptr)
 define void @finish(&owned ptr ~fd) {
 	%raw = load ptr, ptr &addr(~fd)
 	call void @close(ptr %raw)
-	&release ~fd
+	&disown ~fd
 	&ret
 }

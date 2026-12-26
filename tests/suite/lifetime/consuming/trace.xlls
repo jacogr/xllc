@@ -7,7 +7,7 @@ declare i32 @putchar(i32)
 ; Reset through caller storage after reporting the last value.
 define internal void @buffer.finish(&owned &ref %Buffer ~buf) {
 	@putchar(~buf/n)
-	&release ~buf = zeroinitializer
+	&disown ~buf = zeroinitializer
 	&ret
 }
 
@@ -15,7 +15,7 @@ define internal void @buffer.finish(&owned &ref %Buffer ~buf) {
 define internal i32 @close(&owned i32 ~fd) {
 	%value = load i32, ptr &addr(~fd)
 	@putchar(%value)
-	&release ~fd
+	&disown ~fd
 	&ret 42
 }
 

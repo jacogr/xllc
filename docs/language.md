@@ -569,7 +569,7 @@ In direct and typed indirect calls, reference parameters borrow matching storage
 
 In a managed call, the final dot separates the operation from a typed path or known SSA value. In `~parser/output.append(%text)` the receiver is the selected output field. For example, `%cell.value.read()` calls `@data.cell.read(%cell.value)` when the entire SSA name `%cell.value` has type `%Data.Cell`. Resolve transparent aliases, use the named type or its immediate named pointee, drop the percent sign, lowercase ASCII letters in the owner and preserve dots and operation case. Check the conventional function in the receiver’s provider and the caller’s visible names. A signature or borrow error ends lookup. Native calls and dotted SSA operands retain their LLVM meaning.
 
-`destroy` is an ordinary operation name. To migrate a former `&hook destroy` function, remove the directive, use `&owned &ref` for a consuming receiver and finish manual cleanup with `&release`. Use the function’s actual name or the receiver convention. Rebuild both sides of any generic interface that lost a bound.
+`destroy` is an ordinary operation name. To migrate a former `&hook destroy` function, remove the directive, use `&owned &ref` for a consuming receiver and finish manual cleanup with `&disown`. Use the function’s actual name or the receiver convention. Rebuild both sides of any generic interface that lost a bound.
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a reference, borrow storage as in `~items.append(~source)` for `@array.append(~items, ~source)`, or pass an existing SSA pointer. Use `~p[].operation()` to borrow the pointee of a mutable pointer slot. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
@@ -752,11 +752,11 @@ A successful `&if ~r = @acquire()` or `&while ~r = @next()` binds the owner in t
 
 Ownership requires no destructor. Integer handles, pointers and unconstrained generic values can carry an obligation. An ordinary generic forwarder needs no destruction bound or extra witness argument.
 
-After manual cleanup or publication, write `&release ~resource` to acknowledge that responsibility has ended. The compiler trusts the external operation. The acknowledgement emits no instruction. Use `&release ~resource = zeroinitializer` or another suitable final value to request an ordinary checked store before release. If the expression fails, the failure path still owes cleanup. The compiler cannot prove that the stored value is inert.
+After manual cleanup or publication, write `&disown ~resource` to acknowledge that responsibility has ended. The compiler trusts the external operation. The acknowledgement emits no instruction. Use `&disown ~resource = zeroinitializer` or another suitable final value to request an ordinary checked store before release. If the expression fails, the failure path still owes cleanup. The compiler cannot prove that the stored value is inert.
 
-Release only a live whole owner. A borrow, a field, a provisional parameter and an owner needed by a pending defer cannot be released. Even after a reset, reading the binding is invalid. A fresh acquisition can reuse the mutable slot.
+The old `&release` spelling is rejected. Use `&disown` only on a live whole owner. A borrow, a field, a provisional parameter and an owner needed by a pending defer cannot be disowned. Even after a reset, reading the binding is invalid. A fresh acquisition can reuse the mutable slot.
 
-Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or overwrite a live owner. The native compiler supports [conditional replacement](#conditional-replacement) in the original slot. Call a consuming function on the whole owner, directly or through `&defer`, transfer it elsewhere or finish manual cleanup with `&release`. A method name alone cannot discharge it. Discarded owning results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
+Ordinary bindings of the same type retain their existing copy semantics. Borrow an owner with `&const` or `&ref` and update fields in place. Do not copy or overwrite a live owner. The native compiler supports [conditional replacement](#conditional-replacement) in the original slot. Call a consuming function on the whole owner, directly or through `&defer`, transfer it elsewhere or finish manual cleanup with `&disown`. A method name alone cannot discharge it. Discarded owning results are unsupported. Native LLVM calls remain responsible for their own resource contracts.
 
 Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
 
@@ -931,7 +931,7 @@ reads a saved view on failure before the repair. `@fresh` acquires a new view
 inside the deferred call. A block's own storage remains live through its
 selected cleanups. An enclosing defer can observe that storage after expiry.
 
-An explicit `&release` ends the owner's backing guarantee. A consuming call
+An explicit `&disown` ends the owner's backing guarantee. A consuming call
 transfers responsibility at entry or, for `&owned(success)`, on acceptance.
 Neither event ends the lexical lifetime of the descriptor slot. A managed
 return captures the value before cleanup, including tracked fields. The
@@ -986,7 +986,7 @@ define void @run() {
 
 A direct producer defines the requested LLVM name. Adoption of a bare operand uses a constant-true `select` to define a real register. Neither requires an ownership slot or activation flag. A fallible call still uses its ordinary output ABI. See the [unoptimized IR checks](../tests/suite/lifetime/ssa-owners/cases.tsv).
 
-After manual cleanup or publication, `&release %handle` ends the obligation without emitting instructions. A register cannot be reset, reactivated, copied into another owner or borrowed as a writable slot. An owned pointer can still designate writable storage. Use `%p[]` according to the pointee's access, or pass the address to a matching borrowing parameter. Managed uses, including deferred reads and dereferences, require a live handle in its lexical scope. Native LLVM operands keep their original names and remain the programmer's responsibility.
+After manual cleanup or publication, `&disown %handle` ends the obligation without emitting instructions. A register cannot be reset, reactivated, copied into another owner or borrowed as a writable slot. An owned pointer can still designate writable storage. Use `%p[]` according to the pointee's access, or pass the address to a matching borrowing parameter. Managed uses, including deferred reads and dereferences, require a live handle in its lexical scope. Native LLVM operands keep their original names and remain the programmer's responsibility.
 
 Name a direct by-value parameter with `&owned i32 %fd` or `&owned(success) i32 %fd`. Pass the handle to a consuming call as `%fd` or `&move %fd`. An owning return of an existing handle requires an explicit move.
 

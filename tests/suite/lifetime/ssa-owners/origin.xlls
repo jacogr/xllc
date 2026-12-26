@@ -6,6 +6,6 @@ define void @test() {
 	~n: i32 = 1
 	%address = &addr(~n)
 	&owned %p: ptr(i32) = %address
-	&release %p
+	&disown %p
 	&ret
 }

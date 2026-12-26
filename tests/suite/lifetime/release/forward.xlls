@@ -11,6 +11,6 @@ define &owned T @forward(&owned T ~item) {
 define i32 @main() {
 	&owned ~fd: i32 = 42
 	~result = @forward<i32>(&move ~fd)
-	&release ~result
+	&disown ~result
 	&ret 42
 }

@@ -830,7 +830,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		}
 		; Ownership is expressed on the parameter and discharged in the body.
 		&if @str.equal(%first, &s"&hook") {
-			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_hook", &s"&hook is no longer supported", &s"use a consuming function with &owned &ref and &release")
+			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_hook", &s"&hook is no longer supported", &s"use a consuming function with &owned &ref and &disown")
 		}
 		; A pending scope belongs to exactly one supported declaration.
 		&if icmp ne ptr ~pending, null {

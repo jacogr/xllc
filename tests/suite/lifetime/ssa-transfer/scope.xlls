@@ -6,7 +6,7 @@ declare &owned ?i32 @next()
 ; Native operands retain the lexical restriction of condition bindings.
 define void @test() {
 	; Only success defines the register.
-	&if %fd = @next() { &release %fd }
+	&if %fd = @next() { &disown %fd }
 	%bad = add i32 %fd, 1
 	&ret
 }

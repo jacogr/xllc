@@ -4,8 +4,8 @@
 ; Pointer annotations occupy multiple tokens but describe one concrete owner.
 define i32 @main() {
 	&owned ~p: ptr(i32) = zeroinitializer
-	&release ~p = null
+	&disown ~p = null
 	&owned ~view: ptr(&const i8) = zeroinitializer
-	&release ~view = null
+	&disown ~view = null
 	&ret 42
 }

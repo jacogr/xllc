@@ -89,7 +89,7 @@ Compare observable call order and argument values for Python-built and native-bu
 
 ## MS4a local cleanup
 
-The bootstrap supports [SSA owners](language.md#local-ssa-owners) only for [guarded external handles](#external-failure-sentinels). Use native compilation for consuming register parameters and ordinary register adoption. In shared code, explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. After manual cleanup or publication, `&release ~fd` emits nothing and `&release ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the consumer in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the function by its declared function name. Python looks up receiver calls by convention.
+The bootstrap supports [SSA owners](language.md#local-ssa-owners) only for [guarded external handles](#external-failure-sentinels). Use native compilation for consuming register parameters and ordinary register adoption. In shared code, explicit adoption uses a concrete type and a zero initializer, for example `&owned ~fd: i32 = zeroinitializer`. After manual cleanup or publication, `&disown ~fd` emits nothing and `&disown ~fd = -1` translates the requested store. Use native checking for availability, pending uses and failure paths. Write `&defer @finish(~name)` after initialization to run the consumer in reverse order with other reached defers, or call it directly. Ordinary storage of the same type stays unowned. In shared sources, call the function by its declared function name. Python looks up receiver calls by convention.
 
 The [trace fixture](../tests/suite/lifetime/bootstrap/trace.xlls) compares both stages with `make test TEST=lifetime/bootstrap`.
 
@@ -108,7 +108,7 @@ Python tracks lexical names and emits the load and store for a move. Neither sta
 
 Use native checking for pending borrows, use after move and control-flow joins. Python assumes valid paths. It rejects borrowed sources, partial moves and existing destinations. Keep reactivation, conditional transfers, generic consumers, and trait lookup outside this subset.
 
-A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&owned &ref T ~value` to operate directly on writable caller storage. Both kinds bind an owner for `&release`, forwarding and reset. A foreign declaration can leave the parameter unnamed. Pass the whole local directly or assert ownership with `&move ~value`. A deferred consumer evaluates its argument at exit. Run `make test TEST=lifetime/consuming/trace` to compare both stages on the [same program](../tests/suite/lifetime/consuming/trace.xlls).
+A concrete `&owned T ~value` parameter uses the ordinary by-value ABI. Use `&owned &ref T ~value` to operate directly on writable caller storage. Both kinds bind an owner for `&disown`, forwarding and reset. A foreign declaration can leave the parameter unnamed. Pass the whole local directly or assert ownership with `&move ~value`. A deferred consumer evaluates its argument at exit. Run `make test TEST=lifetime/consuming/trace` to compare both stages on the [same program](../tests/suite/lifetime/consuming/trace.xlls).
 
 ## Reference invalidation
 
@@ -130,7 +130,7 @@ edges against the same physical provider in both compilers.
 
 The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in an unowned `i1` or non-owning optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
 
-For local handling, `&if %stream = @fopen(%path, %mode)` binds the direct result on success. Use a consuming call such as `@fclose(%stream)` there, directly or deferred. After publishing an allocation into caller storage, `&release %data` ends the obligation without a reset. The native compiler checks ownership and provisional transfers. Use native compilation for typed rejection. See [heap publication](../src/lib/heap.xlls) and run `make test TEST=library/acquisition`.
+For local handling, `&if %stream = @fopen(%path, %mode)` binds the direct result on success. Use a consuming call such as `@fclose(%stream)` there, directly or deferred. After publishing an allocation into caller storage, `&disown %data` ends the obligation without a reset. The native compiler checks ownership and provisional transfers. Use native compilation for typed rejection. See [heap publication](../src/lib/heap.xlls) and run `make test TEST=library/acquisition`.
 
 ## MS5b concrete owning results
 

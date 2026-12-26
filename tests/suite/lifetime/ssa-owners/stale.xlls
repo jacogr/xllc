@@ -6,7 +6,7 @@ declare void @read(i32)
 ; Managed uses must stop after release.
 define void @test(i32 %raw) {
 	&owned %fd: i32 = %raw
-	&release %fd
+	&disown %fd
 	@read(%fd)
 	&ret
 }

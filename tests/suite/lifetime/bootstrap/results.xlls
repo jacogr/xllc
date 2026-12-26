@@ -52,7 +52,7 @@ define internal !void @visit(i1 %ready, i1 %finish) {
 ; The consumer is deliberately declared after both producer signatures.
 define internal void @release(&owned &ref %Cell ~item) {
 	@mark(~item/digit)
-	&release ~item
+	&disown ~item
 	&ret
 }
 

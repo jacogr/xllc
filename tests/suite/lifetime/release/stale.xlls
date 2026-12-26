@@ -5,6 +5,6 @@
 define void @stale() {
 	&owned ~fd: i32 = 3
 	~next = &move ~fd
-	&release ~fd
+	&disown ~fd
 	&ret
 }

@@ -76,7 +76,7 @@ define void @released() {
 	&owned ~b: %Bytes = zeroinitializer
 	%v = @view(~b)
 	%p = &addr(~b)
-	&release ~b
+	&disown ~b
 	@inspect(%p)
 	@use(%v)
 	&ret
@@ -91,7 +91,7 @@ define void @conditional() {
 		@use(%v)
 	} &else {
 		@use(%v)
-		&release ~b
+		&disown ~b
 	}
 	&ret
 }
@@ -187,7 +187,7 @@ define void @first() {
 		&owned ~b: %Bytes = zeroinitializer
 		~v = @view(~b)
 		@mut(~b)
-		&release ~b
+		&disown ~b
 	}
 	@use(~v)
 	&ret
@@ -218,7 +218,7 @@ define void @rejected() {
 	; Run the deferred read before release on the rejected arm.
 	&if @accept(&move ~b) { &ret } &else {
 		&scope { &defer @use(%v) }
-		&release ~b
+		&disown ~b
 	}
 	&ret
 }
@@ -230,7 +230,7 @@ define void @address() {
 	&scope {
 		&owned ~b: %Bytes = zeroinitializer
 		~p = &addr(~b)
-		&release ~b
+		&disown ~b
 		@inspect(~p)
 	}
 	@inspect(~p)
