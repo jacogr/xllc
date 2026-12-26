@@ -301,8 +301,13 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 		&if icmp eq ptr %context, null {
 			~help = &s"annotate the pointer at this intermediate step as ptr(T), for example ptr(ptr(i32)) for two steps to an i32"
 		} &else &if icmp ne ptr %context[]/write, null {
-			; A written type can supply the layout of the final destination.
-			~help = &s"use an explicit RHS type for this final write or annotate the pointer as ptr(T)"
+			; A written type can supply layout but cannot grant write access.
+			&if ~object/readonly {
+				~help = &s"use a writable pointer annotated as ptr(T) to specify the element type"
+			} &else {
+				; The destination already permits a write.
+				~help = &s"use an explicit RHS type for this final write or annotate the pointer as ptr(T)"
+			}
 		}
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", ~help)
 	}

@@ -52,6 +52,14 @@ typed-load	exit	1
 typed-load	eq	stdout	""
 typed-load	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 5, "column": 10, "range": [182, 191]}}
 
+readonly-untyped	run	["{xllc}","check","{dir}/readonly-untyped.xlls","--json"]
+readonly-untyped	exit	1
+readonly-untyped	json	stdout	/diagnostics	[{"code":"missing_element_annotation","location":{"line":6,"column":5,"range":[189,191]},"help":"use a writable pointer annotated as ptr(T) to specify the element type"}]
+
+writable	run	["{xllc}","expand","{dir}/writable.xlls"]
+writable	contains	stdout	"getelementptr i32, ptr %p"
+writable	contains	stdout	"store i32 42,"
+
 readonly-store	run	["{xllc}","expand","{dir}/readonly-store.xlls","--report","result.json"]
 readonly-store	exit	1
 readonly-store	eq	stdout	""
