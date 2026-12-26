@@ -28,9 +28,14 @@ usage	json	stdout	/usage	[{"kind":"namespace","name":"@physical","exposed":"@go"
 
 refs	run	["{xllc}","inspect","{dir}/namespace.xlls","--refs","m::@go","--json"]
 refs	json	stdout	/target	{"name":"@physical","target_source":1,"target_range":[342,351]}
-refs	json	stdout	/references	[{"kind":"address","range":[129,135]},{"kind":"address","range":[156,168]},{"kind":"call","range":[256,265]},{"kind":"call","range":[276,282]},{"source":1,"kind":"address"},{"source":1,"kind":"address"},{"source":1,"kind":"call"},{"source":1,"kind":"call"}]
+refs	json	stdout	/references	[{"kind":"address","range":[129,135],"spelling":"m::@go"},{"kind":"address","range":[156,168],"spelling":"m::@physical"},{"kind":"call","range":[256,265],"spelling":"m::@again"},{"kind":"call","range":[276,282],"spelling":"m::@go"},{"source":1,"kind":"address","spelling":"@again"},{"source":1,"kind":"address","spelling":"@physical"},{"source":1,"kind":"call","range":[523,526],"spelling":"@go"},{"source":1,"kind":"call","spelling":"@physical"}]
 refs	run	["{xllc}","inspect","{dir}/namespace.xlls","--symbol","m::@again","--json"]
 refs	json	stdout	/symbol	{"name":"@physical","source":1,"range":[331,382]}
+
+# A physical query keeps the same three uses of the go alias.
+physical-refs	run	["{xllc}","inspect","{dir}/namespace.xlls","--refs","@physical","--json"]
+physical-refs	json	stdout	/target	{"name":"@physical","target_source":1,"target_range":[342,351]}
+physical-refs	json	stdout	/references	[{"spelling":"m::@go"},{},{},{"spelling":"m::@go"},{},{},{"spelling":"@go"},{}]
 
 included	run	["{xllc}","inspect","{dir}/included.xlls","--usage","--json"]
 included	json	stdout	/usage	[{"kind":"direct","exposed":"@go","name":"@physical","provider_source":1}]

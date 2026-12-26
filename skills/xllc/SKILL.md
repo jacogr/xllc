@@ -16,7 +16,7 @@ For the compiler itself, `stage-1/xllc.py` bootstraps the native implementation 
 Use the root passed to the build, even when editing an included file. Repeat its `-I` and `--target` options on every source command so bindings and conditional declarations agree.
 
 - Find the declaration and its local context with `xllc inspect main.xlls --symbol @sum --json`. For a function, check parameters, locals, outgoing calls and cleanup paths.
-- Before changing a signature, run `xllc inspect main.xlls --refs @sum --json`. Check same-file uses and function addresses as well as direct calls. Search text for unresolved uses, other roots and native IR outside the reported references.
+- Before changing a signature, run `xllc inspect main.xlls --refs @sum --json`. Check same-file uses and function addresses as well as direct calls. For an alias such as `api::@sum`, check each reference’s `spelling` because all aliases share a target. Search text for unresolved uses, other roots and native IR outside the reported references.
 - For a named global, use `xllc inspect main.xlls --refs @counter --json`. Read the enclosing function or initializer at each reported range to distinguish reads, writes and address uses.
 - For visibility problems, run `xllc inspect main.xlls --usage --json`. Trace the provider and import path before adding a declaration. Quote shell arguments containing `&`.
 - Treat source ranges as half-open byte offsets into the indicated file. Slice the original bytes before decoding.

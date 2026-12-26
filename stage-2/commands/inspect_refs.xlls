@@ -12,6 +12,7 @@
 &include "../module/candidates.xlls"
 &include "../module/lexical.xlls"
 &include "../diagnostics/json.xlls"
+&include "../source/span.xlls"
 &include "inspect.xlls"
 
 ; Only offsets within the same physical file are comparable.
@@ -238,6 +239,8 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.unsigned(~out, &s"source", ~row/key[]/source)
 		; Point at the written operand, including any namespace.
 		&try @json.range(~out, &s"range", ~row/site)
+		; Borrow the authored operand so aliases keep their spelling under a shared target.
+		&try @json.field.string(~out, &s"spelling", @span.bytes(~ctx/sources, ~row/site))
 		; Preserve non-call uses without implying an indirect target.
 		&try @json.field.string(~out, &s"kind", @refs.kind(~row, ~owner, ~target/kind))
 		; Raw fragments can lack an inventory position.

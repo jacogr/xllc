@@ -391,7 +391,9 @@ Text starts with the declaration location, lists sites in source inventory and b
 JSON retains the ordinary inspection inventories and adds two fields.
 
 - `target` has the authored `name`, `candidate`, `target_source` and `target_range` used by the usage report. For enum members, `member` is the zero-based position in the owning enum and `target_range` selects just the member name. Its optional `declaration` indexes `declarations` when the target has a separate row.
-- Each entry in `references` has a `source`, half-open byte `range` and `kind` of `call`, `address` or `reference` for an unclassified site. The optional `enclosing` indexes the declaration containing the site, including a global initializer. A qualified reference spans the full spelling. A receiver site spans the operation name alone.
+- Each entry in `references` has a `source`, half-open byte `range`, exact source `spelling` and `kind` of `call`, `address` or `reference` for an unclassified site. The optional `enclosing` indexes the declaration containing the site, including a global initializer. A qualified reference spans the full spelling. A receiver site spans the operation name alone.
+
+Before renaming an alias, run `build/xllc inspect tests/suite/modules/function-aliases/namespace.xlls --refs 'm::@go' --json`. All eight sites resolve to `@physical`. Two spell it `m::@go` and one spells it `@go`. Querying `@physical` returns the same rows. For a receiver call such as `%p.read()`, the spelling is `read`.
 
 ### Direct edges
 

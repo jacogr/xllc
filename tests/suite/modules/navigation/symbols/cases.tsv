@@ -28,7 +28,7 @@ provider	json	stdout	/symbol/calls	[{"kind":"receiver","spelling":"read","range"
 # References keep both spellings and the enclosing function for each use.
 references	run	["{xllc}","inspect","{dir}/reader.xlls","--refs","api::@box.read","--json"]
 references	json	stdout	/target	{"name":"@box.read","target_source":1,"target_range":[229,238]}
-references	json	stdout	/references	[{"source":0,"kind":"call","enclosing":1,"range":[266,270]},{"source":0,"kind":"call","enclosing":2,"range":[314,328]}]
+references	json	stdout	/references	[{"source":0,"kind":"call","enclosing":1,"range":[266,270],"spelling":"read"},{"source":0,"kind":"call","enclosing":2,"range":[314,328],"spelling":"api::@box.read"}]
 references	json	stdout	/declarations/1/name	"@receiver"
 references	json	stdout	/declarations/2/name	"@explicit"
 
