@@ -3,42 +3,67 @@ Copyright (c) 2026 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Named source roots
+# Unified module roots
 
-This plan lets a build choose where a library lives. See the [language reference](../language.md#source-inclusion) for shipped syntax.
+This plan supersedes the exact-filename proposal in #1156. See the [language reference](../language.md#source-inclusion) for shipped behavior.
+
+## One lookup rule for source modules
 
 ```sh
 xllc build app.xlls -I vendor/ll-libc/bindings -I lib=vendor/xllc-lib/lib -Icodecs=codecs
 ```
 
 ```llvm
-&import <lib:array.xlls> { %Array, @array.reserve }
+&import <lib:array> { %Array, @array.reserve }
 &import <stdlib.h> { @free }
-&include <codecs:common.xlls>
+&include <codecs:common>
 ```
 
-Moving the codecs into a submodule changes one argument to `-Icodecs=vendor/jam-codecs`. Inside that library, a quoted path still resolves from the physical file containing it. The library need not know which name its consumer chose.
+Moving the codecs into a submodule changes one argument to `-Icodecs=vendor/jam-codecs`. A quoted path inside the library remains relative to the containing file. The library need not know which name its consumer chose.
 
-## Resolution
+| Request | Resolution |
+|---|---|
+| `"../slice.xlls"` | Exact physical path relative to the containing file |
+| `<lib:memory/arena>` | `memory/arena.xlls` under the named root |
+| `<sys/stat.h>` | `sys/stat.h.xlls` under each unnamed root |
+| `<web/dom>` | `web/dom.xlls` under each unnamed root |
 
-| Request | Lookup |
-| --- | --- |
-| `"../slice.xlls"` | Relative to the containing file |
-| `<stdlib.h>` or `<web/dom>` | Existing [binding registry](../bindings.md) for imports |
-| `<lib:memory/arena.xlls>` | File under the named directory for imports or includes |
+Accept joined and separate `-I` arguments. Split at the first `=` when the prefix matches `[A-Za-z][A-Za-z0-9_-]*`. Use `./a=b` for a literal directory named `a=b`. Resolve directories from the invocation working directory. Repeated equivalent mappings are harmless. Reject conflicting mappings for the same case-sensitive name. Freeze the roots before loading sources.
 
-Accept both joined and separate `-I` arguments. Split at the first `=` when the prefix matches `[A-Za-z][A-Za-z0-9_-]*`. Names are case-sensitive. Use `-I ./a=b` for a literal binding path named `a=b`. Resolve the directory from the invocation working directory. Require a nonempty path to an existing directory. The directory itself may be empty. Repeating the same name and canonical directory is harmless. Diagnose conflicting mappings with both paths.
+For active `&include` and `&import`, split an angled name on the first colon. Require a nonempty relative module path. Append the literal suffix `.xlls` once without stripping extensions or trying alternatives. Reject absolute suffixes. Ordinary parent components work, so `<lib:../sibling>` selects `sibling.xlls` in the parent directory. Leave `&embed` unchanged.
 
-Keep a small list of name and directory pairs in the native compiler and a dictionary in the bootstrap. Registering a root performs no recursive discovery. Ordinary binding files and directories keep their current behavior. A named root does not supply entries to `inspect --bindings`.
+An unknown named root should suggest `-I name=directory`. Search all unnamed roots for an unqualified request. Count distinct canonical files, not paths to the same file. Diagnose ambiguity only on use, listing the competing paths. Report access errors separately from missing files. Keep the authored span and attempted paths for diagnostics. Skip inactive guards.
 
-For an active named request, split on the first colon and require a nonempty relative filename. Resolve the path from the registered directory using ordinary source loading. For example, `<lib:../sibling.xlls>` selects a file in the parent directory. Reject absolute paths after the colon. Use the exact path without guessing extensions or searching other roots. An unknown root should suggest the matching `-I name=directory` option. For a missing file show the original expression and attempted path. Skip resolution inside inactive guards.
+## Cached resolution and dependencies
 
-Keep the original directive and source span. An import still selects symbols or a native namespace. An include still composes sources. Preserve [visibility and source identity](modules.md) even when multiple names or relative paths reach one file. Inspection and depfiles use the existing physical source inventory. Only the files read through the mapping become source dependencies. Leave `&binding` and `&embed` unchanged.
+Keep one ordered `%Array(%ImportRoot)` of names and directories. An empty name identifies an unnamed root. No registration walk or ecosystem-specific parsing is needed. Use a simple map in the bootstrap.
 
-## Delivery
+- Cache successful angled spellings in `%Inputs.modules`, a borrowed-key `%Index` mapping the full logical name to an input ID for this compilation. Keep source bytes alive until index teardown. Leave quoted requests on the physical path.
+- Reuse the canonical path index across all spellings. Register every import and include edge even on a hit. Preserve selections, namespaces, visibility, diagnostics and inspection provenance. Report root, request, resolution and hit counts separately from physical inputs.
+- Record canonical matches and relevant alias spellings in the ordered dependency set. When emitting a depfile, record the nearest existing parent directory of each missing competitor. Never list a missing candidate as a permanent prerequisite.
+- For example, if `a/sys/stat.h.xlls` matches but `b/sys` is absent, track `b`. When `b/sys` appears, rebuild and track it instead. Creating `b/sys/stat.h.xlls` then triggers the ambiguity diagnostic. Accept an occasional rebuild on unrelated directory changes. No negative cache is required.
 
-1. [NR1](https://github.com/jacogr/xllc/issues/1153) adds bootstrap support for brace imports and includes. Exercise both path forms alongside existing bindings.
-2. [NR2](https://github.com/jacogr/xllc/issues/1154) implements native resolution and updates the public references. Compare the shared fixtures across stages and check namespace imports, guards, diagnostics and dependency identity before migration.
-3. [NR3](https://github.com/jacogr/xllc/issues/1155) changes compiler imports to `<lib:…>`. Default `LIB_DIR` to `vendor/xllc-lib/lib` and pass `-I "lib=$LIB_DIR"` independently of `BINDINGS_DIR` to every generation and direct compiler-source invocation. Record the mapping in Make settings. Verify a clean build and bitcode identity, then change only `LIB_DIR` to a relocated copy and check the rebuild, inspection and depfile.
+## Public interfaces
 
-Complete adoption before the [stage directory move](https://github.com/jacogr/xllc/issues/1147). That move remains last in the active queue.
+Use an embedded `%Index exports` and an `imported` flag on each source. Mark providers during discovery and keep source IDs across array growth. Empty interfaces require no slots. Destroy the indexes in source cleanup before releasing their borrowed keys. Remove the isolated catalogue path, linked catalogue cache, projected declaration copies and provider-local numbering.
+
+After closing the include graph, publish during existing candidate and literal visibility projection. For each imported provider containing the author's source, index only public spellings. Use candidate IDs for declarations and symbol IDs for literal keys beginning with `&`. Resolve original records through the existing inventories. Internal names remain available through includes and private names stay local. Imports never re-export selections. Preserve deterministic conflicts, compatible repeats and selective external activation.
+
+Validate each function alias against its author's public include closure after physical names are known. Publish both names where applicable. The alias follows its own declaring source, even when its target is shared with a sibling. Use the existing mapping spans to locate conflicts. Validate aliases even if nobody imports the source. Keep [module visibility](modules.md) and shared test-directory helpers intact.
+
+## Delivery and release gates
+
+U1–U3 run in parallel on the existing verified compiler. Keep every merged compiler revision buildable from source. Retain the old provider markers until nightly A. The transitional compiler skips a complete marker directive without interpreting it. Only filesystem resolution supplies modules after U5.
+
+| Step | Work and evidence |
+|---|---|
+| [U1](https://github.com/jacogr/xllc/issues/1159) | Simplify export publication independently of file resolution. Compare diagnostics, references, usage, generated IR and memory. |
+| [U2](https://github.com/jacogr/xllc-bindings-libc/issues/24) | Rename libc files to `*.h.xlls` while keeping markers. Derive the inventory from filenames. Preserve ABI checks. |
+| [U3](https://github.com/jacogr/xllc-bindings-web/issues/20) | Keep web paths and markers. Update generator and browser checks. Both binding projects stop depending on `inspect --bindings`. |
+| [U4](https://github.com/jacogr/xllc/issues/1160) | After U1–U3, pin the renamed libc revision in the compiler and [library CI](https://github.com/jacogr/xllc-lib/issues/53). Require green consumers and a clean archive rehearsal. |
+| [U5](https://github.com/jacogr/xllc/issues/1162) | Integrate [NR1 bootstrap](https://github.com/jacogr/xllc/issues/1153) and [NR2 native](https://github.com/jacogr/xllc/issues/1154) in one cutover. Retire marker discovery, `-I FILE`, marked-include registration and `inspect --bindings`. Update docs, skills, stats, tests and relocated package smoke checks. Verify marked and unmarked inputs. |
+| [U6 / NR3](https://github.com/jacogr/xllc/issues/1155) | Adopt `<lib:…>` throughout the compiler. Default `LIB_DIR` to `vendor/xllc-lib/lib`. Track it in Make settings independently of `BINDINGS_DIR`. Test relocation outside the checkout, all three generations and bitcode identity. Publish and verify **nightly A** after green master CI. |
+| [U7](https://github.com/jacogr/xllc/issues/1163) | Use nightly A to remove markers from [libc](https://github.com/jacogr/xllc-bindings-libc/issues/25) and [web](https://github.com/jacogr/xllc-bindings-web/issues/21), including generators. Refresh both libc pins and check downstream builds. |
+| [U8](https://github.com/jacogr/xllc/issues/1161) | Remove the temporary skip in both stages. Verify a clean build, tests and packages, measure the change, then publish **nightly B** and validate all consumers. |
+
+Keep the [stage directory move](https://github.com/jacogr/xllc/issues/1147) last, after this sequence and all other active work including the [storage and testing review](https://github.com/jacogr/xllc/issues/1118).
