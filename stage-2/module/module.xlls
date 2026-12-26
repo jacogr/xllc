@@ -160,6 +160,9 @@ define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 	%first = ~name/data[1]
 	; Quoted spellings can only shrink when removing quotes and escapes.
 	&if icmp eq i8 %first, '"' {
+		; Command-line queries bypass the scanner. Never strip a payload byte as a closing quote.
+		&try icmp uge i64 ~name/len, 3
+		&try icmp eq i8 ~name/data[&(sub i64 ~name/len, 1)], '"'
 		~decoded: ptr(i8) = @arena.alloc(~arena, ~name/len)
 		; Retain the namespace even for a zero-length payload.
 		&try icmp ne ptr ~decoded, null

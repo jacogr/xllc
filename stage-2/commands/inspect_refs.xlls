@@ -126,7 +126,7 @@ define internal i1 @refs.order(&ref %Module ~module) {
 
 ; Only resolved receiver operations and syntactic calls establish a caller.
 define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner, i32 %target) {
-	; Type and literal sites have no calling role.
+	; Only function targets distinguish calls from address uses.
 	&if icmp ne i32 %target, &Decl::Function { &ret &s"reference" }
 	; A global initializer can store an address but cannot make a call.
 	&if icmp eq i32 ~owner/kind, &Decl::Global { &ret &s"address" }
@@ -138,7 +138,7 @@ define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner, i32 %targ
 ; Both renderers navigate to an individual member while displaying its owner.
 define private %Str @refs.spelling(&ref %Module ~module, &ref %Decl ~target, &ref %Span ~site) {
 	%symbol = ~module/focus/member
-	; Functions and types keep the spelling in the declaration inventory.
+	; Whole declarations keep their inventory spelling.
 	&if icmp eq i64 %symbol, -1 {
 		~site = ~target/name_span
 		&ret ~target/name
