@@ -7,10 +7,8 @@ declare void @retire_block(ptr)
 %Retire = &trait { void @retire(&ref Self) }
 
 ; The same loop runs in both modules. Only the element evidence varies.
-&generic T: %Retire
-&impl %Retire for %Array(T) { retire = @array.release }
-&generic T: %Retire
-define internal void @array.release(&ref %Array(T) ~items) {
+&impl<T: %Retire> %Retire for %Array(T) { retire = @array.release }
+define<T: %Retire> internal void @array.release(&ref %Array(T) ~items) {
 	~remaining = ~items/len
 	; Release the live prefix in reverse order before retiring the backing.
 	&while icmp ne i64 ~remaining, 0 {

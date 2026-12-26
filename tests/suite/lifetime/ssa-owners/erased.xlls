@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Runtime-sized values still require storage.
-&generic T
-define void @test(&ref T ~slot) {
+define<T> void @test(&ref T ~slot) {
 	&owned %value: T = ~slot
 	&disown %value
 	&ret

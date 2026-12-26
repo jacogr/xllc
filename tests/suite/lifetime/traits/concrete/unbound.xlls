@@ -4,5 +4,4 @@
 &include "behavior.xlls"
 
 ; A variable cannot use a concrete implementation without a bound.
-&generic T
-define i32 @test(&const T ~item) { &ret ~item.read() }
+define<T> i32 @test(&const T ~item) { &ret ~item.read() }

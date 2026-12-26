@@ -4,8 +4,7 @@
 &import "keys.xlls" as api
 
 ; A qualified bound and a qualified method share the same trait identity.
-&generic T: api::%Key
-define internal i32 @read(&const T ~item) { &ret api::%Key::hash(~item) }
+define<T: api::%Key> internal i32 @read(&const T ~item) { &ret api::%Key::hash(~item) }
 
 ; The provider also exports a transparent alias.
 define i32 @main() {

@@ -37,14 +37,12 @@ The [executable comparison](../tests/suite/library/collections.xlls) imports the
 The alternative uses descriptive aliases with a pilot prefix so both versions coexist. The only new helper forwards the inferred size and alignment to G4.
 
 ```llvm
-&generic T
-%Array = &struct { data: ptr(T), len: i64, cap: i64 }
+%Array = &struct<T> { data: ptr(T), len: i64, cap: i64 }
 %Pilot.Bindings = &alias %Array(%Binding)
 %Pilot.Definitions = &alias %Array(%Definition)
 
 ; Obtain all three fields from the same owner.
-&generic T
-define internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
+define<T> internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
 	&ret @array.reserve_typed(&~items.data, &~items.cap, ~items.len, %extra)
 }
 

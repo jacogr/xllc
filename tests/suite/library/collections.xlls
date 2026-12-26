@@ -4,8 +4,7 @@
 &include "append_checks.xlls"
 
 ; Preserve an aliased source across growth and publish only a completed copy.
-&generic T
-define internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
+define<T> internal i1 @array.append(&ref %Array(T) ~items, &ref T ~source) {
 	~snapshot = ~source
 	; Growth may invalidate the source and every prior element address.
 	&try ~items.grow(1)

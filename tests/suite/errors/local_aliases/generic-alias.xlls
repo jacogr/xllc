@@ -4,14 +4,11 @@
 
 %Native = type { i32 }
 %Word = &alias i32
-&generic T
-%Box = &struct { item: ptr(T) }
-&generic T
-%Link = &alias ptr(T)
+%Box = &struct<T> { item: ptr(T) }
+%Link = &alias<T> ptr(T)
 
 ; A local alias can use T, but it cannot declare another generic template.
-&generic T
-define void @probe(&ref T ~item) {
+define<T> void @probe(&ref T ~item) {
  %raw = add i32 1, 2
 %Link = &alias i32
 ret void

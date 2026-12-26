@@ -30,7 +30,7 @@ Explicit pointer views keep address space and nested protection. An explicitly r
 
 ## Qualified views
 
-Q1 opts a binder into qualification preservation with `&generic T: &const`. Keep exact access evidence through aliases, nested records, forwarded calls and receivers. Permit by-value weakening from `%Slice(T)` to `%Slice(&const T)` only when the declaration safely preserves that access. Reject paths through writable slots that could replace a protected descriptor or strengthen access. Keep ordinary owning collections invariant. A read-only slot holding a pointer still has the existing shallow semantics.
+Q1 opts a binder into qualification preservation with `<T: &const>`. Keep exact access evidence through aliases, nested records, forwarded calls and receivers. Permit by-value weakening from `%Slice(T)` to `%Slice(&const T)` only when the declaration safely preserves that access. Reject paths through writable slots that could replace a protected descriptor or strengthen access. Keep ordinary owning collections invariant. A read-only slot holding a pointer still has the existing shallow semantics.
 
 Use a borrowed pointer and an i64 element count. A writable view uses `%Slice(T)` and a read-only view uses `%Slice(&const T)`. Expose byte-oriented `%Bytes` and `%Str` spellings over the read-only byte view. Paths and slices may contain arbitrary bytes. No UTF-8 validation or termination is implied. Pointer/count and array constructors preserve access and lifetime. Checked indexing and subslicing return absence on invalid ranges. Check the start before subtracting and compare the requested count with the remainder.
 

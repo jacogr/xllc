@@ -66,7 +66,7 @@ Python lowers `&const T ~value` parameters and local borrows such as `&const ~it
 
 An opaque `ptr(&const)` needs an explicit type for a local borrow. A typed `ptr(&const T)` retains its element for inference. Python erases the permission at each pointer layer while retaining the depth, array extents and resolved types. In the [shared fixture](../tests/suite/lifetime/borrowing/bootstrap/views.xlls), a borrow of a pointer slot follows its replacement while a borrow of the original pointee keeps the earlier address. The generic function returns a typed pointer because returning an erased `T` directly remains unsupported.
 
-Python accepts `&generic T: &const` and qualified type arguments in managed applications and explicit calls. In the [byte view fixture](../tests/suite/generics/views/bytes.xlls), `%Bytes = &alias %Slice(&const i8)` resolves methods on `%Slice`. Forwarding `@slice.from<&const U>` passes the incoming size and alignment of `U`. The qualifier adds no ABI operand. Python assumes the native [view rules](language.md#types-fields-and-indexing) have been checked. Trait bounds remain outside this subset.
+Python accepts `<T: &const>` and qualified type arguments in managed applications and explicit calls. In the [byte view fixture](../tests/suite/generics/views/bytes.xlls), `%Bytes = &alias %Slice(&const i8)` resolves methods on `%Slice`. Forwarding `@slice.from<&const U>` passes the incoming size and alignment of `U`. The qualifier adds no ABI operand. Python assumes the native [view rules](language.md#types-fields-and-indexing) have been checked. Trait bounds remain outside this subset.
 
 ### Optional results
 

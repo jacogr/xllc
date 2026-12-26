@@ -1,0 +1,62 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Match the compiler's Clang input and flags to keep module identity stable.
+native	run	["{xllc}","expand","{dir}/native.xlls"]
+native	same	stdout	{dir}/native.xlls
+native	run	["{clang}","-x","ir","-","-O0","-c","-emit-llvm","-Xclang","-disable-llvm-passes","-o","direct.bc"]
+native	stdin-file	{dir}/native.xlls
+native	run	["python3","{bootstrap}","build","{dir}/native.xlls","-o","bootstrap.bc"]
+native	same	bootstrap.bc	direct.bc
+native	run	["{xllc}","build","{dir}/native.xlls","-o","native.bc"]
+native	same	native.bc	direct.bc
+
+vector	run	["{xllc}","expand","{dir}/vector.xlls"]
+vector	contains	stdout	"define <4 x i32> @vector(i64 %xllc.size.0, i64 %xllc.align.0)"
+vector	contains	stdout	"declare void @limits(ptr, ptr, i64 %xllc.size.0, i64 %xllc.align.0, i64 %xllc.size.1, i64 %xllc.align.1)"
+vector	run	["python3","{bootstrap}","build","{dir}/vector.xlls","-o","vector.bc"]
+vector	run	["{dis}","vector.bc","-o","-"]
+vector	contains	stdout	"define <4 x i32> @vector(i64 %xllc.size.T, i64 %xllc.align.T)"
+vector	contains	stdout	"declare void @limits(ptr, ptr, i64, i64, i64, i64)"
+
+word	run	["{xllc}","inspect","{dir}/word.xlls","--json"]
+word	exit	1
+word	json	stdout	/diagnostics	[{"code":"invalid_generic_parameter","help":"use one ASCII capital letter A-Z"}]
+word	run	["python3","{bootstrap}","build","{dir}/word.xlls","-o","out.bc"]
+word	exit	1
+word	contains	stderr	"invalid or duplicate generic variable b'Element'"
+
+pair	run	["{xllc}","inspect","{dir}/pair.xlls","--json"]
+pair	exit	1
+pair	json	stdout	/diagnostics	[{"code":"invalid_generic_parameter"}]
+pair	run	["python3","{bootstrap}","build","{dir}/pair.xlls","-o","out.bc"]
+pair	exit	1
+pair	contains	stderr	"invalid or duplicate generic variable b'AB'"
+
+digit	run	["{xllc}","inspect","{dir}/digit.xlls","--json"]
+digit	exit	1
+digit	json	stdout	/diagnostics	[{"code":"invalid_generic_parameter"}]
+digit	run	["python3","{bootstrap}","build","{dir}/digit.xlls","-o","out.bc"]
+digit	exit	1
+digit	contains	stderr	"invalid or duplicate generic variable b'T1'"
+
+underscore	run	["{xllc}","inspect","{dir}/underscore.xlls","--json"]
+underscore	exit	1
+underscore	json	stdout	/diagnostics	[{"code":"invalid_generic_parameter"}]
+underscore	run	["python3","{bootstrap}","build","{dir}/underscore.xlls","-o","out.bc"]
+underscore	exit	1
+underscore	contains	stderr	"invalid or duplicate generic variable b'T_'"
+
+twice	run	["{xllc}","inspect","{dir}/twice.xlls","--json"]
+twice	exit	1
+twice	json	stdout	/diagnostics	[{"code":"duplicate_generic_binder","location":{"range":[95,98]}}]
+twice	run	["python3","{bootstrap}","build","{dir}/twice.xlls","-o","out.bc"]
+twice	exit	1
+twice	contains	stderr	"duplicate generic binder"
+
+no-target	run	["{xllc}","inspect","{dir}/no-target.xlls","--json"]
+no-target	exit	1
+no-target	json	stdout	/diagnostics	[{"code":"invalid_alias"}]
+no-target	run	["python3","{bootstrap}","build","{dir}/no-target.xlls","-o","out.bc"]
+no-target	exit	1
+no-target	eq	stderr	"missing alias target\n"

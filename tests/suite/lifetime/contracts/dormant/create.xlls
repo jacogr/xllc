@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; The type parameter lacks a destroy constraint.
-&generic V
-declare &owned V @create()
+declare<V> &owned V @create()

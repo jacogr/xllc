@@ -4,8 +4,7 @@
 @next = global i32 0
 
 ; Check both siblings around the nested pointer before forwarding its address.
-&generic T
-define ptr(T) @pick(i32 %before, ptr(T) %p, i32 %after) {
+define<T> ptr(T) @pick(i32 %before, ptr(T) %p, i32 %after) {
 	%n = load i32, ptr @next
 	; An outer call must wait for all of its children.
 	&if icmp ne i32 %before, %n { &ret null }

@@ -4,8 +4,7 @@
 &include "slice.xlls"
 
 ; A local reference cannot claim an element before access is known.
-&generic T: &const
-define void @bad(ptr(T) %p) {
+define<T: &const> void @bad(ptr(T) %p) {
 	&ref ~item: T = %p
 	&ret
 }

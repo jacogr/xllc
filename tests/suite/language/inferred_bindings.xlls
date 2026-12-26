@@ -2,42 +2,35 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Record = &struct { word: i32, out: ptr(i32) }
-&generic T
-%Box = &struct { data: ptr(T) }
+%Box = &struct<T> { data: ptr(T) }
 
-&generic A, B
-%Pair = &struct { left: ptr(A), right: ptr(B) }
+%Pair = &struct<A, B> { left: ptr(A), right: ptr(B) }
 
 ; Use one known pointer and obtain only B from the result.
-&generic A, B
-define %Pair(A, B) @pair(ptr(A) %left, &ref i64 ~trace) {
+define<A, B> %Pair(A, B) @pair(ptr(A) %left, &ref i64 ~trace) {
 	~trace = add i64 &(mul i64 &sizeof(A), 10), &sizeof(B)
 	&ret zeroinitializer
 }
 
 ; Copy the caller-selected layout from an opaque address.
-&generic T
-define T @readValue(ptr %p) {
+define<T> T @readValue(ptr %p) {
 	&ref ~item: T = %p
 	&ret ~item
 }
 
 ; Forward an erased return destination to a result-only producer.
-&generic U
-define U @relay(ptr %p) {
+define<U> U @relay(ptr %p) {
 	&ret @readValue(%p)
 }
 
 ; Only the immediate destination supplies T. Record its stride at execution.
-&generic T
-define ptr(T) @obtain(ptr %raw, &ref i64 ~trace) {
+define<T> ptr(T) @obtain(ptr %raw, &ref i64 ~trace) {
 	~trace = add i64 &(mul i64 ~trace, 10), &sizeof(T)
 	&ret %raw
 }
 
 ; An enclosing return supplies the full named application.
-&generic T
-define %Box(T) @box(ptr %raw) {
+define<T> %Box(T) @box(ptr %raw) {
 	~box = %Box(T) zeroinitializer
 	~box/data = %raw
 	&ret ~box
@@ -49,8 +42,7 @@ define %Box(i32) @wrap(ptr %raw) {
 }
 
 ; A bare result can acquire a concrete layout before the indirect call.
-&generic T
-define T @first(T ~a, T ~b) {
+define<T> T @first(T ~a, T ~b) {
 	~copy = ~a
 	&ret ~copy
 }

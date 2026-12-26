@@ -3,8 +3,7 @@
 
 &include "slice.xlls"
 
-&generic T
-%Array = &struct { data: ptr(T) }
+%Array = &struct<T> { data: ptr(T) }
 
 ; An invariant collection cannot convert even when its elements are views.
 define void @bad(%Array(%Slice(i32)) %a) {

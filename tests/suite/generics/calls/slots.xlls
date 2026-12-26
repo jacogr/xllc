@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; An alias must retain the layout ordinal of its actual argument.
-&generic U
-%Identity = &alias U
+%Identity = &alias<U> U
 
 ; The fixed initializer advances once on each visit to the declaration.
 define internal i32 @tick(&ref i32 ~counter) {
@@ -12,8 +11,7 @@ define internal i32 @tick(&ref i32 ~counter) {
 }
 
 ; Borrow the address directly and check that each nonempty slot is writable.
-&generic T
-define internal i1 @probe(&ref T ~slot, ptr(T) %expected) {
+define<T> internal i1 @probe(&ref T ~slot, ptr(T) %expected) {
 	%address = &addr(~slot)
 	; Passing an address must not introduce another copy.
 	&try icmp eq ptr %address, %expected
@@ -33,8 +31,7 @@ define internal i1 @probe(&ref T ~slot, ptr(T) %expected) {
 }
 
 ; Use a nonleading layout pair and mix entry storage with a parameter copy.
-&generic Spare, T
-define internal i1 @slots(i32 ~counter) {
+define<S, T> internal i1 @slots(i32 ~counter) {
 entry:
 	~first: %Identity(T)
 	%a = &addr(~first)

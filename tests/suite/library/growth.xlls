@@ -11,8 +11,7 @@
 %Pilot.Definitions = &alias %Array(%Definition)
 
 ; Forward the inferred element layout through the production reserve helper.
-&generic T
-define internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
+define<T> internal i1 @array.grow(&ref %Array(T) ~items, i64 %extra) {
 	&ret @array.reserve(~items/data, ~items/cap, ~items/len, %extra)
 }
 

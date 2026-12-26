@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; An erased parameter cannot occupy a fixed SSA slot.
-&generic T
-define void @bad(T %arg) { ret void }
+define<T> void @bad(T %arg) { ret void }

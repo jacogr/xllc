@@ -4,5 +4,4 @@
 &include "slice.xlls"
 
 ; An alias cannot make a replaceable descriptor covariant.
-&generic T: &const
-%Bad = &alias ptr(%View(T))
+%Bad = &alias<T: &const> ptr(%View(T))

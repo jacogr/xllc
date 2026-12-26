@@ -4,5 +4,4 @@
 &import "keys.xlls" as api
 
 ; Only the bound names the trait. No later call can supply its usage row.
-&generic T: api::%Key
-define internal i32 @read(&const T ~item) { &ret 42 }
+define<T: api::%Key> internal i32 @read(&const T ~item) { &ret 42 }

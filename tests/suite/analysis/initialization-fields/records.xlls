@@ -41,8 +41,7 @@ define %Box @untouched() {
 	&ret ~box
 }
 
-&generic T
-%Wrapper = &struct { inner: %Pair, data: ptr(T) }
+%Wrapper = &struct<T> { inner: %Pair, data: ptr(T) }
 
 define %Wrapper(i32) @generic() {
 	~w: %Wrapper(i32)

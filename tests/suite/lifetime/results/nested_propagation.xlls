@@ -8,15 +8,13 @@ define internal void @record(&ref i32 ~trace, i32 %digit) {
 }
 
 ; Deliver a private erased result before a later call mutates its source.
-&generic T
-define internal !T @early(T ~value, &ref i32 ~trace) {
+define<T> internal !T @early(T ~value, &ref i32 ~trace) {
 	@record(&addr(~trace), 1)
 	&ret ~value
 }
 
 ; Commit effects before deciding whether later arguments may execute.
-&generic T
-define internal !i32 @change(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
+define<T> internal !i32 @change(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
 	@record(&addr(~trace), 2)
 	~source = ~replacement
 	; Failure suppresses the rest of the argument list without rolling back effects.
@@ -31,8 +29,7 @@ define internal i32 @late(&ref i32 ~trace) {
 }
 
 ; Check the earlier operands before publishing the surviving first snapshot.
-&generic T
-define internal !T @pick(T ~first, i32 %middle, i32 %last, &ref i32 ~trace) {
+define<T> internal !T @pick(T ~first, i32 %middle, i32 %last, &ref i32 ~trace) {
 	@record(&addr(~trace), 4)
 	; The nested status must never replace the success payload.
 	&try icmp eq i32 %middle, 5
@@ -42,8 +39,7 @@ define internal !T @pick(T ~first, i32 %middle, i32 %last, &ref i32 ~trace) {
 }
 
 ; Generic discovery must preserve the marked child's source identity.
-&generic T
-define internal !T @run(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
+define<T> internal !T @run(&ref T ~source, &const T ~replacement, &ref i32 ~trace, i1 %ok) {
 	&ret &try @pick(
 		&try @early(~source, &addr(~trace)),
 		&try @change(&addr(~source), &addr(~replacement), &addr(~trace), %ok),
@@ -59,8 +55,7 @@ define internal !i32 @number(i1 %ok) {
 }
 
 ; Preserve the operand through multiple layers of inferred calls.
-&generic T
-define internal !T @identity(T ~value) {
+define<T> internal !T @identity(T ~value) {
 	&ret ~value
 }
 

@@ -4,8 +4,7 @@
 &include "slice.xlls"
 
 %Word = &alias i32
-&generic T
-%Frozen = &alias %View(&const T)
+%Frozen = &alias<T> %View(&const T)
 
 ; The fixed qualifier survives two aliases and canonicalization of the element.
 define void @bad(%Frozen(%Word) %s) {

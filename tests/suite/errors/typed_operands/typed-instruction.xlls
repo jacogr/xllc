@@ -6,10 +6,8 @@
 %Other = &alias %Bad
 &const Byte = '*'
 &const Huge = 256
-&generic T
-declare i64 @width(T)
-&generic T
-declare i64 @pair(T, T)
+declare<T> i64 @width(T)
+declare<T> i64 @pair(T, T)
 
 ; The raw instruction has no registered source type.
 define i32 @probe(i16 %fixed) {

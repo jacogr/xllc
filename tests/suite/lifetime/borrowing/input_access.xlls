@@ -7,8 +7,7 @@
 %Text = &struct { data: ptr(&const i8), len: i64 }
 
 ; Infer T from a writable or protected pointer without changing the caller.
-&generic T
-define internal T @read(ptr(&const T) %p) {
+define<T> internal T @read(ptr(&const T) %p) {
 	&ret %p[]
 }
 

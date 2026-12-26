@@ -23,7 +23,7 @@ layouts	run	["{lli}","native.ll"]
 layouts	exit	42
 layouts	run	["python3","{bootstrap}","build","{dir}/generic.xlls","-o","bootstrap.bc"]
 layouts	run	["{dis}","bootstrap.bc","-o","-"]
-layouts	contains	stdout	"define i32 @unused(i64 %xllc.size.Element, i64 %xllc.align.Element)"
+layouts	contains	stdout	"define i32 @unused(i64 %xllc.size.E, i64 %xllc.align.E)"
 layouts	contains	stdout	"ptr %word, i64 %xllc.size.T, i64 %xllc.align.T, i64 %xllc.size.U, i64 %xllc.align.U)"
 layouts	contains	stdout	"call i32 @unused(i64 ptrtoint (ptr getelementptr (i8, ptr null, i32 1) to i64), i64 ptrtoint (ptr getelementptr ({ i8, i8 }, ptr null, i32 0, i32 1) to i64))"
 layouts	run	["{lli}","bootstrap.bc"]

@@ -29,12 +29,12 @@ box-ok	count	stdout	1	"internal constant { ptr, i64, i64, ptr }"
 
 missing-box	run	["{xllc}","inspect","{dir}/missing-box.xlls","--usage","--json"]
 missing-box	exit	1
-missing-box	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":9,"column":7,"range":[233,242]},"related":{"location":{"line":10,"column":1,"range":[262,284]}}}]
+missing-box	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location":{"line":9,"column":7,"range":[233,242]},"related":{"location":{"line":8,"column":1,"range":[237,268]}}}]
 missing-box	run	["{xllc}","expand","{dir}/missing-box.xlls"]
 missing-box	exit	1
 missing-box	eq	stdout	""
 missing-box	contains	stderr	"/no-box.xlls:9:7: error[unreachable_implementation]:"
-missing-box	contains	stderr	"/box.xlls:10:1: note: first declaration here"
+missing-box	contains	stderr	"/box.xlls:8:1: note: first declaration here"
 missing-box	contains	stderr	"help: add an empty import"
 
 missing-inner	run	["{xllc}","inspect","{dir}/missing-inner.xlls","--usage","--json"]
@@ -71,5 +71,5 @@ specialization	run	["{xllc}","expand","{dir}/specialization.xlls","--report","re
 specialization	exit	1
 specialization	eq	stdout	""
 specialization	contains	stderr	"/overlap.xlls:7:1: error[duplicate_implementation]:"
-specialization	contains	stderr	"/box.xlls:10:1: note: first declaration here"
-specialization	json	report.json	/diagnostics	[{"code":"duplicate_implementation","location":{"line":7,"column":1,"range":[171,222]},"related":{"location":{"line":10,"column":1,"range":[262,284]}}}]
+specialization	contains	stderr	"/box.xlls:8:1: note: first declaration here"
+specialization	json	report.json	/diagnostics	[{"code":"duplicate_implementation","location":{"line":7,"column":1,"range":[171,222]},"related":{"location":{"line":8,"column":1,"range":[237,268]}}}]

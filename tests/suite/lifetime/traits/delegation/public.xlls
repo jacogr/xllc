@@ -4,7 +4,6 @@
 &include "keys.xlls"
 
 ; The table exposes Self for both positions even when its target loads i32.
-&generic T: %Key
-define i1 @test(&const T ~slot, &const i32 ~word) {
+define<T: %Key> i1 @test(&const T ~slot, &const i32 ~word) {
 	&ret ~slot.equal(~word)
 }

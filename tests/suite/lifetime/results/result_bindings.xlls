@@ -22,16 +22,14 @@ define internal ?i1 @flag(i1 %present) {
 }
 
 ; Keep generic payloads in addressable storage across the success edge.
-&generic T
-define internal ?T @get(&const T ~source, i1 %present) {
+define<T> internal ?T @get(&const T ~source, i1 %present) {
 	; Absent values have no bytes to copy.
 	&if !%present { &ret(none) }
 	&ret ~source
 }
 
 ; A fresh mutable binding is a private copy and dies before the sibling arm.
-&generic T
-define internal T @choose(&const T ~first, &const T ~second) {
+define<T> internal T @choose(&const T ~first, &const T ~second) {
 	; Skip the first arm, then reuse the lexical name for the second producer.
 	&if ~item = @get(&addr(~first), false) {
 		&ret ~item

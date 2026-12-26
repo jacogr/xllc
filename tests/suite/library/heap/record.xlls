@@ -4,6 +4,5 @@
 &include "../../../../src/lib/heap.xlls"
 
 ; Preserve access on the borrowed elements inside a writable record.
-&generic T: &const
-%Slice = &struct { data: ptr(T), len: i64 }
+%Slice = &struct<T: &const> { data: ptr(T), len: i64 }
 %Record = &struct { first: ptr(&const i32), rest: %Slice(&const i32) }

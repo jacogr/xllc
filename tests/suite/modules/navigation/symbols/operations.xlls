@@ -11,6 +11,5 @@ declare void @unrelated(&ref %Alias)
 declare void @pkg.box.make()
 declare void @pkg.box.other(i32)
 declare void @pkg.box.borrow(&const ptr(%Alias))
-&generic T
-declare T @pkg.box.get(%Alias, T)
+declare<T> T @pkg.box.get(%Alias, T)
 define internal void @pkg.box.test(%Alias %b) { &ret @bad() }

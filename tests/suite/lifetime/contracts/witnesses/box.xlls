@@ -4,7 +4,5 @@
 &include "key.xlls"
 
 ; Dispatch through the captured inner witness.
-&generic T: %Key
-define private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
-&generic T: %Key
-&impl %Key for %Box(T)
+define<T: %Key> private i64 @box.hash(&const %Box(T) ~b) { &ret ~b/value[].hash() }
+&impl<T: %Key> %Key for %Box(T)

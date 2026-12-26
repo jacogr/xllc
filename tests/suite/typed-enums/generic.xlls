@@ -3,8 +3,7 @@
 
 &include "codes.xlls"
 %State = &enum i8 { Ready }
-&generic T
-declare void @pair(T ~a, T ~b)
+declare<T> void @pair(T ~a, T ~b)
 
 ; A typed member must conflict with equally strong evidence.
 define void @bad() {

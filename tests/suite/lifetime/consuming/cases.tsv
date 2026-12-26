@@ -52,7 +52,7 @@ typed	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[25
 
 generic	run	["{xllc}","check","{dir}/generic.xlls","--json"]
 generic	exit	1
-generic	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[236,249]}}]
+generic	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[228,241]}}]
 
 conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
 conflict	exit	1
@@ -112,7 +112,7 @@ field	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[27
 
 inline	run	["{xllc}","check","{dir}/inline.xlls","--json"]
 inline	exit	1
-inline	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[344,359]}}]
+inline	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[336,351]}}]
 
 indirect	run	["{xllc}","check","{dir}/indirect.xlls","--json"]
 indirect	exit	1

@@ -4,8 +4,7 @@
 &include "mapped.xlls"
 
 ; A user bound is independent of the owning return.
-&generic V: %Read
-declare &owned %Box(%Box(V)) @make()
+declare<V: %Read> &owned %Box(%Box(V)) @make()
 
 ; No hidden witness is needed for either declaration.
 declare &owned %Box(%Box(%Buffer)) @create()

@@ -14,47 +14,47 @@ raw-ssa	json	result.json	/diagnostics/0	{"code": "unknown_query_value"}
 missing-value	run	["{xllc}","expand","{dir}/missing-value.xlls","--report","result.json"]
 missing-value	exit	1
 missing-value	eq	stdout	""
-missing-value	json	result.json	/diagnostics/0	{"code": "unknown_query_value", "location": {"line": 11, "column": 15, "range": [317, 325]}}
+missing-value	json	result.json	/diagnostics/0	{"code": "unknown_query_value", "location": {"line": 10, "column": 15, "range": [309, 317]}}
 
 pointer-length	run	["{xllc}","expand","{dir}/pointer-length.xlls","--report","result.json"]
 pointer-length	exit	1
 pointer-length	eq	stdout	""
-pointer-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 11, "column": 6, "range": [308, 323]}}
+pointer-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 10, "column": 6, "range": [300, 315]}}
 
 generic-length	run	["{xllc}","expand","{dir}/generic-length.xlls","--report","result.json"]
 generic-length	exit	1
 generic-length	eq	stdout	""
-generic-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 11, "column": 6, "range": [308, 323]}}
+generic-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 10, "column": 6, "range": [300, 315]}}
 
 record-length	run	["{xllc}","expand","{dir}/record-length.xlls","--report","result.json"]
 record-length	exit	1
 record-length	eq	stdout	""
-record-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 11, "column": 6, "range": [308, 320]}}
+record-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 10, "column": 6, "range": [300, 312]}}
 
 slice-length	run	["{xllc}","expand","{dir}/slice-length.xlls","--report","result.json"]
 slice-length	exit	1
 slice-length	eq	stdout	""
-slice-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 11, "column": 6, "range": [308, 324]}}
+slice-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 10, "column": 6, "range": [300, 316]}}
 
 array-pointer-length	run	["{xllc}","expand","{dir}/array-pointer-length.xlls","--report","result.json"]
 array-pointer-length	exit	1
 array-pointer-length	eq	stdout	""
-array-pointer-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 11, "column": 6, "range": [308, 322]}}
+array-pointer-length	json	result.json	/diagnostics/0	{"code": "invalid_length_type", "location": {"line": 10, "column": 6, "range": [300, 314]}}
 
 opaque-element	run	["{xllc}","expand","{dir}/opaque-element.xlls","--report","result.json"]
 opaque-element	exit	1
 opaque-element	eq	stdout	""
-opaque-element	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 11, "column": 22, "range": [324, 326]}}
+opaque-element	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 10, "column": 22, "range": [316, 318]}}
 
 array-dereference	run	["{xllc}","expand","{dir}/array-dereference.xlls","--report","result.json"]
 array-dereference	exit	1
 array-dereference	eq	stdout	""
-array-dereference	json	result.json	/diagnostics/0	{"code": "invalid_dereference", "location": {"line": 11, "column": 22, "range": [324, 326]}}
+array-dereference	json	result.json	/diagnostics/0	{"code": "invalid_dereference", "location": {"line": 10, "column": 22, "range": [316, 318]}}
 
 missing-index	run	["{xllc}","expand","{dir}/missing-index.xlls","--report","result.json"]
 missing-index	exit	1
 missing-index	eq	stdout	""
-missing-index	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 11, "column": 23, "range": [325, 333]}}
+missing-index	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 10, "column": 23, "range": [317, 325]}}
 
 pointer-index	run	["{xllc}","expand","{dir}/pointer-index.xlls","--report","result.json"]
 pointer-index	exit	1
@@ -64,7 +64,7 @@ pointer-index	json	result.json	/diagnostics/0	{"code": "invalid_index_type"}
 overflow-index	run	["{xllc}","expand","{dir}/overflow-index.xlls","--report","result.json"]
 overflow-index	exit	1
 overflow-index	eq	stdout	""
-overflow-index	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 11, "column": 26, "range": [328, 331]}}
+overflow-index	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 10, "column": 26, "range": [320, 323]}}
 
 index-width	run	["{xllc}","expand","{dir}/index-width.xlls","--report","result.json"]
 index-width	exit	1
@@ -89,47 +89,47 @@ call-size	json	result.json	/diagnostics/0	{"code": "invalid_query_operand"}
 receiver-alignment	run	["{xllc}","expand","{dir}/receiver-alignment.xlls","--report","result.json"]
 receiver-alignment	exit	1
 receiver-alignment	eq	stdout	""
-receiver-alignment	json	result.json	/diagnostics/0	{"code": "invalid_query_operand", "location": {"line": 11, "column": 15, "range": [317, 325]}}
+receiver-alignment	json	result.json	/diagnostics/0	{"code": "invalid_query_operand", "location": {"line": 10, "column": 15, "range": [309, 317]}}
 
 inline-expression	run	["{xllc}","expand","{dir}/inline-expression.xlls","--report","result.json"]
 inline-expression	exit	1
 inline-expression	eq	stdout	""
-inline-expression	json	result.json	/diagnostics/0	{"code": "invalid_query_operand", "location": {"line": 11, "column": 13, "range": [315, 330]}}
+inline-expression	json	result.json	/diagnostics/0	{"code": "invalid_query_operand", "location": {"line": 10, "column": 13, "range": [307, 322]}}
 
 dynamic-element	run	["{xllc}","expand","{dir}/dynamic-element.xlls","--report","result.json"]
 dynamic-element	exit	1
 dynamic-element	eq	stdout	""
-dynamic-element	json	result.json	/diagnostics/0	{"code": "dynamic_member", "location": {"line": 11, "column": 10, "range": [312, 326]}}
+dynamic-element	json	result.json	/diagnostics/0	{"code": "dynamic_member", "location": {"line": 10, "column": 10, "range": [304, 318]}}
 
 address-layout	run	["{xllc}","expand","{dir}/address-layout.xlls","--report","result.json"]
 address-layout	exit	1
 address-layout	eq	stdout	""
-address-layout	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 11, "column": 37, "range": [339, 353]}}
+address-layout	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 10, "column": 37, "range": [331, 345]}}
 
 field-suffix	run	["{xllc}","expand","{dir}/field-suffix.xlls","--report","result.json"]
 field-suffix	exit	1
 field-suffix	eq	stdout	""
-field-suffix	json	result.json	/diagnostics/0	{"code": "invalid_typeof", "location": {"line": 11, "column": 5, "range": [307, 323]}}
+field-suffix	json	result.json	/diagnostics/0	{"code": "invalid_typeof", "location": {"line": 10, "column": 5, "range": [299, 315]}}
 
 missing-operand	run	["{xllc}","expand","{dir}/missing-operand.xlls","--report","result.json"]
 missing-operand	exit	1
 missing-operand	eq	stdout	""
-missing-operand	json	result.json	/diagnostics/0	{"code": "invalid_len", "location": {"line": 11, "column": 6, "range": [308, 316]}}
+missing-operand	json	result.json	/diagnostics/0	{"code": "invalid_len", "location": {"line": 10, "column": 6, "range": [300, 308]}}
 
 length-overflow	run	["{xllc}","expand","{dir}/length-overflow.xlls","--report","result.json"]
 length-overflow	exit	1
 length-overflow	eq	stdout	""
-length-overflow	json	result.json	/diagnostics/0	{"code": "length_overflow", "location": {"line": 11, "column": 6, "range": [308, 345]}}
+length-overflow	json	result.json	/diagnostics/0	{"code": "length_overflow", "location": {"line": 10, "column": 6, "range": [300, 337]}}
 
 unknown-constant	run	["{xllc}","expand","{dir}/unknown-constant.xlls","--report","result.json"]
 unknown-constant	exit	1
 unknown-constant	eq	stdout	""
-unknown-constant	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 11, "column": 15, "range": [317, 325]}}
+unknown-constant	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 10, "column": 15, "range": [309, 317]}}
 
 invalid-escape	run	["{xllc}","expand","{dir}/invalid-escape.xlls","--report","result.json"]
 invalid-escape	exit	1
 invalid-escape	eq	stdout	""
-invalid-escape	json	result.json	/diagnostics/0	{"code": "invalid_string_escape", "location": {"line": 11, "column": 14, "range": [316, 323]}}
+invalid-escape	json	result.json	/diagnostics/0	{"code": "invalid_string_escape", "location": {"line": 10, "column": 14, "range": [308, 315]}}
 
 retired-length	run	["{xllc}","expand","{dir}/retired-length.xlls","--report","result.json"]
 retired-length	exit	1

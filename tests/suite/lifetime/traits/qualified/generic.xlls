@@ -4,5 +4,4 @@
 &include "keys.xlls"
 
 ; Bound order cannot select one of the methods.
-&generic T: %Key + %Other
-define internal i32 @test(&const T ~a) { &ret ~a.hash() }
+define<T: %Key + %Other> internal i32 @test(&const T ~a) { &ret ~a.hash() }

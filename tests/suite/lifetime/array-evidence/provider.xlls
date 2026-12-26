@@ -4,8 +4,7 @@
 &include "cleanup.xlls"
 
 ; A separately compiled consumer has no knowledge of the client's leaf types.
-&generic T: %Retire
-define void @provider(&ref %Array(T) ~items) {
+define<T: %Retire> void @provider(&ref %Array(T) ~items) {
 	~items.retire()
 	&ret
 }

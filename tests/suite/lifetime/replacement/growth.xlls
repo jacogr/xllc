@@ -6,8 +6,7 @@
 declare &owned(failure = null) ptr @resize(&owned(success) ptr, i64)
 
 ; A borrowed pointer slot stays with its caller. Capacity is in bytes here.
-&generic T
-define i1 @grow(&ref ptr(T) ~data, &ref i64 ~cap, i64 %next) {
+define<T> i1 @grow(&ref ptr(T) ~data, &ref i64 ~cap, i64 %next) {
 	~data = &try @resize(~data, %next)
 	~cap = %next
 	&ret true

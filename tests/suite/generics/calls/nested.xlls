@@ -2,31 +2,26 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Return an annotated pointer from a single shared implementation.
-&generic T
-define internal ptr(T) @pass(ptr(T) %p) { &ret %p }
+define<T> internal ptr(T) @pass(ptr(T) %p) { &ret %p }
 
 ; A borrowed element has a pointer expectation at the call boundary.
-&generic Element
-define internal ptr(Element) @view(&ref Element ~data) { &ret &addr(~data) }
+define<E> internal ptr(E) @view(&ref E ~data) { &ret &addr(~data) }
 
 ; Discarded calls must still update their arguments exactly once.
-&generic Unused
-define internal void @increment(&ref i32 ~counter) {
+define<U> internal void @increment(&ref i32 ~counter) {
 	~counter = add i32 ~counter, 1
 	&ret
 }
 
 ; Make the order of two nested arguments observable.
-&generic Spare
-define internal i32 @take(&ref i32 ~counter) {
+define<S> internal i32 @take(&ref i32 ~counter) {
 	%old = ~counter
 	~counter = add i32 %old, 1
 	&ret %old
 }
 
 ; Combine the captured arguments without evaluating either expression again.
-&generic T, U
-define internal i32 @combine(i32 %a, i32 %b, ptr(T) %slot, ptr(U) %extra) {
+define<T, U> internal i32 @combine(i32 %a, i32 %b, ptr(T) %slot, ptr(U) %extra) {
 	%tens = mul i32 %a, 10
 	&ret add i32 %tens, %b
 }

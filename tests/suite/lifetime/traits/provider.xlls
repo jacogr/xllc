@@ -4,16 +4,14 @@
 &include "contracts.xlls"
 
 ; The provider sees only the method prefix and forwards its original context.
-&generic T: %Bump + %Read
-define !i64 @provider(&ref T ~item, i1 %ready) {
+define<T: %Bump + %Read> !i64 @provider(&ref T ~item, i1 %ready) {
 	%value: i64 = &try ~item.read(%ready)
 	~item.bump()
 	&ret %value
 }
 
 ; An ordinary external target consumes the hidden pair and nested table.
-&generic T: %Bump
-define void @drop_box(&ref %Box(T) ~box) {
+define<T: %Bump> void @drop_box(&ref %Box(T) ~box) {
 	~box/stride = &sizeof(T)
 	~box/alignment = &alignof(T)
 	~box/child[].bump()

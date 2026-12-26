@@ -3,8 +3,7 @@
 
 &include "slice.xlls"
 
-&generic T
-%Array = &struct { data: ptr(T) }
+%Array = &struct<T> { data: ptr(T) }
 
 ; An ordinary constructor never opts into qualified arguments.
 declare void @bad(%Array(&const i32))

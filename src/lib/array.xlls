@@ -8,8 +8,7 @@
 ; Reserve extra elements without publishing a new length. Reacquire addresses
 ; after success. On failure the caller still owns the original allocation.
 ; The writable slot determines the element layout, including nested access.
-&generic T
-define internal i1 @array.reserve(&ref ptr(T) ~data, &ref i64 ~cap, i64 %len, i64 %extra) {
+define<T> internal i1 @array.reserve(&ref ptr(T) ~data, &ref i64 ~cap, i64 %len, i64 %extra) {
 	; Match the eight-byte alignment guarantee of the compiler's allocators.
 	&try icmp ule i64 &alignof(T), 8
 	~bytes: i64

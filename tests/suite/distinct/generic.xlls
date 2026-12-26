@@ -4,8 +4,7 @@
 &include "domains.xlls"
 
 ; Both pointer arguments must infer the same nominal T.
-&generic T
-declare void @pair(ptr(T), ptr(T))
+declare<T> void @pair(ptr(T), ptr(T))
 define void @bad(ptr(%Key) %a, ptr(%Other) %b) {
 	@pair(%a, %b)
 	&ret

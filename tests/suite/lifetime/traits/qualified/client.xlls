@@ -7,8 +7,7 @@
 define internal i32 @slot.hash(&const %Slot ~item) { &ret 5 }
 
 ; The requested table need not be the first bound.
-&generic T: %Other + %Key
-define internal i32 @bound(&const T ~item) {
+define<T: %Other + %Key> internal i32 @bound(&const T ~item) {
 	; Select the first table by identity.
 	&if icmp ne i32 &(%Other::hash(~item)), 7 { &ret 1 }
 	&ret %Key::hash(~item)

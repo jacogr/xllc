@@ -13,14 +13,12 @@ define internal void @box.set(&const %Alias ~box) {
 }
 
 ; Recover the same pointer with its inferred element type.
-&generic T
-define internal ptr(&const T) @view(ptr(&const T) %p) {
+define<T> internal ptr(&const T) @view(ptr(&const T) %p) {
 	&ret %p
 }
 
 ; Infer the full array layout across an automatic borrow.
-&generic T
-define internal i64 @width(&const T ~value) {
+define<T> internal i64 @width(&const T ~value) {
 	&ret &sizeof(T)
 }
 

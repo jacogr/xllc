@@ -25,8 +25,7 @@ define internal ?%Pair @lookup(i1 %present, %Pair %pair) {
 }
 
 ; Use the second layout, after all source arguments.
-&generic A, T
-define internal ?T @copy(&ref T ~source, i1 %present) {
+define<A, T> internal ?T @copy(&ref T ~source, i1 %present) {
 	; Missing values require no erased copy.
 	&if !%present { &ret(none) }
 	&ret ~source

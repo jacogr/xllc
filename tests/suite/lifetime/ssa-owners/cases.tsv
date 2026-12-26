@@ -92,7 +92,7 @@ immutable	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range"
 
 erased	run	["{xllc}","check","{dir}/erased.xlls","--json"]
 erased	exit	1
-erased	json	stdout	/diagnostics	[{"code":"erased_value","location":{"range":[184,190]}}]
+erased	json	stdout	/diagnostics	[{"code":"erased_value","location":{"range":[176,182]}}]
 
 origin	run	["{xllc}","check","{dir}/origin.xlls","--json"]
 origin	exit	1

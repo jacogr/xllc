@@ -44,7 +44,7 @@ wrong-ssa	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
 typed-null	run	["{xllc}","expand","{dir}/typed-null.xlls","--report","result.json"]
 typed-null	exit	1
 typed-null	eq	stdout	""
-typed-null	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 12, "range": [368, 372]}}
+typed-null	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 12, "range": [352, 356]}}
 
 duplicate-same	run	["{xllc}","expand","{dir}/duplicate-same.xlls","--report","result.json"]
 duplicate-same	exit	1
@@ -59,12 +59,12 @@ duplicate-other	json	result.json	/diagnostics/0	{"code": "duplicate_operand_type
 literal-conflict	run	["{xllc}","expand","{dir}/literal-conflict.xlls","--report","result.json"]
 literal-conflict	exit	1
 literal-conflict	eq	stdout	""
-literal-conflict	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments", "location": {"line": 17, "column": 14, "range": [370, 372]}}
+literal-conflict	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments", "location": {"line": 15, "column": 14, "range": [354, 356]}}
 
 integer-width	run	["{xllc}","expand","{dir}/integer-width.xlls","--report","result.json"]
 integer-width	exit	1
 integer-width	eq	stdout	""
-integer-width	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 11, "range": [367, 373]}}
+integer-width	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 11, "range": [351, 357]}}
 
 typed-instruction	run	["{xllc}","expand","{dir}/typed-instruction.xlls","--report","result.json"]
 typed-instruction	exit	1
@@ -74,12 +74,12 @@ typed-instruction	json	result.json	/diagnostics/0	{"code": "typed_instruction"}
 boolean	run	["{xllc}","expand","{dir}/boolean.xlls","--report","result.json"]
 boolean	exit	1
 boolean	eq	stdout	""
-boolean	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 11, "range": [367, 371]}}
+boolean	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 11, "range": [351, 355]}}
 
 float	run	["{xllc}","expand","{dir}/float.xlls","--report","result.json"]
 float	exit	1
 float	eq	stdout	""
-float	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 11, "range": [367, 370]}}
+float	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 11, "range": [351, 354]}}
 
 integer	run	["{xllc}","expand","{dir}/integer.xlls","--report","result.json"]
 integer	exit	1
@@ -89,34 +89,34 @@ integer	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
 string-pointer	run	["{xllc}","expand","{dir}/string-pointer.xlls","--report","result.json"]
 string-pointer	exit	1
 string-pointer	eq	stdout	""
-string-pointer	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 16, "range": [372, 377]}}
+string-pointer	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 16, "range": [356, 361]}}
 
 string-record	run	["{xllc}","expand","{dir}/string-record.xlls","--report","result.json"]
 string-record	exit	1
 string-record	eq	stdout	""
-string-record	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 12, "range": [368, 373]}}
+string-record	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 12, "range": [352, 357]}}
 
 embed-bytes	run	["{xllc}","expand","{dir}/embed-bytes.xlls","--report","result.json"]
 embed-bytes	exit	1
 embed-bytes	eq	stdout	""
-embed-bytes	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 11, "range": [367, 391]}}
+embed-bytes	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 11, "range": [351, 375]}}
 
 embed-string	run	["{xllc}","expand","{dir}/embed-string.xlls","--report","result.json"]
 embed-string	exit	1
 embed-string	eq	stdout	""
-embed-string	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 17, "column": 12, "range": [368, 393]}}
+embed-string	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 12, "range": [352, 377]}}
 
 symbolic-overflow	run	["{xllc}","expand","{dir}/symbolic-overflow.xlls","--report","result.json"]
 symbolic-overflow	exit	1
 symbolic-overflow	eq	stdout	""
-symbolic-overflow	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 17, "column": 10, "range": [366, 371]}}
+symbolic-overflow	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 15, "column": 10, "range": [350, 355]}}
 
 signed-overflow	run	["{xllc}","expand","{dir}/signed-overflow.xlls","--report","result.json"]
 signed-overflow	exit	1
 signed-overflow	eq	stdout	""
-signed-overflow	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 17, "column": 10, "range": [366, 370]}}
+signed-overflow	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 15, "column": 10, "range": [350, 354]}}
 
 unsigned-overflow	run	["{xllc}","expand","{dir}/unsigned-overflow.xlls","--report","result.json"]
 unsigned-overflow	exit	1
 unsigned-overflow	eq	stdout	""
-unsigned-overflow	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 17, "column": 8, "range": [364, 384]}}
+unsigned-overflow	json	result.json	/diagnostics/0	{"code": "integer_literal_overflow", "location": {"line": 15, "column": 8, "range": [348, 368]}}

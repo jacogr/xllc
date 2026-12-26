@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Access through a reference cannot materialize an unsized SSA value.
-&generic T
-define void @bad(&ref T ~x) {
+define<T> void @bad(&ref T ~x) {
 	%v = ~x
 	ret void
 }

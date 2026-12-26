@@ -51,16 +51,14 @@ define internal !i32 @run(&ref i32 ~calls, &ref %Cell ~cell, i1 %enter, i1 %assi
 }
 
 ; A runtime-sized call uses the original layout for both snapshots.
-&generic T
-define internal !T @copy(T ~value, i1 %ok) {
+define<T> internal !T @copy(T ~value, i1 %ok) {
 	; Preserve the input even when the caller uses it as the destination.
 	&if !%ok { &ret(failure) }
 	&ret ~value
 }
 
 ; Exercise aliasing between the input and existing mutable destination.
-&generic T
-define internal !T @relay(&ref T ~slot, i1 %ok) {
+define<T> internal !T @relay(&ref T ~slot, i1 %ok) {
 	~value = &try @copy(~slot, true)
 	~slot = &try @copy(~value, %ok)
 	&ret &try @copy(~slot, true)

@@ -33,42 +33,42 @@ constant-address	json	result.json	/diagnostics/0	{"code": "invalid_reference_add
 field-store	run	["{xllc}","expand","{dir}/field-store.xlls","--report","result.json"]
 field-store	exit	1
 field-store	eq	stdout	""
-field-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1111, 1115]}}
+field-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1099]}}
 
 alias-store	run	["{xllc}","expand","{dir}/alias-store.xlls","--report","result.json"]
 alias-store	exit	1
 alias-store	eq	stdout	""
-alias-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 30, "column": 3, "range": [1167, 1175]}}
+alias-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1151, 1159]}}
 
 pointer-field-store	run	["{xllc}","expand","{dir}/pointer-field-store.xlls","--report","result.json"]
 pointer-field-store	exit	1
 pointer-field-store	eq	stdout	""
-pointer-field-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1111, 1115]}}
+pointer-field-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1099]}}
 
 field-index-store	run	["{xllc}","expand","{dir}/field-index-store.xlls","--report","result.json"]
 field-index-store	exit	1
 field-index-store	eq	stdout	""
-field-index-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1111, 1122]}}
+field-index-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1106]}}
 
 array-store	run	["{xllc}","expand","{dir}/array-store.xlls","--report","result.json"]
 array-store	exit	1
 array-store	eq	stdout	""
-array-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1111, 1116]}}
+array-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1100]}}
 
 outer-store	run	["{xllc}","expand","{dir}/outer-store.xlls","--report","result.json"]
 outer-store	exit	1
 outer-store	eq	stdout	""
-outer-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1111, 1116]}}
+outer-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1100]}}
 
 inner-store	run	["{xllc}","expand","{dir}/inner-store.xlls","--report","result.json"]
 inner-store	exit	1
 inner-store	eq	stdout	""
-inner-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1111, 1118]}}
+inner-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1102]}}
 
 array-address	run	["{xllc}","expand","{dir}/array-address.xlls","--report","result.json"]
 array-address	exit	1
 array-address	eq	stdout	""
-array-address	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 28, "column": 11, "range": [1119, 1128]}}
+array-address	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 26, "column": 11, "range": [1103, 1112]}}
 
 receiver	run	["{xllc}","expand","{dir}/receiver.xlls","--report","result.json"]
 receiver	exit	1
@@ -94,12 +94,12 @@ erase-value	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}
 erase-reference	run	["{xllc}","expand","{dir}/erase-reference.xlls","--report","result.json"]
 erase-reference	exit	1
 erase-reference	eq	stdout	""
-erase-reference	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 28, "column": 10, "range": [1118, 1131]}}
+erase-reference	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 26, "column": 10, "range": [1102, 1115]}}
 
 generic-store	run	["{xllc}","expand","{dir}/generic-store.xlls","--report","result.json"]
 generic-store	exit	1
 generic-store	eq	stdout	""
-generic-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 28, "column": 3, "range": [1111, 1126]}}
+generic-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1110]}}
 
 erase-inner	run	["{xllc}","expand","{dir}/erase-inner.xlls","--report","result.json"]
 erase-inner	exit	1
@@ -134,17 +134,17 @@ field-address	json	result.json	/diagnostics/0	{"code": "invalid_reference_argume
 typeof-address	run	["{xllc}","expand","{dir}/typeof-address.xlls","--report","result.json"]
 typeof-address	exit	1
 typeof-address	eq	stdout	""
-typeof-address	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 29, "column": 3, "range": [1143, 1147]}}
+typeof-address	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 27, "column": 3, "range": [1127, 1131]}}
 
 generic-result	run	["{xllc}","expand","{dir}/generic-result.xlls","--report","result.json"]
 generic-result	exit	1
 generic-result	eq	stdout	""
-generic-result	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 29, "column": 3, "range": [1132, 1136]}}
+generic-result	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 27, "column": 3, "range": [1116, 1120]}}
 
 literal-store	run	["{xllc}","expand","{dir}/literal-store.xlls","--report","result.json"]
 literal-store	exit	1
 literal-store	eq	stdout	""
-literal-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 29, "column": 3, "range": [1124, 1128]}}
+literal-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 27, "column": 3, "range": [1108, 1112]}}
 
 embed-escape	run	["{xllc}","expand","{dir}/embed-escape.xlls","--report","result.json"]
 embed-escape	exit	1
@@ -154,32 +154,32 @@ embed-escape	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}
 text-mutable	run	["{xllc}","expand","{dir}/text-mutable.xlls","--report","result.json"]
 text-mutable	exit	1
 text-mutable	eq	stdout	""
-text-mutable	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 29, "column": 22, "range": [1150, 1159]}}
+text-mutable	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 27, "column": 22, "range": [1134, 1143]}}
 
 text-const	run	["{xllc}","expand","{dir}/text-const.xlls","--report","result.json"]
 text-const	exit	1
 text-const	eq	stdout	""
-text-const	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 29, "column": 24, "range": [1152, 1161]}}
+text-const	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 27, "column": 24, "range": [1136, 1145]}}
 
 text-escape	run	["{xllc}","expand","{dir}/text-escape.xlls","--report","result.json"]
 text-escape	exit	1
 text-escape	eq	stdout	""
-text-escape	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch", "location": {"line": 29, "column": 11, "range": [1139, 1148]}}
+text-escape	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch", "location": {"line": 27, "column": 11, "range": [1123, 1132]}}
 
 recursive-escape	run	["{xllc}","expand","{dir}/recursive-escape.xlls","--report","result.json"]
 recursive-escape	exit	1
 recursive-escape	eq	stdout	""
-recursive-escape	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch", "location": {"line": 29, "column": 11, "range": [1134, 1143]}}
+recursive-escape	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch", "location": {"line": 27, "column": 11, "range": [1118, 1127]}}
 
 recursive-mutable	run	["{xllc}","expand","{dir}/recursive-mutable.xlls","--report","result.json"]
 recursive-mutable	exit	1
 recursive-mutable	eq	stdout	""
-recursive-mutable	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 29, "column": 22, "range": [1145, 1154]}}
+recursive-mutable	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 27, "column": 22, "range": [1129, 1138]}}
 
 recursive-const	run	["{xllc}","expand","{dir}/recursive-const.xlls","--report","result.json"]
 recursive-const	exit	1
 recursive-const	eq	stdout	""
-recursive-const	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 29, "column": 24, "range": [1147, 1156]}}
+recursive-const	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 27, "column": 24, "range": [1131, 1140]}}
 
 erase-record	run	["{xllc}","expand","{dir}/erase-record.xlls","--report","result.json"]
 erase-record	exit	1
@@ -189,22 +189,22 @@ erase-record	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}
 text-store	run	["{xllc}","expand","{dir}/text-store.xlls","--report","result.json"]
 text-store	exit	1
 text-store	eq	stdout	""
-text-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 29, "column": 3, "range": [1131, 1140]}}
+text-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 27, "column": 3, "range": [1115, 1124]}}
 
 literal-argument	run	["{xllc}","expand","{dir}/literal-argument.xlls","--report","result.json"]
 literal-argument	exit	1
 literal-argument	eq	stdout	""
-literal-argument	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 28, "column": 9, "range": [1117, 1122]}}
+literal-argument	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 26, "column": 9, "range": [1101, 1106]}}
 
 literal-reference	run	["{xllc}","expand","{dir}/literal-reference.xlls","--report","result.json"]
 literal-reference	exit	1
 literal-reference	eq	stdout	""
-literal-reference	json	result.json	/diagnostics/0	{"code": "readonly_reference", "location": {"line": 28, "column": 17, "range": [1125, 1130]}}
+literal-reference	json	result.json	/diagnostics/0	{"code": "readonly_reference", "location": {"line": 26, "column": 17, "range": [1109, 1114]}}
 
 literal-generic	run	["{xllc}","expand","{dir}/literal-generic.xlls","--report","result.json"]
 literal-generic	exit	1
 literal-generic	eq	stdout	""
-literal-generic	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch", "location": {"line": 28, "column": 20, "range": [1128, 1133]}}
+literal-generic	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch", "location": {"line": 26, "column": 20, "range": [1112, 1117]}}
 
 conflict-mode	run	["{xllc}","expand","{dir}/conflict-mode.xlls","--report","result.json"]
 conflict-mode	exit	1

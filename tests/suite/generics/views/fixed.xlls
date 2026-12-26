@@ -6,8 +6,7 @@
 %Read = &alias %View(&const i32)
 
 ; The formal fixes access while its ordinary binder infers just the object.
-&generic T
-define internal ptr(&const T) @peek(%Slice(&const T) %s) {
+define<T> internal ptr(&const T) @peek(%Slice(&const T) %s) {
 	&ret %s/data
 }
 

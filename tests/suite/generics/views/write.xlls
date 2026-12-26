@@ -4,8 +4,7 @@
 &include "slice.xlls"
 
 ; A generic body must be valid for a protected instantiation.
-&generic T: &const
-define void @bad(%Slice(T) %s, T ~value) {
+define<T: &const> void @bad(%Slice(T) %s, T ~value) {
 	%s/data[] = ~value
 	&ret
 }

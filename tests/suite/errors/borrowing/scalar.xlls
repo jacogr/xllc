@@ -6,8 +6,7 @@ declare void @inc(&ref i32)
 declare void @read(&const i32)
 declare void @cell.write(&ref %Cell)
 declare void @cell.swap(&ref ptr(%Cell))
-&generic T
-declare void @generic(&ref T)
+declare<T> void @generic(&ref T)
 define void @test(ptr %raw, ptr(i8) %bytes, ptr(%Cell) ~slot, i32 %scalar, %Cell %cell,
 	&const i32 ~ro, &const ptr(i32) ~pc, ptr(i32) ~p, ptr ~unknown) {
 @inc(%scalar)

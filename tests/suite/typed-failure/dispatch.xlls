@@ -14,8 +14,7 @@ define internal !(%Error)i32 @buffer.read(&const %Buffer ~buffer) {
 }
 
 ; Dynamic dispatch keeps the witness after the layout pair.
-&generic T: %Read
-define internal !(%Error)i32 @run(&const T ~item) {
+define<T: %Read> internal !(%Error)i32 @run(&const T ~item) {
 	&ret &try ~item.read()
 }
 

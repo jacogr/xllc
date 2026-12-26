@@ -1,8 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&generic T
-declare void @consume(&owned T)
+declare<T> void @consume(&owned T)
 
 ; The erased snapshot ABI must preserve address evidence.
 define void @test() {

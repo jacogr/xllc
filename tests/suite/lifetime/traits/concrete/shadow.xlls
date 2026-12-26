@@ -4,8 +4,7 @@
 &include "../trait_library.xlls"
 
 ; The generic call can see only the bound.
-&generic T: %Key
-define internal i64 @bound(&const T ~item) { &ret ~item.hash() }
+define<T: %Key> internal i64 @bound(&const T ~item) { &ret ~item.hash() }
 
 ; Conventional and bound dispatch choose different targets.
 define i32 @main() {

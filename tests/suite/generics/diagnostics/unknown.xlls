@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; The alignment must refer to a declared binder.
-&generic T
-define i64 @bad() { &ret &alignof(Missing) }
+define<T> i64 @bad() { &ret &alignof(Missing) }

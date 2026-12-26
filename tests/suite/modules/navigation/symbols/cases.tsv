@@ -10,12 +10,12 @@ operations	json	stdout	/symbol/helpers	[{"name":"@pkg.box.make"},{"name":"@pkg.b
 # A bad implementation still has a visible signature. Selecting its body diagnoses it.
 bad-operation	run	["{xllc}","inspect","{dir}/operations.xlls","--symbol","@pkg.box.test","--json"]
 bad-operation	exit	1
-bad-operation	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[553,564]},"related":{"location":{"range":[521,525]}}}]
+bad-operation	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[545,556]},"related":{"location":{"range":[513,517]}}}]
 
 # A failed body must not expose a partial usage audit.
 bad-usage	run	["{xllc}","inspect","{dir}/operations.xlls","--usage","--json"]
 bad-usage	exit	1
-bad-usage	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[553,564]},"related":{"location":{"range":[521,525]}}}]
+bad-usage	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[545,556]},"related":{"location":{"range":[513,517]}}}]
 bad-usage	absent	stdout	"\"usage\""
 
 # Follow a local alias through the imported pointer alias to the physical provider.

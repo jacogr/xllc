@@ -101,7 +101,7 @@ variadic	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"r
 
 generic	run	["{xllc}","check","{dir}/generic.xlls","--json"]
 generic	exit	1
-generic	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"range":[104,133]}}]
+generic	json	stdout	/diagnostics	[{"code":"invalid_owned_result","location":{"range":[96,125]}}]
 
 leak	run	["{xllc}","check","{dir}/leak.xlls","--json"]
 leak	exit	1

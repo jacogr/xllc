@@ -12,14 +12,12 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 A function decorated with `&hook destroy` registers the destructor for its canonical receiver. In a generic bound the same words require the caller to supply destruction for a type. No prelude is required.
 
 ```llvm
-&generic T: &hook destroy
-define internal void @release(&ref T ~item) {
+define<T: &hook destroy> internal void @release(&ref T ~item) {
     ~item.destroy()
     &ret
 }
 
-&generic U: %Read + &hook destroy
-define internal void @forward(&ref U ~item) {
+define<U: %Read + &hook destroy> internal void @forward(&ref U ~item) {
     @release(~item)
     &ret
 }

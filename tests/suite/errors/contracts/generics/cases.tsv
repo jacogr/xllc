@@ -6,20 +6,23 @@
 missing	run	["{xllc}","expand","{dir}/missing.xlls","--report","result.json"]
 missing	exit	1
 missing	eq	stdout	""
-missing	json	result.json	/diagnostics	[{"code":"missing_generic_parameter","location":{"line":4,"column":1,"range":[85,93]}}]
+missing	json	result.json	/diagnostics	[{"code":"missing_generic_parameter","location":{"line":4,"column":8,"range":[92,94]}}]
 
 dotted	run	["{xllc}","expand","{dir}/dotted.xlls","--report","result.json"]
 dotted	exit	1
 dotted	eq	stdout	""
-dotted	json	result.json	/diagnostics	[{"code":"invalid_generic_parameter","location":{"line":4,"column":10,"range":[94,97]}}]
+dotted	json	result.json	/diagnostics	[{"code":"invalid_generic_parameter","location":{"line":4,"column":9,"range":[93,96]}}]
 
 lowercase	run	["{xllc}","expand","{dir}/lowercase.xlls","--report","result.json"]
 lowercase	exit	1
 lowercase	eq	stdout	""
-lowercase	json	result.json	/diagnostics	[{"code":"invalid_generic_parameter","location":{"line":4,"column":10,"range":[94,99]}}]
+lowercase	json	result.json	/diagnostics	[{"code":"invalid_generic_parameter","location":{"line":4,"column":9,"range":[93,98]}}]
+lowercase	run	["python3","{bootstrap}","build","{dir}/lowercase.xlls","-o","out.bc"]
+lowercase	exit	1
+lowercase	contains	stderr	"invalid or duplicate generic variable b'lower'"
 
 missing-type	run	["{xllc}","expand","{dir}/missing-type.xlls","--report","result.json"]
 missing-type	exit	1
 missing-type	eq	stdout	""
-missing-type	json	result.json	/diagnostics	[{"code":"invalid_alignof","location":{"line":5,"column":26,"range":[121,129]}}]
+missing-type	json	result.json	/diagnostics	[{"code":"invalid_alignof","location":{"line":4,"column":29,"range":[113,121]}}]
 missing-type	contains	stderr	"help: write &alignof(T)"

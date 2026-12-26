@@ -3,8 +3,7 @@
 
 %Buf = &struct { n: i32 }
 %Wrap = &struct { items: [2 x %Buf] }
-&generic T
-declare void @take(&owned T)
+declare<T> void @take(&owned T)
 
 ; Neither array selection nor a generic spill creates an independent object.
 define void @test(&const %Wrap ~outer, ptr(i32) %slot) {

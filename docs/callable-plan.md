@@ -84,8 +84,7 @@ The compiler gained seven functions. Its expanded IR changed from 3,808,709 to 3
 ## Generic parameters and compatibility
 
 ```llvm
-&generic T
-%Compare = &alias ptr(i32 (&const T, &const T))
+%Compare = &alias<T> ptr(i32 (&const T, &const T))
 ```
 
 The alias owns `T`. Its callback references that binder. Instantiating `%Compare(i32)` yields a two-address function with no hidden layout arguments. A trait method similarly references its trait's `Self`. A generic implementation that owns binders receives size, alignment and any bound tables even when its visible parameters look identical. Use a concrete wrapper before passing that implementation to C.

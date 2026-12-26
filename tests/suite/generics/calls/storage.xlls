@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Each iteration reinitializes one entry slot from the current first object.
-&generic T
-define i1 @swap(&ref T ~a, &ref T ~b) {
+define<T> i1 @swap(&ref T ~a, &ref T ~b) {
 	~last: ptr = null
 	~i: i32 = 0
 	; Three swaps distinguish a fresh snapshot from a stale initialization.
@@ -25,8 +24,7 @@ define i1 @swap(&ref T ~a, &ref T ~b) {
 }
 
 ; Empty objects still receive distinct storage and over-aligned slots honor the ABI.
-&generic T
-define i1 @aligned() {
+define<T> i1 @aligned() {
 	~first: T
 	~second: T = ~first
 	%a = &addr(~first)
@@ -39,8 +37,7 @@ define i1 @aligned() {
 }
 
 ; Normalize signed indices on typed pointers before multiplying by stride.
-&generic T
-define void @shift(ptr(T) %base, ptr(T) %middle, i32 %back) {
+define<T> void @shift(ptr(T) %base, ptr(T) %middle, i32 %back) {
 	%base[i128 1] = %middle[%back]
 	%at = &addr(%base[i8 -1])
 	%at[] = %base[i32 1]
@@ -55,23 +52,20 @@ define i64 @next(&ref i64 ~count) {
 }
 
 ; Resolve the destination at zero before the source at one.
-&generic T
-define i64 @ordered(ptr(T) %items) {
+define<T> i64 @ordered(ptr(T) %items) {
 	~count: i64 = 0
 	%items[@next(&addr(~count))] = %items[@next(&addr(~count))]
 	&ret ~count
 }
 
 ; Copy an addressable object even when the source and destination overlap.
-&generic T
-define void @move(&ref T ~dst, &ref T ~src) {
+define<T> void @move(&ref T ~dst, &ref T ~src) {
 	~dst = ~src
 	&ret
 }
 
 ; A pointer element keeps a fixed LLVM representation inside a generic body.
-&generic T
-define ptr(T) @pick(ptr(ptr(T)) %table) {
+define<T> ptr(T) @pick(ptr(ptr(T)) %table) {
 	&ret %table[i32 0]
 }
 

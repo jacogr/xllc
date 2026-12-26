@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Erasing a pointer cannot hide a type alias cycle.
-&generic T
-%A = &alias ptr(%A(T))
+%A = &alias<T> ptr(%A(T))

@@ -7,8 +7,7 @@
 
 ; Supply a fresh or empty base slot. Failure leaves it untouched.
 ; Release successful allocations with @heap.release or grow with @array.reserve.
-&generic T
-define internal i1 @heap.zero(&ref ptr(T) ~out, i64 %count) {
+define<T> internal i1 @heap.zero(&ref ptr(T) ~out, i64 %count) {
 	; Empty requests have no owner regardless of the host calloc convention.
 	&if icmp eq i64 %count, 0 { &ret false }
 	; Require the same alignment guarantee as subsequent array growth.
@@ -27,8 +26,7 @@ define internal i1 @heap.zero(&ref ptr(T) ~out, i64 %count) {
 
 ; Consume only the owning base slot from heap.zero or array.reserve.
 ; The caller owns any nested cleanup. Never pass a view or arena address.
-&generic T
-define internal void @heap.release(&ref ptr(T) ~owner) {
+define<T> internal void @heap.release(&ref ptr(T) ~owner) {
 	; Empty and previously released slots have no allocation.
 	&if icmp eq ptr ~owner, null { &ret }
 	@free(~owner)

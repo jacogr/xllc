@@ -6,9 +6,9 @@ client	json	stdout	/symbol/calls	[{"kind":"receiver","target":{"name":"@slot.has
 client	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@bound","--json"]
 client	json	stdout	/symbol/calls	[{"spelling":"%Other::hash","kind":"trait","target":{"name":"@hash","trait":"%Other","slot":0}},{"spelling":"%Key::hash","kind":"trait","target":{"name":"@hash","trait":"%Key","slot":0}}]
 client	run	["{xllc}","inspect","{dir}/client.xlls","--refs","@scalar","--json"]
-client	json	stdout	/references	[{"source":0,"range":[1008,1012],"kind":"call"},{"source":1,"range":[289,296],"kind":"reference"}]
+client	json	stdout	/references	[{"source":0,"range":[1000,1004],"kind":"call"},{"source":1,"range":[289,296],"kind":"reference"}]
 client	run	["{xllc}","inspect","{dir}/client.xlls","--refs","%Key","--json"]
-client	json	stdout	/references	[{"range":[309,313],"source":0},{"range":[458,462],"source":0},{"range":[855,859],"source":0},{"range":[1002,1006],"source":0},{"range":[264,268],"source":1}]
+client	json	stdout	/references	[{"range":[307,311],"source":0},{"range":[450,454],"source":0},{"range":[847,851],"source":0},{"range":[994,998],"source":0},{"range":[264,268],"source":1}]
 client	run	["{xllc}","build","{dir}/client.xlls","-o","client.bc"]
 client	run	["{lli}","client.bc"]
 client	exit	42
@@ -64,7 +64,7 @@ ambiguous	json	stdout	/diagnostics	[{"code":"ambiguous_trait_method","location":
 
 generic	run	["{xllc}","check","{dir}/generic.xlls","--json"]
 generic	exit	1
-generic	json	stdout	/diagnostics	[{"code":"ambiguous_trait_method","location":{"range":[230,234]},"help":"select a visible trait explicitly with %Trait::method(receiver, ...)"}]
+generic	json	stdout	/diagnostics	[{"code":"ambiguous_trait_method","location":{"range":[222,226]},"help":"select a visible trait explicitly with %Trait::method(receiver, ...)"}]
 
 absent	run	["{xllc}","check","{dir}/absent.xlls","--json"]
 absent	exit	1
@@ -88,7 +88,7 @@ sibling	json	stdout	/diagnostics	[{"code":"unreachable_implementation","location
 
 unbound	run	["{xllc}","check","{dir}/unbound.xlls","--json"]
 unbound	exit	1
-unbound	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"range":[244,248]}}]
+unbound	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"range":[236,240]}}]
 
 unknown	run	["{xllc}","check","{dir}/unknown.xlls","--json"]
 unknown	exit	1
@@ -103,13 +103,13 @@ readonly	exit	1
 readonly	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[421,425]}}]
 
 bound-only	run	["{xllc}","inspect","{dir}/bound_only.xlls","--usage","--json"]
-bound-only	json	stdout	/usage	[{"kind":"namespace","name":"%Key","namespace":"api","range":[199,208]}]
+bound-only	json	stdout	/usage	[{"kind":"namespace","name":"%Key","namespace":"api","range":[197,206]}]
 
 # A qualified bound must not introduce an ordinary dependency before namespace replay.
 bounds	run	["{xllc}","inspect","{dir}/bounds.xlls","--usage","--json"]
-bounds	json	stdout	/usage	[{"kind":"namespace","name":"%Key","namespace":"api","range":[199,208]},{"kind":"namespace","name":"%Index","namespace":"api"}]
+bounds	json	stdout	/usage	[{"kind":"namespace","name":"%Key","namespace":"api","range":[197,206]},{"kind":"namespace","name":"%Index","namespace":"api"}]
 bounds	run	["{xllc}","inspect","{dir}/bounds.xlls","--refs","api::%Key","--json"]
-bounds	json	stdout	/references	[{"range":[199,208],"enclosing":0},{"range":[258,267],"enclosing":0},{"source":1,"range":[264,268]}]
+bounds	json	stdout	/references	[{"range":[197,206],"enclosing":0},{"range":[250,259],"enclosing":0},{"source":1,"range":[264,268]}]
 bounds	run	["{xllc}","build","{dir}/bounds.xlls","-o","bounds.bc"]
 bounds	run	["{lli}","bounds.bc"]
 bounds	exit	42
