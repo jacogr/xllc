@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **31 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
+XLLC has **32 named operations**. The first column lists each spelling once. **Both** marks the 29 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -16,7 +16,8 @@ Generic parameters attach to `define`, `declare`, `&struct`, `&alias` or `&impl`
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&binding` | Both | Use `&binding c <stdio.h>` or `&binding web <web/dom>` on a catalogue’s first meaningful line. See [logical binding keys](bindings.md#logical-binding-keys). |
-| `&cfg` | Both | `&cfg(arch = "wasm32") { … }` selects module statements by [target](inputs.md#host-guards). Test `target`, `os`, `arch` or `pointer_width` on a block or one inline include. |
+| `&cfg` | Both | `&cfg(arch = "wasm32") { … }` selects module statements by [target](inputs.md#host-guards). Use `target`, `os`, `arch`, `pointer_width` or bare `test` on a block or one inline include. |
+| `&test` | Both | Ordinary commands and bootstrap skip a balanced `&test "description" { … }` at module level before loading dependencies. |
 | `&include` | Both | `&include "types.xlls"` composes a source relative to its requester. |
 | `&import` | Both | `&import <stdio.h> { @puts }` selects names. Native code also supports `as io` for namespace access. |
 | `&embed` | Both | `&embed "data.bin"` supplies file bytes as a slice. Use `&embed z"data.bin"` for a terminated pointer. |

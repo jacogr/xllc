@@ -19,20 +19,20 @@ _pairs = {b"(": b")", b"[": b"]", b"<": b">", b"{": b"}"}
 _references = (b"&ref", b"&const")
 
 
-def units(source, start, end):
+def units(source, start, end, *, structural=False):
 	"""Yield significant byte ranges at one depth, including physical newlines."""
 	stack = []
 	for match in _atom.finditer(source, start, end):
 		# Only the outermost opener and matching closer belong to this depth.
 		left, right = match.span()
 		text = match[0]
-		if text == b"&own":
+		if not structural and text == b"&own":
 			# Whole scanner units exclude comments, strings and longer identifiers.
 			raise ValueError(f"removed &own at byte {left}, use &owned")
-		if text == b"&take":
+		if not structural and text == b"&take":
 			# Name the native replacement even though bootstrap rejects transfers.
 			raise ValueError(f"removed &take at byte {left}, use &owned(success)")
-		if text == b"&" and source[right:right + 1] in (b"~", b"%"):
+		if not structural and text == b"&" and source[right:right + 1] in (b"~", b"%"):
 			# Quoted text and comments are already complete scanner units.
 			raise ValueError(f"removed address shorthand at byte {left}, use &addr(path)")
 		if text.startswith(b";"):
@@ -62,10 +62,10 @@ def units(source, start, end):
 		raise ValueError(f"unclosed delimiter at byte {stack[-1][1]}")
 
 
-def boundaries(source, start, end, separator):
+def boundaries(source, start, end, separator, *, structural=False):
 	"""Yield first and last units so the index can skip already balanced bodies."""
 	first = None
-	for left, right in units(source, start, end):
+	for left, right in units(source, start, end, structural=structural):
 		# Inspect only the first byte so even a large body stays in the source.
 		char = source[left:left + 1]
 		if char == b"\n" and (separator != char or first is None or continued):
@@ -2618,24 +2618,30 @@ class BindingRegistry:
 						heapq.heappush(pending, (name, child.path))
 
 
-def binding_identity(source, path):
+def binding_identity(source, path, host):
 	"""Return (ecosystem, key, directive slice) or None for an unmarked file."""
 	if b"&binding" not in source:
 		# Ordinary modules need no metadata scan.
 		return None
 	first = True
 	identity = None
-	for token in _atom.finditer(source):
-		# Ignore trivia and keep quoted tokens opaque even in inactive guards.
-		if token[0] == b"\n" or token[0].startswith(b";"):
-			continue
-		# Match the exact directive, leaving longer words alone.
-		if token[0] == b"&binding":
-			# Only the first token of the physical file can introduce metadata.
-			if not first:
-				raise ValueError(f"{path}: misplaced_binding: misplaced or repeated &binding at byte {token.start()}")
-			identity = parse_binding(source, path, token.start())
-		first = False
+	# Only selected bytes can introduce metadata. A guard or test still
+	# prevents a following marker from being first in the physical file.
+	ranges = module_ranges(source, path, host)
+	for start, end in ranges:
+		if start:
+			first = False
+		for token in _atom.finditer(source, start, end):
+			# Ignore trivia and keep quoted tokens opaque.
+			if token[0] == b"\n" or token[0].startswith(b";"):
+				continue
+			# Match the exact directive, leaving longer words alone.
+			if token[0] == b"&binding":
+				# Only the first token of the physical file can introduce metadata.
+				if not first:
+					raise ValueError(f"{path}: misplaced_binding: misplaced or repeated &binding at byte {token.start()}")
+				identity = parse_binding(source, path, token.start())
+			first = False
 	return identity
 
 
@@ -2688,7 +2694,7 @@ def apply_exports(text, aliases):
 
 
 # Only horizontal whitespace may separate a selector from its operand.
-_guard = re.compile(rb'&cfg[ \t]*\([ \t]*(os|arch|pointer_width|target)[ \t]*=[ \t]*"([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)"[ \t]*\)[ \t]*')
+_guard = re.compile(rb'&cfg[ \t]*\([ \t]*(?:test|(os|arch|pointer_width|target)[ \t]*=[ \t]*"([a-zA-Z0-9_][a-zA-Z0-9_.+-]*)")[ \t]*\)[ \t]*')
 _selectors = {"os": ("darwin", "linux", "unknown"), "arch": ("aarch64", "x86_64", "wasm32"),
 	"pointer_width": ("32", "64")}
 _machine = os.uname().machine
@@ -2697,11 +2703,21 @@ _native_arch = "aarch64" if _machine == "arm64" else _machine
 
 def guard_active(match, host):
 	"""Bootstrap builds only the native compiler, including its profile constants."""
+	if match[1] is None:
+		# Bootstrap never selects a test root.
+		return False
 	key, value = (part.decode() for part in match.groups())
 	if key == "target":
 		# Implicit native has no explicit triple, even on a matching host.
 		return False
 	return value == {"os": host, "arch": _native_arch, "pointer_width": "64"}[key]
+
+
+def module_ranges(source, path, host):
+	"""Use the same selection for registration, composition and binding checks."""
+	if b"&cfg" in source or b"&test" in source:
+		return selected_ranges(source, path, host)
+	return [(0, len(source))]
 
 
 def selected_ranges(source, path, host, start=0, end=None, depth=0):
@@ -2710,14 +2726,21 @@ def selected_ranges(source, path, host, start=0, end=None, depth=0):
 		# The initial call covers the complete physical source.
 		end = len(source)
 	cursor = start
-	for first, last in boundaries(source, start, end, b"\n"):
+	for first, last in boundaries(source, start, end, b"\n", structural=True):
+		if source[first] == b"&test":
+			# The structural pass has already checked delimiters in the body.
+			if source[last.start] != ord("{") or not re.fullmatch(rb'[ \t]*"[^"]*"[ \t]*', source[first.stop:last.start]):
+				raise ValueError(f"{path}: invalid test at byte {first.start}")
+			yield cursor, first.start
+			cursor = last.stop
+			continue
 		# Inline includes retain their separate path validation in the loader.
 		if source[first] != b"&cfg":
 			# Ordinary statements remain part of the current contiguous range.
 			continue
 		match = _guard.match(source, first.start, last.stop)
 		if (not match or host not in ("darwin", "linux")
-				or (match[1] != b"target" and match[2].decode() not in _selectors[match[1].decode()])):
+				or (match[1] not in (None, b"target") and match[2].decode() not in _selectors[match[1].decode()])):
 			# Reject unknown values even when the selector would be inactive.
 			raise ValueError(f"{path}: invalid include guard at byte {first.start}")
 		if source.startswith(b"&include", match.end()):
@@ -2827,7 +2850,7 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 		if b"&include" not in source:
 			# Quoted imports and selected catalogue bodies cannot extend this graph.
 			return
-		ranges = selected_ranges(source, path, host) if b"&cfg" in source else [(0, len(source))]
+		ranges = module_ranges(source, path, host)
 		for start, end in ranges:
 			# Only active module-level directives introduce dependencies.
 			for first, last in boundaries(source, start, end, b"\n"):
@@ -2861,7 +2884,7 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 		exports = seen[path] = {}
 		aliases = {}
 		source = sources[path] if path in sources else path.read_bytes()
-		identity = binding_identity(source, path)
+		identity = binding_identity(source, path, host)
 		expected = registry.files.get(path)
 		if expected and (not identity or expected[:2] != identity[:2]):
 			# Never silently switch identities between discovery and the first load.
@@ -2870,11 +2893,11 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 			# Blank the directive without shifting later byte locations.
 			site = identity[2]
 			source = source[:site.start] + b" " * (site.stop - site.start) + source[site.stop:]
-		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&alias" not in source:
+		if b"&include" not in source and b"&cfg" not in source and b"&test" not in source and b"&import" not in source and b"&alias" not in source:
 			# Ordinary modules need no extra scanner pass.
 			output.append((embed_bytes(source, path, dependencies), aliases, path))
 			return exports
-		ranges = selected_ranges(source, path, host) if b"&cfg" in source else [(0, len(source))]
+		ranges = module_ranges(source, path, host)
 		for start, end in ranges:
 			# Only selected bytes can contribute paths or symbols.
 			expand(source, path, start, end, aliases, exports)

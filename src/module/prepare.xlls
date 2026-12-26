@@ -17,6 +17,8 @@ define private i1 @module.load(&ref %Context ~ctx, %Str %path, &ref i64 ~prefix)
 	~walk/items = &addr(~ctx/diagnostics)
 	~walk/parts = &addr(~ctx/fragments)
 	~walk/standalone_end = &addr(~prefix)
+	; Only this walk starts at the physical root selected for testing.
+	~walk/testing = ~ctx/testing
 	~id: i32
 	; Make requires the requested root before any optional prerequisite.
 	%root = @include.source(~walk, zeroinitializer, zeroinitializer, %path, &SourceEdge::Include, ~id)

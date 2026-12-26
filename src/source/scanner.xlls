@@ -15,7 +15,7 @@
 %Scanner = &struct {
 	data: ptr(&const i8), file: i32, pos: i64, end: i64,
 	diagnostics: ptr(%Diagnostics),
-	stack: ptr(%Scanner.Delimiter), depth: i64, cap: i64
+	stack: ptr(%Scanner.Delimiter), depth: i64, cap: i64, structural: i1
 }
 
 ; Start an independent cursor over a valid source range. Borrow the immutable
@@ -317,6 +317,13 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 	%first = ~scan/data[~scan/pos]
 	~scan/pos = add i64 ~scan/pos, 1
 	~token/span/end = ~scan/pos
+	; Selection scans inactive bodies for balanced tokens only. Active fragments
+	; pass through the normal directive checks on their own traversal.
+	&if ~scan/structural {
+		&try @scanner.read(~scan, ~token, %first)
+		~token/span/end = ~scan/pos
+		&ret true
+	}
 	; Diagnose retired addresses before parsing, outside comments and quotes.
 	&if and i1 &(icmp eq i8 %first, '&'), &(icmp ult i64 ~scan/pos, ~scan/end) {
 		; Both mutable and SSA shorthand now require a named address operand.
