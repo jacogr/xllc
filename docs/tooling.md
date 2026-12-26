@@ -547,8 +547,10 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 `make build` and `make verify` work offline. Make never fetches a dependency.
 
 Git source archives omit submodule contents. Extract the
-[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/97696328405cfb8b0d6a594279f7180880bec8cd.tar.gz)
-into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/slice.xlls` and `lib/str.xlls` intact.
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/ed4b29633ac09abbb406b49e811e76df7eda8a0e.tar.gz)
+into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/encoding/decimal.xlls`,
+`lib/encoding/hex.xlls`, `lib/hashing/fnv1a.xlls`, `lib/slice.xlls` and
+`lib/str.xlls` intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
 Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/e84086026a4c83c35ecd6882149f9f58cc345851.tar.gz)
@@ -598,8 +600,8 @@ contracts.
   an empty tail points at the requested offset. The library's `@slice.sub`
   takes a count and returns an optional result.
 - `@str.find_byte` and `@str.hash` pass the view's pointer and length to the
-  byte routines. Search returns a slice-relative index or `-1`. Hashing uses
-  64-bit FNV-1a over the exact bytes, including embedded zeroes.
+  byte routines. Search returns a slice-relative index or `-1`. `@bytes.hash` calls
+  `@fnv1a64` over the exact bytes, including embedded zeroes.
 - `@str.utf8_next` consumes the maximal invalid prefix on failure so scanning
   can resume at the next possible lead byte. `@str.utf8` checks the whole view.
 

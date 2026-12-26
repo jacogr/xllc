@@ -20,6 +20,11 @@ expansion	json	expand.json	/stats/declarations	{"functions":2,"definitions":2,"p
 expansion	run	["{xllc}","expand","{dir}/../answer.v1.xlls"]
 expansion	same	stdout	out.ll
 
+# This source has a leading zero nibble. Keep all 16 fingerprint digits.
+fixed-width	run	["{xllc}","expand","{dir}/../targets/authored.xlls","-o","out.ll","--report","expand.json"]
+fixed-width	json	expand.json	/hash_algorithm	"fnv1a64"
+fixed-width	json	expand.json	/inputs	[{"source":0,"bytes":258,"hash":"06e89bca42009659"}]
+
 # Native and bootstrap builds must escape a logical Make target identically.
 dependencies	run	["{xllc}","build","{dir}/../answer.v1.xlls","-o","app.bc","--depfile","native.d","--dep-target","build #$% file.bc"]
 dependencies	contains	native.d	"build\\ \\#$$\\%\\ file.bc: "
