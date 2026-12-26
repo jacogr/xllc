@@ -20,9 +20,28 @@ xllc test lib/buffer.xlls -I "$BINDINGS_DIR" -O2
 
 Select one file or recursively discover physical `.xlls` roots in stable path order. Apply the filter to test descriptions before building. Use file and declaration location as identity so equal descriptions in different files remain distinguishable. Skip roots with no selected tests. Report an empty selection explicitly. Proposed default for CI is a nonzero exit if the entire selection is empty.
 
-Compile one host executable per selected root. Use the existing build flags, process handling and temporary workspace. Run cases in source order. Continue after ordinary expectation failures. A crash or tool error fails the run and leaves unfinished tests unreported as passes. For the first release, diagnose a conflicting authored `@main` with a suggestion to select a library root. Do not silently rename user symbols.
+Process one root at a time in discovery order. Reuse the synchronous executable build with separate Clang compile and link steps, existing flags, IR source mapping and stage timings. Time execution separately. Run cases in source order in one executable per root. Finish reporting and release the root's context and workspace before starting the next root.
+
+Continue after ordinary expectation failures. A crash or tool error fails the run. Never count unfinished cases as passes. For the first release, diagnose a conflicting authored `@main` with a suggestion to select a library root. Do not silently rename user symbols.
 
 The compiler owns discovery, diagnostics and the summary. Generated code calls test functions and returns status and failure data through a channel separate from user output. Human reports include the test name, source location, excerpt and available expected and actual outcomes. Keep stdout machine-readable with `--json`. Reuse existing source ranges, diagnostic conventions and per-case identities. A failed test or incomplete run exits nonzero. No separately installed runner is required.
+
+## Result transport
+
+Keep the synchronous process wrapper. Internally, pass a borrowed `%Slice(&const i32)` of parent descriptors. Each position is the destination descriptor in the child.
+
+| Launch | 0 | 1 | 2 | 3 |
+| --- | --- | --- | --- | --- |
+| Ordinary tool | Input | Output | Error capture | Unused |
+| Test executable | Input | Stdout capture | Stderr capture | Results |
+
+Protect sources that overlap the destination range before remapping. Allow repeated sources, preserve launch-error reporting and release temporary duplicates once. Only the child reserves descriptor 3. Keep unrelated descriptors out of the executable.
+
+Create an anonymous temporary file just before execution. Write fixed-size start and completion records through descriptor 3, retrying interruptions and handling short writes. Capture stdout and stderr separately for the whole executable. Neither stream carries test records.
+
+After waiting, rewind and validate the records against the selected tests. Even a zero exit cannot excuse a missing or partial record. On a crash, retain completed results and identify the last started, unfinished case if known.
+
+For parallel runs, let Make schedule disjoint directories such as `lib/foo/` and `lib/bar/` as independent targets. Keep each invocation's JSON separate. The measured experiments with [internal jobs](https://github.com/jacogr/xllc/issues/1135) and [one Clang invocation](https://github.com/jacogr/xllc/issues/1136) are deferred.
 
 ## Source selection
 
@@ -92,8 +111,8 @@ Retain static site IDs with source spans, expected outcomes and error domains. C
 | [IT2 Source selection](https://github.com/jacogr/xllc/issues/1124) | After IT1 review, prove ordinary builds and bootstrap ignore inactive dependencies |
 | [IT3 Test bodies](https://github.com/jacogr/xllc/issues/1125) | After IT2, check early exits, implicit success and conditional cleanup |
 | [IT4 Failure sites](https://github.com/jacogr/xllc/issues/1126) | After IT3, distinguish two failure sites with and without optimization |
-| [IT5 File command](https://github.com/jacogr/xllc/issues/1127) | After IT4, exercise compilation, execution, failure and crash handling |
-| [IT6 Directory and reporting](https://github.com/jacogr/xllc/issues/1128) | After IT5, check shared dependencies, filtering and JSON. Review before publishing a supporting nightly |
+| [IT5 File command](https://github.com/jacogr/xllc/issues/1127) | After IT4, check positional descriptor mappings, output isolation, incomplete records and crashes |
+| [IT6 Directory and reporting](https://github.com/jacogr/xllc/issues/1128) | After IT5, check serial root order, shared dependencies, filtering and JSON. Review before publishing a supporting nightly |
 | [IT7 Library adoption](https://github.com/jacogr/xllc-lib/issues/39) | After that nightly, pilot one core and one libc-backed module. Compare coverage and retain negative compiler fixtures |
 
 The [JAM readiness review](https://github.com/jacogr/xllc/issues/1118) requires storage adoption and this test workflow. Record a maintainer decision before starting codec implementation.
