@@ -1,8 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import <lib:array> { @array.reserve }
-&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
+&import <lib:array> { %Array, @array.reserve }
+&import <lib:memory/heap> { @heap.release }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.reset, @buffer.view }
 &import <lib:collections/index> { @index.find, @index.insert }
 &import <lib:encoding/utf8> { @utf8.valid }
 &import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write2, @fmt.write3 }
@@ -216,8 +217,54 @@ define private i1 @roots.parent(&ref %Requests ~paths, &ref %Buffer ~file, &ref 
 	&ret false
 }
 
+; Retain candidate lengths until the packed path buffer stops moving.
+; Commas in a directory name must never be treated as separators in JSON.
+%RootAttempts = &struct { text: %Buffer, paths: %Array(%Str) }
+
+; Explain a missing mapping separately from a search with no matching file.
+define private i1 @roots.missing(&ref %Diagnostics ~items, %Span %operand, %Str %key, %Str %name, &ref %RootAttempts ~attempts) {
+	&owned ~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	~item: %Diagnostic = zeroinitializer
+	~item/primary = %operand
+	@diagnostic.string(~item, &"key", %key)
+	; Unnamed search directories have no logical prefix.
+	&if icmp ne i64 %name/len, 0 { @diagnostic.string(~item, &"root", %name) }
+	&ref ~paths: %Array(%Str) = ~attempts/paths
+	; Only a matching root can supply a candidate path.
+	&if icmp ne i64 ~paths/len, 0 {
+		~item/code = &"missing_module"
+		%list = @buffer.view(~attempts/text)
+		&try icmp eq i32 &(@fmt.write1(~message, &"missing module <{}>: tried ", %key)), &Fmt::Ok
+		~i: i64 = 0
+		~start: i64 = 0
+		; Reconstruct slices in probe order after the last append.
+		&while icmp ult i64 ~i, ~paths/len {
+			%end = add i64 ~start, ~paths/data[~i]/len
+			~paths/data[~i] = @str.slice(%list, ~start, %end)
+			; The separator belongs only to the human message.
+			&if icmp ne i64 ~i, 0 { &try @buffer.append(~message, &", ") }
+			&try @buffer.append(~message, ~paths/data[~i])
+			~start = %end
+			~i = add i64 ~i, 1
+		}
+		@diagnostic.strings(~item, &"attempted_paths", ~paths/data, ~paths/len)
+	} &else {
+		~item/code = &"unknown_module_root"
+		; Show the exact registration syntax required by this key.
+		&if icmp ne i64 %name/len, 0 {
+			&try icmp eq i32 &(@fmt.write2(~message, &"unknown module root for <{}>: use -I {}=directory", %key, %name)), &Fmt::Ok
+		} &else {
+			&try icmp eq i32 &(@fmt.write1(~message, &"no unnamed module root for <{}>: use -I directory", %key)), &Fmt::Ok
+		}
+	}
+	~item/message = @buffer.view(~message)
+	@diagnostics.add(~items, ~item)
+	&ret false
+}
+
 ; Probe one directory. Keep both the canonical input and any retargetable spelling.
-define private i1 @roots.probe(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Span %site, %Str %key, %Str %base, %Str %child, &ref i64 ~found, &ref %Buffer ~missing) {
+define private i1 @roots.probe(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Span %site, %Str %key, %Str %base, %Str %child, &ref i64 ~found, &ref %RootAttempts ~missing) {
 	&owned ~file: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~file)
 	&try ~file.append(%base)
@@ -233,8 +280,12 @@ define private i1 @roots.probe(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %
 		&if icmp ne i32 &(@system.errno()), &ENOENT {
 			&ret @roots.error(~items, %site, &"unreadable_source", &"cannot access <{}> at {}", %key, %requested, &"")
 		}
-		&if icmp ne i64 ~missing/len, 0 { &try ~missing.append(&", ") }
-		&try ~missing.append(%requested)
+		&ref ~paths: %Array(%Str) = ~missing/paths
+		; Record the original candidate before parent discovery shortens it.
+		&try @array.reserve(~paths/data, ~paths/cap, ~paths/len, 1)
+		&try @buffer.append(~missing/text, %requested)
+		~paths/data[~paths/len]/len = %requested/len
+		~paths/len = add i64 ~paths/len, 1
 		&ret @roots.parent(~inputs/requests, ~file, ~items, %site, %key)
 	}
 	&defer @free(%resolved)
@@ -262,7 +313,7 @@ define private i1 @roots.probe(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %
 }
 
 ; Cache only successful logical requests. The caller still registers every edge.
-define internal i1 @roots.resolve(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Span %site, %Str %key, &ref i64 ~input) {
+define internal i1 @roots.resolve(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Span %site, %Span %operand, %Str %key, &ref i64 ~input) {
 	~inputs/module_requests = add i64 ~inputs/module_requests, 1
 	~input = @index.find(~inputs/modules, %key)
 	&if icmp ne i64 ~input, -1 {
@@ -274,8 +325,9 @@ define internal i1 @roots.resolve(&ref %Inputs ~inputs, &ref %Diagnostics ~items
 	&if !@roots.split(%key, ~name, ~child) {
 		&ret @diagnostics.error(~items, %site, &"invalid_module", &"expected a relative module path", &"use <module> or <name:module>")
 	}
-	&owned ~missing: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~missing)
+	~missing: %RootAttempts = zeroinitializer
+	&defer @buffer.reset(~missing/text)
+	&defer @heap.release(~missing/paths/data)
 	~i: i64 = 0
 	; Probe all eligible roots before deciding that a match is unique.
 	&while icmp ult i64 ~i, ~inputs/roots/len {
@@ -284,16 +336,8 @@ define internal i1 @roots.resolve(&ref %Inputs ~inputs, &ref %Diagnostics ~items
 		&if !@str.equal(%root/name, ~name) { &continue }
 		&try @roots.probe(~inputs, ~items, %site, %key, %root/directory, ~child, ~input, ~missing)
 	}
-	&if icmp eq i64 ~input, -1 {
-		; An empty list means no base matched the requested name.
-		&if icmp ne i64 ~missing/len, 0 {
-			&ret @roots.error(~items, %site, &"missing_module", &"missing module <{}>: tried {}", %key, @buffer.view(~missing), &"")
-		}
-		&if icmp ne i64 ~name/len, 0 {
-			&ret @roots.error(~items, %site, &"unknown_module_root", &"unknown module root for <{}>: use -I {}=directory", %key, ~name, &"")
-		}
-		&ret @roots.error(~items, %site, &"unknown_module_root", &"no unnamed module root for <{}>: use -I directory", %key, &"", &"")
-	}
+	; A complete miss retains every attempted spelling and the operand site.
+	&if icmp eq i64 ~input, -1 { &ret @roots.missing(~items, %operand, %key, ~name, ~missing) }
 	~prior: i64
 	&ret @index.insert(~inputs/modules, %key, ~input, ~prior)
 }

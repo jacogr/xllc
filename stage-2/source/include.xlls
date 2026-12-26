@@ -324,7 +324,19 @@ define internal i1 @include.register(%Inclusion %walk, %Span %site, i64 %input, 
 ; Module lookup returns the immutable input, while registration retains every site.
 define internal i1 @include.module(%Inclusion %walk, %Span %site, %Str %key, i32 %kind, &ref i32 ~id) {
 	~input: i64
-	&try @roots.resolve(%walk/inputs, %walk/items, %site, %key, ~input)
+	~operand: %Span = %site
+	%width = add i64 %key/len, 2
+	; An angled include ends at the closing delimiter, even after a guard.
+	&if icmp eq i32 %kind, &SourceEdge::Include {
+		~operand/start = sub i64 %site/end, %width
+	} &else {
+		; Imports have a trailing selection or namespace after the operand.
+		%open = @str.find_byte(@span.bytes(%walk/files, %site), '<')
+		~operand/start = add i64 %site/start, %open
+		~operand/end = add i64 ~operand/start, %width
+	}
+	; Keep the entire directive for successful loads and dependency edges.
+	&try @roots.resolve(%walk/inputs, %walk/items, %site, ~operand, %key, ~input)
 	&ret @include.register(%walk, %site, ~input, %kind, ~id)
 }
 

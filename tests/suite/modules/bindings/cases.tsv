@@ -3,7 +3,7 @@
 
 explicit	run	["{xllc}","inspect","{dir}/main.xlls","--json"]
 explicit	exit	1
-explicit	json	stdout	/diagnostics/0	{"code":"unknown_module_root","location":{"range":[85,116]}}
+explicit	json	stdout	/diagnostics/0	{"code":"unknown_module_root","location":{"range":[93,102]},"data":{"key":"web/dom"}}
 explicit	contains	stdout	"-I directory"
 explicit	run	["{xllc}","expand","{dir}/main.xlls","-I","{dir}/tree"]
 explicit	contains	stdout	"@address = constant ptr @physical"
