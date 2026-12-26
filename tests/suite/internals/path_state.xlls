@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.create }
+&import <lib:memory/arena> { %Arena, @arena.create }
 &include "../../../src/module/emit.xlls"
 &include "../../../src/module/prepare.xlls"
 

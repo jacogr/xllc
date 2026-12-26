@@ -1,10 +1,10 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, @fmt.write1, @fmt.write3, @fmt.write4 }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.slice }
+&import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write3, @fmt.write4 }
+&import <lib:str> { %Str, @str.slice }
 &include "diagnostic.xlls"
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal }
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 

@@ -4,7 +4,7 @@
 # Check stays silent. The report retains the first use and both witnesses.
 # Writable output slots in @array.reserve (two) and @heap.zero (one) add DI gaps.
 # @buffer.append_decimal adds one indexed write gap for its digits array.
-report	run	["{xllc}","check","{dir}/client.xlls","-I","{bindings}","--report","check.json"]
+report	run	["{xllc}","check","{dir}/client.xlls","-I","{bindings}","-I","lib={lib}","--report","check.json"]
 report	eq	stdout	""
 report	eq	stderr	""
 report	json	check.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":6,"unknowns":4,"dropped":0}}}
@@ -16,33 +16,33 @@ report	json	check.json	/findings/4	{"code":"borrow_invalidated","location":{"lin
 report	json	check.json	/findings/5	{"code":"borrow_conflict","location":{"line":88},"related":{"location":{"line":87}},"data":{"function":"@reference","value":"~view"}}
 
 # Focused inspection reports only the selected definition.
-focus	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@stale","--json"]
+focus	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@stale","--json"]
 focus	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","location":{"line":11},"related":{"location":{"line":9}},"secondary":{"location":{"line":10}}}]
-focus	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@overlap"]
+focus	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@overlap"]
 focus	count	stdout	1	"finding[borrow_conflict]"
 focus	contains	stdout	"view acquired here"
 focus	absent	stdout	"borrow_invalidated"
 
 # The old view on failure, refreshed view on success and descriptor address survive.
-valid	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@fresh","--json"]
+valid	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@fresh","--json"]
 valid	absent	stdout	"\"findings\":["
-valid	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","--symbol","@preserved","--json"]
+valid	run	["{xllc}","inspect","{dir}/client.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@preserved","--json"]
 valid	absent	stdout	"\"findings\":["
 
 # A real error remains the only failing diagnostic.
-rejected	run	["{xllc}","check","{dir}/error.xlls","-I","{bindings}","--report","error.json","--json"]
+rejected	run	["{xllc}","check","{dir}/error.xlls","-I","{bindings}","-I","lib={lib}","--report","error.json","--json"]
 rejected	exit	1
 rejected	json	stdout		{"success":false,"diagnostics":[{"code":"storage_type_mismatch"}]}
 rejected	json	error.json		{"success":false,"diagnostics":[{"code":"storage_type_mismatch"}],"stats":{"analysis":{"findings":6}}}
 
 # A computed address and a changed backedge source each lose one proof.
-gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","--symbol","@unknown","--json","--report","unknown.json"]
+gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@unknown","--json","--report","unknown.json"]
 gaps	json	unknown.json	/stats/analysis	{"findings":0,"unknowns":1}
-gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","--symbol","@switch","--json","--report","changed.json"]
+gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@switch","--json","--report","changed.json"]
 gaps	json	changed.json	/stats/analysis	{"findings":0,"unknowns":1}
 
 # Cached and regenerated exits observe only selected actions in execution order.
-edges	run	["{xllc}","check","{dir}/edges.xlls","-I","{bindings}","--report","edges.json"]
+edges	run	["{xllc}","check","{dir}/edges.xlls","-I","{bindings}","-I","lib={lib}","--report","edges.json"]
 edges	eq	stdout	""
 edges	eq	stderr	""
 edges	json	edges.json	/stats/analysis	{"findings":7,"dropped":0}
@@ -55,7 +55,7 @@ edges	json	edges.json	/findings/5	{"code":"borrow_invalidated","data":{"function
 edges	json	edges.json	/findings/6	{"code":"borrow_conflict","data":{"function":"@late_input","source":"~b"},"location":{"line":96},"related":{"location":{"line":97}}}
 
 # Completion reaches failure cleanup. Success-only invalidation reaches the continuation.
-propagation	run	["{xllc}","check","{dir}/propagation.xlls","-I","{bindings}","--report","calls.json"]
+propagation	run	["{xllc}","check","{dir}/propagation.xlls","-I","{bindings}","-I","lib={lib}","--report","calls.json"]
 propagation	eq	stdout	""
 propagation	eq	stderr	""
 propagation	json	calls.json	/stats/analysis	{"findings":9,"dropped":0}
@@ -68,11 +68,11 @@ propagation	json	calls.json	/findings/5	{"code":"borrow_conflict","location":{"l
 propagation	json	calls.json	/findings/6	{"code":"borrow_conflict","location":{"line":70,"column":12},"secondary":{"location":{"column":16}}}
 propagation	json	calls.json	/findings/7	{"code":"borrow_conflict","location":{"line":70,"column":8},"secondary":{"location":{"column":20}}}
 propagation	json	calls.json	/findings/8	{"code":"borrow_conflict","location":{"line":70,"column":12},"secondary":{"location":{"column":20}}}
-propagation	run	["{xllc}","inspect","{dir}/propagation.xlls","-I","{bindings}","--symbol","@both","--json"]
+propagation	run	["{xllc}","inspect","{dir}/propagation.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@both","--json"]
 propagation	json	stdout	/symbol/findings	[{"code":"borrow_conflict","location":{"line":47}}]
 
 # Check the imported mutators, including both descriptors of replace.
-mutations	run	["{xllc}","check","{dir}/mutations.xlls","-I","{bindings}","--report","mutations.json"]
+mutations	run	["{xllc}","check","{dir}/mutations.xlls","-I","{bindings}","-I","lib={lib}","--report","mutations.json"]
 mutations	json	mutations.json	/stats/analysis	{"findings":6,"dropped":0}
 mutations	json	mutations.json	/findings/0	{"code":"borrow_invalidated","location":{"line":9},"data":{"function":"@byte"}}
 mutations	json	mutations.json	/findings/1	{"code":"borrow_invalidated","location":{"line":17},"data":{"function":"@decimal"}}
@@ -82,11 +82,11 @@ mutations	json	mutations.json	/findings/4	{"code":"borrow_invalidated","data":{"
 mutations	json	mutations.json	/findings/5	{"code":"borrow_invalidated","data":{"function":"@replace","source":"~src"}}
 
 # A format error can invalidate an earlier view. A fresh borrow remains valid.
-format	run	["{xllc}","check","{dir}/format.xlls","-I","{bindings}","--report","format.json"]
+format	run	["{xllc}","check","{dir}/format.xlls","-I","{bindings}","-I","lib={lib}","--report","format.json"]
 format	eq	stderr	""
 format	json	format.json	/findings	[{"code":"borrow_invalidated","data":{"function":"@stale"},"location":{"line":12},"related":{"location":{"line":9}},"secondary":{"location":{"line":11}}}]
 
 # Failed quoting can invalidate the view into the nested buffer.
-json	run	["{xllc}","check","{dir}/json.xlls","-I","{bindings}","--report","json.json"]
+json	run	["{xllc}","check","{dir}/json.xlls","-I","{bindings}","-I","lib={lib}","--report","json.json"]
 json	eq	stderr	""
 json	json	json.json	/findings	[{"code":"borrow_invalidated","data":{"function":"@stale"},"location":{"line":12},"related":{"location":{"line":9}},"secondary":{"location":{"line":11}}}]

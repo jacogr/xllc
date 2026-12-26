@@ -13,8 +13,8 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [OS guards](../inputs.md
 
 ```sh
 make
-build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"
-build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --json
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}"
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --json
 ```
 
 For fallible and optional functions, text inspection includes the result marker. JSON adds `outcome` (`fallible` or `optional`) and `return_range` covering the complete marked result. The nested `return` describes the payload alone. Hidden output and layout parameters stay outside the source parameter list.
@@ -85,7 +85,7 @@ The driver owns one `%Context` per invocation. Initialize it in its final storag
 
 ## Collections and stable references
 
-Keep typed collection definitions beside their owners. Use `data: ptr(T)`, `len: i64` and `cap: i64` for a growable array of elements of type `T`. Import `%Array` from `vendor/xllc-lib/lib/array_type.xlls` for layout alone. Import `@array.reserve` from `vendor/xllc-lib/lib/array.xlls` for growth. The typed slot determines the element stride and alignment. Keep typed indexing and insertion with the caller. Defer generics until actual implementations show which operations repeat.
+Keep typed collection definitions beside their owners. Use `data: ptr(T)`, `len: i64` and `cap: i64` for a growable array of elements of type `T`. Import `%Array` from `<lib:array_type>` for layout alone. Import `@array.reserve` from `<lib:array>` for growth. The typed slot determines the element stride and alignment. Keep typed indexing and insertion with the caller. Defer generics until actual implementations show which operations repeat.
 
 | Lifetime and use | Representation | Reference to retain |
 |---|---|---|
@@ -102,7 +102,7 @@ For balanced parameter and field lists, count elements with the shared scanner, 
 
 ## Slice formatting
 
-The human diagnostic renderer imports `vendor/xllc-lib/lib/fmt.xlls`. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a `ptr(%Str)` to the first argument and an explicit `i64` count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
+The human diagnostic renderer imports `<lib:fmt>`. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a `ptr(%Str)` to the first argument and an explicit `i64` count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
 
 Replace only exact `{}` pairs, in order. Copy all other bytes unchanged. Insert arguments by length without rescanning them, even when they contain braces or embedded zeroes. Pass a literal `{}` as an argument when needed. A placeholder count mismatch is an internal invariant failure. Convert numbers separately and keep JSON escaping in the JSON renderer.
 
@@ -110,7 +110,7 @@ Exercise a diagnostic such as `expected '{}', found '{}'`, verbatim arguments, o
 
 ## Shared lookup index
 
-The compiler uses `vendor/xllc-lib/lib/collections/index.xlls` for canonical source paths. I8 uses separate instances for declaration names and qualified compile-time constants. Preserve ordered arrays as the authoritative storage and always traverse them for emission and inspection. Leave small field lists, lexical bindings and sparse SSA definitions linear initially.
+The compiler uses `<lib:collections/index>` for canonical source paths. I8 uses separate instances for declaration names and qualified compile-time constants. Preserve ordered arrays as the authoritative storage and always traverse them for emission and inspection. Leave small field lists, lexical bindings and sparse SSA definitions linear initially.
 
 - Use `@str.hash` with 64-bit FNV-1a. Start at `14695981039346656037`, XOR each zero-extended byte and multiply by `1099511628211` with wrapping arithmetic. Hash exactly the slice length.
 - Each entry borrows immutable key bytes and retains the hash and an encoded nonnegative ID. Store ID plus one, reserving zero for vacant entries. Empty keys, embedded zeroes and ID zero are valid. Keep generated keys such as qualified enum members and canonical paths in stable owner storage. Never retain scratch bytes.
@@ -188,7 +188,7 @@ Keep the existing text display for native named types. Preserve their original r
 
 ## Shared JSON writer
 
-The shared `vendor/xllc-lib/lib/encoding/json.xlls` writer is independent of command schemas. A zero-initialized `%Json` owns one growable buffer and a pending-comma boolean. Every successful value renderer emits one complete value into that writer. A key, scalar or opening delimiter first emits a pending comma. Keys include the colon. Keys and opening delimiters clear the flag. Scalars and closing delimiters set it. A closing delimiter never takes a prefix. Callers pair containers correctly without a writer stack.
+The shared `<lib:encoding/json>` writer is independent of command schemas. A zero-initialized `%Json` owns one growable buffer and a pending-comma boolean. Every successful value renderer emits one complete value into that writer. A key, scalar or opening delimiter first emits a pending comma. Keys include the colon. Keys and opening delimiters clear the flag. Scalars and closing delimiters set it. A closing delimiter never takes a prefix. Callers pair containers correctly without a writer stack.
 
 Provide object and array boundaries, keys, strings, signed and unsigned integers, booleans, null and dotted helpers such as `@json.field.string`. Reuse integer formatting. Escape keys and values identically, copying unchanged UTF-8 runs in bulk. Escape quotes, backslashes and control bytes including NUL. Replace malformed UTF-8 with U+FFFD without changing original source offsets. Finish compact documents with one newline. Propagate failures and discard partial buffers before publication.
 

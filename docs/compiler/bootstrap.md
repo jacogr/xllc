@@ -13,7 +13,7 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](../in
 
 ```sh
 make build/version.txt
-python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/a.bc --depfile build/a.d
+python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
 ```
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and send the expanded IR to Clang on stdin. The bootstrap requests native O0 bitcode with LLVM passes disabled. It rejects active authored target triples and data layouts before compilation so Clang cannot silently replace them. Raw expansion preserves these directives. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.
@@ -52,7 +52,7 @@ Leave optional results, conditional bindings, nested value propagation, erased g
 
 ## Bootstrap, intermediate and final
 
-Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR"` path. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=selfhost` for [native reproduction](../tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
+Every clean build starts from checked-in source, Python and the LLVM and host toolchain. Never require a previous XLLC binary, including after self-hosting. The default build links three executables from the same native source. Python produces the bitcode for A (`build/stage-1/xllc`). A builds B (`build/stage-2/xllc`), then B builds the distributable `build/xllc`. All three translations use the same explicit `-I "$BINDINGS_DIR" -I "lib=$LIB_DIR"` roots. Run `make verify` after the build to compare the bitcode emitted by A and B. Use `make test TEST=selfhost` for [native reproduction](../tooling.md#native-expansion-reproduction) to compare direct Clang output with stage-2 bitcode.
 
 The bootstrap must preserve the code that generates full native semantics in A and B. Keep compiler sources within the supported subset. Transfers on success require native checking and expansion.
 
@@ -197,7 +197,7 @@ For example, Python may lower two incompatible pointer annotations to `ptr` on i
 ## Evidence of completion
 
 1. Build the small valid fixtures and execute the relevant programs without optimization. Check driver failures without requiring a Python negative-language suite.
-2. Use Python to produce the first native executable A. Run A to produce B. Both commands take `-I "$BINDINGS_DIR"`, which defaults to the pinned `vendor/ll-libc/bindings` tree in Make.
+2. Use Python to produce the first native executable A. Run A to produce B. Both commands take `-I "$BINDINGS_DIR" -I "lib=$LIB_DIR"`. Make defaults to `vendor/ll-libc/bindings` and `vendor/xllc-lib/lib`.
 3. Build the shipping executable with B using the same explicit bindings. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
 
 See [the build sequence](README.md#bootstrap-contract) and [original milestones](implementation.md#stage-1--python-bootstrap).

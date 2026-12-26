@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str }
-&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.view }
+&import <lib:str> { %Str }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.view }
 
 ; A receiver and a direct call share the descriptor identity.
 define i1 @stale(&ref %Buffer ~buf, %Str %part) {

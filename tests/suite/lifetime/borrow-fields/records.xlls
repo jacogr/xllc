@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import <lib:str> { %Str, @str.equal }
 &include "../../../../src/diagnostics/diagnostic.xlls"
-&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.view }
 
 %Envelope = &struct { item: %Diagnostic, sibling: %Diagnostic }
 

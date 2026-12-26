@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
-&import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
+&import <lib:memory/heap> { @heap.release }
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../ir_stream.xlls"
 &include "../module/section.xlls"
 &include "diagnostic.xlls"

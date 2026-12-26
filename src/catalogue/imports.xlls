@@ -1,17 +1,17 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.find, @index.insert }
-&import "../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, @fmt.write1, @fmt.write2 }
-&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
-&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc, @arena.create }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }
+&import <lib:collections/index> { @index.find, @index.insert }
+&import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write2 }
+&import <lib:array> { @array.reserve }
+&import <lib:memory/arena> { @arena.alloc, @arena.create }
+&import <lib:str> { %Str, @str.equal, @str.slice }
 &include "../module/access.xlls"
 &include "../module/implementations.xlls"
 &include "providers.xlls"
 &include "../module/candidates.xlls"
 &include "../lib/file.xlls"
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
 
 ; Attach actionable context to a qualified reference without relocating it.
 define private i1 @imports.error(&ref %Diagnostics ~items, %Span %site, %Span %related, %Str %code, %Str %message, %Str %note, %Str %help) {

@@ -1,12 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
-&import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.find, @index.insert }
-&import "../../vendor/xllc-lib/lib/encoding/utf8.xlls" { @utf8.valid }
-&import "../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, @fmt.write1, @fmt.write2, @fmt.write3 }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
+&import <lib:array> { @array.reserve }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
+&import <lib:collections/index> { @index.find, @index.insert }
+&import <lib:encoding/utf8> { @utf8.valid }
+&import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write2, @fmt.write3 }
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../catalogue/directory.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/platform.xlls"

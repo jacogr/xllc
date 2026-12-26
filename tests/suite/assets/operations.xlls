@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/slice.xlls" { %Slice, @slice.empty }
+&import <lib:slice> { %Slice, @slice.empty }
 
 %AssetBytes = &alias %Slice(i8)
 

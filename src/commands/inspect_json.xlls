@@ -1,15 +1,15 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/encoding/json.xlls" {
+&import <lib:encoding/json> {
 	%Json, @json.object, @json.end_object, @json.end_array, @json.key, @json.string,
 	@json.unsigned, @json.field.object, @json.field.array, @json.field.string,
 	@json.field.unsigned, @json.field.boolean
 }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import <lib:str> { %Str, @str.equal }
 &include "../context.xlls"
 &include "../module/candidates.xlls"
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
 &include "inspect_imports.xlls"
 &include "inspect_calls.xlls"
 &include "../diagnostics/json.xlls"

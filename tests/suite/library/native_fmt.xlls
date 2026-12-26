@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, &Fmt::BadArity, @fmt.write1, @fmt.write2, @fmt.write3, @fmt.write4 }
-&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
-&import "../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
+&import <lib:fmt> { &Fmt::Ok, &Fmt::BadArity, @fmt.write1, @fmt.write2, @fmt.write3, @fmt.write4 }
+&import <lib:str> { @str.equal }
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
 
 ; Check byte preservation, wrapper order and rollback on each arity error.
 define private i1 @test.fmt(&ref %Buffer ~out) {

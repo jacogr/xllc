@@ -2,27 +2,27 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Both stages initialize and release records containing two protected borrows.
-owner	run	["python3","{bootstrap}","build","{dir}/owner.xlls","-I","{bindings}","-o","bootstrap.bc"]
+owner	run	["python3","{bootstrap}","build","{dir}/owner.xlls","-I","{bindings}","-I","lib={lib}","-o","bootstrap.bc"]
 owner	run	["{lli}","bootstrap.bc"]
 owner	exit	42
-owner	run	["{xllc}","build","{dir}/owner.xlls","-I","{bindings}","-o","native.bc"]
+owner	run	["{xllc}","build","{dir}/owner.xlls","-I","{bindings}","-I","lib={lib}","-o","native.bc"]
 owner	run	["{lli}","native.bc"]
 owner	exit	42
 owner	run	["{opt}","-O2","native.bc","-o","optimized.bc"]
 owner	run	["{lli}","optimized.bc"]
 owner	exit	42
 
-calls	run	["{xllc}","inspect","{dir}/owner.xlls","-I","{bindings}","--symbol","@main","--json"]
+calls	run	["{xllc}","inspect","{dir}/owner.xlls","-I","{bindings}","-I","lib={lib}","--symbol","@main","--json"]
 calls	json	stdout	/symbol/calls	[{"spelling":"@rejected"},{"spelling":"@heap.zero"},{"spelling":"@heap.release"},{"spelling":"@heap.release"}]
 
-first	run	["{xllc}","check","{dir}/first.xlls","-I","{bindings}","--json"]
+first	run	["{xllc}","check","{dir}/first.xlls","-I","{bindings}","-I","lib={lib}","--json"]
 first	exit	1
-first	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[402,419]}}]
+first	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[369,386]}}]
 
-rest	run	["{xllc}","check","{dir}/rest.xlls","-I","{bindings}","--json"]
+rest	run	["{xllc}","check","{dir}/rest.xlls","-I","{bindings}","-I","lib={lib}","--json"]
 rest	exit	1
-rest	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[402,424]}}]
+rest	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[369,391]}}]
 
-borrow	run	["{xllc}","check","{dir}/borrow.xlls","-I","{bindings}","--json"]
+borrow	run	["{xllc}","check","{dir}/borrow.xlls","-I","{bindings}","-I","lib={lib}","--json"]
 borrow	exit	1
-borrow	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[307,313]}}]
+borrow	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[274,280]}}]

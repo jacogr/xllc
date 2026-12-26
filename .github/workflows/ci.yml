@@ -108,7 +108,7 @@ jobs:
         run: |
           uname -sm
           "$LLVM_BIN/clang" --version
-      - name: Run make test JOBS=${{ matrix.workers }} with an external libc module root
+      - name: Run make test JOBS=${{ matrix.workers }} with external libc and library roots
         id: tests
         run: sh tools/rehearse-bindings.sh build/rehearsal ${{ matrix.workers }}
       - name: Archive failed cases

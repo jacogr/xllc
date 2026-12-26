@@ -14,12 +14,12 @@ cleanup	json	stdout	/symbol/cleanup/events	[{"kind":"reserve_take","action":1},{
 # Both slot strategies produce initial, same, moved, failed. The arena asks
 # for a fresh block twice and releases only the first after rejection.
 growth	run	["{xllc}","build","{dir}/provider.xlls","-O0","-o","provider.bc"]
-growth	run	["{xllc}","build","{dir}/growth.xlls","-I","{dir}","-O0","-o","growth.bc"]
+growth	run	["{xllc}","build","{dir}/growth.xlls","-I","lib={lib}","-I","{dir}","-O0","-o","growth.bc"]
 growth	run	["{lli}","--extra-module=provider.bc","growth.bc"]
 growth	eq	stdout	"ISMFISMFAF1"
 
 # The reference ABI needs one load and no hidden slot or activation flag.
-abi	run	["{xllc}","expand","{dir}/growth.xlls","-I","{dir}","--function","@grow"]
+abi	run	["{xllc}","expand","{dir}/growth.xlls","-I","lib={lib}","-I","{dir}","--function","@grow"]
 abi	absent	stdout	"alloca "
 abi	count	stdout	1	"load ptr"
 abi	count	stdout	1	"call ptr @resize(ptr "

@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.destroy, @buffer.view }
-&import "../../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.find, @index.insert }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.destroy, @buffer.view }
+&import <lib:collections/index> { %Index, @index.destroy, @index.find, @index.insert }
 
 ; Both receiver calls and explicit addresses must accept borrowed descriptors.
 define private i1 @query(&const %Buffer ~buf, &const %Index ~table) {

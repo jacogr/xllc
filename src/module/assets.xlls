@@ -1,12 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
-&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.create }
-&import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.zero }
-&import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_upper }
-&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
+&import <lib:memory/arena> { @arena.create }
+&import <lib:memory/heap> { @heap.zero }
+&import <lib:encoding/hex> { @hex.byte_upper }
+&import <lib:size> { @size.add }
+&import <lib:str> { %Str }
 &include "../source/input.xlls"
 &include "constants.xlls"
 &include "emitter.xlls"
