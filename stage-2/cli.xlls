@@ -224,16 +224,71 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&ret @cli.usage(~ctx, &s"unknown_command", &s"unknown command or option")
 }
 
-; Compact auxiliary options in place, keeping both output pairs opaque.
+; These command options own the following word even if it looks like a flag.
+define private i1 @cli.paired(%Str %word, i1 %test) {
+	; Test filters accept arbitrary literal text.
+	&if and i1 %test, &(@str.equal(%word, &"--filter")) { &ret true }
+	&ret or i1 &(@str.equal(%word, &"-o")), &(or i1 &(@str.equal(%word, &"--emit")), &(@str.equal(%word, &"--link-input")))
+}
+
+; Choose the failure renderer before common option validation can stop or
+; compact argv. Skip literal operands without opening files or enabling reports.
+define private i1 @cli.early_json(%Str %command, i64 %limit, ptr(ptr) %argv) {
+	%test = @str.equal(%command, &"test")
+	; Only report commands and the test runner accept JSON.
+	&if !%test {
+		&try or i1 &(@str.equal(%command, &"inspect")), &(@str.equal(%command, &"check"))
+	}
+	~json: i1 = false
+	~i: i64 = 2
+	; Report commands require the selector last after removing common options.
+	&while icmp ult i64 ~i, %limit {
+		%word = @machine.string(%argv[~i])
+		~i = add i64 ~i, 1
+		; Directory and report paths are opaque even on failed invocations.
+		&if or i1 &(@str.equal(%word, &"-I")), &(@str.equal(%word, &"--report")) {
+			~i = add i64 ~i, 1
+			&continue
+		}
+		; Attached roots, targets and statistics do not affect the logical tail.
+		&if @forward.starts(%word, &"-I") { &continue }
+		&if @forward.starts(%word, &"--target=") { &continue }
+		&if @str.equal(%word, &"--stats") { &continue }
+		~json = @str.equal(%word, &"--json")
+		; Tests accept the selector on either side of the root.
+		&if and i1 %test, ~json { &ret true }
+		; Build-only pairs can also appear on an invalid command line.
+		%dep = or i1 &(@str.equal(%word, &"--depfile")), &(@str.equal(%word, &"--dep-target"))
+		&if or i1 %dep, &(@cli.paired(%word, %test)) { ~i = add i64 ~i, 1 }
+	}
+	&ret ~json
+}
+
+; Early failures must not reach dispatch or enable sidecar publication.
 define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref %Snapshot ~snapshot) {
 	; Standalone informational options keep their existing argument rules.
 	&if icmp ult i32 %argc, 3 { &ret @cli.dispatch(~ctx, %argc, ~argv) }
 	~command: ptr(i8) = ~argv[1]
 	; Standalone flags do not describe source operations.
 	&if icmp eq i8 ~command[0], '-' { &ret @cli.dispatch(~ctx, %argc, ~argv) }
+	%json = @cli.early_json(@machine.string(~command), &(zext i32 %argc to i64), ~argv)
+	~count: i64 = 2
+	%status = @cli.options(~ctx, %argc, ~argv, ~snapshot, ~count)
+	; The normal command renderer owns all results after dispatch.
+	&if icmp eq i32 %status, &Status.Success {
+		&ret @cli.dispatch(~ctx, &(trunc i64 ~count to i32), ~argv)
+	}
+	; Fall back to the invocation's text diagnostics if publication fails.
+	&if %json { @report.output(~ctx, true, false, false) }
+	&ret %status
+}
+
+; Compact auxiliary options in place, keeping command-specific pairs opaque.
+define private i32 @cli.options(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref %Snapshot ~snapshot, &ref i64 ~count) {
+	~command: ptr(i8) = ~argv[1]
 	%limit = zext i32 %argc to i64
 	~i: i64 = 2
-	~count: i64 = 2
+	%test = icmp eq i32 &(@strcmp(~command, &z"test")), 0
 	; Consume only known common flags before ordinary command validation.
 	&while icmp ult i64 ~i, %limit {
 		%arg = ~argv[~i]
@@ -334,10 +389,8 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		}
 		~argv[~count] = %arg
 		~count = add i64 ~count, 1
-		%paired = or i1 &(icmp eq i32 &(@strcmp(%arg, &z"-o")), 0), &(icmp eq i32 &(@strcmp(%arg, &z"--emit")), 0)
-		; Preserve a literal filename even when it spells an auxiliary option.
-		%filter = and i1 &(icmp eq i32 &(@strcmp(~command, &z"test")), 0), &(icmp eq i32 &(@strcmp(%arg, &z"--filter")), 0)
-		&if or i1 &(or i1 %filter, %paired), &(icmp eq i32 &(@strcmp(%arg, &z"--link-input")), 0) {
+		; Keep paired filenames and test filters out of common option processing.
+		&if @cli.paired(%word, %test) {
 			; Missing output arguments remain for command-specific validation.
 			&if icmp ult i64 ~i, %limit {
 				~argv[~count] = ~argv[~i]
@@ -378,5 +431,5 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		~ctx/timing/clock = &CLOCK_MONOTONIC
 		~ctx/timing/start = @system.monotonic_ns(~ctx/timing/clock)
 	}
-	&ret @cli.dispatch(~ctx, &(trunc i64 ~count to i32), ~argv)
+	&ret &Status.Success
 }

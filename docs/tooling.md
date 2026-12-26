@@ -45,6 +45,10 @@ python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-li
 
 Repeat `-I DIR` or `-I name=DIR` on Python `build` to supply [module roots](compiler/bootstrap.md#controlled-imports). Both stages require existing directories.
 
+With `--json`, early common option failures in `inspect`, `check` and `test` produce one failure object on stdout with `success: false` and `diagnostics`. They leave stderr empty and skip sidecar publication. A literal `--json` supplied as a directory, report filename or test filter remains an operand.
+
+For `invalid_import_root`, `data.path` holds the directory as supplied and `data.root` gives the name when present. For `conflicting_import_root`, `data.root` names the mapping and `data.first_path` and `data.second_path` hold canonical directories in command order. Both failures exit with status 1.
+
 The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
 ## Stage 2
