@@ -44,16 +44,16 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		; A variable retains its use-site spelling and range.
 		&if icmp eq i32 ~typ/kind, &Type::Variable {
 			~kind = &s"variable"
-		} &elif icmp eq i32 ~typ/kind, &Type::Function {
+		} &else &if icmp eq i32 ~typ/kind, &Type::Function {
 			; The nested signature has no declaration identity or linkage.
 			~kind = &s"function"
-		} &elif icmp eq i32 ~typ/kind, &Type::Pointer {
+		} &else &if icmp eq i32 ~typ/kind, &Type::Pointer {
 			; A bare pointer has no element annotation.
 			~kind = &s"pointer"
-		} &elif icmp eq i32 ~typ/kind, &Type::Array {
+		} &else &if icmp eq i32 ~typ/kind, &Type::Array {
 			; Fixed arrays own both a count and an element.
 			~kind = &s"array"
-		} &elif or i1 %wrapper, &(icmp eq i32 ~typ/kind, &Type::Aggregate) {
+		} &else &if or i1 %wrapper, &(icmp eq i32 ~typ/kind, &Type::Aggregate) {
 			; Preserve native vector and packed structure syntax.
 			~kind = &s"aggregate"
 		}
@@ -98,7 +98,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 		&try @json.key(~out, &s"element")
 		; Preserve nested pointer and array annotations.
 		&try @inspect.json.type(~out, ~files, ~module, ~typ/children[])
-	} &elif %list {
+	} &else &if %list {
 		; Bare names preserve the original compact inventory.
 		&if and i1 %named, &(icmp eq i64 ~typ/len, 0) { &ret @json.end_object(~out) }
 		~key: %Str = &s"members"
@@ -309,7 +309,7 @@ define private i1 @inspect.json.layout(&ref %Json ~out, &ref %Sources ~files, &r
 		&if icmp ne i64 ~def/domain/len, 0 {
 			; Keep ordinary alias output unchanged.
 			&try @json.field.string(~out, &s"canonical", ~def/domain)
-		} &elif ~module/focus/symbol_only {
+		} &else &if ~module/focus/symbol_only {
 			; Preserve the full semantic type alongside the written target.
 			&owned ~scratch: %Buffer = zeroinitializer
 			&defer @buffer.destroy(~scratch)
@@ -365,10 +365,10 @@ define private i1 @inspect.json.global(&ref %Json ~out, &ref %Global ~global) {
 	; Use LLVM storage keywords independently of compile-time constants.
 	&if icmp eq i32 ~global/kind, &GlobalKind::Constant {
 		~storage = &s"constant"
-	} &elif icmp eq i32 ~global/kind, &GlobalKind::Alias {
+	} &else &if icmp eq i32 ~global/kind, &GlobalKind::Alias {
 		; An alias has a target outside this interface.
 		~storage = &s"alias"
-	} &elif icmp eq i32 ~global/kind, &GlobalKind::IFunc {
+	} &else &if icmp eq i32 ~global/kind, &GlobalKind::IFunc {
 		; Resolver details remain in the source.
 		~storage = &s"ifunc"
 	}
@@ -740,7 +740,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 		}
 		; Complete the contract before the next declaration.
 		&try @json.end_array(~out)
-	} &elif icmp eq i32 ~item/kind, &Decl::Function {
+	} &else &if icmp eq i32 ~item/kind, &Decl::Function {
 		; Include source signatures for declarations and definitions.
 		&try @inspect.json.function(~out, ~files, ~module, ~item/function[], ~module/focus/symbol_only)
 		; Prototypes and whole-module inventories have no observation rows.
@@ -754,7 +754,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 			; The focused command visits only this body, never its callees.
 			&try @findings.json(~out, ~files, ~ctx/findings)
 		}
-	} &elif icmp eq i32 ~item/kind, &Decl::Type {
+	} &else &if icmp eq i32 ~item/kind, &Decl::Type {
 		; A typed enum combines literal inventory with receiver operations.
 		&if icmp ne ptr ~item/literal, null {
 			&try @inspect.json.literal(~out, ~module/symbols, ~item)
@@ -769,10 +769,10 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 			; Helpers share only the namespace prefix.
 			&try @inspect.json.operations(~out, ~files, ~module, &s"helpers", ~module/focus/helpers)
 		}
-	} &elif icmp eq i32 ~item/kind, &Decl::Global {
+	} &else &if icmp eq i32 ~item/kind, &Decl::Global {
 		; Never visit global initializer operands.
 		&try @inspect.json.global(~out, ~item/global[])
-	} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
+	} &else &if or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
 		; Both literal kinds own a contiguous symbol range.
 		&try @inspect.json.literal(~out, ~module/symbols, ~item)
 	}

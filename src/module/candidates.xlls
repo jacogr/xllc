@@ -123,7 +123,7 @@ define internal i1 @candidate.ordinary(&ref %Module ~module, &ref %Diagnostics ~
 		&if icmp eq i32 ~item/kind, &Decl::Function {
 			; The external pass handles bodyless signatures.
 			&if !~item/function[]/definition { &continue }
-		} &elif icmp eq i32 ~item/kind, &Decl::Global {
+		} &else &if icmp eq i32 ~item/kind, &Decl::Global {
 			; Reserve known storage definitions, aliases and indirect functions.
 			&if icmp ne i32 ~item/global[]/status, &GlobalStatus::Definition { &continue }
 		} &else {

@@ -135,7 +135,7 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	&if %focused {
 		; Avoid inspecting unrelated spans during interface and body resolution.
 		&if icmp ne i64 %id, ~module/focus/candidate { &ret true }
-	} &elif icmp eq i32 ~module/data[%id]/full/file, ~typ/span/file {
+	} &else &if icmp eq i32 ~module/data[%id]/full/file, ~typ/span/file {
 		; The grouped audit only records cross-file uses.
 		&ret true
 	}
@@ -345,7 +345,7 @@ define private i1 @resolve.signature(&ref %Type.Parser ~parser, &ref %Module ~mo
 	&if and i1 %named, &(icmp eq i32 ~typ/kind, &Type::Native) {
 		~fn/signature/ordinary_abi = false
 		~fn/eligible = false
-	} &elif or i1 %pending, &(icmp ne ptr ~typ/canonical, null) {
+	} &else &if or i1 %pending, &(icmp ne ptr ~typ/canonical, null) {
 		; Confirm a rewrite only after resolving grouped and symbolic children.
 		&if !@str.equal(@span.bytes(~parser/sources[], ~typ/span), ~typ/llvm) { ~fn/header_rewrite = true }
 	}
@@ -902,7 +902,7 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 				&try @resolve.borrowed(~parser, ~module, ~item/trait[]/methods[~j]/signature)
 				~j = add i64 ~j, 1
 			}
-		} &elif icmp eq i32 ~item/kind, &Decl::Function {
+		} &else &if icmp eq i32 ~item/kind, &Decl::Function {
 			&try @resolve.borrowed(~parser, ~module, ~item/function[]/signature)
 		}
 		~i = add i64 ~i, 1

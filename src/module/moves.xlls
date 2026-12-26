@@ -334,7 +334,7 @@ define internal void @move.merge(ptr(%OwnerJoin) ~node, i1 %reachable, i1 %rewin
 			&if !~node[]/seen {
 				~node[]/after = ~state
 				~node[]/seen = true
-			} &elif !@move.same(~node[]/after, ~state) {
+			} &else &if !@move.same(~node[]/after, ~state) {
 				; Preserve a real move location when the first edge was available.
 				&if icmp eq i64 ~node[]/after/site/end, 0 {
 					~node[]/after/site = ~state/site

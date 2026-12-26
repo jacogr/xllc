@@ -56,7 +56,7 @@ define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 				&ret @cli.usage(~ctx, &s"invalid_function_count", &s"expected one --function @name")
 			}
 			~function = %argv[~i]
-		} &elif icmp eq i32 &(@strcmp(%arg, &z"-o")), 0 {
+		} &else &if icmp eq i32 &(@strcmp(%arg, &z"-o")), 0 {
 			; Validate the destination before loading any source.
 			&if or i1 &(icmp eq i64 ~i, %end), &(icmp ne ptr ~output, null) {
 				&ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file")
@@ -149,7 +149,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 				; A missing or ambiguous target cannot produce a focused report.
 				&if !@inspect.target(~ctx) {
 					~status = &Status.Failure
-				} &elif ~ctx/module/focus/symbol_only {
+				} &else &if ~ctx/module/focus/symbol_only {
 					; Only the selected definition may contribute body diagnostics.
 					&if !@stage.symbol(~ctx) { ~status = &Status.Failure }
 				} &else {

@@ -264,18 +264,32 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		%word = @span.bytes(~work/inputs/sources[], %op)
 		; Every later directive must consume the preceding false edge.
 		&if icmp ne i64 ~pending/len, 0 {
-			%otherwise = @str.equal(%word, &s"&else")
+			%alternate = @str.equal(%word, &s"&else")
+			~otherwise: i1 = %alternate
+			; Only a complete &if token continues the chain. Leave the final
+			; block opener and any typed error binding for the arm parser.
+			&if and i1 %alternate, &(icmp eq i8 &(@path.follow(~scan, true)), '&') {
+				%after = ~scan/pos
+				~next: %Span = zeroinitializer
+				&try @scanner.step(~scan, false, ~next, ~token)
+				&if @str.equal(@span.bytes(~work/inputs/sources[], ~next), &s"&if") {
+					~otherwise = false
+				} &else {
+					; The ordinary alternate diagnoses other directive operands.
+					~scan/pos = %after
+				}
+			}
 			; The very next arm must handle this particular failure.
-			&if and i1 &(icmp ne i64 ~failure/end, 0), &(xor i1 %otherwise, true) {
+			&if and i1 &(icmp ne i64 ~failure/end, 0), &(xor i1 ~otherwise, true) {
 				&ret @outcome.missing(~work, ~failure, ~error)
 			}
 			~failure = zeroinitializer
-			%later = or i1 %otherwise, &(@str.equal(%word, &s"&elif"))
+			%later = or i1 %alternate, &(@str.equal(%word, &s"&elif"))
 			; The optional final arm cannot itself have another successor.
 			&if or i1 ~final, &(xor i1 %later, true) {
-				&ret @diagnostics.error(~scan/diagnostics[], %op, &s"unexpected_arm", &s"unexpected conditional arm", &s"place each &elif before a single final &else")
+				&ret @diagnostics.error(~scan/diagnostics[], %op, &s"unexpected_arm", &s"unexpected conditional arm", &s"place each &else &if before a single final &else")
 			}
-			~final = %otherwise
+			~final = ~otherwise
 			; A live earlier arm must skip all remaining tests.
 			&if !~work/flow/block/terminated {
 				; The first such exit reserves the shared continuation.
@@ -316,9 +330,9 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 				~test/slot = ~error
 				~test/name = ~condition
 				~test/call = ~condition
-			} &elif icmp ne i64 ~condition/end, 0 {
-				; An ordinary alternate requires the elif spelling for a test.
-				&ret @diagnostics.error(~scan/diagnostics[], ~condition, &s"unexpected_condition", &s"else does not take a condition", &s"use &elif for another condition")
+			} &else &if icmp ne i64 ~condition/end, 0 {
+				; An ordinary alternate requires an explicit &if for a test.
+				&ret @diagnostics.error(~scan/diagnostics[], ~condition, &s"unexpected_condition", &s"else does not take a condition", &s"use &else &if for another condition")
 			}
 		} &else {
 			~yes: %Str
@@ -347,7 +361,7 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 		%reaches = xor i1 ~work/flow/block/terminated, true
 		@move.merge(~join, %reaches, true)
 		@path_join.arm(~work, ~paths, %reaches)
-		; The next elif, else or implicit bypass starts on this false edge.
+		; The next test, else or implicit bypass starts on this false edge.
 		@borrow.apply(~work, ~test/no)
 	}
 	; Falling out of a chain cannot silently consume failure.

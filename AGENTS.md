@@ -62,6 +62,8 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 ## Language changes
 
+Keep each `} &else &if condition {` on one line. Run `make test TEST=errors/conditionals` for malformed arms and `make test TEST=language/arm-query` for scoped condition bindings.
+
 Write `&"hello"` or `&s"hello"` for a slice and `&z"hello"` for a terminated pointer. A pointer destination cannot convert a slice. Use `&embed z"file"` for a terminated file pointer. Check generated source and the [installed example](docs/getting-started.md) when changing byte syntax.
 
 Write the LLVM type separately from the operand. Use `&typeof` only with an unevaluated type or value. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`.

@@ -85,7 +85,7 @@ define internal void @native.context(&ref %Scanner ~scan, %Str %word, i8 %byte, 
 	; Check the opener so a same-spelled label cannot hide a type use.
 	&if @str.equal(%word, &s"blockaddress") {
 		~foreign = icmp eq i8 &(@path.follow(~scan, true)), '('
-	} &elif @str.equal(%word, &s"uselistorder_bb") {
+	} &else &if @str.equal(%word, &s"uselistorder_bb") {
 		; This directive takes its function directly without parentheses.
 		~foreign = icmp eq i8 &(@path.follow(~scan, true)), '@'
 	}
@@ -125,14 +125,14 @@ define private i1 @native.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 		&if icmp eq i8 %byte, '@' {
 			; Unknown symbols stay untouched for LLVM.
 			&try @native.global(~work/inputs, ~token/span, %word)
-		} &elif icmp eq i8 %byte, '%' {
+		} &else &if icmp eq i8 %byte, '%' {
 			; A blockaddress cannot introduce a local binding here.
 			&if %label { &continue }
 			%next = @path.follow(~scan, true)
 			%local = or i1 &(icmp eq i8 %next, '='), &(icmp eq i8 %next, ':')
 			; Both ordinary assignments and annotated destinations establish locals.
 			&try @native.observe(~work, ~names, ~token/span, %word, %local)
-		} &elif icmp ult i64 ~token/span/end, ~scan/end {
+		} &else &if icmp ult i64 ~token/span/end, ~scan/end {
 			; Native label definitions omit the percent prefix.
 			&if icmp ne i8 ~scan/data[~token/span/end], ':' { &continue }
 			; Only bare and quoted labels share LLVM's local namespace.

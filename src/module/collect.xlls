@@ -61,7 +61,7 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 			&if and i1 %started, &(icmp eq i64 ~head/parameters/end, 0) {
 				~head/parameters/end = %token/span/end
 			}
-		} &elif icmp eq i8 ~byte, '}' {
+		} &else &if icmp eq i8 ~byte, '}' {
 			; Only a final outer brace pair can serve as the body.
 			~head/body/end = %token/span/end
 		}
@@ -89,7 +89,7 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 			~head/name = %token/span
 			~head/name_unit = ~head/count
 		}
-	} &elif icmp eq i8 ~byte, '(' {
+	} &else &if icmp eq i8 ~byte, '(' {
 		%named = icmp ne i64 ~head/name_unit, 0
 		%adjacent = icmp eq i64 ~head/count, &(add i64 ~head/name_unit, 1)
 		; Only the first group immediately following the name supplies parameters.
@@ -97,7 +97,7 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 			~head/parameters/file = %token/span/file
 			~head/parameters/start = %token/span/start
 		}
-	} &elif icmp eq i8 ~byte, '{' {
+	} &else &if icmp eq i8 ~byte, '{' {
 		; A later outer brace supersedes an aggregate return type.
 		~head/body = %token/span
 		; Body candidacy excludes the header, but parameter names still count.
@@ -262,10 +262,10 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 		~entry/value = @span.bytes(~ctx/sources, ~site)
 		; Decode inline data or borrow the original binary snapshot.
 		&try @literal.bytes(~ctx, ~site, %embedded, ~bytes)
-	} &elif %length {
+	} &else &if %length {
 		; Retain the complete initializer until all forward names are available.
 		~token/end = ~head/full/end
-	} &elif !@literal.constant(~ctx/arena, %value, ~entry/value) {
+	} &else &if !@literal.constant(~ctx/arena, %value, ~entry/value) {
 		; Preserve the value token for precise invalid-literal diagnostics.
 		&ret @diagnostics.error(~ctx/diagnostics, ~head/first[3], &s"invalid_constant_value", &s"invalid constant value", &s"use a decimal number, boolean, byte character, string or embedded path")
 	}
@@ -316,7 +316,7 @@ define private i1 @collect.visibility(&ref %Context ~ctx, &ref %Head ~head) {
 			; Trait methods share their contract's visibility.
 			&if !@str.equal(%keyword, &s"&trait") { &ret true }
 		}
-	} &elif !@str.equal(%name, &s"&const") {
+	} &else &if !@str.equal(%name, &s"&const") {
 		; Enumerations and standalone constants use the same prefix position.
 		&if !@str.equal(%name, &s"&enum") { &ret true }
 	}
@@ -392,7 +392,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	; An omitted separator moves the managed keyword ahead of its usual slot.
 	&if @str.equal(%second, &s"&alias") {
 		&ret @diagnostics.error(~ctx/diagnostics, ~head/first[1], &s"missing_equals", &s"expected '=' before &alias", &s"insert '=' between the type name and &alias")
-	} &elif @str.equal(%second, &s"&struct") {
+	} &else &if @str.equal(%second, &s"&struct") {
 		; Keep the established diagnostic for an ordinary struct.
 		&ret @diagnostics.error(~ctx/diagnostics, ~head/first[1], &s"missing_equals", &s"expected '=' before &struct", &s"insert '=' between the type name and &struct")
 	}
@@ -651,7 +651,7 @@ define private i1 @collect.target_value(&ref %Context ~ctx, %Span %site, %Span %
 		&defer @buffer.destroy(~name)
 		&try @profile.resolve(~candidate, ~value, ~name)
 		&if !@str.equal(~candidate/triple, ~target/triple) { &ret @header.mismatch(~ctx, %literal) }
-	} &elif icmp ne i64 ~target/layout/len, 0 {
+	} &else &if icmp ne i64 ~target/layout/len, 0 {
 		; Opaque profiles can retain a layout only on noncompiling routes.
 		&if !@str.equal(~value, ~target/layout) { &ret @header.mismatch(~ctx, %literal) }
 	}
@@ -860,7 +860,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 					; Leave the header incomplete for the usual missing-body diagnostic.
 					&if icmp ne i8 ~scan/data[~next/start], '{' { &break }
 					~head/full/end = ~next/end
-				} &elif icmp eq i8 ~scan/data[~next/start], '=' {
+				} &else &if icmp eq i8 ~scan/data[~next/start], '=' {
 					; Keep the original name location for a confirmed assignment.
 					~head/full/end = ~next/end
 				} &else {
@@ -916,10 +916,10 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		&if @str.equal(%first, &"&test") {
 			&try @collect.test(~ctx, ~head)
 			&continue
-		} &elif @str.equal(%first, &s"&link") {
+		} &else &if @str.equal(%first, &s"&link") {
 			; Locate obsolete build instructions before native passthrough.
 			&ret @collect.retired_link(~ctx, ~head/full)
-		} &elif @str.equal(%first, &s"&import") {
+		} &else &if @str.equal(%first, &s"&import") {
 			; Imports are registrations and never ordinary declarations.
 			&try @imports.register(~ctx, ~head/full)
 			; Erase the directive even when the registration introduces no name.

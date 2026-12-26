@@ -63,7 +63,7 @@ define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items
 		%selected = @module.selection(~module, ~typ/provider)
 		; Generated type occurrences can lack a registration.
 		&if icmp ne i64 %selected, -1 { ~id = %selected }
-	} &elif icmp ne i32 ~module/data[~id]/full/file, ~typ/span/file {
+	} &else &if icmp ne i32 ~module/data[~id]/full/file, ~typ/span/file {
 		; An explicit selection takes precedence over an included occurrence.
 		%chosen = @module.selected(~module, ~typ/span/file, ~module/data[%head]/name)
 		; Keep the included declaration for ordinary unqualified access.
@@ -105,7 +105,7 @@ define private i1 @access.check(&ref %Module ~module, &ref %Diagnostics ~items, 
 		; Compare against the literal range of the requesting file.
 		&if @visibility.symbol(~view, %site/file, %symbol) { &ret true }
 		~related = ~module/symbols/data[%symbol]/name_span
-	} &elif @access.visible(~module, %site/file, %id) {
+	} &else &if @access.visible(~module, %site/file, %id) {
 		; Unqualified access uses the same visibility as a root inspection.
 		&ret true
 	}

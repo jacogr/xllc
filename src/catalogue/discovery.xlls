@@ -60,7 +60,7 @@ define private i1 @discovery.line(ptr(%FILE) %stream, &ref %Buffer ~line, &ref %
 		&if icmp ult i64 ~line/len, 8 {
 			; The complete keyword must match byte for byte.
 			&if icmp ne i8 %byte, ~keyword/data[~line/len] { &ret true }
-		} &elif icmp eq i64 ~line/len, 8 {
+		} &else &if icmp eq i64 ~line/len, 8 {
 			; Longer identifiers are ordinary tokens.
 			&if @scanner.word(%byte) {
 				~line/len = 0

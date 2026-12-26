@@ -46,7 +46,7 @@ define private i1 @cleanup.filter(&ref %FunctionEmitter ~work, &ref %Type.Parser
 	; The outcome describes the exit status even when the payload is false.
 	&if @str.equal(%name, &s"success") {
 		~when = &CleanupWhen::Success
-	} &elif @str.equal(%name, &s"failure") {
+	} &else &if @str.equal(%name, &s"failure") {
 		; Failure also includes an absent optional payload.
 		~when = &CleanupWhen::Failure
 	} &else {

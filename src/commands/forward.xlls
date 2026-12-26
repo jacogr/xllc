@@ -26,7 +26,7 @@ define private i1 @forward.matches(%Str %word, %Str %names, i1 %joined) {
 		&if %joined {
 			; The suffix belongs to the matched option.
 			&if @forward.starts(%word, %name) { &ret true }
-		} &elif @str.equal(%word, %name) {
+		} &else &if @str.equal(%word, %name) {
 			; Exact matching avoids rejecting unrelated longer switches.
 			&ret true
 		}

@@ -34,7 +34,7 @@ define private i1 @callback.match(&ref %FunctionEmitter ~work, %Span %site, &ref
 		&if icmp ne ptr ~actual[]/generics, null {
 			&try @buffer.append(~message, &s"generic function with hidden arguments ")
 			~help = &s"provide a concrete wrapper without generic layout or witness arguments"
-		} &elif !~actual[]/plain_signature {
+		} &else &if !~actual[]/plain_signature {
 			; The mode list alone cannot describe native conventions or attributes.
 			&try @buffer.append(~message, &s"unsupported native ABI for ")
 		}

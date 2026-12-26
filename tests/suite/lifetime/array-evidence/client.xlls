@@ -130,7 +130,7 @@ define<T: %Retire> internal i1 @route(&ref %Array(T) ~items, i32 %mode) {
 	; The public generic function can receive any matching table.
 	&if icmp eq i32 %mode, 1 {
 		@forward(&addr(~items))
-	} &elif icmp eq i32 %mode, 2 {
+	} &else &if icmp eq i32 %mode, 2 {
 		; Only the client can see the concrete registration and nested captures.
 		@provider(&addr(~items))
 	} &else {

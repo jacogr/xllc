@@ -47,7 +47,7 @@ define private i1 @diagnostic.json.data(&ref %Json ~out, &ref %Diagnostic ~item)
 		&if icmp eq i32 ~fact/kind, &Fact::String {
 			; Facts may contain embedded zeroes or malformed UTF-8.
 			&try @json.field.string(~out, ~fact/key, ~fact/string)
-		} &elif icmp eq i32 ~fact/kind, &Fact::Strings {
+		} &else &if icmp eq i32 ~fact/kind, &Fact::Strings {
 			; Even an empty list has an explicit array representation.
 			&try @json.field.array(~out, ~fact/key)
 			~j: i64 = 0

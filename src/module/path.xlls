@@ -245,7 +245,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	; An inline array step cannot turn a previous pointer access back into storage.
 	&if %pointer {
 		~object/selection/kind = &StorageSelection::Backing
-	} &elif icmp eq i32 ~object/selection/kind, &StorageSelection::Named {
+	} &else &if icmp eq i32 ~object/selection/kind, &StorageSelection::Named {
 		~object/selection/kind = &StorageSelection::Inline
 	}
 	; Re-addressing keeps the original value even when a loop merged its root.
@@ -474,7 +474,7 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 		&try @buffer.append(%indices, &s", ")
 		; Use the same field table as storage addressing.
 		&try @buffer.append_decimal(%indices, ~field[]/ordinal)
-	} &elif %emit {
+	} &else &if %emit {
 		; Struct field indices use constant i32 ordinals.
 		&try @path.ordinal(~work, ~object, ~typ/llvm, &s"i32", ~field[]/ordinal, %dest, ~site)
 	}
@@ -603,7 +603,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 			; Discovery leaves the extraction buffer untouched.
 			&if %emit { ~ordinals = &addr(~indices) }
 		}
-	} &elif ~ssa {
+	} &else &if ~ssa {
 		%suffix = @path.follow(~scan, true)
 		; A bare SSA value cannot serve as an addressable object.
 		&if !@path.ssa_suffix(%suffix) {

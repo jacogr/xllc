@@ -315,21 +315,21 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 		&try icmp ne ptr ~item/function, null
 		~item/function[] = zeroinitializer
 		~item/function[]/decl = ~module/len
-	} &elif icmp eq i32 %kind, &Decl::Type {
+	} &else &if icmp eq i32 %kind, &Decl::Type {
 		; Later field collection extends this stable named identity.
 		~item/type_def = @arena.create(~arena)
 		; Do not publish a managed type without its definition record.
 		&try icmp ne ptr ~item/type_def, null
 		~item/type_def[] = zeroinitializer
 		~item/type_def[]/decl = ~module/len
-	} &elif icmp eq i32 %kind, &Decl::Global {
+	} &else &if icmp eq i32 %kind, &Decl::Global {
 		; Unclassified globals still retain their own stable declaration ID.
 		~item/global = @arena.create(~arena)
 		; Unknown kind and status both use zero until classification succeeds.
 		&try icmp ne ptr ~item/global, null
 		~item/global[] = zeroinitializer
 		~item/global[]/decl = ~module/len
-	} &elif or i1 &(icmp eq i32 %kind, &Decl::Constant), &(icmp eq i32 %kind, &Decl::Enum) {
+	} &else &if or i1 &(icmp eq i32 %kind, &Decl::Constant), &(icmp eq i32 %kind, &Decl::Enum) {
 		; Plain constants and enums publish only literal symbols.
 		&try @module.literals(~arena, ~item, ~module/len, ~module/symbols/len)
 	}

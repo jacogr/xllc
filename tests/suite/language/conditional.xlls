@@ -20,7 +20,7 @@ define i32 @dominates(i32 %visit) {
 	&if icmp eq i32 %visit, 2 {
 		~slot: i32 = 7
 		%points = ~slot
-	} &elif icmp eq i32 %visit, 1 {
+	} &else &if icmp eq i32 %visit, 1 {
 		~slot: i32 = 0
 		&ret ~slot
 	} &else {
@@ -42,7 +42,7 @@ define i32 @choose(i1 %skip) {
 	; Two falling arms and the last false edge must meet at one continuation.
 	&if %skip {
 		~count = 7
-	} &elif !@bump(&addr(~count)) {
+	} &else &if !@bump(&addr(~count)) {
 		; The nested test sees the increment performed by its parent.
 		&if icmp eq i32 ~count, 1 {~count = 7}
 	}

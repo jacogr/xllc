@@ -34,7 +34,7 @@ B3 records parameter modes. B4 emits mutable copies and B5 binds references and 
 The original Python experiment exposed two failures. Carry these forward as focused tests even though the old syntax has changed.
 
 1. Initialize `~flag: i1 = true` and branch on `&if ~flag {`. The branch must consume a loaded `i1`. Exercise `!~flag` and reevaluation inside a loop too.
-2. Return from both arms of a final conditional. The function must assemble without a stray merge block. Add cases with an earlier fallthrough arm in an `&elif` chain, an absent else, and a loop body split between break and continue.
+2. Return from both arms of a final conditional. The function must assemble without a stray merge block. Add cases with an earlier fallthrough arm in an `&else &if` chain, an absent else, and a loop body split between break and continue.
 
 Keep routine [shared tests](tooling.md#shared-tests) small. Test a discarded non-void shorthand result before `%0`. Reserve the raw `switch` with an adjacent empty case list, invalid-program rejection and detailed diagnostics for native coverage. Use selected round trips or optimized execution for structural regressions.
 

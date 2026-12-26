@@ -64,7 +64,7 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 		&ref ~target: %Decl = @module.output(~work/inputs/module[], %candidate)
 		~out/value = ~target/name
 		~out/symbol = @candidate.origin(~work/inputs/module[], %candidate)
-	} &elif icmp eq i8 %word/data[0], '@' {
+	} &else &if icmp eq i8 %word/data[0], '@' {
 		~id: i64
 		; A managed address operand also names its physical declaration.
 		&try @access.ordinary(~work/inputs/module[], ~work/inputs/diagnostics[], %site, %word, ~id)
@@ -116,7 +116,7 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 				}
 			}
 			~out/borrowed = ~def[]/borrowed
-		} &elif ~work/tracking {
+		} &else &if ~work/tracking {
 			; A grouped assertion can select storage through an unannotated result.
 			&ret @origin.raw(~work, ~key, ~out/origin)
 		}
@@ -290,12 +290,12 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		}
 		; A snapshot consumes its storage exactly once.
 		&try @storage.read(~work, %expr, false, %dest, ~out, %expected)
-	} &elif @str.equal(%word, &s"&embed") {
+	} &else &if @str.equal(%word, &s"&embed") {
 		; A direct assignment or call argument must consume exactly one request.
 		~request: %Span = ~parts/first[0]
 		; Asset expansion extends its span. Preserve the directive token for category lookup.
 		&ret @asset.operand(~work, ~request, ~parts/span/end, true, ~out/value)
-	} &elif @constant.query(%word) {
+	} &else &if @constant.query(%word) {
 		~valid: i1 = false
 		; A missing argument has no second span to inspect.
 		&if icmp eq i64 ~parts/len, 2 {
@@ -323,7 +323,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		~out/type[]/kind = &Type::Native
 		~out/type[]/llvm = &s"i64"
 		~out/type[]/span = %expr
-	} &elif icmp eq i64 ~parts/len, 1 {
+	} &else &if icmp eq i64 ~parts/len, 1 {
 		; A quoted byte operand has already been bounded by the scanner.
 		&if icmp eq i8 %word/data[0], '\27' { &ret @constant.bytes(~work, %expr, %word, ~out/value) }
 		; Only complete byte strings end with a quote after the sigil.
@@ -369,7 +369,7 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 				&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_ssa_operand", &s"operand does not define an SSA instruction", &s"use a storage binding or pass the typed operand directly")
 			}
 		}
-	} &elif and i1 &(icmp eq i64 ~parts/len, 2), &(@str.equal(%word, &s"c")) {
+	} &else &if and i1 &(icmp eq i64 ~parts/len, 2), &(@str.equal(%word, &s"c")) {
 		; The scanner separates LLVM's c prefix from its quoted array payload.
 		%payload = @span.bytes(~parser/sources[], ~parts/first[1])
 		; Preserve the full constant directly instead of generating an SSA instruction.
@@ -482,7 +482,7 @@ define internal i1 @borrow.select(&ref %FunctionEmitter ~work, %Span %site, i1 %
 	&if icmp eq i8 %word/data[0], '%' {
 		; Only a suffix can select storage through an SSA pointer.
 		&if icmp eq i64 ~parts/len, 1 { &ret true }
-	} &elif icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
+	} &else &if icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
 		&ret true
 	}
 	; Receiver operations supply their result directly.
@@ -847,7 +847,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		&if %annotated {
 			; Resolve the written type before evaluating its initializer.
 			&try @scalar.type(~work, ~stmt, ~target/type)
-		} &elif !~stmt/reference {
+		} &else &if !~stmt/reference {
 			; The new name remains invisible during both discovery and emission.
 			&try @scalar.infer(~work, ~stmt/rhs, ~target/type)
 		}
@@ -900,7 +900,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				&if @type.runtime_sized(~target/type[]) { &ret @scalar.overwrite(~work, ~stmt/first, ~owner[]) }
 				~replace = true
 			}
-		} &elif and i1 %propagate, &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
+		} &else &if and i1 %propagate, &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
 			; A writable pointer parameter can publish into its caller's slot
 			; without acquiring a cleanup obligation for the borrowed storage.
 			~replace = @scalar.pointer_slot(~work, %name, ~target)
@@ -949,7 +949,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&if ~stmt/extract {
 				; Keep the exact element type when extracting into a typed slot.
 				&try @lifetime.value(~work, ~stmt/rhs, ~target/type, ~value)
-			} &elif ~replace {
+			} &else &if ~replace {
 				; The success continuation goes straight to the ordinary checked store.
 				&try @scalar.replace(~work, ~stmt, %name, ~target, ~restore, ~value)
 			} &else {
@@ -988,7 +988,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	&if and i1 &(xor i1 ~declare, true), &(icmp eq i32 ~target/selection/kind, &StorageSelection::Named) {
 		@borrow.store(~work, ~target/selection/path, ~evidence, ~fields)
 		@initialization.write(~work, ~target/selection)
-	} &elif icmp eq i32 ~target/selection/kind, &StorageSelection::Inline {
+	} &else &if icmp eq i32 ~target/selection/kind, &StorageSelection::Inline {
 		; A single array element supplies no evidence about the other indices.
 		@initialization.index(~work, ~target/selection/path)
 	}
@@ -1010,7 +1010,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)
 			@borrow.store(~work, ~binding[]/storage/selection/path, ~evidence, ~fields)
 		}
-	} &elif icmp ne ptr ~restore, null {
+	} &else &if icmp ne ptr ~restore, null {
 		; Ordinary values do not carry a fresh obligation.
 		&if !~work/acquired {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/rhs, &s"missing_acquisition", &s"reinitialization requires an owned value", &s"acquire a fresh owned result or move another owner")
@@ -1433,7 +1433,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				}
 				~default = true
 				~target = false
-			} &elif and i1 ~inside, &(icmp eq i8 %byte, '%') {
+			} &else &if and i1 ~inside, &(icmp eq i8 %byte, '%') {
 				; A direct SSA use in a case cannot be a constant integer.
 				&if icmp eq i64 ~scan/depth, 1 { ~work/flow/dynamic = ~token/span }
 			}
@@ -1497,7 +1497,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				&if icmp eq i64 ~stmt/first/end, 0 {
 					~stmt/standalone = true
 					~stmt/extended = true
-				} &elif and i1 &(icmp ne i64 ~stmt/equal/end, 0), &(icmp eq i64 ~stmt/rhs/end, 0) {
+				} &else &if and i1 &(icmp ne i64 ~stmt/equal/end, 0), &(icmp eq i64 ~stmt/rhs/end, 0) {
 					; An SSA definition may contain no other extension.
 					~stmt/extended = true
 				}
@@ -1559,7 +1559,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			}
 			; Alternates must follow the preceding closing brace on its line.
 			&if or i1 &(@str.equal(~previous, &s"&elif")), &(@str.equal(~previous, &s"&else")) {
-				&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"unexpected_arm", &s"conditional arm has no matching if", &s"put &elif or &else on the same line as the preceding closing brace")
+				&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"unexpected_arm", &s"conditional arm has no matching if", &s"put &else &if or &else on the same line as the preceding closing brace")
 			}
 			; All managed exits close this block, including early exits in arms.
 			&if @str.equal(~previous, &s"&ret") {
@@ -1590,7 +1590,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				~stmt/reference = true
 				~stmt/extended = true
 			}
-		} &elif icmp eq i64 ~stmt/second/end, 0 {
+		} &else &if icmp eq i64 ~stmt/second/end, 0 {
 			; Only a leading name followed by a colon can declare storage.
 			~stmt/second = ~token/span
 		}
@@ -1661,7 +1661,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&if @str.equal(%word, &s"ret") {
 			~stmt/returns = true
 			~returning = &ReturnPart::Type
-		} &elif icmp ne i32 ~returning, &ReturnPart::Complete {
+		} &else &if icmp ne i32 ~returning, &ReturnPart::Complete {
 			; Only outer tokens reach this point, including balanced closes.
 			; A native return can also publish an explicit output.
 			&if icmp ne ptr ~work/outputs, null {
@@ -1763,7 +1763,7 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 					; A borrow keeps its written access mode after address capture.
 					&if ~stmt/reference {
 						~mode = select i1 ~stmt/readonly, &typeof(%Str) &s"&const", &typeof(%Str) &s"&ref"
-					} &elif ~stmt/owned {
+					} &else &if ~stmt/owned {
 						; Ownership stays distinct from ordinary mutable storage.
 						~mode = &s"&owned"
 					}

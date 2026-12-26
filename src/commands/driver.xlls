@@ -143,7 +143,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 				&if icmp ne i64 &(@str.find_byte(&s"-@\00", ~arg[0])), -1 {
 					&ret @cli.usage(~ctx, &s"invalid_link_input", &s"expected a nonempty file path, prefix special names with ./")
 				}
-			} &elif icmp eq i64 %word/len, 2 {
+			} &else &if icmp eq i64 %word/len, 2 {
 				; A bare flag could consume a driver-owned argument.
 				&ret @cli.usage(~ctx, &s"invalid_link_option", &s"expected -Ldir or -lname")
 			}
@@ -284,7 +284,7 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 				}
 				~i = add i64 ~i, 1
 			}
-		} &elif !@str.equal(~run/plan/emit, &s"exe") {
+		} &else &if !@str.equal(~run/plan/emit, &s"exe") {
 			&ret @cli.usage(~ctx, &s"unexpected_link_input", &s"link arguments require executable or Wasm output")
 		}
 	}

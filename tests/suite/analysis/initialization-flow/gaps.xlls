@@ -38,6 +38,6 @@ define i32 @returned(i1 %flag) {
 
 define i32 @third_arm(i1 %a, i1 %b) {
 	~n: i32
-	&if %a { ~n = 1 } &elif %b { @put(~n) }
+	&if %a { ~n = 1 } &else &if %b { @put(~n) }
 	&ret ~n
 }

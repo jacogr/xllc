@@ -52,6 +52,7 @@ xllc build main.xlls -o ./sum-check
 
 ## Choose the spelling that matches the operation
 
+- Continue a conditional with `} &else &if condition {` on the same line. Use `&else { … }` for the final alternative. A typed failure requires `&else %err { … }` immediately after its success arm.
 - Preserve valid LLVM instructions and ABI details. Write `add i32 ~i, 1` for arithmetic and `&(mul i32 %a, %b)` for a nested instruction. A fixed-signature shorthand call such as `@sum(10)` gets its types from the declaration. Write variadic calls in LLVM syntax.
 - Keep SSA values in `%name`. Declare mutable storage with `~name: T = value` and update it with `~name = value`. Use `~buf/len` for fields, `~items[~i]` for indexing and `~p[]` for explicit dereference. A dot can be part of a symbol like `@buffer.append`.
 - Annotate an opaque pointer with `ptr(T)` when the element matters. Pass matching storage directly to `&ref` or `&const` parameters. Use `&addr(~value)` when the pointer itself is required.

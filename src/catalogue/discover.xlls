@@ -63,7 +63,7 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 		; Literal owners and members use the ordinary separator grammar.
 		&if icmp eq i8 %key/data[0], '&' {
 			~valid = @literal.reference(%tail)
-		} &elif icmp ne i64 &(@str.find_byte(&s"@%", %key/data[0])), -1 {
+		} &else &if icmp ne i64 &(@str.find_byte(&s"@%", %key/data[0])), -1 {
 			; Preserve quoted names, dotted operations and canonical LLVM escapes.
 			~valid = icmp uge i8 &(sub i8 %key/data[1], '0'), 10
 		}

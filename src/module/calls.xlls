@@ -307,23 +307,23 @@ define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 	; Only a direct test controls two distinct local successors.
 	&if icmp eq i32 %edge, &BorrowEdge::Yes {
 		@borrow.queue(~work, ~work/condition[]/yes, %source, %site, %output)
-	} &elif icmp eq i32 %edge, &BorrowEdge::No {
+	} &else &if icmp eq i32 %edge, &BorrowEdge::No {
 		@borrow.queue(~work, ~work/condition[]/no, %source, %site, %output)
-	} &elif icmp eq i32 %edge, &BorrowEdge::Reject {
+	} &else &if icmp eq i32 %edge, &BorrowEdge::Reject {
 		@borrow.queue(~work, ~work/guard_no, %source, %site, %output)
-	} &elif icmp eq i32 %edge, &BorrowEdge::Continue {
+	} &else &if icmp eq i32 %edge, &BorrowEdge::Continue {
 		; Only the matching status may commit these mutations.
 		&if icmp eq i32 ~call/use, &CallUse::Propagate {
 			@borrow.queue(~work, ~success, %source, %site, %output)
 		} &else {
 			@borrow.queue(~work, ~work/guard_yes, %source, %site, %output)
 		}
-	} &elif %output {
+	} &else &if %output {
 		; A directly returned predicate supplies proof only on its true
 		; exit. Nested operands do not determine the returned bit.
 		&if icmp eq i32 %edge, &BorrowEdge::Completion {
 			@output.change(~work, %source, true)
-		} &elif and i1 &(icmp eq i64 ~call/site/start, ~work/boolean_return/start), &(icmp eq i64 ~call/site/end, ~work/boolean_return/end) {
+		} &else &if and i1 &(icmp eq i64 ~call/site/start, ~work/boolean_return/start), &(icmp eq i64 ~call/site/end, ~work/boolean_return/end) {
 			@borrow.queue(~work, ~work/forwarded, %source, %site, true)
 		}
 	} &else {
@@ -535,7 +535,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		&if @parameter.transfers(~param/mode) {
 			; Capture a named source or protect a fresh result until entry.
 			&try @transfer.argument(~work, ~call, ~param, ~arg, ~expected, ~value)
-		} &elif icmp eq i32 ~param/passing, &Passing::Indirect {
+		} &else &if icmp eq i32 ~param/passing, &Passing::Indirect {
 			; Retain the completed copy's address across later argument evaluation.
 			&try @call.snapshot(~work, ~param, ~arg, ~expected, ~value)
 		} &else {
@@ -612,7 +612,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		&if icmp eq i32 ~param/mode, &Parameter::Output {
 			&try icmp ne ptr %args, null
 			&try @output.argument(~work, ~signature, %args, ~i, ~value, ~expected[]/children, ~arg)
-		} &elif !~expected[]/readonly {
+		} &else &if !~expected[]/readonly {
 			; An ordinary writable pointer supplies no success guarantee.
 			@initialization.escape(~work, ~value/captured/path, ~edits/escapes)
 		}
@@ -715,7 +715,7 @@ define private i1 @call.expect_emit(&ref %FunctionEmitter ~work, &ref %ResolvedC
 		; A sentinel already supplied the value. Otherwise load only the live slot.
 		&if %reverse {
 			&try @storage.finish(~work, ~error, %site, false, %dest, ~out)
-		} &elif icmp ne i64 %direct/len, 0 {
+		} &else &if icmp ne i64 %direct/len, 0 {
 			~out/value = %direct
 		} &else {
 			&try @storage.finish(~work, ~result, %site, false, %dest, ~out)
@@ -1218,7 +1218,7 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 		&if icmp ne i32 ~signature/outcome, &Outcome::Optional {
 			&ret @call.error(~work, %head, ~signature/return_span, &s"invalid_try_replacement", &s"coded propagation requires an optional call or boolean guard", &s"use bare &try for matching errors or handle failure with &else")
 		}
-	} &elif !~work/fn[]/test {
+	} &else &if !~work/fn[]/test {
 		; Only a test can reject without forwarding the callee's error domain.
 		&if !@signature.same_error(~signature, ~work/fn[]/signature) {
 			&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"try_error_mismatch", &s"propagation requires the same error domain", &s"handle the call with &if and map the failure explicitly")
@@ -1277,7 +1277,7 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	; A dynamic operand identifies a site without claiming a static function.
 	&if icmp ne ptr ~call/callback, null {
 		~row/kind = &s"indirect"
-	} &elif icmp ne ptr ~call/dispatch, null {
+	} &else &if icmp ne ptr ~call/dispatch, null {
 		; Trait dispatch names the permanent contract.
 		~row/kind = &s"trait"
 		~row/slot = ~call/dispatch[]/method[]/slot
@@ -1287,7 +1287,7 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 			~row/implementation = ~impl/site
 			~row/physical = ~impl/slots[~row/slot]/target[]/decl
 		}
-	} &elif icmp ne i64 ~call/receiver/operation/end, 0 {
+	} &else &if icmp ne i64 ~call/receiver/operation/end, 0 {
 		; Both ordinary and builtin operations keep the authored operation token.
 		~row/kind = &s"receiver"
 	}
@@ -1312,10 +1312,10 @@ define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	; Record the status consumer independently from dispatch and deferral.
 	&if icmp eq i32 ~call/use, &CallUse::Propagate {
 		~row/use = &s"propagate"
-	} &elif icmp eq i32 ~call/use, &CallUse::Guard {
+	} &else &if icmp eq i32 ~call/use, &CallUse::Guard {
 		; A guard consumes status without exposing the payload.
 		~row/use = &s"guard"
-	} &elif icmp eq i32 ~call/use, &CallUse::Local {
+	} &else &if icmp eq i32 ~call/use, &CallUse::Local {
 		; Local binding exposes the payload only on the success edge.
 		~row/use = &s"condition"
 	}
@@ -1388,7 +1388,7 @@ define private i1 @call.local(&ref %FunctionEmitter ~work, &ref %Type.Parts ~par
 	&if %path {
 		~call/callback_site = ~site
 		&try @path.inspect(~work, ~site, false, false, ~typ)
-	} &elif icmp eq i8 %word/data[0], '~' {
+	} &else &if icmp eq i8 %word/data[0], '~' {
 		; Retain the source range instead of a movable binding slot.
 		~call/callback_site = ~site
 		~binding: ptr(%Binding) = @bindings.find(~work/bindings, %word)
@@ -1454,7 +1454,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		; Explicit type arguments cannot replace the receiver's Self evidence.
 		&if icmp ne i64 ~parts/len, 2 { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
 		&try @call.qualified(~work, ~head, %method, ~parts/last, ~call)
-	} &elif %local {
+	} &else &if %local {
 		&try @call.local(~work, ~parts, %explicit, ~call)
 		; Report the entire dynamic path, including any nested index calls.
 		&if icmp ne i64 ~call/callback_site/end, 0 { ~head = ~call/callback_site }
@@ -1465,7 +1465,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		&try @receiver.select(~work, ~parts, %explicit, ~call)
 		~head = ~call/receiver/operation
 		~selected = ~call/selected
-	} &elif xor i1 %local, true {
+	} &else &if xor i1 %local, true {
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
 		&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
@@ -1506,7 +1506,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		%contract = ~call/dispatch[]/method[]/decl
 		~decl = ~work/inputs/module[]/data[%contract]/name_span
 		~candidate_id = ~work/inputs/module[]/data[%contract]/candidate
-	} &elif icmp ne ptr ~call/fn, null {
+	} &else &if icmp ne ptr ~call/fn, null {
 		; Only a physical callable supplies a declaration candidate.
 		~origin: ptr(%Decl) = ~selected
 		; Preserve direct name restrictions and the caller's declaration IDs.
@@ -1553,7 +1553,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 			; Resolve the explicit arguments before inferring the others.
 			&try @call.explicit(~work, ~env, ~types)
 		}
-	} &elif %explicit {
+	} &else &if %explicit {
 		; Even an empty type list is unexpected on an ordinary function.
 		&ret @call.error(~work, ~parts/previous, ~decl, &s"unexpected_type_arguments", &s"function has no generic parameters", &s"remove the angle-bracketed type list")
 	}
@@ -1702,7 +1702,7 @@ define private i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span
 		}
 		~extra/end = %site/end
 		&try @call.failure_code(~work, ~extra)
-	} &elif icmp ne i64 ~extra/end, 0 {
+	} &else &if icmp ne i64 ~extra/end, 0 {
 		; Bare failure and absence cannot ignore an effectful operand.
 		&ret @call.error(~work, ~extra, ~work/fn[]/signature/return_span, &s"unexpected_return_value", &s"negative exit takes no value", &s"remove the operand or use &ret value to publish success")
 	}
