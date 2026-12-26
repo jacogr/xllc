@@ -50,7 +50,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 &enum Type { Unknown, Native, Pointer, Array, Named, Aggregate, Packed, Vector, Variable, Substitution, Function }
 %Type = &struct {
 	provider: %Span,
-	kind: i32, readonly: i1, qualified: i1, has_variables: i1, partial: i1, scalable: i1, variable: ptr(%Generic), signature: ptr(%Signature), span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
+	kind: i32, readonly: i1, written_readonly: i1, qualified: i1, has_variables: i1, partial: i1, scalable: i1, variable: ptr(%Generic), signature: ptr(%Signature), span: %Span, llvm: %Str, identity: ptr(%TypeDef), canonical: ptr(%Type),
 	children: ptr(%Type), len: i64, sequence: ptr(%TypeSequence)
 }
 
@@ -636,6 +636,8 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 					~out/readonly = @str.equal(@span.bytes(~parser/sources[], ~element/first[0]), &s"&const")
 					; A standalone qualifier is a protected opaque pointer.
 					&if ~out/readonly {
+						; Substitution can also protect a pointer without a written qualifier.
+						~out/written_readonly = true
 						~inner/start = ~element/first[0]/end
 						; No child means no evidence for inference.
 						&if icmp eq i64 ~element/len, 1 {

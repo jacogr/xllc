@@ -95,7 +95,8 @@ outer	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[228,2
 
 readonly-slot	run	["{xllc}","check","{dir}/readonly-slot.xlls","--json"]
 readonly-slot	exit	1
-readonly-slot	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[248,257]}}]
+readonly-slot	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[248,257]},"data":{"path":"%s/data[]"}}]
+readonly-slot	absent	stdout	"\"related\":"
 
 reverse	run	["{xllc}","check","{dir}/reverse.xlls","--json"]
 reverse	exit	1
