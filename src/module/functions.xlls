@@ -48,9 +48,16 @@ define internal i1 @parameter.transfers(i32 %mode) {
 	full: %Span, name: %Str, site: %Span, decl: i64, slot: i64, signature: %Signature
 }
 %Trait = &struct { decl: i64, methods: ptr(%Method), len: i64, self: %Generics }
+; IDs are local to one definition. Only permanent spans and names survive
+; emission. The comparison operands themselves live in the runtime record.
+&enum TestFailure { Explicit, Predicate, Failure, Absent, UnexpectedSuccess, Mismatch }
+%TestSite = &struct {
+	id: i64, previous: ptr(%TestSite), site: %Span, call: %Span, name: %Str, error_domain: %Str, domain: %Str,
+	kind: i32, outcome: i32, expectation: i32, expected: %Span, bits: i64, words: i64, pointer: i1
+}
 ; A declaration keeps its identity, body and emission names.
 %Function = &struct {
-	method: i1, decl: i64, definition: i1, test: i1,
+	method: i1, decl: i64, definition: i1, test: i1, record: %Str, sites: ptr(%TestSite),
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, error_output: %Str, linkage: %Str,
 	eligible: i1, extended: i1, implementation: ptr(%Function), signature: %Signature
@@ -129,6 +136,8 @@ define internal i1 @function.abi(&ref %Type.Parser ~parser, &ref %Function ~fn) 
 	&if icmp ne ptr ~fn/signature/error_type, null {
 		&try @function.hidden(~parser, ~fn/local_depth, &s".err.", 0, ~fn/error_output)
 	}
+	; The driver supplies one writable record only to generated test bodies.
+	&if ~fn/test { &try @function.hidden(~parser, ~fn/local_depth, &".record.", 0, ~fn/record) }
 	; Only generic functions carry layout pairs after the source parameters.
 	&if icmp eq ptr ~fn/signature/generics, null { &ret true }
 	~ordinal: i64 = 0

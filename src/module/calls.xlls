@@ -664,7 +664,8 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 }
 
 ; Compare only after the selected status has made the scalar available.
-define private i1 @call.compare_expected(&ref %FunctionEmitter ~work, %Span %site, %Span %expr, &ref %Value ~actual) {
+define private i1 @call.compare_expected(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %expr, &ref %Value ~actual) {
+	%site = ~call/site
 	&ref ~typ: %Type = @type.canonical(~actual/type[])
 	%pointer = or i1 &(icmp eq i32 ~typ/kind, &Type::Pointer), &(@type.native_pointer(~typ))
 	&if and i1 &(xor i1 %pointer, true), &(xor i1 &(@type.integer(~typ/llvm)), true) {
@@ -685,7 +686,12 @@ define private i1 @call.compare_expected(&ref %FunctionEmitter ~work, %Span %sit
 	&try @section.generated(~work/body, &s", ", %site)
 	&try @section.generated(~work/body, ~expected/value, %expr)
 	~unused: %Storage = zeroinitializer
-	&ret @control.status(~work, %site, ~equal, ~unused, zeroinitializer, false, null)
+	; Use the exact SSA values compared above, including effectful expectations.
+	~pair: %TestComparison
+	~pair/typ = &addr(~typ)
+	~pair/actual = ~actual/value
+	~pair/expected = ~expected/value
+	&ret @control.status(~work, %site, ~equal, ~unused, zeroinitializer, false, null, &addr(~call), &addr(~pair))
 }
 
 ; Split on the actual outcome first. Comparisons reject independently of transfers.
@@ -698,14 +704,14 @@ define private i1 @call.expect_emit(&ref %FunctionEmitter ~work, &ref %ResolvedC
 	; A plain comparison consumes the returned scalar itself, including false.
 	&if icmp eq i32 ~sig/outcome, &Outcome::Ordinary {
 		&if !%compare {
-			&try @control.status(~work, %site, ~out/value, ~error, zeroinitializer, false, null)
+			&try @control.status(~work, %site, ~out/value, ~error, zeroinitializer, false, null, &addr(~call), null)
 			@borrow.apply(~work, %effects)
 			&ret @transfer.accept(~work, ~call/transfers)
 		}
 		&try @section.synthetic(~work/body, &s"\0A\09")
 	} &else {
 		%on_reject = select i1 %reverse, ptr ~call/transfers, ptr null
-		&try @control.status(~work, %site, ~out/value, ~error, zeroinitializer, %reverse, %on_reject)
+		&try @control.status(~work, %site, ~out/value, ~error, zeroinitializer, %reverse, %on_reject, &addr(~call), null)
 		~work/guard_no = null
 		; Only a real success consumes provisional arguments on the continuation.
 		&if !%reverse {
@@ -725,7 +731,7 @@ define private i1 @call.expect_emit(&ref %FunctionEmitter ~work, &ref %ResolvedC
 			&try @section.synthetic(~work/body, &s"\0A\09")
 		}
 	}
-	&if %compare { &ret @call.compare_expected(~work, %site, %expr, ~out) }
+	&if %compare { &ret @call.compare_expected(~work, ~call, %expr, ~out) }
 	&ret true
 }
 
@@ -872,6 +878,14 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		&if ~signature/indirect { ~work/condition[]/slot = ~result }
 		&ret @section.synthetic(~work/body, &s"\0A\09")
 	}
+	; Ordinary calls are stack-local. Keep the whole predicate alive through its branch.
+	&if and i1 &(icmp eq i64 ~work/predicate/start, %site/start), &(icmp eq i64 ~work/predicate/end, %site/end) {
+		&if ~work/fn[]/test {
+			~work/guard_call = @arena.create(~work/arena)
+			&try icmp ne ptr ~work/guard_call, null
+			~work/guard_call[] = ~call
+		}
+	}
 	; A guard consumes the status itself, with no load of a discarded payload.
 	&if icmp eq i32 %use, &CallUse::Guard {
 		~work/guard = &Guard::Status
@@ -882,7 +896,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	; A nested failure terminates immediately, skipping all remaining siblings.
 	&if %propagate {
 		; Split before a load, an erased copy or a forwarded void success.
-		&try @control.status(~work, %site, ~out/value, ~error, ~call/rejection, false, null)
+		&try @control.status(~work, %site, ~out/value, ~error, ~call/rejection, false, null, &addr(~call), null)
 		@borrow.apply(~work, ~success)
 		; Nested propagation resumes only on successful acceptance.
 		&try @transfer.accept(~work, ~call/transfers)
@@ -1710,6 +1724,8 @@ define private i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span
 	%kind = select i1 %failure, &typeof(%Str) &s"fail", &typeof(%Str) &s"none"
 	; A rejection must return every provisional resource intact.
 	&try @transfer.exit(~work, %site, %kind, false)
+	; An explicit test failure has no call, scalar or hidden error slot.
+	&if ~work/fn[]/test { &try @test.record(~work, %site, null, null, null) }
 	; Failure cleanup leaves the success slot untouched.
 	&try @cleanup.exit(~work, null, %site, %kind, &CleanupWhen::Failure)
 	&ret @section.generated(~work/body, &s"ret i1 false", %site)

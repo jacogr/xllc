@@ -765,6 +765,13 @@ Status determines the outcome, so error code zero still fails and a present
 their ordinary return, error domain and terminator rules. Ordinary commands
 and bootstrap [skip test bodies](inputs.md#host-guards).
 
+A failed test records the rejecting expression in the test itself. If a
+helper propagates a failure, the location is the call in the test. Nested
+calls can reject independently. A failed comparison saves the original
+scalar values before cleanup, without re-evaluating the expected expression.
+A status mismatch records only a published error code when available.
+See the [failure record](compiler/inline-tests.md#failure-record) for the internal ABI.
+
 ## Lexical cleanup
 
 Use `&defer` with one ordinary direct, callback or receiver call. Reaching the statement registers the call in the current function, conditional arm, loop body or `&scope`. The compiler resolves names there. It evaluates the target or receiver and then the arguments when leaving that scope, in reverse order of registration.

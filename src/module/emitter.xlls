@@ -151,7 +151,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), replaying: i1, moving: ptr(%Owner), move_site: %Span, relocating: i1,
 	; Only nested fallible operands of a plain boolean return can reject it.
 	boolean_return: %Span, forwarded: ptr(%BorrowEffect),
-	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, expect: %Expectation, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
+	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, expect: %Expectation, rejection: %Span, guard: i32, guard_call: ptr(%ResolvedCall), guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }

@@ -17,7 +17,7 @@ Generic parameters attach to `define`, `declare`, `&struct`, `&alias` or `&impl`
 |---|---|---|
 | `&binding` | Both | Use `&binding c <stdio.h>` or `&binding web <web/dom>` on a catalogue’s first meaningful line. See [logical binding keys](bindings.md#logical-binding-keys). |
 | `&cfg` | Both | `&cfg(arch = "wasm32") { … }` selects module statements by [target](inputs.md#host-guards). Use `target`, `os`, `arch`, `pointer_width` or bare `test` on a block or one inline include. |
-| `&test` | Both | In a selected native root, `&test "description" { … }` defines a [private test](language.md#named-test-bodies) with implicit success on fallthrough. Ordinary commands and bootstrap skip its balanced body before loading dependencies. |
+| `&test` | Both | In a selected native root, `&test "description" { … }` defines a [private test](language.md#named-test-bodies) with implicit success on fallthrough. Rejection records the test site before cleanup. Ordinary commands and bootstrap skip its balanced body before loading dependencies. |
 | `&include` | Both | `&include "types.xlls"` composes a source relative to its requester. |
 | `&import` | Both | `&import <stdio.h> { @puts }` selects names. Native code also supports `as io` for namespace access. |
 | `&embed` | Both | `&embed "data.bin"` supplies file bytes as a slice. Use `&embed z"data.bin"` for a terminated pointer. |
