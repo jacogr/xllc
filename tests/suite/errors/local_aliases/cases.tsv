@@ -49,12 +49,14 @@ self-reference	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}
 forward-reference	run	["{xllc}","expand","{dir}/forward-reference.xlls","--report","result.json"]
 forward-reference	exit	1
 forward-reference	eq	stdout	""
-forward-reference	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}
+forward-reference	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "message": "unknown named type %B", "data": {"name": "%B"}, "help": "declare the type in the module or define a local alias before this use"}
+forward-reference	contains	stderr	"error[unknown_named_type]: unknown named type %B"
 
 missing-template	run	["{xllc}","expand","{dir}/missing-template.xlls","--report","result.json"]
 missing-template	exit	1
 missing-template	eq	stdout	""
-missing-template	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 13, "column": 17, "range": [339, 347]}}
+missing-template	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 13, "column": 17, "range": [339, 347]}, "message": "unknown type constructor %Missing", "data": {"name": "%Missing"}, "help": "declare a generic header or alias at module scope"}
+missing-template	contains	stderr	"error[unknown_named_type]: unknown type constructor %Missing"
 
 raw-query	run	["{xllc}","expand","{dir}/raw-query.xlls","--report","result.json"]
 raw-query	exit	1

@@ -90,7 +90,7 @@ define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~
 	&if and i1 &(or i1 ~parser/alias_target, ~parser/substitution), &(icmp eq ptr ~scope, null) {
 		; An unknown constructor cannot be satisfied by a later local alias.
 		&if icmp eq ptr ~typ/identity, null {
-			&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"unknown_named_type", &s"unknown type constructor", &s"declare a generic header or alias at module scope")
+			&ret @resolve.unknown(~parser/diagnostics[], ~parser/sources[], ~parts/first[0], &s"unknown_named_type", &s"unknown type constructor {}", &s"declare a generic header or alias at module scope")
 		}
 		&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~module/data[~typ/identity[]/decl]/name_span, &s"unexpected_type_arguments", &s"type has no type parameters", &s"remove the parenthesized type list")
 	}
@@ -256,9 +256,9 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		&if icmp eq ptr ~typ/identity, null {
 			; A local alias must already be visible when its name is used.
 			&if icmp ne ptr ~parser/aliases, null {
-				&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare the type in the module or define a local alias before this use")
+				&ret @resolve.unknown(~parser/diagnostics[], ~parser/sources[], ~typ/span, &s"unknown_named_type", &s"unknown named type {}", &s"declare the type in the module or define a local alias before this use")
 			}
-			&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"unknown_named_type", &s"unknown named type", &s"declare this type in the module")
+			&ret @resolve.unknown(~parser/diagnostics[], ~parser/sources[], ~typ/span, &s"unknown_named_type", &s"unknown named type {}", &s"declare this type in the module")
 		}
 		; Check only authored constructors, before erasing transparent aliases.
 		%spelling = @span.bytes(~parser/sources[], ~typ/span)

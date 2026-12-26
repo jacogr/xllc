@@ -1,9 +1,28 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
+&import <lib:fmt> { &Fmt::Ok, @fmt.write1 }
 &import <lib:str> { %Str }
 &include "../diagnostics/diagnostic.xlls"
 &include "../source/span.xlls"
+
+; Preserve the written token even when lookup used a decoded or unqualified key.
+define internal i1 @resolve.unknown(&ref %Diagnostics ~items, &ref %Sources ~files, %Span %site, %Str %code, %Str %format, %Str %help) {
+	%name = @span.bytes(~files, %site)
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	&try icmp eq i32 &(@fmt.write1(~message, %format, %name)), &Fmt::Ok
+	~item: %Diagnostic = zeroinitializer
+	~item/primary = %site
+	~item/code = %code
+	~item/message = @buffer.view(~message)
+	~item/help = %help
+	@diagnostic.string(~item, &s"name", %name)
+	; The diagnostic retains both strings before the message buffer is released.
+	@diagnostics.add(~items, ~item)
+	&ret false
+}
 
 ; Point at the later occurrence while keeping the first source site accessible.
 define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %code, %Str %message, %Str %help) {

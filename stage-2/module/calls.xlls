@@ -1525,7 +1525,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		}
 		; Forward calls have already been indexed, including external declarations.
 		&if icmp eq ptr ~call/fn, null {
-			&ret @diagnostics.error(~work/inputs/diagnostics[], ~head, &s"unknown_function", &s"unknown shorthand call target", &s"declare or define the function, or use an explicit LLVM call")
+			&ret @resolve.unknown(~work/inputs/diagnostics[], ~work/inputs/sources[], ~head, &s"unknown_function", &s"unknown shorthand call target {}", &s"check the spelling and declare, define or import the function")
 		}
 	}
 	&ref ~signature: %Signature = @call.signature(~call)

@@ -8,6 +8,7 @@
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
+&include "diagnostics.xlls"
 &include "edits.xlls"
 &include "emitter.xlls"
 &include "literals.xlls"
@@ -54,7 +55,7 @@ define internal i1 @storage.binding(&ref %FunctionEmitter ~work, %Span %site, &r
 	~binding: ptr(%Binding) = @bindings.find(~work/bindings, %name)
 	; The binding under initialization is deliberately absent from lookup.
 	&if icmp eq ptr ~binding, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"unknown_binding", &s"mutable binding is not active", &s"declare the binding before using it, outside its own initializer")
+		&ret @resolve.unknown(~work/inputs/diagnostics[], ~work/inputs/sources[], %site, &s"unknown_binding", &s"mutable binding {} is not active", &s"declare the binding in scope before this use, outside its own initializer")
 	}
 	@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)
 	~out = ~binding[]/storage

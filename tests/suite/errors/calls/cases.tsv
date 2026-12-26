@@ -69,7 +69,8 @@ attribute	json	result.json	/diagnostics/0	{"code": "ineligible_call"}
 unknown	run	["{xllc}","expand","{dir}/unknown.xlls","--report","result.json"]
 unknown	exit	1
 unknown	eq	stdout	""
-unknown	json	result.json	/diagnostics/0	{"code": "unknown_function"}
+unknown	json	result.json	/diagnostics/0	{"code": "unknown_function", "message": "unknown shorthand call target @unknown", "data": {"name": "@unknown"}, "help": "check the spelling and declare, define or import the function"}
+unknown	contains	stderr	"error[unknown_function]: unknown shorthand call target @unknown"
 
 void-nested	run	["{xllc}","expand","{dir}/void-nested.xlls","--report","result.json"]
 void-nested	exit	1
