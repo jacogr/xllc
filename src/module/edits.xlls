@@ -291,10 +291,10 @@ define internal i1 @edits.interface(&ref %Edits ~edits, %Span ~site, i8 %byte) {
 			&if icmp eq i64 ~scope[]/site/start, ~site/start {
 				%file = zext i32 ~site/file to i64
 				%bytes = ~edits/files[]/data[%file]/bytes
-				; Adjacent words still need a separator after erasure.
+				; A compact result such as !i32 or %Value may lower to a bare word.
 				&if icmp ult i64 ~scope[]/site/end, ~edits/pending/end {
-					; Existing whitespace or punctuation already separates the result.
-					&if @scanner.word(%bytes/data[~scope[]/site/end]) { &ret @edits.replace(~edits, ~scope[]/site, &s" ") }
+					; Preserve existing trivia and separate all adjacent result tokens.
+					&if icmp eq i64 &(@str.find_byte(&s" \09\0A\0B\0C\0D\00;", %bytes/data[~scope[]/site/end])), -1 { &ret @edits.replace(~edits, ~scope[]/site, &s" ") }
 				}
 				&ret @edits.replace(~edits, ~scope[]/site, zeroinitializer)
 			}

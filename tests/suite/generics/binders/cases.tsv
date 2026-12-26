@@ -60,3 +60,15 @@ no-target	json	stdout	/diagnostics	[{"code":"invalid_alias"}]
 no-target	run	["python3","{bootstrap}","build","{dir}/no-target.xlls","-o","out.bc"]
 no-target	exit	1
 no-target	eq	stderr	"missing alias target\n"
+
+# A result starting with punctuation can become a word after lowering.
+compact	run	["{xllc}","expand","{dir}/spaced.xlls","-o","spaced.ll"]
+compact	run	["{xllc}","expand","{dir}/compact.xlls"]
+compact	same	stdout	spaced.ll
+compact	contains	stdout	"declare i1 @failure("
+compact	contains	stdout	"declare i1 @optional("
+compact	contains	stdout	"declare i32 @alias("
+compact	run	["{xllc}","build","{dir}/compact.xlls","-o","native.bc"]
+compact	run	["python3","{bootstrap}","build","{dir}/spaced.xlls","-o","spaced.bc"]
+compact	run	["python3","{bootstrap}","build","{dir}/compact.xlls","-o","compact.bc"]
+compact	same	compact.bc	spaced.bc

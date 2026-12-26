@@ -576,8 +576,8 @@ def collect_signature(source, item, types, fields):
 		raise ValueError("unsupported result signature")
 	prefix = source[header.start:start]
 	if binder := item["binder"]:
-		# Erase the binder only, keeping linkage and result modifiers intact.
-		gap = b" " if re.match(rb"\w", source[binder.stop:binder.stop + 1]) else b""
+		# A result starting with punctuation may lower to a bare LLVM word.
+		gap = b" " if parts[1].start == binder.stop else b""
 		prefix = source[header.start:binder.start] + gap + source[binder.stop:start]
 	output = [prefix, b"i1" if outcome else result.llvm]
 	cursor = parts[i - 1].stop
