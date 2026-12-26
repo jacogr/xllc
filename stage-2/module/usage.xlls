@@ -27,6 +27,8 @@
 %InspectInvalidation = &struct { parameter: i64, site: %Span, edge: %Str, next: ptr(%InspectInvalidation) }
 ; A candidate and optional trait slot survive substitution and worker release.
 %InspectCall = &struct {
+	; Only shorthand calls expose the split list. A receiver occupies slot zero.
+	arguments: ptr(%Span), argument_count: i64, has_arguments: i1, has_receiver: i1,
 	invalidations: ptr(%InspectInvalidation), tail: ptr(%InspectInvalidation),
 	site: %Span, kind: %Str, use: %Str, deferred: i1, implementation: %Span, physical: i64, candidate: i64, slot: i64, next: ptr(%InspectCall)
 }
