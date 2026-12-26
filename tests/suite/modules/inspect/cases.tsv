@@ -17,6 +17,7 @@ signature	json	stdout	/symbol/return	{"kind":"pointer","element":{"name":"%Pair"
 signature	json	stdout	/symbol/parameters	[{"name":"~data","mode":"&ref","abi":"ptr","type":{"name":"%Pair"}},{"name":"%p","type":{"element":{"name":"%Alias","llvm":"%Pair"}}}]
 
 scopes	run	["{xllc}","inspect","{dir}/locals.xlls","--symbol","@sample","--json"]
+scopes	json	stdout	/symbol/calls/0	{"spelling":"@read","range":[264,269],"argument_ranges":[[270,272]]}
 scopes	json	stdout	/symbol/locals	[{"name":"~x","type":"i32"},{"name":"~z","inferred":true,"type":"i32"},{"name":"~borrow","mode":"&ref"},{"name":"%typed","mode":"ssa"},{"name":"%known","type":"i32"},{"name":"~tmp","type":"i32","scope_range":[402,428]},{"name":"~tmp","type":"ptr(%Node)","scope_range":[437,491]}]
 
 calls	run	["{xllc}","inspect","{dir}/native_calls.xlls","--symbol","@sample","--json"]

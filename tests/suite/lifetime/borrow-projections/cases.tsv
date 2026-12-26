@@ -17,6 +17,7 @@ signature	absent	stdout	"load "
 
 # Invalidation must name the actual nested receiver, never its sibling.
 read	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@read","--json"]
+read	json	stdout	/symbol/calls/0	{"spelling":"view","receiver_range":[781,790],"argument_ranges":[]}
 read	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"~view","source":"~f/reader/input/data"},"location":{"line":22},"related":{"location":{"line":19}},"secondary":{"location":{"line":21}}}]
 saved	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","@saved","--json"]
 saved	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"value":"%ptr","source":"~r/input/data"}}]

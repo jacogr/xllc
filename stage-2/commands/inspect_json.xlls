@@ -603,14 +603,14 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 define private i1 @inspect.json.arguments(&ref %Json ~out, &ref %InspectCall ~row) {
 	~i: i64 = 0
 	; A written receiver is outside the parenthesized argument list.
-	&if ~row/has_receiver {
-		&try @json.range(~out, &"receiver_range", ~row/arguments[0])
+	&if ~row/arguments/receiver {
+		&try @json.range(~out, &"receiver_range", ~row/arguments/sites[0])
 		~i = 1
 	}
 	&try @json.field.array(~out, &"argument_ranges")
 	; Emit only authored operands, in order, before ABI lowering.
-	&while icmp ult i64 ~i, ~row/argument_count {
-		%site = ~row/arguments[~i]
+	&while icmp ult i64 ~i, ~row/arguments/count {
+		%site = ~row/arguments/sites[~i]
 		&try @json.array(~out)
 		&try @json.unsigned(~out, %site/start)
 		&try @json.unsigned(~out, %site/end)
@@ -632,7 +632,7 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		; The operand is an operation token or direct or indirect callee.
 		&try @json.range(~out, &s"range", ~row[]/site)
 		; Native LLVM observations have no shorthand argument information.
-		&if ~row[]/has_arguments { &try @inspect.json.arguments(~out, ~row[]) }
+		&if ~row[]/arguments/known { &try @inspect.json.arguments(~out, ~row[]) }
 		; Retain source spelling independently of resolution.
 		&try @json.field.string(~out, &s"spelling", @span.bytes(~files, ~row[]/site))
 		; Dispatch kind, result use and deferral are independent.

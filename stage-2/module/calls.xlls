@@ -531,13 +531,13 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 	; Only a focused shorthand call keeps the validated source slots beyond this worker.
 	&if icmp ne ptr ~call/observed, null {
 		&ref ~row: %InspectCall = ~call/observed[]
-		~row/has_arguments = true
-		~row/has_receiver = icmp ne ptr ~call/receiver/actual, null
-		~row/argument_count = ~signature/count
+		~row/arguments/known = true
+		~row/arguments/receiver = icmp ne ptr ~call/receiver/actual, null
+		~row/arguments/count = ~signature/count
 		; Zero arguments are known even when no storage is needed.
 		&if icmp ne i64 ~signature/count, 0 {
-			~row/arguments = @arena.alloc(~work/inputs/permanent[], ~signature/count)
-			&try icmp ne ptr ~row/arguments, null
+			~row/arguments/sites = @arena.alloc(~work/inputs/permanent[], ~signature/count)
+			&try icmp ne ptr ~row/arguments/sites, null
 		}
 	}
 	~edits: %Edits = zeroinitializer
@@ -553,7 +553,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&try @scanner.element(~scan, ~arg)
 		}
 		; Preserve the authored operand before nested calls materialize replacements.
-		&if icmp ne ptr ~call/observed, null { ~call/observed[]/arguments[~i] = ~arg }
+		&if icmp ne ptr ~call/observed, null { ~call/observed[]/arguments/sites[~i] = ~arg }
 		&ref ~param: %Parameter = ~signature/args[~i]
 		~expected: ptr(%Type) = ~param/expected
 		; Methods and callbacks already carry the caller's rigid variables.
