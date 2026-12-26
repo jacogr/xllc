@@ -2161,7 +2161,10 @@ class Function:
 		selector = None
 		if op == b"&ret" and len(parts) > 1 and text[parts[1]].startswith(b"("):
 			# Only the first balanced group can select the return outcome.
-			selector = text[parts[1]][1:-1].strip()
+			inner = pieces(text, parts[1].start + 1, parts[1].stop - 1)
+			if len(inner) == 1:
+				# Comments and newlines around the sole keyword are trivia.
+				selector = text[inner[0]]
 		elif op == b"&none":
 			# Keep the pinned library buildable until its optional producers migrate.
 			selector = b"none"
