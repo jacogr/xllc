@@ -38,8 +38,9 @@ implicit	run	["{xllc}","expand","{dir}/implicit.xlls"]
 implicit	exit	1
 implicit	contains	stderr	"error[argument_type_mismatch]: expected %Slot, got i32"
 
-explicit	run	["{xllc}","expand","{dir}/explicit.xlls"]
+explicit	run	["{xllc}","expand","{dir}/explicit.xlls","--report","result.json"]
 explicit	exit	1
+explicit	json	result.json	/diagnostics/0	{"data":{"expected":"%Slot","actual":"%Other"},"help":"convert one value at a time through the exact underlying integer type"}
 explicit	contains	stderr	"error[storage_type_mismatch]: expected %Slot, got %Other"
 
 width	run	["{xllc}","expand","{dir}/width.xlls"]

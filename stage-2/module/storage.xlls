@@ -100,6 +100,29 @@ define internal %Str @value.hint(&ref %FunctionEmitter ~work, %Span %site, &ref 
 	&ret &s"use &z\22...\22 or &embed z\22...\22 at the byte source for a terminated pointer"
 }
 
+; Format once for the message and both diagnostic facts. An untyped call
+; operand supplies its literal spelling in place of a type.
+define internal i1 @value.describe_mismatch(&ref %FunctionEmitter ~work, &ref %Diagnostic ~item, &ref %Type ~expected, ptr(%Type) ~actual, %Str %literal, i1 %canonical) {
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, &s"expected ")
+	%start = ~work/scratch/len
+	&try @type.describe(~work/scratch, ~work/inputs/sources[], ~expected, %canonical)
+	%end = ~work/scratch/len
+	&try @buffer.append(~work/scratch, &s", got ")
+	%got = ~work/scratch/len
+	&if icmp eq ptr ~actual, null {
+		&try @buffer.append(~work/scratch, %literal)
+	} &else {
+		&try @type.describe(~work/scratch, ~work/inputs/sources[], ~actual[], %canonical)
+	}
+	; Appends may relocate scratch. Borrow both spellings only after the final write.
+	%message = @buffer.view(~work/scratch)
+	~item/message = %message
+	@diagnostic.string(~item, &s"expected", @str.slice(%message, %start, %end))
+	@diagnostic.string(~item, &s"actual", @str.slice(%message, %got, %message/len))
+	&ret true
+}
+
 ; Reject known mismatches without inferring the result type of a raw opcode.
 define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, ptr(%Type) %actual) {
 	; Without an expected type the operand keeps its actual annotation.
@@ -110,18 +133,19 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 	&if @type.compatible(%expected, %actual) { &ret true }
 	&ref ~want: %Type = @type.canonical(%expected[])
 	&ref ~got: %Type = @type.canonical(%actual[])
-	; LLVM spelling alone cannot explain a domain mismatch.
-	&if or i1 &(@type.domain(~want)), &(@type.domain(~got)) {
-		~work/scratch/len = 0
-		; Render both names before a later statement reuses the buffer.
-		&try @buffer.append(~work/scratch, &s"expected ")
-		&try @type.describe(~work/scratch, ~work/inputs/sources[], ~want, true)
-		&try @buffer.append(~work/scratch, &s", got ")
-		&try @type.describe(~work/scratch, ~work/inputs/sources[], ~got, true)
-		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"storage_type_mismatch", @buffer.view(~work/scratch), &s"convert one value at a time through the exact underlying integer type")
+	; Keep canonical domain names and their conversion rule before ABI erasure.
+	%domain = or i1 &(@type.domain(~want)), &(@type.domain(~got))
+	~item: %Diagnostic = zeroinitializer
+	~item/code = &s"storage_type_mismatch"
+	~item/primary = %site
+	&if %domain {
+		~item/help = &s"convert one value at a time through the exact underlying integer type"
+	} &else {
+		~item/help = @value.hint(~work, %site, %expected[], %actual, &s"use a compatible value or an explicit LLVM conversion")
 	}
-	%help = @value.hint(~work, %site, %expected[], %actual, &s"use a compatible value or an explicit LLVM conversion")
-	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"storage_type_mismatch", &s"value does not match the destination type", %help)
+	&try @value.describe_mismatch(~work, ~item, %expected[], %actual, zeroinitializer, %domain)
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
 }
 
 ; Taking an address adds one pointer layer to the selected object.

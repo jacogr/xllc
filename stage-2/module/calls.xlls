@@ -76,30 +76,9 @@ define internal i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) 
 
 ; Keep argument and return mismatch diagnostics consistent across call contexts.
 define private i1 @call.typed_error(&ref %Diagnostic ~item, &ref %FunctionEmitter ~work, %Span %site, %Span %decl, &ref %Type ~expected, &ref %Value ~actual, %Str %code, %Str %help) {
-	~work/scratch/len = 0
-	; Describe the constraint before the operand that failed it.
-	&try @buffer.append(~work/scratch, &s"expected ")
-	%start = ~work/scratch/len
-	; Use the finalized source descriptor before erasure.
-	&try @call.describe(~work, ~expected)
-	%end = ~work/scratch/len
-	; Identify the actual type or untyped literal independently.
-	&try @buffer.append(~work/scratch, &s", got ")
-	%got = ~work/scratch/len
-	; Literals have no independent type spelling in the source.
-	&if icmp eq ptr ~actual/type, null {
-		; Preserve the offending literal in the message.
-		&try @buffer.append(~work/scratch, ~actual/value)
-	} &else {
-		; Show the element annotation for a known pointer.
-		&try @call.describe(~work, ~actual/type[])
-	}
 	%hint = @value.hint(~work, %site, ~expected, ~actual/type, %help)
-	; Appends may relocate scratch. Borrow both spellings only after the final write.
-	%message = @buffer.view(~work/scratch)
-	@diagnostic.string(~item, &s"expected", @str.slice(%message, %start, %end))
-	@diagnostic.string(~item, &s"actual", @str.slice(%message, %got, %message/len))
-	&ret @call.submit(~item, ~work, %site, %decl, %code, %message, %hint)
+	&try @value.describe_mismatch(~work, ~item, ~expected, ~actual/type, ~actual/value, false)
+	&ret @call.submit(~item, ~work, %site, %decl, %code, ~item/message, %hint)
 }
 
 ; Result and expectation mismatches have no argument position.
