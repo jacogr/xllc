@@ -22,7 +22,7 @@ define internal !void @prepare(i1 %ready, i1 %ok) {
 	} &else {
 		@record(2)
 		~a.destroy()
-		&fail
+		&ret(failure)
 	}
 	&ret
 }
@@ -36,7 +36,7 @@ define internal !void @fresh(i1 %ready) {
 		&try @consume(&move ~pending, %value, true)
 	} &else {
 		~pending.destroy()
-		&fail
+		&ret(failure)
 	}
 	&ret
 }
@@ -76,7 +76,7 @@ define internal !void @retry(i1 %primary, i1 %backup) {
 			&defer ~a.destroy()
 			&defer ~b.destroy()
 			&defer @record(3)
-			&fail
+			&ret(failure)
 		}
 	}
 	&ret
@@ -120,7 +120,7 @@ define internal !void @queue.push(&ref %Queue ~q, &owned %Resource ~a, &owned(su
 	~q/calls = add i32 ~q/calls, 1
 	@record(%value)
 	; Reject the second resource while retaining the first.
-	&if !%ok { &fail }
+	&if !%ok { &ret(failure) }
 	~accepted = &move ~b
 	&defer ~accepted.destroy()
 	&ret
@@ -144,7 +144,7 @@ define internal !void @mixed(i1 %ready, i1 %ok) {
 			@record(~q/calls)
 			@record(3)
 			~b.destroy()
-			&fail
+			&ret(failure)
 		}
 	} &else {
 		@record(9)
@@ -152,7 +152,7 @@ define internal !void @mixed(i1 %ready, i1 %ok) {
 		@record(3)
 		~b.destroy()
 		~a.destroy()
-		&fail
+		&ret(failure)
 	}
 }
 
@@ -174,12 +174,12 @@ define internal !void @propagate(i1 %ok) {
 		; A rejected relay leaves the returned generation live.
 		&if @relay(&move ~b, true) { &ret } &else {
 			~b.destroy()
-			&fail
+			&ret(failure)
 		}
 	} &else {
 		&defer ~a.destroy()
 		&defer @record(3)
-		&fail
+		&ret(failure)
 	}
 }
 
@@ -271,7 +271,7 @@ define internal !void @loop_retry(i1 %accept) {
 	@record(3)
 	~b.destroy()
 	~a.destroy()
-	&fail
+	&ret(failure)
 }
 
 ; An entry owner must unwind even when the generic relay rejects its peer.
@@ -297,13 +297,13 @@ define internal !void @mixed_relay(i1 %ready, i1 %ok) {
 		} &else {
 			@record(3)
 			~b.destroy()
-			&fail
+			&ret(failure)
 		}
 	} &else {
 		@record(3)
 		~b.destroy()
 		~a.destroy()
-		&fail
+		&ret(failure)
 	}
 }
 

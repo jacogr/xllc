@@ -28,7 +28,7 @@ define internal i1 @box.equal(&const %Box ~left, %Box ~right) {
 ; Forward status and output separately through a contextual method.
 define internal !i64 @box.read(&const %Box ~box, i1 %ready) {
 	; Failure must not publish the payload or reach destruction.
-	&if !%ready { &fail }
+	&if !%ready { &ret(failure) }
 	&ret ~box/n
 }
 

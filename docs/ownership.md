@@ -70,7 +70,7 @@ Use one ordered function-local collection. Entering a lexical scope records its 
 | Normal scope end | Replay entries since that scope's mark, then restore the mark |
 | `&break`, `&continue` | Replay through the appropriate loop body mark, retaining outer entries |
 | `&ret` | Evaluate and preserve the result first, complete any transfer, clean up, then return |
-| `&fail`, `&none`, failed `&try` | Preserve caller ownership of rejected transfers, run active function cleanups, return the correct status |
+| `&ret(failure)`, `&ret(none)`, failed `&try` | Preserve caller ownership of rejected transfers, run active function cleanups, return the correct status |
 
 Preserve the result before cleanup and ensure any returned address remains valid afterward. [P4](p4-failure-returns.md) shares native propagation failures only when no cleanup is active. Cleanup-bearing exits remain inline after the [P5 review](p5-cleanup-tails.md). Both stages emit only the deferred calls scheduled by the source. Native XLLC additionally checks ownership on each exit.
 
@@ -154,7 +154,7 @@ define internal !void @queue(
 		; After a second rejection the caller still owns the buffer.
 		&if ~backup.append(&move ~buf) { &ret }
 		~buf.destroy()
-		&fail
+		&ret(failure)
 	}
 }
 ```
@@ -205,7 +205,7 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(succ
 define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
     ; An empty collection transfers nothing.
     &if icmp eq i64 ~items/len, 0 {
-        &none
+        &ret(none)
     }
     ~items/len = sub i64 ~items/len, 1
     &ret &move ~items/data[~items/len]

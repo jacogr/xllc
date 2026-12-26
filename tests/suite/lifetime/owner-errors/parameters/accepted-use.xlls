@@ -13,7 +13,7 @@ define !void @test() {
 	; Only the accepting path can reach the read.
 	&if @accept(&move ~a) { } &else {
 		@drop(~a)
-		&fail
+		&ret(failure)
 	}
 	@read(~a/n)
 	&ret

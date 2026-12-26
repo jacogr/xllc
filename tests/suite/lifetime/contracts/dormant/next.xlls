@@ -4,4 +4,4 @@
 &import "../../traits/contracts.xlls" { %Buffer }
 
 ; Even an absent value cannot excuse the public contract.
-define &owned ?%Buffer @next() { &none }
+define &owned ?%Buffer @next() { &ret(none) }

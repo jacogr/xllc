@@ -65,29 +65,29 @@ define internal !void @identity.exercise() {
 		&if !%identity {
 			~clone.destroy()
 			~moved.destroy()
-			&fail
+			&ret(failure)
 		}
 		; A failed first append keeps both values in this scope.
 		&if ~row.append(&move ~moved) { } &else {
 			~clone.destroy()
 			~moved.destroy()
-			&fail
+			&ret(failure)
 		}
 		; The row now owns only the original.
 		&if ~row.append(&move ~clone) { } &else {
 			~clone.destroy()
-			&fail
+			&ret(failure)
 		}
 	} &else {
 		~moved.destroy()
-		&fail
+		&ret(failure)
 	}
 	&try @ledger.check(@blocks, 1, 2, 0)
 	~third = @create(7)
 	; Force growth and retirement of the first allocation.
 	&if ~row.append(&move ~third) { } &else {
 		~third.destroy()
-		&fail
+		&ret(failure)
 	}
 	; No logical resource should die during relocation.
 	&try @ledger.check(@owners, 3, 14, 0)
@@ -106,7 +106,7 @@ define internal !void @identity.exercise() {
 		&try @ledger.check(@owners, 3, 14, 0)
 	} &else {
 		; The third slot was committed before extraction.
-		&fail
+		&ret(failure)
 	}
 	; The extracted owner has now been released.
 	&try @ledger.check(@owners, 3, 6, 1)
@@ -114,7 +114,7 @@ define internal !void @identity.exercise() {
 	; Reuse the same slot with a fresh ID without growing the block.
 	&if ~row.append(&move ~fourth) { } &else {
 		~fourth.destroy()
-		&fail
+		&ret(failure)
 	}
 	; Stale bytes in the dead slot cannot stand in for the new lifetime.
 	&try icmp eq i32 ~row/data[2]/id, 4
@@ -125,7 +125,7 @@ define internal !void @identity.exercise() {
 		&try icmp eq i32 ~original/id, 1
 	} &else {
 		; The first element must be present.
-		&fail
+		&ret(failure)
 	}
 	; IDs two and four survive until reverse prefix cleanup.
 	&try @ledger.check(@owners, 4, 20, 2)

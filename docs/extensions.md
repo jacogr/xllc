@@ -211,14 +211,14 @@ Later, standalone `&receiver %Buffer.append_hex = @hex.encode` may register a co
 
 ### Absence and failure
 
-`!R` denotes a fallible return and `?R` denotes optional presence. Both use a status bit. `&ret value` publishes success, `&fail` signals failure and `&none` signals absence. `&ret` succeeds for `!void`. For `!i1`, returning false is a successful false payload. Preserve ordinary `i1` conditions, negation and boolean propagation.
+`!R` denotes a fallible return and `?R` denotes optional presence. Both use a status bit. `&ret value` publishes success, `&ret(failure)` signals failure and `&ret(none)` signals absence. `&ret` succeeds for `!void`. For `!i1`, returning false is a successful false payload. Preserve ordinary `i1` conditions, negation and boolean propagation.
 
 ```llvm
 ; A missing element is an ordinary lookup outcome.
 &generic T
 define internal ?T @array.get(&const %Array(T) ~items, i64 %index) {
 	; Never read beyond the sequence.
-	&if icmp uge i64 %index, ~items/len { &none }
+	&if icmp uge i64 %index, ~items/len { &ret(none) }
 	&ret ~items/data[%index]
 }
 

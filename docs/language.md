@@ -164,7 +164,7 @@ rhs         = argument | instruction | "&move" path
 condition   = [ "!" ] rhs | [ "&owned" ] (local | mutable) "=" call
 tryMarker   = "&try" [ "(" rhs ")" ]
 propagate   = tryMarker [ "!" ] rhs
-return      = "&ret" [ rhs ] | "&fail" [ rhs ] | "&none"
+return      = "&ret" ( [ rhs ] | "(" "failure" ")" [ rhs ] | "(" "none" ")" )
 scope       = "&scope" block
 conditional = "&if" condition block { "&elif" condition block } [ "&else" [ local ] block ]
 loop        = "&while" condition block
@@ -661,13 +661,15 @@ Run `make test TEST=lifetime/traits/contexts` to compile the [provider](../tests
 
 ### Fallible and optional producers
 
-Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optional value. Both value forms require a storable payload. Use `&ret` for successful void completion and `&ret value` to publish a payload, including `false`. Use `&fail` for failure or `&none` for absence. A failed boolean `&try` guard can exit a bare `!R` or `!void` function without publishing. Native `ret` is invalid in these producers.
+Use `&ret(failure)` in place of `&fail` and `&ret(none)` in place of `&none`. Ordinary `&ret` still means success. Only the two outcome keywords select a negative exit.
+
+Declare `!void` for status alone, `!R` for a fallible value or `?R` for an optional value. Both value forms require a storable payload. Use `&ret` for successful void completion and `&ret value` to publish a payload, including `false`. Use `&ret(failure)` for failure or `&ret(none)` for absence. A failed boolean `&try` guard can exit a bare `!R` or `!void` function without publishing. Native `ret` is invalid in these producers.
 
 The physical result is an LLVM `i1`. For value results, pass an independent output pointer first, then the source arguments and any generic layout pairs. A successful return stores the value or copies the erased bytes before returning true. A negative exit returns false and leaves the output untouched. Raw LLVM callers must check status before consuming the output. Unchecked shorthand calls are rejected.
 
 ### Typed failure
 
-With the native compiler, write `!(%Error)R` or `!(%Error)void` to return a code on failure. Use a typed enum or a distinct integer alias for the error domain. A transparent alias of that domain keeps its identity. The domain must be fixed even in a generic function. A successful `&ret` leaves the code untouched. A failing `&fail code` evaluates its operand once before cleanup. Zero is a valid failure code.
+With the native compiler, write `!(%Error)R` or `!(%Error)void` to return a code on failure. Use a typed enum or a distinct integer alias for the error domain. A transparent alias of that domain keeps its identity. The domain must be fixed even in a generic function. A successful `&ret` leaves the code untouched. A failing `&ret(failure) code` evaluates its operand once before cleanup. Zero is a valid failure code.
 
 ```llvm
 %ReadError = &enum i8 { End, Broken }
@@ -678,13 +680,13 @@ declare %ParseError @map(%ReadError)
 ; Translate failures at the boundary between the two domains.
 define !(%ParseError)i32 @parse() {
 	; The two bindings are visible in their respective arms.
-	&if %value = @read() { &ret %value } &else %err { &fail @map(%err) }
+	&if %value = @read() { &ret %value } &else %err { &ret(failure) @map(%err) }
 }
 ```
 
 For local handling, write an immediate `&else %err { ... }` with one fresh SSA name. Omit the success binding for void. Use `&try` to propagate between producers of the same error domain, including through a nested call. Use a local handler to translate a different domain or a bare failure.
 
-In a native typed producer, `&try(code)` turns optional absence or a false boolean guard into `&fail code`. The compiler checks the expression against the enclosing error domain. It evaluates the expression exactly once on rejection, after the test and before failure cleanup. A present `false` is a successful optional value. A standalone optional call tests presence alone. An ordinary boolean guard supplies no value for an assignment. A fallible call cannot take a replacement code, even within the same domain.
+In a native typed producer, `&try(code)` turns optional absence or a false boolean guard into `&ret(failure) code`. The compiler checks the expression against the enclosing error domain. It evaluates the expression exactly once on rejection, after the test and before failure cleanup. A present `false` is a successful optional value. A standalone optional call tests presence alone. An ordinary boolean guard supplies no value for an assignment. A fallible call cannot take a replacement code, even within the same domain.
 
 ```llvm
 ; Read through a snapshot so the caller sees progress only after both fields.
@@ -725,7 +727,7 @@ Use `&defer` with one ordinary direct, callback or receiver call. Reaching the s
 
 In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&defer(failure)` to select calls by exit status. Run selected calls in reverse registration order, including deferred consumers. Only selected calls evaluate their arguments, including borrowed indices and explicit addresses. Bind a local reference before registration to capture an address early. Each registration requires valid bindings. A pending borrow prevents moving its owner except when a successful terminal [owning return](#owned-bindings) excludes the failure-only defer that holds the borrow.
 
-A normal scope end selects success for that scope. Each loop iteration starts fresh. `&break` and `&continue` select success through the nearest loop body, leaving outer registrations active. A plain `i1` return evaluates its operand once before cleanup. The saved bit selects success for `true` and failure for `false`, even if cleanup changes the source. In fallible and optional functions, `&ret` selects success even for a `false` payload. Keep any referenced storage alive for the caller. `&fail`, `&none` and failed `&try` operands, including nested arguments, select failure for all scopes being left without publishing a result. Handling a rejection locally leaves the outer scope active. A later failure cannot replay cleanup from a completed scope.
+A normal scope end selects success for that scope. Each loop iteration starts fresh. `&break` and `&continue` select success through the nearest loop body, leaving outer registrations active. A plain `i1` return evaluates its operand once before cleanup. The saved bit selects success for `true` and failure for `false`, even if cleanup changes the source. In fallible and optional functions, `&ret` selects success even for a `false` payload. Keep any referenced storage alive for the caller. `&ret(failure)`, `&ret(none)` and failed `&try` operands, including nested arguments, select failure for all scopes being left without publishing a result. Handling a rejection locally leaves the outer scope active. A later failure cannot replay cleanup from a completed scope.
 
 Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Deferred blocks, control transfers and propagation inside a cleanup call are unsupported. Handle errors inside an ordinary helper if needed. See [ordinary lexical cleanup](ownership.md#ordinary-lexical-cleanup).
 
@@ -962,7 +964,7 @@ define i32 @status(i32 %n) {
 
 Bind a fresh owner with `&if` or `&while` to handle rejection locally. Only the successful arm or iteration owns the result and accepts any `&owned(success)` arguments. Rejection leaves those arguments with the caller. A discarded or unchecked shorthand call is invalid. No cleanup or errno read is implicit.
 
-For `%fd = &try @acquire(%n)`, absence propagates as `&none` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard requires an unowned predicate. An unconditional `&owned i1` would publish a handle even on rejection. Native `&owned ?i1` can propagate absence through its separate status bit. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&fail` on rejection. The bootstrap supports [mutable acquisition with bare `&try` and local `&if` register bindings](bootstrap.md#external-failure-sentinels).
+For `%fd = &try @acquire(%n)`, absence propagates as `&ret(none)` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard requires an unowned predicate. An unconditional `&owned i1` would publish a handle even on rejection. Native `&owned ?i1` can propagate absence through its separate status bit. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&ret(failure)` on rejection. The bootstrap supports [mutable acquisition with bare `&try` and local `&if` register bindings](bootstrap.md#external-failure-sentinels).
 
 ### Local SSA owners
 
@@ -1110,13 +1112,13 @@ Use `&if %id = @lookup(...)` or `&while ~item = @next(...)` to bind a present op
 
 A binding declares a fresh name visible only inside its own arm. Mutable names cannot shadow active storage. Sibling arms can reuse a mutable name. SSA names must be unique across the entire function. Use `~name` for an erased payload.
 
-A fallible call requires an immediate, explicit `&else` arm. For example, `&if %token = @scan(...) { ... } &else { &fail }` can handle EOF as a successful token and propagate malformed input separately. Omit the binding for a `!void` call. Use an explicit conditional inside a loop to handle failure separately from the normal exit.
+A fallible call requires an immediate, explicit `&else` arm. For example, `&if %token = @scan(...) { ... } &else { &ret(failure) }` can handle EOF as a successful token and propagate malformed input separately. Omit the binding for a `!void` call. Use an explicit conditional inside a loop to handle failure separately from the normal exit.
 
 ### Propagating failure or absence
 
 In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Each marker applies to one complete direct or receiver call. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
 
-In a `?T` function, use `&try` on a `?U` call to propagate absence. For example, `%index = &try @lookup(%key)` binds a present index, including zero. Absence takes the same cleanup path as `&none` and leaves the caller’s output untouched. A standalone `&try @lookup(%key)` tests only presence, even for a present `false`. Native code can acquire an owning `?U` result in a fresh mutable or SSA binding on presence. Each nested optional call needs its own marker. Use an explicit conditional to translate between absence, failure and a boolean predicate.
+In a `?T` function, use `&try` on a `?U` call to propagate absence. For example, `%index = &try @lookup(%key)` binds a present index, including zero. Absence takes the same cleanup path as `&ret(none)` and leaves the caller’s output untouched. A standalone `&try @lookup(%key)` tests only presence, even for a present `false`. Native code can acquire an owning `?U` result in a fresh mutable or SSA binding on presence. Each nested optional call needs its own marker. Use an explicit conditional to translate between absence, failure and a boolean predicate.
 
 Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
 

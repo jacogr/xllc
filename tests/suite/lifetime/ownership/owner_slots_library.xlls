@@ -55,7 +55,7 @@ define internal void @poison(ptr(T) %slot) {
 &generic T
 define internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	~slots/data[1] = &move ~slots/data[0]
 	&defer @poison(&addr(~slots/data[1]))
 	&ret &move ~slots/data[1]

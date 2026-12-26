@@ -28,7 +28,7 @@ define internal &owned !%Row @clone_row(&const %Row ~source, i32 %fail) {
 		; An allocation failure drops the pending owner before the prefix.
 		&if ~row.append(&move ~pending) { } &else {
 			~pending.destroy()
-			&fail
+			&ret(failure)
 		}
 	}
 	&ret &move ~row
@@ -49,7 +49,7 @@ define internal &owned !%Matrix @clone_matrix(&const %Matrix ~source, i32 %fail,
 		; A rejected row dies before earlier rows, each in reverse element order.
 		&if ~matrix.append(&move ~pending) { } &else {
 			~pending.destroy()
-			&fail
+			&ret(failure)
 		}
 	}
 	&ret &move ~matrix

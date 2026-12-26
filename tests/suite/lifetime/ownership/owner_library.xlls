@@ -72,14 +72,14 @@ define internal &owned %Resource @create(i32 %digit) {
 ; Only success forwards the fresh responsibility to the caller.
 define internal &owned !%Resource @acquire(i1 %ok, i32 %digit) {
 	; Failure produces no initialized object.
-	&if !%ok { &fail }
+	&if !%ok { &ret(failure) }
 	&ret @create(%digit)
 }
 
 ; Each successful loop header reuses the result address with a new payload.
 define internal &owned ?%Resource @next(&ref i32 ~i, i32 %limit) {
 	; Exhaustion must never destroy the prior iteration's object again.
-	&if icmp eq i32 ~i, %limit { &none }
+	&if icmp eq i32 ~i, %limit { &ret(none) }
 	~i = add i32 ~i, 1
 	&ret @create(~i)
 }
@@ -87,7 +87,7 @@ define internal &owned ?%Resource @next(&ref i32 ~i, i32 %limit) {
 ; An ordinary producer can also supply an explicitly adopted success binding.
 define internal ?%Resource @plain(i1 %present) {
 	; Absence must not activate cleanup.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	~r: %Resource = zeroinitializer
 	~r/digit = 6
 	~r/id = trunc i64 &(@ledger.issue(@owners, null)) to i32

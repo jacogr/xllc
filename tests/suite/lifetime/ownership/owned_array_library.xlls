@@ -107,7 +107,7 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(succ
 &generic T
 define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
 	; An empty prefix has no owner to transfer.
-	&if icmp eq i64 ~items/len, 0 { &none }
+	&if icmp eq i64 ~items/len, 0 { &ret(none) }
 	~items/len = sub i64 ~items/len, 1
 	&ret &move ~items/data[~items/len]
 }
@@ -116,7 +116,7 @@ define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
 &generic T
 define internal &owned ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %index) {
 	; Reject invalid indices before extracting anything.
-	&if icmp uge i64 %index, ~items/len { &none }
+	&if icmp uge i64 %index, ~items/len { &ret(none) }
 	%last = sub i64 ~items/len, 1
 	~removed = &move ~items/data[%index]
 	; The tail fits the checked allocation and may overlap its destination.

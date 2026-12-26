@@ -8,7 +8,7 @@ declare !void @commit(&ref(invalidate = success) i32)
 ; Check local handling and both forms of propagation.
 define !void @status(&ref i32 ~a, &ref i32 ~b) {
 	; The success binding consumes the hidden status flag.
-	&if %value = @next(~a, ~b) { ~a = %value } &else { &fail }
+	&if %value = @next(~a, ~b) { ~a = %value } &else { &ret(failure) }
 	&try @commit(~b)
 	%result = &try @next(~a, ~b)
 	~a = %result

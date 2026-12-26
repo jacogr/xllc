@@ -334,6 +334,10 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 		~word: %Str
 		~word/data = &addr(~scan/data[~token/span/start])
 		~word/len = sub i64 ~scan/pos, ~token/span/start
+		; Point old producers to the explicit outcome before lowering.
+		&if @str.equal(~word, &s"&fail") {
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_fail", &s"removed &fail directive", &s"use &ret(failure) and keep any failure code")
+		}
 		; Reject the former count query even inside erased annotations.
 		&if @str.equal(~word, &s"&len") {
 			&ret @scanner.fail(~scan, ~token/span, &s"removed_len", &s"removed &len query", &s"use &countof for fixed arrays or known bytes")

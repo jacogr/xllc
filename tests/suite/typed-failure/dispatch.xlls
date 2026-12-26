@@ -9,7 +9,7 @@
 ; The adapter must keep both outputs ahead of the receiver.
 define internal !(%Error)i32 @buffer.read(&const %Buffer ~buffer) {
 	; Empty buffers publish only a code.
-	&if icmp eq i32 ~buffer/n, 0 { &fail &Error::Empty }
+	&if icmp eq i32 ~buffer/n, 0 { &ret(failure) &Error::Empty }
 	&ret ~buffer/n
 }
 

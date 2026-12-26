@@ -70,3 +70,12 @@ bootstrap-guard	contains	stderr	"expected an optional call"
 bootstrap-channel	run	["python3","{bootstrap}","build","{dir}/../rejections/optional-fallible.xlls","-o","bad.bc"]
 bootstrap-channel	exit	1
 bootstrap-channel	contains	stderr	"unhandled or incompatible result"
+
+# Expansion alone preserves a raw operand without treating its SSA name as an outcome.
+parentheses	run	["{xllc}","expand","{dir}/parentheses.xlls"]
+parentheses	contains	stdout	"ret i32 (%failure)"
+
+selector-comments	run	["{xllc}","build","{dir}/selector-comments.xlls","-o","native.bc"]
+selector-comments	run	["{lli}","native.bc"]
+selector-comments	run	["python3","{bootstrap}","build","{dir}/selector-comments.xlls","-o","bootstrap.bc"]
+selector-comments	run	["{lli}","bootstrap.bc"]

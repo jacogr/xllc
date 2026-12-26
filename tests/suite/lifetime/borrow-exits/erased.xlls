@@ -27,14 +27,14 @@ define internal T @plain(T ~value) {
 &generic T
 define internal &borrowed(~value) ?T @maybe(T ~value, i1 %present) {
 	; Absence has no source to check.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret ~value
 }
 
 ; A failing return also supplies no payload.
 &generic T
 define internal &borrowed(~value) !T @reject(T ~value) {
-	&fail
+	&ret(failure)
 }
 
 ; Keep the declared dependency at the call without inspecting the callee.

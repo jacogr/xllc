@@ -30,7 +30,7 @@ define internal ?i1 @maybe(i1 %present) {
 	&defer(failure) @record(1)
 	&defer(success) @record(2)
 	; An absent result publishes no payload.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret false
 }
 
@@ -55,7 +55,7 @@ define internal !void @iterations() {
 			&break
 		}
 	}
-	&fail
+	&ret(failure)
 }
 
 ; Handled rejection closes its arm normally. Only propagation unwinds the root.
@@ -64,7 +64,7 @@ define internal !i32 @nested(i1 %ok) {
 	&defer(success) @record(2)
 	; Reject the call locally before evaluating the nested return operand.
 	&if ~digit = @digit(false) {
-		&fail
+		&ret(failure)
 	} &else {
 		; A handled rejection is a successful exit from this arm.
 		&defer(failure) @record(3)
@@ -76,7 +76,7 @@ define internal !i32 @nested(i1 %ok) {
 		&defer(success) @record(6)
 		&ret @read(&try @digit(%ok))
 	}
-	&fail
+	&ret(failure)
 }
 
 ; Replaying a second selected exit must use the registration-time alias.
@@ -90,7 +90,7 @@ define internal !void @shadow(i1 %early) {
 		%Width = &alias i64
 		&ret
 	}
-	&fail
+	&ret(failure)
 }
 
 ; Distinguish returned status, false payloads and exact cleanup histories.

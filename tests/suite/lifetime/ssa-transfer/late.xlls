@@ -6,5 +6,5 @@ declare void @close(&owned i32)
 ; The caller cannot retry after an unconditional consumption.
 define !void @reject(&owned(success) i32 %fd) {
 	@close(%fd)
-	&fail
+	&ret(failure)
 }

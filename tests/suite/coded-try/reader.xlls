@@ -13,7 +13,7 @@ define ?i32 @reader.byte(&ref %Reader ~r) {
 	%n = load i32, ptr @reads
 	store i32 &(add i32 %n, 1), ptr @reads
 	; An absent byte leaves this cursor alone.
-	&if icmp eq i64 ~r/remaining, 0 { &none }
+	&if icmp eq i64 ~r/remaining, 0 { &ret(none) }
 	%value = zext i8 ~r/data[0] to i32
 	~r/data = &addr(~r/data[1])
 	~r/remaining = sub i64 ~r/remaining, 1

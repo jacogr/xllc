@@ -32,12 +32,12 @@ define i1 @dynamic(&ref(out) i32 ~out, i1 %status) {
 }
 
 define !i32 @fallible(&ref(out) i32 ~out, i1 %ok) {
-	&if !%ok { &fail }
+	&if !%ok { &ret(failure) }
 	&ret 4
 }
 
 define ?i32 @optional(&ref(out) i32 ~out, i1 %ok) {
-	&if !%ok { &none }
+	&if !%ok { &ret(none) }
 	&ret 4
 }
 

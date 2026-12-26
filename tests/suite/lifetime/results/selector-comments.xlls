@@ -1,0 +1,27 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A leading comment is trivia inside a balanced selector.
+define internal !void @reject() {
+	&ret( ; none
+		failure )
+}
+
+; Trailing comments do not change the selected outcome either.
+define internal ?i1 @absent() {
+	&ret(none ; failure
+	)
+}
+
+; Both calls reject and the optional payload remains untouched.
+define i32 @main() {
+	%slot = alloca i1
+	store i1 true, ptr %slot
+	%accepted = call i1 @reject()
+	%present = call i1 @absent(ptr %slot)
+	%prior = load i1, ptr %slot
+	%published = or i1 %accepted, %present
+	%changed = xor i1 %prior, true
+	%bad = or i1 %published, %changed
+	&ret zext i1 %bad to i32
+}

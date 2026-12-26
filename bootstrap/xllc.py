@@ -2157,6 +2157,17 @@ class Function:
 		if self.deferred and (self.native_edge or op in (b"ret", b"resume", b"unreachable")):
 			# Native exits cannot silently bypass a reached cleanup.
 			raise ValueError("native transfer with pending &defer")
+		# Other parenthesized values remain ordinary success operands.
+		selector = None
+		if op == b"&ret" and len(parts) > 1 and text[parts[1]].startswith(b"("):
+			# Only the first balanced group can select the return outcome.
+			inner = pieces(text, parts[1].start + 1, parts[1].stop - 1)
+			if len(inner) == 1:
+				# Comments and newlines around the sole keyword are trivia.
+				selector = text[inner[0]]
+		elif op == b"&none":
+			# Keep the pinned library buildable until its optional producers migrate.
+			selector = b"none"
 		if op == b"&defer":
 			# Retain the call syntax without materializing any operand.
 			when = None
@@ -2176,6 +2187,9 @@ class Function:
 				# Blocks and control transfers cannot be replayed as ordinary calls.
 				raise ValueError("expected a direct or receiver call after &defer")
 			self.defer(site, when)
+		elif op == b"&fail":
+			# Retired returns must not reach LLVM as raw instructions.
+			raise ValueError("removed &fail directive: use &ret(failure)")
 		elif op == b"&release":
 			# Diagnose the retired spelling before raw instruction emission.
 			raise ValueError("removed &release directive: use &disown after manual cleanup or publication")
@@ -2246,11 +2260,11 @@ class Function:
 			else:
 				# A loop transfer must never disappear outside a loop.
 				raise ValueError(f"{op!r} outside loop")
-		elif op in (b"&fail", b"&none"):
+		elif selector in (b"failure", b"none"):
 			# Failure never writes into the caller's payload storage.
-			if self.outcome != (b"?" if op == b"&none" else b"!") or len(parts) != 1:
+			if self.outcome != (b"?" if selector == b"none" else b"!") or len(parts) != (2 if op == b"&ret" else 1):
 				# Ordinary functions and payload operands cannot use this exit.
-				raise ValueError(f"invalid {op.decode()}")
+				raise ValueError(f"invalid &ret({selector.decode()})")
 			self.cleanup(outcome=b"failure")
 			self.terminate(b"ret i1 false")
 		elif op == b"&ret" and self.outcome:

@@ -50,7 +50,7 @@ nested-marker	contains	stderr	"help: "
 # Match each exit to the declared outcome and payload.
 plain-fail	run	["{xllc}","check","{dir}/plain-fail.xlls","--json"]
 plain-fail	exit	1
-plain-fail	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[102,107]},"related":{"location":{"range":[92,94]}}}]
+plain-fail	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[102,115]},"related":{"location":{"range":[92,94]}}}]
 plain-fail	run	["{xllc}","expand","{dir}/plain-fail.xlls"]
 plain-fail	exit	1
 plain-fail	eq	stdout	""
@@ -59,7 +59,7 @@ plain-fail	contains	stderr	"help: "
 
 optional-fail	run	["{xllc}","check","{dir}/optional-fail.xlls","--json"]
 optional-fail	exit	1
-optional-fail	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[103,108]},"related":{"location":{"range":[92,95]}}}]
+optional-fail	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[103,116]},"related":{"location":{"range":[92,95]}}}]
 optional-fail	run	["{xllc}","expand","{dir}/optional-fail.xlls"]
 optional-fail	exit	1
 optional-fail	eq	stdout	""
@@ -68,7 +68,7 @@ optional-fail	contains	stderr	"help: "
 
 fallible-none	run	["{xllc}","check","{dir}/fallible-none.xlls","--json"]
 fallible-none	exit	1
-fallible-none	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[103,108]},"related":{"location":{"range":[92,95]}}}]
+fallible-none	json	stdout	/diagnostics	[{"code":"invalid_result_exit","location":{"range":[103,113]},"related":{"location":{"range":[92,95]}}}]
 fallible-none	run	["{xllc}","expand","{dir}/fallible-none.xlls"]
 fallible-none	exit	1
 fallible-none	eq	stdout	""
@@ -77,7 +77,7 @@ fallible-none	contains	stderr	"help: "
 
 none-value	run	["{xllc}","check","{dir}/none-value.xlls","--json"]
 none-value	exit	1
-none-value	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[110,111]},"related":{"location":{"range":[92,96]}}}]
+none-value	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[115,116]},"related":{"location":{"range":[92,96]}}}]
 none-value	run	["{xllc}","expand","{dir}/none-value.xlls"]
 none-value	exit	1
 none-value	eq	stdout	""
@@ -101,3 +101,36 @@ raw-return	exit	1
 raw-return	eq	stdout	""
 raw-return	contains	stderr	"error[raw_status_return]"
 raw-return	contains	stderr	"help: "
+
+retired-fail	run	["{xllc}","expand","{dir}/retired-fail.xlls"]
+retired-fail	exit	1
+retired-fail	eq	stdout	""
+retired-fail	contains	stderr	"error[removed_fail]"
+retired-fail	contains	stderr	"help: use &ret(failure)"
+retired-fail	run	["python3","{bootstrap}","build","{dir}/retired-fail.xlls","-o","bad.bc"]
+retired-fail	exit	1
+retired-fail	contains	stderr	"removed &fail directive: use &ret(failure)"
+retired-fail	missing	bad.bc
+
+bootstrap-mismatch	run	["python3","{bootstrap}","build","{dir}/optional-fail.xlls","-o","bad.bc"]
+bootstrap-mismatch	exit	1
+bootstrap-mismatch	contains	stderr	"invalid &ret(failure)"
+bootstrap-mismatch	missing	bad.bc
+bootstrap-mismatch	run	["python3","{bootstrap}","build","{dir}/fallible-none.xlls","-o","bad.bc"]
+bootstrap-mismatch	exit	1
+bootstrap-mismatch	contains	stderr	"invalid &ret(none)"
+bootstrap-mismatch	missing	bad.bc
+
+bootstrap-extra	run	["python3","{bootstrap}","build","{dir}/none-value.xlls","-o","bad.bc"]
+bootstrap-extra	exit	1
+bootstrap-extra	contains	stderr	"invalid &ret(none)"
+bootstrap-extra	missing	bad.bc
+
+failure-value	run	["{xllc}","expand","{dir}/failure-value.xlls"]
+failure-value	exit	1
+failure-value	eq	stdout	""
+failure-value	contains	stderr	"error[unexpected_return_value]"
+failure-value	run	["python3","{bootstrap}","build","{dir}/failure-value.xlls","-o","bad.bc"]
+failure-value	exit	1
+failure-value	contains	stderr	"invalid &ret(failure)"
+failure-value	missing	bad.bc

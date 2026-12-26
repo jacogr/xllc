@@ -7,7 +7,7 @@
 ; All of these boundaries are valid even when nobody calls them.
 declare &owned %Buffer @make()
 declare &owned !%Buffer @acquire()
-define &owned ?%Buffer @next() { &none }
+define &owned ?%Buffer @next() { &ret(none) }
 declare void @consume(&owned %Buffer)
 declare !void @accept(&owned(success) %Buffer)
 define void @use(&owned %Buffer ~b) {

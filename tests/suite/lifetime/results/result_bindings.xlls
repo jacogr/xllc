@@ -11,13 +11,13 @@ define internal ?i32 @cursor.next(&ref %Cursor ~cursor) {
 	&if icmp eq i32 %n, 0 { &ret 1 }
 	; The next visit supplies the only accumulated value.
 	&if icmp eq i32 %n, 1 { &ret 40 }
-	&none
+	&ret(none)
 }
 
 ; A present false is a payload, never absence.
 define internal ?i1 @flag(i1 %present) {
 	; The false edge must not create a binding.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret false
 }
 
@@ -25,7 +25,7 @@ define internal ?i1 @flag(i1 %present) {
 &generic T
 define internal ?T @get(&const T ~source, i1 %present) {
 	; Absent values have no bytes to copy.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret ~source
 }
 
@@ -51,7 +51,7 @@ define internal !i8 @scan(ptr(i8) %input, &ref i64 ~pos) {
 	%byte = %input[~pos]
 	~pos = &(add i64 ~pos, 1)
 	; An exclamation mark represents malformed input, never EOF.
-	&if icmp eq i8 %byte, 33 { &fail }
+	&if icmp eq i8 %byte, 33 { &ret(failure) }
 	&ret %byte
 }
 

@@ -48,7 +48,7 @@ define internal !void @send(i1 %ok) {
 		&ret
 	} &else {
 		@drop(~item)
-		&fail
+		&ret(failure)
 	}
 }
 

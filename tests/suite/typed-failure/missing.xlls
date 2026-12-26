@@ -4,4 +4,4 @@
 %E = &enum i8 { Bad }
 
 ; A typed failure must supply its code.
-define !(%E)void @bad() { &fail }
+define !(%E)void @bad() { &ret(failure) }
