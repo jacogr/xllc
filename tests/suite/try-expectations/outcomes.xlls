@@ -1,0 +1,69 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Error = &enum i8 { Zero, Other }
+%Slot = &alias(distinct) i32
+%Reader = &struct { present: i1 }
+@calls = internal global i32 0
+
+; Count each call even if no value can be published.
+define internal !(%Error)i1 @read(i1 %ok) {
+	%n = load i32, ptr @calls
+	store i32 &(add i32 %n, 1), ptr @calls
+	&if !%ok { &ret(failure) &Error::Zero }
+	&ret false
+}
+
+; Presence and payload are independent.
+define internal ?i1 @reader.get(&const %Reader ~r) {
+	&if !~r/present { &ret(none) }
+	&ret false
+}
+
+define internal %Slot @slot() { &ret 42 }
+define internal ptr @address() { &ret null }
+define internal !(%Error)void @zero() { &ret(failure) &Error::Zero }
+define internal !void @bad() { &ret(failure) }
+
+; A typed void call still has a bindable error. A present false rejects none.
+define internal i1 @wrong_none() {
+	~r: %Reader = zeroinitializer
+	~r/present = true
+	&try(none) ~r.get()
+	&ret true
+}
+
+define internal i1 @zero_code() {
+	~err = &try(failure) @zero()
+	&try(failure = 0) @zero()
+	&ret icmp eq i8 ~err, 0
+}
+
+; Direct and receiver calls consume each status and selected payload once.
+define internal i1 @checks() {
+	~r: %Reader = zeroinitializer
+	&try(none) ~r.get()
+	~r/present = true
+	&try(success) ~r/present
+	&try(success) ~r.get()
+	&try(success = false) ~r.get()
+	&try(success = false) @read(true)
+	&try(failure) @read(false)
+	&try(failure = &Error::Zero) @read(false)
+	%code = &try(failure) @read(false)
+	&try icmp eq i8 %code, 0
+	&try(failure) @bad()
+	%slot = &try(success = 42) @slot()
+	&try icmp eq i32 %slot, 42
+	&try(success = null) @address()
+	&ret true
+}
+
+define i32 @main() {
+	&if !@checks() { &ret 1 }
+	&if @wrong_none() { &ret 3 }
+	&if !@zero_code() { &ret 4 }
+	%n = load i32, ptr @calls
+	&if icmp ne i32 %n, 4 { &ret 2 }
+	&ret 0
+}

@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%E = &enum i8 { Zero }
+%F = &enum i8 { Zero }
+declare !(%F)i32 @read()
+
+define !(%E)i1 @test() {
+	&try(success) @read()
+	&ret true
+}

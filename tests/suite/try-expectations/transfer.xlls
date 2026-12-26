@@ -1,0 +1,33 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lifetime/ownership/owner_library.xlls"
+
+; The callee takes the resource only when publishing the payload.
+define internal !i32 @take(&owned(success) i32 %r, i1 %ready) {
+	&try %ready
+	@record(2)
+	~accepted = &move %r
+	@record(1)
+	&disown ~accepted
+	&ret 5
+}
+
+; On unexpected success the callee already consumed the caller's resource.
+define internal i1 @negative(i1 %ready) {
+	&owned %item: i32 = 1
+	&defer(failure) @record(3)
+	&try(failure) @take(%item, %ready)
+	@record(%item)
+	&disown %item
+	&ret true
+}
+
+; The trace detects duplicate cleanup and loss of the surviving owner.
+define i32 @main() {
+	&if !@negative(false) { &ret 1 }
+	&if !@expect(1) { &ret 2 }
+	&if @negative(true) { &ret 3 }
+	&if !@expect(213) { &ret 4 }
+	&ret 0
+}

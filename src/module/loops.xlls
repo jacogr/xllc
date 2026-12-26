@@ -137,7 +137,7 @@ define private i1 @control.failure(&ref %FunctionEmitter ~work, &ref %Str ~label
 }
 
 ; Split an optional rejection expression from the operand without evaluating it.
-define internal i1 @control.operand(&ref %FunctionEmitter ~work, %Span ~range, &ref %Type.Parts ~parts, &ref %Span ~code) {
+define internal i1 @control.operand(&ref %FunctionEmitter ~work, %Span ~range, &ref %Type.Parts ~parts, &ref %Span ~code, &ref %Expectation ~expect) {
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	&try @type.parts(~parser, ~range, ~parts)
 	; Leave empty guards to the ordinary missing-condition diagnostic.
@@ -146,11 +146,32 @@ define internal i1 @control.operand(&ref %FunctionEmitter ~work, %Span ~range, &
 	%first = @span.bytes(~parser/sources[], %group)
 	; A bare marker retains the original propagation contract.
 	&if icmp ne i8 %first/data[0], '(' { &ret true }
+	&try @type.parts(~parser, @type.interior(%group), ~parts)
+	; Only a complete outcome keyword selects an expectation.
+	&if icmp ne i64 ~parts/len, 0 {
+		%word = @span.bytes(~parser/sources[], ~parts/first[0])
+		&if @str.equal(%word, &s"success") { ~expect/kind = &Expect::Success }
+		&if @str.equal(%word, &s"failure") { ~expect/kind = &Expect::Failure }
+		&if @str.equal(%word, &s"none") { ~expect/kind = &Expect::None }
+	}
+	&if icmp ne i32 ~expect/kind, &Expect::Bare {
+		; Equality has a separate operand span, evaluated only on the matching edge.
+		&if icmp ugt i64 ~parts/len, 1 {
+			%equal = @str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s"=")
+			%missing = icmp ult i64 ~parts/len, 3
+			&if or i1 %missing, &(or i1 &(xor i1 %equal, true), &(icmp eq i32 ~expect/kind, &Expect::None)) {
+				&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_try_expectation", &s"invalid outcome comparison", &s"compare success or failure with = value, or use none alone")
+			}
+			~expect/value = ~parts/span
+			~expect/value/start = ~parts/first[2]/start
+		}
+		~range/start = %group/end
+		&ret @type.parts(~parser, ~range, ~parts)
+	}
 	; The destination must provide an independent error slot.
 	&if icmp eq ptr ~work/fn[]/signature/error_type, null {
 		&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_try_result", &s"coded rejection requires a typed failure result", &s"declare !(E)T or handle the rejection locally")
 	}
-	&try @type.parts(~parser, @type.interior(%group), ~parts)
 	; Even a zero code must be written explicitly.
 	&if icmp eq i64 ~parts/len, 0 {
 		&ret @diagnostics.error(~parser/diagnostics[], %group, &s"missing_error_value", &s"missing failure code", &s"supply an expression of the declared error domain")
@@ -173,7 +194,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	~range/start = ~op/end
 	~parts: %Type.Parts
 	; Keep the rejection expression outside the boolean test.
-	&try @control.operand(~work, ~range, ~parts, ~work/rejection)
+	&try @control.operand(~work, ~range, ~parts, ~work/rejection, ~work/expect)
 	; A standalone call tests its status directly, without reading its payload.
 	&if icmp uge i64 ~parts/len, 2 {
 		%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
@@ -181,6 +202,21 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 		&if icmp ne i64 &(@str.find_byte(&s"@~%", @module.sigil(~work/inputs/module[], ~parts/first[0], %first/data[0]))), -1 {
 			~work/propagation = ~parts/span
 			~work/guard = &Guard::Candidate
+		}
+	}
+	; Explicit call expectations branch on the physical status before comparing.
+	&if icmp ne i32 ~work/expect/kind, &Expect::Bare {
+		&if icmp eq i32 ~work/guard, &Guard::Candidate {
+			%head = @span.bytes(~work/inputs/sources[], ~parts/first[0])
+			; A field or indexed boolean remains a guard, even with explicit success.
+			&if @call.head(~work, ~parts, %head/data[0]) {
+				~ignored: %Value = zeroinitializer
+				&ret @call.expand(~work, ~parts, ~parts/span, null, zeroinitializer, true, ~ignored, null)
+			}
+		}
+		; Explicit success also permits the ordinary boolean guard syntax.
+		&if or i1 &(icmp ne i32 ~work/expect/kind, &Expect::Success), &(icmp ne i64 ~work/expect/value/end, 0) {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_try_operand", &s"expectation requires a complete call", &s"use a direct or receiver call")
 		}
 	}
 	~success: %Str
@@ -203,7 +239,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	%accepts = ~work/accepts
 	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
-	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection)
+	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection, null)
 	@borrow.apply(~work, ~work/guard_yes)
 	~work/guard_yes = null
 	~work/guard_no = null
@@ -211,7 +247,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 }
 
 ; Value propagation splits after the call and before any result read.
-define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status, &ref %Storage ~error, %Span %code) {
+define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status, &ref %Storage ~error, %Span %code, i1 %reverse, ptr(%Transfer) %accepted) {
 	~success: %Str
 	~failure: %Str
 	; Each successful call needs its own continuation for the result read.
@@ -221,12 +257,17 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 	; End the call instruction before consuming the status.
 	&try @section.synthetic(~work/body, &s"\0A\09")
 	; Only the continuation can publish a result to the original destination.
-	&try @block.branch(~work, %site, %site, %status, ~success, ~failure)
-	&ret @control.resume(~work, %site, %site, ~failure, ~success, ~error, %code)
+	; An expected failure resumes on false. The actual success still consumes.
+	&if %reverse {
+		&try @block.branch(~work, %site, %site, %status, ~failure, ~success)
+	} &else {
+		&try @block.branch(~work, %site, %site, %status, ~success, ~failure)
+	}
+	&ret @control.resume(~work, %site, %site, ~failure, ~success, ~error, %code, %accepted)
 }
 
 ; Both boolean guards and fallible calls return false on the negative edge.
-define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error, %Span ~rejection) {
+define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error, %Span ~rejection, ptr(%Transfer) %accepted) {
 	@flow.split(~work/flow, ~op)
 	; Validate every edge, including those targeting an existing return.
 	&try @transfer.exit(~work, ~op, &s"try_failure", false)
@@ -244,6 +285,11 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	@borrow.apply(~work, ~work/guard_no)
 	; Deferred releases and replacement moves belong only to the failure edge.
 	&try @move.snapshot(~work, ~join)
+	; Unexpected success transfers ownership only on this terminating edge.
+	&if icmp ne ptr %accepted, null {
+		&try @transfer.accept(~work, %accepted)
+		&try @transfer.exit(~work, ~op, &s"try_failure", false)
+	}
 	; A replacement runs only here. Its moves cannot reach the successful edge.
 	&if icmp ne i64 ~rejection/end, 0 {
 		&try @call.failure_code(~work, ~rejection)

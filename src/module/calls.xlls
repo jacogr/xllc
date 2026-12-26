@@ -222,6 +222,13 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 define private i32 @call.invalidation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i32 %effect) {
 	; Unfiltered replacement ends backing guarantees even on failure.
 	&if icmp eq i32 %effect, &InvalidateWhen::Always { &ret &BorrowEdge::Completion }
+	; A scalar comparison alone does not establish a predicate's output effects.
+	&if icmp ne i64 ~call/expect/value/end, 0 {
+		%producer = @call.signature(~call)
+		&if icmp eq i32 %producer[]/outcome, &Outcome::Ordinary { &ret &BorrowEdge::Conservative }
+	}
+	; Inverted status tests reject on real success.
+	&if or i1 &(icmp eq i32 ~call/expect/kind, &Expect::Failure), &(icmp eq i32 ~call/expect/kind, &Expect::None) { &ret &BorrowEdge::Reject }
 	; Propagated payloads and status guards continue only on success.
 	&if or i1 &(icmp eq i32 ~call/use, &CallUse::Propagate), &(icmp eq i32 ~call/use, &CallUse::Guard) { &ret &BorrowEdge::Continue }
 	%whole = and i1 &(icmp eq i64 ~work/predicate/start, ~call/site/start), &(icmp eq i64 ~work/predicate/end, ~call/site/end)
@@ -452,6 +459,8 @@ define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUn
 ; Bind declared source ordinals only after lowering the successful result.
 define private void @call.borrow(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref %Value ~out) {
 	%sig = @call.signature(~call)
+	; An error binding cannot inherit a borrow from the absent success result.
+	&if icmp eq i32 ~call/expect/kind, &Expect::Failure { &ret }
 	; A call with only invalidating arguments has no result contract.
 	&if icmp eq ptr %sig[]/borrowed, null { &ret }
 	; Cache the computation, never the dependencies at registration.
@@ -653,6 +662,72 @@ define private i1 @call.layouts(&ref %FunctionEmitter ~work, &ref %Substitution 
 	&ret true
 }
 
+; Compare only after the selected status has made the scalar available.
+define private i1 @call.compare_expected(&ref %FunctionEmitter ~work, %Span %site, %Span %expr, &ref %Value ~actual) {
+	&ref ~typ: %Type = @type.canonical(~actual/type[])
+	%pointer = or i1 &(icmp eq i32 ~typ/kind, &Type::Pointer), &(@type.native_pointer(~typ))
+	&if and i1 &(xor i1 %pointer, true), &(xor i1 &(@type.integer(~typ/llvm)), true) {
+		&ret @call.error(~work, %expr, ~typ/span, &s"invalid_try_comparison", &s"expected an integer or pointer payload", &s"use &if to inspect the result explicitly")
+	}
+	~expected: %Value
+	&try @value.context(~work, %expr, &addr(~typ), zeroinitializer, ~expected)
+	&if !@call.matches(~typ, ~expected) {
+		&ret @call.mismatch(~work, %expr, ~typ/span, ~typ, ~expected, &s"try_type_mismatch", &s"compare a value of the same domain")
+	}
+	~equal: %Str
+	&try @name.temp(~work, ~equal)
+	&try @section.generated(~work/body, ~equal, %site)
+	&try @section.generated(~work/body, &s" = icmp eq ", %site)
+	&try @section.generated(~work/body, ~typ/llvm, %site)
+	&try @section.generated(~work/body, &s" ", %site)
+	&try @section.generated(~work/body, ~actual/value, %site)
+	&try @section.generated(~work/body, &s", ", %site)
+	&try @section.generated(~work/body, ~expected/value, %expr)
+	~unused: %Storage = zeroinitializer
+	&ret @control.status(~work, %site, ~equal, ~unused, zeroinitializer, false, null)
+}
+
+; Split on the actual outcome first. Comparisons reject independently of transfers.
+define private i1 @call.expect_emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Storage ~result, &ref %Storage ~error, %Str %direct, ptr(%BorrowEffect) %effects, %Str %dest, i1 %discard, &ref %Value ~out) {
+	&ref ~sig: %Signature = @call.signature(~call)
+	%site = ~call/site
+	%expr = ~call/expect/value
+	%compare = icmp ne i64 %expr/end, 0
+	%reverse = icmp ne i32 ~call/expect/kind, &Expect::Success
+	; A plain comparison consumes the returned scalar itself, including false.
+	&if icmp eq i32 ~sig/outcome, &Outcome::Ordinary {
+		&if !%compare {
+			&try @control.status(~work, %site, ~out/value, ~error, zeroinitializer, false, null)
+			@borrow.apply(~work, %effects)
+			&ret @transfer.accept(~work, ~call/transfers)
+		}
+		&try @section.synthetic(~work/body, &s"\0A\09")
+	} &else {
+		%on_reject = select i1 %reverse, ptr ~call/transfers, ptr null
+		&try @control.status(~work, %site, ~out/value, ~error, zeroinitializer, %reverse, %on_reject)
+		~work/guard_no = null
+		; Only a real success consumes provisional arguments on the continuation.
+		&if !%reverse {
+			@borrow.apply(~work, %effects)
+			&try @transfer.accept(~work, ~call/transfers)
+		}
+		&if and i1 %discard, &(xor i1 %compare, true) { &ret true }
+		; A sentinel already supplied the value. Otherwise load only the live slot.
+		&if %reverse {
+			&try @storage.finish(~work, ~error, %site, false, %dest, ~out)
+		} &elif icmp ne i64 %direct/len, 0 {
+			~out/value = %direct
+		} &else {
+			&try @storage.finish(~work, ~result, %site, false, %dest, ~out)
+		}
+		&if and i1 %compare, &(icmp ne i64 %dest/len, 0) {
+			&try @section.synthetic(~work/body, &s"\0A\09")
+		}
+	}
+	&if %compare { &ret @call.compare_expected(~work, %site, %expr, ~out) }
+	&ret true
+}
+
 ; Emit the callee and its retained ABI spellings only after all children finish.
 define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, i64 %mark, %Str %dest, i1 %discard, &ref %Value ~out, ptr(%Storage) ~object) {
 	&ref ~signature: %Signature = @call.signature(~call)
@@ -687,8 +762,10 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 			; Mutable bindings receive a store only inside the successful arm.
 			&if icmp eq i8 %binding/data[0], '%' { ~out/value = %binding }
 		}
-		; Only indirect propagation reserves the authored name for a load.
-		&if or i1 &(and i1 %propagate, &(xor i1 %direct, true)), &(icmp eq i64 ~out/value/len, 0) {
+		; A status needs a temporary when the authored name belongs to an output load.
+		%status = icmp ne i32 ~signature/outcome, &Outcome::Ordinary
+		%needs_status = and i1 %propagate, &(and i1 %status, &(xor i1 %direct, true))
+		&if or i1 %needs_status, &(icmp eq i64 ~out/value/len, 0) {
 			; Borrow the temporary through any later replacement stack growth.
 			&try @name.temp(~work, ~out/value)
 		}
@@ -775,6 +852,12 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		~payload = ~out/value
 		&try @call.presence(~work, ~signature, %site, ~payload, ~out/value)
 	}
+	; Bound success without a comparison uses normal propagation, including erased copies.
+	%forward = and i1 &(icmp eq i32 ~call/expect/kind, &Expect::Success), &(icmp eq i64 ~call/expect/value/end, 0)
+	%ordinary_path = and i1 %forward, &(xor i1 %discard, true)
+	&if and i1 &(icmp ne i32 ~call/expect/kind, &Expect::Bare), &(xor i1 %ordinary_path, true) {
+		&ret @call.expect_emit(~work, ~call, ~result, ~error, ~payload, ~success, %dest, %discard, ~out)
+	}
 	; A local test branches on status before binding the independent output.
 	&if icmp eq i32 %use, &CallUse::Local {
 		~work/condition[]/accepts = ~call/transfers
@@ -798,7 +881,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	; A nested failure terminates immediately, skipping all remaining siblings.
 	&if %propagate {
 		; Split before a load, an erased copy or a forwarded void success.
-		&try @control.status(~work, %site, ~out/value, ~error, ~call/rejection)
+		&try @control.status(~work, %site, ~out/value, ~error, ~call/rejection, false, null)
 		@borrow.apply(~work, ~success)
 		; Nested propagation resumes only on successful acceptance.
 		&try @transfer.accept(~work, ~call/transfers)
@@ -982,7 +1065,7 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &r
 	; All other directives retain their original operand boundaries.
 	&if !@str.equal(@span.bytes(~parser/sources[], %op), &s"&try") { &ret true }
 	; Top-level assignments and returns already supply a dedicated operand range.
-	&try @call.strip(~work, ~parts, ~work/rejection)
+	&try @call.strip(~work, ~parts, ~work/rejection, ~work/expect)
 	~rhs = ~parts/span
 	~work/propagation = ~rhs
 	&ret true
@@ -990,13 +1073,13 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &r
 
 ; Parse the call beneath one explicit propagation marker without changing
 ; the parent's decision, its evidence key or its pending replacements.
-define private i1 @call.strip(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~code) {
+define private i1 @call.strip(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, &ref %Span ~code, &ref %Expectation ~expect) {
 	%op = ~parts/first[0]
 	; A callee and its argument group are both required.
 	&if icmp uge i64 ~parts/len, 3 {
 		~inner: %Span = ~parts/span
 		~inner/start = ~parts/first[1]/start
-		&try @control.operand(~work, ~inner, ~parts, ~code)
+		&try @control.operand(~work, ~inner, ~parts, ~code, ~expect)
 		; A domain expression cannot replace the callee and its arguments.
 		&if icmp uge i64 ~parts/len, 2 {
 			%first = @span.bytes(~work/inputs/sources[], ~parts/first[0])
@@ -1039,6 +1122,62 @@ define private i1 @call.condition(&ref %FunctionEmitter ~work, &ref %Signature ~
 	&if icmp ne i1 %bound, &(or i1 ~signature/indirect, &(icmp ne i64 ~signature/sentinel/len, 0)) {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"condition_payload_mismatch", &s"condition binding does not match the payload", &s"bind a value with %name = or ~name = and omit the binding for !void")
 	}
+	&ret true
+}
+
+; Validate the requested edge independently of the physical status ABI.
+define private i1 @call.expectation(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %head, i1 %discard) {
+	&ref ~sig: %Signature = @call.signature(~call)
+	&ref ~caller: %Signature = ~work/fn[]/signature
+	%success = icmp eq i32 ~call/expect/kind, &Expect::Success
+	%failure = icmp eq i32 ~call/expect/kind, &Expect::Failure
+	%none = icmp eq i32 ~call/expect/kind, &Expect::None
+	%compare = icmp ne i64 ~call/expect/value/end, 0
+	%plain = icmp eq i32 ~sig/outcome, &Outcome::Ordinary
+	%optional = icmp eq i32 ~sig/outcome, &Outcome::Optional
+	%bound = xor i1 %discard, true
+	%needs = or i1 %bound, %compare
+	%decl = ~sig/return_span
+	; An expectation may reject after acquisition, with no destination for the owner.
+	&if and i1 ~sig/owned, &(or i1 %compare, &(or i1 %discard, &(xor i1 %success, true))) {
+		&ret @call.error(~work, %head, %decl, &s"unbound_owner", &s"expectation would discard an owner", &s"bind the successful owner with &if and release it explicitly")
+	}
+	&if and i1 %failure, &(icmp ne i32 ~sig/outcome, &Outcome::Fallible) {
+		&ret @call.error(~work, %head, %decl, &s"invalid_try_expectation", &s"failure requires a fallible call", &s"use none for an optional result")
+	}
+	&if and i1 %none, &(xor i1 %optional, true) {
+		&ret @call.error(~work, %head, %decl, &s"invalid_try_expectation", &s"none requires an optional call", &s"use failure for a fallible result")
+	}
+	; A matching status alone needs no output slot.
+	%no_error = and i1 %failure, &(icmp eq ptr ~sig/error_type, null)
+	%void = @str.equal(~sig/result/llvm, &s"void")
+	&if and i1 %needs, &(or i1 %none, &(or i1 %no_error, &(and i1 %success, %void))) {
+		&ret @call.error(~work, %head, %decl, &s"try_payload_mismatch", &s"expected outcome has no payload", &s"test the outcome without binding or comparing a value")
+	}
+	; An ordinary call can supply a scalar comparison or a standalone predicate.
+	&if and i1 %plain, &(xor i1 %compare, true) {
+		&if or i1 %bound, &(xor i1 &(@type.boolean(~sig/result)), true) {
+			&ret @call.error(~work, %head, %decl, &s"invalid_try_operand", &s"ordinary call has no status", &s"compare its result with &try(success = value)")
+		}
+	}
+	; Status forwarding cannot silently drop a success payload.
+	&if and i1 %discard, &(icmp ne i32 ~work/guard, &Guard::Candidate) {
+		&if or i1 &(xor i1 %success, true), &(xor i1 %void, true) {
+			&ret @call.error(~work, %head, %decl, &s"try_payload_mismatch", &s"void forwarding requires a void success", &s"use a standalone expectation before returning")
+		}
+	}
+	; A typed caller can forward only the actual matching failure code.
+	%forward = and i1 %success, &(xor i1 %compare, true)
+	%matching = and i1 &(icmp eq i32 ~caller/outcome, ~sig/outcome), &(@signature.same_error(~sig, ~caller))
+	%predicate = and i1 &(xor i1 ~caller/owned, true), &(@type.boolean(~caller/result))
+	%untyped = and i1 &(icmp eq i32 ~caller/outcome, &Outcome::Fallible), &(icmp eq ptr ~caller/error_type, null)
+	%guard = and i1 &(icmp eq i32 ~caller/outcome, &Outcome::Ordinary), %predicate
+	&if !%guard {
+		&if and i1 &(xor i1 %untyped, true), &(xor i1 &(and i1 %forward, %matching), true) {
+			&ret @call.error(~work, %head, ~caller/return_span, &s"invalid_try_result", &s"expectation rejection has no representable result", &s"use &if / &else to choose an explicit rejection result")
+		}
+	}
+	~call/use = &CallUse::Propagate
 	&ret true
 }
 
@@ -1288,7 +1427,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	; Discovery and emission must inspect the same call target.
 	&if %marked {
 		; Strip only this operand's marker, never one in a child argument.
-		&try @call.strip(~work, ~parts, ~call/rejection)
+		&try @call.strip(~work, ~parts, ~call/rejection, ~call/expect)
 	}
 	; All call forms end with the same optional type list and argument group.
 	&if icmp ult i64 ~parts/len, 2 { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
@@ -1374,8 +1513,19 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		~decl = ~origin[]/name_span
 		~candidate_id = ~origin[]/candidate
 	}
+	; A nested argument must not inherit its enclosing call's expectation.
+	&if and i1 &(icmp eq i64 ~work/propagation/start, %site/start), &(icmp eq i64 ~work/propagation/end, %site/end) {
+		~call/expect = ~work/expect
+	}
 	; Validate propagation before inferring any layout from the destination.
-	&try @call.outcome(~work, ~signature, ~head, %site, %discard, %marked, ~call/rejection, ~call/use)
+	&if icmp ne i32 ~call/expect/kind, &Expect::Bare {
+		&if icmp ne ptr ~call/callback, null {
+			&ret @call.error(~work, ~head, ~decl, &s"invalid_try_operand", &s"expectation requires a direct or receiver call", &s"handle callback results with &if")
+		}
+		&try @call.expectation(~work, ~call, ~head, %discard)
+	} &else {
+		&try @call.outcome(~work, ~signature, ~head, %site, %discard, %marked, ~call/rejection, ~call/use)
+	}
 	; Capture a decision once before its cached materialization.
 	&if icmp ne ptr ~work/inspection, null {
 		&try @call.observe(~work, ~call, ~head, ~candidate_id)

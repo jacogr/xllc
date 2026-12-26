@@ -1,0 +1,53 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../lifetime/ownership/owner_library.xlls"
+%E = &enum i8 { Zero, Other }
+
+; Record which expression was evaluated, including on an unmatched status.
+define internal !(%E)i32 @read(i1 %ok) {
+	@record(1)
+	&if !%ok { &ret(failure) &E::Zero }
+	&ret 5
+}
+
+define internal %E @wanted() {
+	@record(2)
+	&ret &E::Other
+}
+
+; The expected error must be evaluated only when the error slot is live.
+define internal !void @wrong(i1 %ok) {
+	&defer(failure) @record(3)
+	&try(failure = @wanted()) @read(%ok)
+	&ret
+}
+
+; A mismatched success value rejects after the call completes.
+define internal i1 @wrong_value() {
+	&defer(failure) @record(4)
+	&try(success = 6) @read(true)
+	&ret true
+}
+
+; The explicit default preserves matching error propagation, including zero.
+define internal !(%E)i32 @forward(i1 %ok) {
+	%v = &try(success) @read(%ok)
+	&ret %v
+}
+
+define i32 @main() {
+	&if @wrong(false) { &ret 1 } &else {}
+	&if !@expect(123) { &ret 2 }
+	&if @wrong(true) { &ret 3 } &else {}
+	&if !@expect(13) { &ret 4 }
+	&if @wrong_value() { &ret 5 }
+	&if !@expect(14) { &ret 6 }
+	&if %value = @forward(false) { &ret 7 } &else %err {
+		&if icmp ne i8 %err, 0 { &ret 8 }
+	}
+	&if %n = @forward(true) {
+		&if icmp ne i32 %n, 5 { &ret 9 }
+	} &else %code { &ret 10 }
+	&ret 0
+}

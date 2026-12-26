@@ -33,11 +33,14 @@
 &enum CallUse { Ordinary, Propagate, Guard, Local }
 ; A standalone &try can start with a name without testing a status call.
 &enum Guard { None, Candidate, Status }
+; A comparison constrains the selected output and never replaces an error.
+&enum Expect { Bare, Success, Failure, None }
+%Expectation = &struct { kind: i32, value: %Span }
 ; Only a bound call needs a table and a specialized contract. Its slot and
 ; declaration identity remain on the permanent method.
 %Dispatch = &struct { implementation: ptr(%Impl), bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
-	observed: ptr(%InspectCall),
+	observed: ptr(%InspectCall), expect: %Expectation,
 	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_owner: ptr(%Owner), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, rejection: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
 }
@@ -148,7 +151,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	accepts: ptr(%Transfer), registering: ptr(%Cleanup), replaying: i1, moving: ptr(%Owner), move_site: %Span, relocating: i1,
 	; Only nested fallible operands of a plain boolean return can reject it.
 	boolean_return: %Span, forwarded: ptr(%BorrowEffect),
-	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
+	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, expect: %Expectation, rejection: %Span, guard: i32, guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
 	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
 }

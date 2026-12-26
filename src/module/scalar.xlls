@@ -1745,6 +1745,7 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		~work/acquired = false
 		~work/propagation = zeroinitializer
 		~work/rejection = zeroinitializer
+		~work/expect = zeroinitializer
 		~work/guard = &Guard::None
 		; Structured statements inherit the state established by the preceding gap.
 		&if ~stmt/structured {
