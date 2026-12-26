@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../lib/array.xlls"
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &include "path_state.xlls"
 
 ; Reuse one entry per destination. In sequence the last snapshot wins,
@@ -107,7 +107,7 @@ define private void @path_join.combine(&ref %Arena ~arena, ptr(%PathChange) %ent
 	; Missing arena evidence leaves the pilot unknown without failing emission.
 	%entry[]/before = null
 	~count: i64
-	&if !@array.add(%a/len, %b/len, ~count) { &ret }
+	&if !@size.add(%a/len, %b/len, ~count) { &ret }
 	~items: ptr(%Dependency) = @arena.alloc(~arena, ~count)
 	; Empty unions require no allocation.
 	&if and i1 &(icmp ne i64 ~count, 0), &(icmp eq ptr ~items, null) { &ret }

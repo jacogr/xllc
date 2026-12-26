@@ -50,7 +50,9 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	@test -f vendor/xllc-lib/lib/bytes.xlls && \
 	test -f vendor/xllc-lib/lib/encoding/decimal.xlls && \
 	test -f vendor/xllc-lib/lib/encoding/hex.xlls && \
+	test -f vendor/xllc-lib/lib/encoding/utf8.xlls && \
 	test -f vendor/xllc-lib/lib/hashing/fnv1a.xlls && \
+	test -f vendor/xllc-lib/lib/size.xlls && \
 	test -f vendor/xllc-lib/lib/slice.xlls && \
 	test -f vendor/xllc-lib/lib/str.xlls || { echo "Missing xllc-lib sources. Run git submodule update --init --recursive or restore vendor/xllc-lib from the pinned archive."; exit 1; }
 	@mkdir -p build/stage-1 build/stage-2

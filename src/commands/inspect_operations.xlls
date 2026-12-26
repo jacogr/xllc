@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }
 &include "../context.xlls"
 &include "../catalogue/imports.xlls"
 &include "../catalogue/records.xlls"
@@ -9,7 +9,6 @@
 &include "../module/substitution.xlls"
 &include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/str.xlls"
 &include "../module/candidates.xlls"
 &include "../module/functions.xlls"
 &include "../module/lexical.xlls"

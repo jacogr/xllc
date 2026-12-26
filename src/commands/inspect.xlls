@@ -9,7 +9,6 @@
 &include "../diagnostics/text.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/fmt.xlls"
-&include "../lib/str.xlls"
 &include "../module/candidates.xlls"
 &include "../module/functions.xlls"
 &include "../module/globals.xlls"

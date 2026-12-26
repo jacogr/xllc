@@ -5,7 +5,6 @@
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/heap.xlls"
-&include "../lib/str.xlls"
 &include "../source/span.xlls"
 &import <string.h> { @memcpy }
 

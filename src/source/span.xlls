@@ -1,9 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.slice }
 &include "source.xlls"
-&include "../lib/str.xlls"
 
 %Location = &struct { line: i64, column: i64 }
 

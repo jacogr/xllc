@@ -4,7 +4,6 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../context.xlls"
 &include "../catalogue/imports.xlls"
-&include "../lib/str.xlls"
 &include "../source/include.xlls"
 &include "collect.xlls"
 &include "header.xlls"

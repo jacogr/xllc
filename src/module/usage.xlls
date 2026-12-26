@@ -6,7 +6,6 @@
 &include "../lib/array.xlls"
 &include "../lib/bitrows.xlls"
 &include "../lib/index.xlls"
-&include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "functions.xlls"
 &include "type.xlls"

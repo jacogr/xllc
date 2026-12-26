@@ -6,7 +6,6 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
-&include "../lib/str.xlls"
 &include "stage.xlls"
 &include "verify.xlls"
 

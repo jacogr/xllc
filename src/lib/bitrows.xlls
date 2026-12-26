@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { &Size.Max, @size.bytes }
 &include "arena.xlls"
-&include "array.xlls"
 
 ; Fixed rows share one arena allocation. Width counts bits, stride counts words.
 %BitRows = &struct { data: ptr(i64), rows: i64, width: i64, stride: i64 }
@@ -10,9 +10,9 @@
 ; Publish a zero-filled table only after both dimensions and allocation succeed.
 define internal i1 @bitrows.init(&ref %BitRows ~out, &ref %Arena ~arena, i64 %rows, i64 %width) {
 	; Even a zero-width table must have representable row indices.
-	&try icmp ule i64 %rows, &Array.Max
+	&try icmp ule i64 %rows, &Size.Max
 	; The signed index limit leaves room for unsigned rounding by 63.
-	&try icmp ule i64 %width, &Array.Max
+	&try icmp ule i64 %width, &Size.Max
 	~table: %BitRows = zeroinitializer
 	~table/rows = %rows
 	~table/width = %width
@@ -21,7 +21,7 @@ define internal i1 @bitrows.init(&ref %BitRows ~out, &ref %Arena ~arena, i64 %ro
 	&if and i1 &(icmp ne i64 %rows, 0), &(icmp ne i64 %width, 0) {
 		~words: i64
 		; Bound every row offset before converting the total to bytes.
-		&try @array.bytes(%rows, ~table/stride, ~words)
+		&try @size.bytes(%rows, ~table/stride, ~words)
 		~table/data = @arena.alloc(~arena, ~words)
 		; The arena checks byte multiplication, alignment and allocation.
 		&try icmp ne ptr ~table/data, null

@@ -5,7 +5,6 @@
 &include "../../../src/lib/buffer.xlls"
 &include "../../../src/lib/file.xlls"
 &include "../../../src/lib/json.xlls"
-&include "../../../src/lib/str.xlls"
 
 ; Exercise omitted fields without teaching the writer about optional values.
 define private i1 @test.document(&ref %Json ~json, %Str %input, i1 %optional) {

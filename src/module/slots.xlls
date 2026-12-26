@@ -4,7 +4,6 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "access.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
 &include "constants.xlls"

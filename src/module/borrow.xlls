@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &include "path_loop.xlls"
 &include "outputs.xlls"
 &include "storage.xlls"
@@ -55,7 +56,7 @@ define internal i1 @borrow.inherit(&ref %BorrowUnion ~set, ptr(&const %PathState
 	&if icmp eq ptr %state, null { &ret true }
 	&if icmp eq i64 %state[]/len, 0 { &ret true }
 	; The counting pass reserves space before deduplication.
-	&if icmp eq ptr ~set/items, null { &ret @array.add(~set/len, %state[]/len, ~set/len) }
+	&if icmp eq ptr ~set/items, null { &ret @size.add(~set/len, %state[]/len, ~set/len) }
 	~set/known = and i1 ~set/known, %state[]/known
 	~i: i64 = 0
 	; Dependencies are immutable at the argument's evaluation point.
@@ -130,7 +131,7 @@ define internal ptr(&const %PathState) @borrow.address(&ref %FunctionEmitter ~wo
 			~set/known = true
 			~capacity: i64 = 0
 			; Never publish a partial set when the union cannot be represented.
-			&if !@array.add(%state[]/len, 1, ~capacity) { &ret null }
+			&if !@size.add(%state[]/len, 1, ~capacity) { &ret null }
 			~set/items = @arena.alloc(~work/arena, ~capacity)
 			&if icmp eq ptr ~set/items, null { &ret null }
 			&if !@borrow.inherit(~set, %state) { &ret null }

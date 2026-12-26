@@ -1,13 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &import "../context.xlls" { %Context }
 &include "../lib/arena.xlls"
-&include "../lib/array.xlls"
-&include "../lib/str.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "lexical.xlls"
@@ -359,10 +358,10 @@ define internal i1 @literal.constant(&ref %Arena ~arena, %Str %value, &ref %Str 
 define internal i1 @literal.qualify(&ref %Arena ~arena, %Str %owner, %Str %separator, %Str %name, &ref %Str ~key) {
 	~len: i64
 	; Include the separator in checked size arithmetic.
-	&try @array.add(%owner/len, %separator/len, ~len)
+	&try @size.add(%owner/len, %separator/len, ~len)
 	%offset = ~len
 	; Validate the final allocation size before copying either name.
-	&try @array.add(~len, %name/len, ~len)
+	&try @size.add(~len, %name/len, ~len)
 	~data: ptr(i8) = @arena.alloc(~arena, ~len)
 	; Never insert an incompletely constructed key.
 	&try icmp ne ptr ~data, null

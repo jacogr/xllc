@@ -2,9 +2,9 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_lower }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import "../../vendor/xllc-lib/lib/encoding/utf8.xlls" { @utf8.next }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.slice }
 &include "buffer.xlls"
-&include "str.xlls"
 
 ; The caller pairs containers and discards the writer after any failure.
 ; Input slices must not alias the growable output allocation.
@@ -75,7 +75,7 @@ define private i1 @json.quoted(&ref %Buffer ~out, %Str %text) {
 		; Preserve valid multi-byte scalars in the unchanged run.
 		&if icmp uge i8 %byte, 128 {
 			; The cursor also advances on an invalid sequence.
-			&if @str.utf8_next(%text, ~pos) { &continue }
+			&if @utf8.next(%text/data, %text/len, ~pos) { &continue }
 			; Copy the valid prefix before inserting a replacement scalar.
 			&try @buffer.append(~out, @str.slice(%text, ~start, %at))
 			; U+FFFD is valid UTF-8 and changes only the rendered bytes.

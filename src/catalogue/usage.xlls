@@ -7,7 +7,6 @@
 &include "../module/module.xlls"
 &include "../module/usage.xlls"
 &include "../source/span.xlls"
-&include "../lib/str.xlls"
 &include "catalogue.xlls"
 &include "imports.xlls"
 &include "records.xlls"

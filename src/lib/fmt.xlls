@@ -3,7 +3,6 @@
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "buffer.xlls"
-&include "str.xlls"
 
 ; A bad compiler-authored template is distinct from an allocation failure.
 &enum Fmt { Ok, BadArity, NoSpace }

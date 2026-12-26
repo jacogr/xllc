@@ -2,7 +2,6 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
-&include "../lib/str.xlls"
 &include "lexical.xlls"
 
 ; The declaration retains its spelling and source spans even for unknown forms.

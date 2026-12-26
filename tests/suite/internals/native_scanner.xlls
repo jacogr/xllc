@@ -4,7 +4,6 @@
 &import "../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../../../src/context.xlls"
 &include "../../../src/lib/file.xlls"
-&include "../../../src/lib/str.xlls"
 &include "../../../src/source/scanner.xlls"
 &include "../../../src/source/source.xlls"
 &include "../../../src/source/span.xlls"

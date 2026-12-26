@@ -6,7 +6,6 @@
 &include "../../../src/commands/machine.xlls"
 &include "../../../src/context.xlls"
 &include "../../../src/lib/arena.xlls"
-&include "../../../src/lib/str.xlls"
 
 ; Exercise Darwin argument construction on any host without invoking a linker.
 define private i1 @test.sdk(&ref %Context ~ctx) {

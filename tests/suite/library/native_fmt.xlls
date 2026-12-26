@@ -4,7 +4,6 @@
 &import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
 &include "../../../src/lib/buffer.xlls"
 &include "../../../src/lib/fmt.xlls"
-&include "../../../src/lib/str.xlls"
 
 ; Check byte preservation, wrapper order and rollback on each arity error.
 define private i1 @test.fmt(&ref %Buffer ~out) {

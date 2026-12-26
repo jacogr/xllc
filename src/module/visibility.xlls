@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../lib/bitrows.xlls"
 &include "candidates.xlls"
@@ -66,7 +67,7 @@ define internal i1 @visibility.init(&ref %Visibility ~out, &ref %Arena ~arena, &
 	~view/literal_offset = ~module/candidates/len
 	~width: i64
 	; Detect count overflow before allocating any rows.
-	&try @array.add(~view/literal_offset, ~module/symbols/len, ~width)
+	&try @size.add(~view/literal_offset, ~module/symbols/len, ~width)
 	; The two source matrices have the same dimensions but distinct edges.
 	&try @bitrows.init(~view/includes, ~arena, ~files/len, ~files/len)
 	; Every import also participates in reachability.

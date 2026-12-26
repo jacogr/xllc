@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_lower }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.hash }
 &include "../context.xlls"
 &include "../invocation.xlls"
 &include "../diagnostics/json.xlls"

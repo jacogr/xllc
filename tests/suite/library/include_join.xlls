@@ -3,7 +3,6 @@
 
 &import "../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../../../src/lib/buffer.xlls"
-&include "../../../src/lib/str.xlls"
 
 ; Mirror the three appends from include.input's path builder in a fallible producer.
 define private &owned !%Buffer @include.join(%Str %directory, %Str %path) {

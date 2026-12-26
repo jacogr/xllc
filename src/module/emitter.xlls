@@ -1,14 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/arena.xlls"
-&include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/heap.xlls"
-&include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "bindings.xlls"
 &include "contexts.xlls"
@@ -212,7 +211,7 @@ define private i1 @name.fresh(&ref %FunctionEmitter ~work, %Str %base, i64 %dept
 	~work/scratch/len = 0
 	~next: i64
 	; Never wrap to a previously issued name.
-	&try @array.add(~counter, 1, ~next)
+	&try @size.add(~counter, 1, ~next)
 	; Only complete names may escape scratch storage.
 	&try @name.write(~work/scratch, %base, %depth, %family, ~next)
 	; Names must survive the next scratch write.
