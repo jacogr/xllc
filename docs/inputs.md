@@ -189,17 +189,17 @@ Native `&const` accepts a single inline byte string or literal embed request. Fo
 
 ### Byte lengths
 
-Use `&len` to count the decoded bytes of a named constant, an inline byte string or a literal embed request. Each escape counts once. UTF-8 characters can span several bytes. Count all authored zero bytes, including a final zero in the file or string. Exclude the zero added by the compiler for backing storage.
+Use `&countof` to count the decoded bytes of a named constant, an inline byte string or a literal embed request. Each escape counts once. UTF-8 characters can span several bytes. Count all authored zero bytes, including a final zero in the file or string. Exclude the zero added by the compiler for backing storage.
 
 ```llvm
 %Packet = &struct { bytes: [&Size x i8] }
-&const Size = &len(&Schema)
+&const Size = &countof(&Schema)
 &const Schema = &z"A\00B"
-@size = constant i64 &len(&Schema)
+@size = constant i64 &countof(&Schema)
 ```
 
 The example resolves to a three-element array and an `i64` constant of 3. It emits no string storage. The scalar initializer can refer forward to bytes because resolution runs after symbol collection and before array counts. Use a separate scalar name for the extent. General expressions, array type queries in constant initializers and nested queries in array count syntax remain outside this form.
 
-A length-only `&len(&embed "data.bin")` still loads the file relative to the containing source and records it in the report and Make prerequisites. Its length comes from the same snapshot as a later value use. See [length rules](queries.md#length) for fixed arrays and storage paths.
+A length-only `&countof(&embed "data.bin")` still loads the file relative to the containing source and records it in the report and Make prerequisites. Its length comes from the same snapshot as a later value use. See [length rules](queries.md#length) for fixed arrays and storage paths.
 
 At use, return a pointer or a constant aggregate operand. Emit no independent LLVM variable for the XLLC name. Assign collision-free identities from stable input IDs, track required globals in module emission and escape bytes once at finalization through the literal machinery. Share one backing array across functions, global initializers and both representations of the same input. A three-byte file A, zero, B uses `[4 x i8] c"A\00B\00"` and a slice length of three. No emission for unused or length-only assets. Preserve successful function commit semantics and withhold unsuccessful module output.

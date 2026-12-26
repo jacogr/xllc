@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The old query once folded to the outer count.
+define i64 @length() {
+	&ret &len([3 x i8])
+}

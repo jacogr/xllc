@@ -22,7 +22,7 @@ See [Y24](ms5.md) for the ownership qualifier migration and its bootstrap depend
 | `%token/span/start` | Select a field of an aggregate SSA value |
 | `%p[]/len`, `~items[~i][]/slot` | Explicit pointer dereference followed by field selection |
 | `~parser/output.append(~text)` | Select storage, then call a receiver operation |
-| `&len(~array)`, `~buffer/len` | Fixed length query and declared field respectively |
+| `&countof(~array)`, `~buffer/len` | Fixed length query and declared field respectively |
 | `&Token::Identifier`, `&Diagnostic.MaxFacts` | Enum member and standalone dotted constant respectively |
 | `libc::@malloc` | Namespace followed by a complete function name |
 | `lexer::%Token`, `lexer::&Token::Identifier` | Namespace-qualified references to a type and an enum member |
@@ -138,7 +138,7 @@ Use the same evaluation and temporary handling for materialized values wherever 
 | `&typeof(X)` | Resolved source type in managed positions, LLVM spelling in native text |
 | `&sizeof(X)` | Allocation stride in bytes |
 | `&alignof(X)` | ABI alignment in bytes |
-| `&len(X)` | Outer fixed array extent or known logical byte count |
+| `&countof(X)` | Outer fixed array extent or known logical byte count |
 
 Accept a type or discoverable value wherever that kind of input is available. Preserve existing context limits, including named byte queries, local annotations and generic layout arguments. Determine the input before applying query-specific restrictions. A pointer has a size but no array extent. A bare generic parameter can supply layout from incoming arguments even when there is no concrete LLVM spelling for it. No query emits a load, executes an index, calls a function or moves an owner to find its input type.
 
@@ -179,7 +179,7 @@ At `2b52aba` the bootstrap token scanner found 90 bare inline literals in `src/`
 |---|---|---|
 | `tests/run/generic_locals.xlls`, inferred `~text` | Tested the old pointer default by dereferencing the byte | Check the inferred slice length and dereference an explicit pointer |
 | `tests/fixtures/expand/cases.xlls` and `tests/fixtures/expand_literals/cases.xlls` | Invalid hex and short escapes | Keep the escape diagnostics |
-| `tests/checks/assets.py`, `native_byte_lengths` | Count two decoded bytes through `&len` without creating a backing global | Keep the representation-independent count |
+| `tests/checks/assets.py`, `native_byte_lengths` | Count two decoded bytes through `&countof` without creating a backing global | Keep the representation-independent count |
 | `tests/run.py`, `native_diagnostic` | Two UTF-8 input samples and their expected excerpts pin byte offsets | Preserve the bytes |
 | `tests/run.py`, inactive host guard | Deliberately unterminated quoted input | Keep the scanner error |
 | `bootstrap/xllc.py` | Five token recognition and lowering checks, including pointer inference | Switch the inline default in both translators |

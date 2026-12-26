@@ -13,7 +13,7 @@ The native compiler supports [layout and length queries](language.md#local-type-
 |---|---|---|
 | `&sizeof(X)` | Allocation stride in bytes from the target layout or incoming generic size | No |
 | `&alignof(X)` | ABI alignment in bytes from layout or incoming generic alignment | No |
-| `&len(X)` | Known logical element count | No |
+| `&countof(X)` | Known logical element count | No |
 | `&typeof(X)` | Resolved source type, lowered to its LLVM spelling only in native text | No |
 
 Size, alignment and length produce i64. Parse an explicit type, discover a storage or annotated SSA path, or decode a known literal. Keep the resolved type and optional byte descriptor. Walk fields with generic substitution, allow simple indices, explicit `[]` and address extraction. Validate names and index types without loads, generated names, GEPs, calls or moves. Reject effectful indices, calls and nested instructions inside unevaluated value queries initially. No inference from native opcodes.
@@ -27,7 +27,7 @@ For a type alias `%Row = &alias [4 x i16]` and parameter `%Row %input`, the foll
 | `&typeof` | `[4 x i16]` | `[4 x i16]` | Ambiguous |
 | `&sizeof` | Array stride | Array stride | Ambiguous |
 | `&alignof` | Array alignment | Array alignment | Ambiguous |
-| `&len` | 4 | 4 | Ambiguous |
+| `&countof` | 4 | 4 | Ambiguous |
 
 Use a distinct type alias to select a type when a parameter already has its name. Rename the parameter to query its value.
 
@@ -52,9 +52,11 @@ define i64 @example(i32 %Buffer) {
 
 ## Length
 
-Use the outer extent of a resolved fixed array, including through aliases and fields. For `~m: [8 x [16 x i32]]`, `&len(~m)` is 8 and `&len(~m[0])` is 16. A `ptr([64 x i32])` requires `&len(~p[])`. Reject pointers without explicit fixed-array dereference, arbitrary records, materialized slices and bare generic T. Use `~text/len` for a record field. No hidden length argument.
+The native query `&countof` replaces `&len` without an alias. Rename the query only. Fields such as `~text/len` and LLVM names such as `@len` keep their spelling.
 
-For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded zeroes, excluding the added terminator. `&len(&z"a\00b")` is 3. Size and alignment query the pointer or slice representation. A length-only reference requires no backing global. Accept `&const Size = &len(&Asset)` for named bytes or direct byte literals, resolving after byte declarations so forward references work. Reuse integer extent resolution via `[&Size x i8]`. Defer arbitrary constant expressions, type-dependent constant initializers and nested queries directly in array count syntax.
+Use the outer extent of a resolved fixed array, including through aliases and fields. For `~m: [8 x [16 x i32]]`, `&countof(~m)` is 8 and `&countof(~m[0])` is 16. A `ptr([64 x i32])` requires `&countof(~p[])`. Reject pointers without explicit fixed-array dereference, arbitrary records, materialized slices and bare generic T. Use `~text/len` for a record field. No hidden length argument.
+
+For [known bytes](inputs.md#named-bytes), count decoded bytes including embedded zeroes, excluding the added terminator. `&countof(&z"a\00b")` is 3. Size and alignment query the pointer or slice representation. A length-only reference requires no backing global. Accept `&const Size = &countof(&Asset)` for named bytes or direct byte literals, resolving after byte declarations so forward references work. Reuse integer extent resolution via `[&Size x i8]`. Defer arbitrary constant expressions, type-dependent constant initializers and nested queries directly in array count syntax.
 
 ## Lexical aliases
 

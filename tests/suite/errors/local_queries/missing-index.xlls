@@ -8,6 +8,6 @@ declare i32 @effect()
 define void @f(i32 %i, ptr([4 x i32]) %ptr, ptr %opaque, ptr(i8) ~view, &ref T ~item, &ref %Name ~n) {
  %raw = add i32 1, 2
  ~slice = &s"abc"
-~x = &len(~n/rows[~missing])
+~x = &countof(~n/rows[~missing])
 ret void
 }

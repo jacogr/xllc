@@ -770,7 +770,7 @@ define private i1 @resolve.lengths(&ref %Type.Parser ~parser, &ref %Module ~modu
 				&if icmp ne i64 ~symbol/value/len, 0 { &continue }
 			}
 		}
-		&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"invalid_constant_length", &s"constant length requires known bytes", &s"use &len with one byte literal, embedded file or named byte constant")
+		&ret @diagnostics.error(~parser/diagnostics[], ~site, &s"invalid_constant_length", &s"constant length requires known bytes", &s"use &countof with one byte literal, embedded file or named byte constant")
 	}
 	&ret true
 }

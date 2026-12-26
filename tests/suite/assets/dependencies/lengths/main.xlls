@@ -2,18 +2,18 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Packet = &struct { data: [&Size x i8], tag: [&Tag.Size x i8] }
-&const Empty = &len(&embed "empty.bin")
-&const Size = &len(&File.Data)
+&const Empty = &countof(&embed "empty.bin")
+&const Size = &countof(&File.Data)
 &include "nested/part.xlls"
-@counts = constant [8 x i64] [i64 &Size, i64 &Tag.Size, i64 &Empty, i64 &len(&Inline), i64 &len(&z""), i64 &len(&"\FF\00"), i64 &len(&s"a\\b"), i64 &len(&File.Data)]
+@counts = constant [8 x i64] [i64 &Size, i64 &Tag.Size, i64 &Empty, i64 &countof(&Inline), i64 &countof(&z""), i64 &countof(&"\FF\00"), i64 &countof(&s"a\\b"), i64 &countof(&File.Data)]
 
 ; Compare storage extents with logical byte lengths.
 define i32 @main() {
-	%n = &len(&File.Data)
+	%n = &countof(&File.Data)
 	; Check a named SSA result against the extent consumed by the type parser.
 	~packet: %Packet
-	&if icmp ne i64 %n, &len(~packet/data) { &ret 1 }
+	&if icmp ne i64 %n, &countof(~packet/data) { &ret 1 }
 	; The inline UTF-8 bytes and the authored trailing zero count independently.
-	&if icmp ne i64 &len(&Inline), 3 { &ret 2 }
+	&if icmp ne i64 &countof(&Inline), 3 { &ret 2 }
 	&ret 0
 }
