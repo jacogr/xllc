@@ -128,7 +128,7 @@ Use [`inspect --bindings`](../tooling.md#inspect-the-active-bindings) to list or
 
 ## Beyond compiler dependencies
 
-The [libc coverage backlog](https://github.com/jacogr/xllc-bindings-libc/blob/7088a98910cdb1fb93a407a27e85e119ffcdd250/docs/libc-coverage.md) starts with a C9 audit and stages additional headers after C12 and C14. These batches are independent of compiler adoption and publication.
+The [libc coverage backlog](https://github.com/jacogr/xllc-bindings-libc/blob/23946a97b9c669dd03e8da684b5883e0f80ddd6b/docs/libc-coverage.md) starts with a C9 audit and stages additional headers after C12 and C14. These batches are independent of compiler adoption and publication.
 
 ## Later module work
 
@@ -208,4 +208,4 @@ Deliver in order. Each row depends on the preceding row. Keep the three-generati
 | [UB4](https://github.com/jacogr/xllc/issues/679) | Expose the effective inventory and module origins. | Compare exact selected bytes, text and JSON. Update agent guidance. |
 | [UB5](https://github.com/jacogr/xllc/issues/680) | Publish the user guide and run a relocated consumer with both registration methods. | Review explicit linking, missing exports and untouched embedded headers on all three native hosts. |
 
-The [maintained inventory](https://github.com/jacogr/xllc-bindings-libc/blob/7088a98910cdb1fb93a407a27e85e119ffcdd250/tools/bindings.py) checks matching paths and keys and rejects case-folded collisions. A file supplied by flag or marked include can have any filename.
+The [maintained inventory](https://github.com/jacogr/xllc-bindings-libc/blob/23946a97b9c669dd03e8da684b5883e0f80ddd6b/tools/bindings.py) derives keys from relative paths and rejects case-folded collisions. See [import roots](import-roots.md) for the replacement of marker registration.
