@@ -2828,7 +2828,7 @@ def read_module(root, dependencies=None, *, host=sys.platform, directories=()):
 		exports = seen[path] = {}
 		aliases = {}
 		source = path.read_bytes()
-		if not any(token in source for token in (b"&include", b"&cfg", b"&test", b"&import", b"&alias", b"&binding")):
+		if not any(token in source for token in (b"&include", b"&cfg", b"&test", b"&import", b"&alias")):
 			# Ordinary modules need no extra scanner pass.
 			output.append((embed_bytes(source, path, dependencies), aliases, path))
 			return exports
@@ -2859,11 +2859,6 @@ def read_module(root, dependencies=None, *, host=sys.platform, directories=()):
 					output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
 					cursor = last.stop
 					continue
-			if source[first] == b"&binding":
-				# Transitional U5 compatibility. Discard only the marker statement.
-				output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
-				cursor = last.stop
-				continue
 			if source[first] not in (b"&include", b"&cfg", b"&import"):
 				# Keep unrelated module text in the gap before the next directive.
 				continue

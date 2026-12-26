@@ -534,7 +534,7 @@ Run `make -q` to check freshness without writing files. A missing intermediate, 
 
 Supply existing directories with `-I DIR` or `-I name=DIR` on `inspect`, `expand`, `check`, `build` and `test`. Both joined and separate forms work. See [lookup rules](bindings.md#logical-binding-keys) and [Make dependencies](inputs.md#reports-and-make).
 
-Use module inspection in place of the retired `inspect --bindings` inventory. Look up an import’s `provider_source` in `sources` to find the canonical file. To inspect the compiler’s active imports from the checkout, run
+Look up an import’s `provider_source` in `sources` to find the canonical file. To inspect the compiler’s active imports from the checkout, run
 
 ```sh
 build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --json

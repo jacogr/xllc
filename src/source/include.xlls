@@ -407,8 +407,7 @@ define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %ba
 }
 
 ; Observe body tokens during the existing statement walk, before later includes.
-define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~binding, &ref i1 ~test) {
-	~binding = false
+define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~test) {
 	~test = false
 	~scan/structural = false
 	~site/file = ~scan/file
@@ -452,8 +451,6 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		&if ~scan/structural { &continue }
 		; Validate complete directives before any possible path lookup.
 		&if icmp eq i64 ~site/start, ~token/span/start {
-			; Ignore a complete legacy marker until both catalogues migrate.
-			~binding = @str.equal(%word, &"&binding")
 			~test = @str.equal(%word, &s"&test")
 			%guard = @str.equal(%word, &s"&cfg")
 			~scan/structural = or i1 %guard, &(and i1 ~test, &(xor i1 %walk/testing, true))
@@ -462,7 +459,7 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 			; includes when deciding whether to preserve a standalone root header.
 			&if icmp ne ptr %walk/standalone_end, null {
 				; Only composition invalidates the original header boundary.
-				&if or i1 ~directive, &(or i1 ~binding, &(@str.equal(%word, &s"&import"))) {
+				&if or i1 ~directive, &(@str.equal(%word, &s"&import")) {
 					%walk/standalone_end[] = 0
 				}
 			}
@@ -496,9 +493,8 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 	; Walk the original module in order without joining the source buffers.
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
-		~binding: i1
 		~test: i1
-		&try @include.statement(%walk, ~scan, %base, ~site, ~binding, ~test)
+		&try @include.statement(%walk, ~scan, %base, ~site, ~test)
 		; At EOF retain the entire raw suffix, including a final comment.
 		&if icmp eq i64 ~site/start, ~site/end {
 			&ret @fragments.append(%walk/parts, ~scan/file, ~start, ~scan/end)
@@ -521,13 +517,6 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 				&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
 				~start = ~site/end
 			}
-			&continue
-		}
-		; Keep the marker out of module fragments without changing source offsets.
-		&if ~binding {
-			&if icmp ne ptr %walk/matched, null { &continue }
-			&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
-			~start = ~site/end
 			&continue
 		}
 		~directive: %Str = %line

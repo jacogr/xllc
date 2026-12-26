@@ -1,7 +1,6 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&binding c <probe.h>
 @adjust = &alias @probe
 
 ; Match the C object on each supported host. Linux arm64 uses plain slots.
