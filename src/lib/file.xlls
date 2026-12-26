@@ -49,7 +49,7 @@ define internal i1 @file.write_all(i32 %fd, %Str %text) {
 	~sent: i64 = 0
 	; An empty slice requires no system call.
 	&while icmp ult i64 ~sent, %text/len {
-		%n = @write(%fd, &(getelementptr i8, ptr %text/data, i64 ~sent), &(sub i64 %text/len, ~sent))
+		%n = @write(%fd, &addr(%text/data[~sent]), &(sub i64 %text/len, ~sent))
 		; Stop on error or lack of progress instead of retrying forever.
 		&try icmp sgt i64 %n, 0
 		~sent = add i64 ~sent, %n
