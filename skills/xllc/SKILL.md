@@ -1,0 +1,69 @@
+---
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+name: xllc
+description: Write, inspect, debug or review XLLC (.xlls) programs, add XLLC extensions to handwritten LLVM IR, and trace generated IR with the xllc CLI. Use for XLLC applications and libraries, including bindings and explicit memory management.
+---
+
+# Working in XLLC
+
+Use the project's compiler and build flags. Check `xllc --version` before adapting examples from a different revision. A source checkout builds `build/xllc` with `make build`. For toolchain prerequisites or a verified binary, see the [project README](https://github.com/jacogr/xllc#build-from-source).
+
+## Start with the program root
+
+Use the root passed to the build, even when editing an included file. Repeat its `-I` and `--target` options on every source command so bindings and conditional declarations agree.
+
+- Find the declaration and its local context with `xllc inspect main.xlls --symbol @sum --json`. For a function, check parameters, locals, outgoing calls and cleanup paths.
+- Before changing a signature, run `xllc inspect main.xlls --refs @sum --json`. Check same-file uses and function addresses as well as direct calls. Search text for unresolved uses, other roots and native IR outside the reported references.
+- For visibility problems, run `xllc inspect main.xlls --usage --json`. Trace the provider and import path before adding a declaration. Quote shell arguments containing `&`.
+- Treat source ranges as half-open byte offsets into the indicated file. Slice the original bytes before decoding.
+
+## Write a small executable
+
+Save as `main.xlls`. This example needs no bindings. It exits with status zero when the sum is 55.
+
+```llvm
+; Sum the positive integers through n.
+define i32 @sum(i32 %n) {
+    ~total: i32 = 0
+    ~i: i32 = 1
+    ; Include the upper bound.
+    &while icmp sle i32 ~i, %n {
+        ~total = add i32 ~total, ~i
+        ~i = add i32 ~i, 1
+    }
+    &ret ~total
+}
+
+; Return a failing status if the result differs.
+define i32 @main() {
+    %actual = @sum(10)
+    %failed = icmp ne i32 %actual, 55
+    %status = zext i1 %failed to i32
+    ret i32 %status
+}
+```
+
+```sh
+xllc check main.xlls --json
+xllc build main.xlls -o ./sum-check
+./sum-check
+```
+
+## Choose the spelling that matches the operation
+
+- Preserve valid LLVM instructions and ABI details. Write `add i32 ~i, 1` for arithmetic and `&(mul i32 %a, %b)` for a nested instruction. A fixed-signature shorthand call such as `@sum(10)` gets its types from the declaration. Write variadic calls in LLVM syntax.
+- Keep SSA values in `%name`. Declare mutable storage with `~name: T = value` and update it with `~name = value`. Use `~buf/len` for fields, `~items[~i]` for indexing and `~p[]` for explicit dereference. A dot can be part of a symbol like `@buffer.append`.
+- Annotate an opaque pointer with `ptr(T)` when the element matters. Pass matching storage directly to `&ref` or `&const` parameters. Use `&addr(~value)` when the pointer itself is required.
+- Select dependencies explicitly with `&import "math.xlls" { @sum }`. For `&import <stdio.h> { @printf }`, supply the external [libc bindings](https://github.com/jacogr/xllc-bindings-libc) with `-I "$BINDINGS_DIR"`. Check available keys with `xllc inspect --bindings -I "$BINDINGS_DIR" --json`.
+- Check the matching revision's [builtins](https://github.com/jacogr/xllc/blob/master/docs/builtins.md) and [language reference](https://github.com/jacogr/xllc/blob/master/docs/language.md) for unfamiliar syntax. Prefer local docs when the installed compiler predates master.
+
+## Check lifetimes and results
+
+Trace acquisition, failure, transfer and release on each exit. An `&owned` contract tracks responsibility. Write the cleanup call explicitly or schedule it with `&defer`. Register cleanup after successful acquisition and avoid leaving it armed after transfer. Use `&scope` to end a temporary lifetime early. Check the destination contract before passing an owner to a consuming parameter.
+
+For a borrowed view, identify its backing storage. Reacquire the view after growth, replacement or release of that storage if a live source still exists. Use `xllc check main.xlls --report report.json` to examine advisory findings even on success. A clean check does not prove lifetime safety.
+
+## Diagnose the smallest failing case
+
+Use `xllc expand main.xlls --function @sum` to isolate one body when an unrelated body fails. All interfaces must still resolve. The fragment may reference globals and declarations elsewhere. Use `xllc expand main.xlls -o main.ll` for a complete module. Inspect the generated loads, branch targets and cleanup calls around the failing operation, then fix the source. Recheck the root and exercise the changed behavior, including a relevant failure path.

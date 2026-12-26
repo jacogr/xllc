@@ -100,6 +100,8 @@ For direct fixed calls, preserve explicit `zeroext` or `signext` on ordinary `i1
 
 Check the [built-in identifier index](docs/builtins.md) before introducing an `&` spelling. When a form changes, update the index, its stage coverage and the matching language reference in the same PR.
 
+If a change affects a command or example in the [XLLC agent skill](skills/xllc/SKILL.md), update it and run the affected example with the rebuilt compiler. Keep compiler contribution instructions here.
+
 ## Testing
 
 - Add [fixtures](docs/tooling.md#add-an-ordinary-case) under `tests/suite`. Put the complete program, support files and expected behavior together. Identify the defect being guarded against. Leave libc behavior to its own suite.
