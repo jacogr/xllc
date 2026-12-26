@@ -128,6 +128,28 @@ define private i1 @collect.add(&ref %Context ~ctx, &ref %Head ~head, i32 %kind, 
 	&ret true
 }
 
+; The loader already checked the quoted description and balanced body.
+; Preserve the description token as the name site, even for equal descriptions.
+define private i1 @collect.test(&ref %Context ~ctx, &ref %Head ~head) {
+	~header: %Span = ~head/full
+	~header/end = ~head/body/start
+	%id = ~ctx/module/len
+	&try @module.add(~ctx/module, ~ctx/arena, &Decl::Function, zeroinitializer, ~head/first[1], ~head/full, ~header, ~head/body)
+	&ref ~fn: %Function = ~ctx/module/data[%id]/function[]
+	~fn/test = true
+	~fn/definition = true
+	~fn/linkage = &"private"
+	~fn/header_rewrite = true
+	~fn/local_depth = ~head/facts/local_depth
+	; The normal ABI resolver supplies the physical status result for !void.
+	~fn/signature/outcome = &Outcome::Fallible
+	~fn/signature/return_span = ~head/first[0]
+	~fn/signature/result/span = ~head/first[0]
+	~fn/signature/result/kind = &Type::Native
+	~fn/signature/result/llvm = &"void"
+	&ret true
+}
+
 ; Bound the signature before collecting its types independently of the body.
 define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %definition) {
 	; A return type must precede the global name and its parenthesized arguments.
@@ -891,7 +913,10 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		}
 		; Establish declaration-local scope before any result or body is read.
 		&try @collect.attached(~ctx, ~head)
-		&if @str.equal(%first, &s"&link") {
+		&if @str.equal(%first, &"&test") {
+			&try @collect.test(~ctx, ~head)
+			&continue
+		} &elif @str.equal(%first, &s"&link") {
 			; Locate obsolete build instructions before native passthrough.
 			&ret @collect.retired_link(~ctx, ~head/full)
 		} &elif @str.equal(%first, &s"&import") {

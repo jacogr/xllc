@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/platform.xlls"
+&include "../../../src/ir_stream.xlls"
+&include "../../../src/cli.xlls"
+
+; Exercise active root lowering before the test command owns selection.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	~ctx: %Context = zeroinitializer
+	~ctx/testing = true
+	~snapshot: %Snapshot
+	%status = @cli.run(~ctx, %argc, %argv, ~snapshot)
+	&ret @context.finish(~ctx, %status)
+}

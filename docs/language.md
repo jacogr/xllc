@@ -738,6 +738,33 @@ the expectation rejects. An actual failure leaves them with the caller.
 Bind successful owners or handle them with `&if`. An expectation cannot
 discard an owned result. See the [transfer fixture](../tests/suite/try-expectations/transfer.xlls).
 
+### Named test bodies
+
+In a selected native test root, put a named test at module scope or inside
+an active guard. Each block has its own private `!void` function. Two tests
+with the same description remain distinct by source location.
+
+```llvm
+&cfg(test) {
+    define ?i1 @sample() { &ret false }
+}
+
+&test "present false" {
+    %value = &try @sample()
+    &try !%value
+}
+```
+
+An open final block succeeds as if it ended with `&ret`. Use `&ret` to
+succeed early or `&ret(failure)` to reject. Both explicit and implicit exits
+apply normal ownership checks and [defer filters](#lexical-cleanup).
+
+Within a test, bare `&try` rejects any unexpected typed failure or absence.
+Status determines the outcome, so error code zero still fails and a present
+`false` still supplies a payload. Helpers declared under `&cfg(test)` retain
+their ordinary return, error domain and terminator rules. Ordinary commands
+and bootstrap [skip test bodies](inputs.md#host-guards).
+
 ## Lexical cleanup
 
 Use `&defer` with one ordinary direct, callback or receiver call. Reaching the statement registers the call in the current function, conditional arm, loop body or `&scope`. The compiler resolves names there. It evaluates the target or receiver and then the arguments when leaving that scope, in reverse order of registration.

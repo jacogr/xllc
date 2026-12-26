@@ -36,6 +36,8 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](input
 
 Ordinary builds, checks, expansion and inspection leave `&cfg(test)` inactive. They skip named `&test` bodies and omit their private inputs from depfiles. Bootstrap follows the same selection and never runs tests.
 
+Run `make test TEST=test-bodies` to check [named test lowering](language.md#named-test-bodies) before the test command is available. The fixture selects a root through the compiler context and calls its private definitions in the same LLVM module, both before and after optimization.
+
 ```sh
 make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/bootstrap-example.bc

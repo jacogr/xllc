@@ -700,6 +700,14 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 	; Literal keys were checked separately and raw globals have no signature.
 	&if icmp ne i32 ~item/kind, &Decl::Function { &ret true }
 	&ref ~fn: %Function = &addr(~item/function[])
+	; All providers have contributed their occupied LLVM prefixes by now.
+	&if ~fn/test {
+		~parser/scratch/len = 0
+		&try @name.write(~parser/scratch, &"@.xllc", ~module/global_depth, &".test.", ~fn/decl)
+		~item/name = @buffer.view(~parser/scratch)
+		&try @diagnostics.copy(~parser/arena[], ~item/name)
+		~item/key = ~item/name
+	}
 	; Compare only completed interfaces with all dependent counts available.
 	&try @resolve.function(~parser, ~module, ~fn)
 	; Managed signatures require the body opener on the final header line.

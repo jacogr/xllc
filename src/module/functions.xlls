@@ -50,7 +50,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 %Trait = &struct { decl: i64, methods: ptr(%Method), len: i64, self: %Generics }
 ; A declaration keeps its identity, body and emission names.
 %Function = &struct {
-	method: i1, decl: i64, definition: i1,
+	method: i1, decl: i64, definition: i1, test: i1,
 	body_candidate: i1, local_depth: i64, header_rewrite: i1, prologue: i1, split_body: i1,
 	layout_start: i64, layouts: ptr(%Layout), output: %Str, error_output: %Str, linkage: %Str,
 	eligible: i1, extended: i1, implementation: ptr(%Function), signature: %Signature
