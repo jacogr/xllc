@@ -4,7 +4,8 @@
 self-init	run	["{xllc}","expand","{dir}/self-init.xlls","--report","result.json"]
 self-init	exit	1
 self-init	eq	stdout	""
-self-init	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
+self-init	json	result.json	/diagnostics/0	{"code": "unknown_binding", "message": "mutable binding ~x is not active", "data": {"name": "~x"}, "help": "declare the binding in scope before this use, outside its own initializer"}
+self-init	contains	stderr	"error[unknown_binding]: mutable binding ~x is not active"
 
 self-add	run	["{xllc}","expand","{dir}/self-add.xlls","--report","result.json"]
 self-add	exit	1

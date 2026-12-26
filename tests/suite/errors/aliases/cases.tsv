@@ -24,7 +24,8 @@ generic-cycle	json	result.json	/diagnostics/0	{"code": "alias_cycle", "location"
 unknown-target	run	["{xllc}","expand","{dir}/unknown-target.xlls","--report","result.json"]
 unknown-target	exit	1
 unknown-target	eq	stdout	""
-unknown-target	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 4, "column": 13, "range": [97, 105]}}
+unknown-target	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 4, "column": 13, "range": [97, 105]}, "message": "unknown named type %Unknown", "data": {"name": "%Unknown"}, "help": "declare this type in the module"}
+unknown-target	contains	stderr	"error[unknown_named_type]: unknown named type %Unknown"
 
 missing-arguments	run	["{xllc}","expand","{dir}/missing-arguments.xlls","--report","result.json"]
 missing-arguments	exit	1

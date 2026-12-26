@@ -118,8 +118,9 @@ open-arm	contains	stderr	"help:"
 local-escape	run	["{xllc}","expand","{dir}/local-escape.xlls","--report","result.json"]
 local-escape	exit	1
 local-escape	eq	stdout	""
-local-escape	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
-local-escape	contains	stderr	"help:"
+local-escape	json	result.json	/diagnostics/0	{"code": "unknown_binding", "message": "mutable binding ~x is not active", "data": {"name": "~x"}, "help": "declare the binding in scope before this use, outside its own initializer"}
+local-escape	contains	stderr	"error[unknown_binding]: mutable binding ~x is not active"
+local-escape	contains	stderr	"help: declare the binding in scope before this use"
 
 condition-type	run	["{xllc}","expand","{dir}/condition-type.xlls","--report","result.json"]
 condition-type	exit	1

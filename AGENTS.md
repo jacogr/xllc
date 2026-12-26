@@ -63,6 +63,8 @@ When a change affects how agents use the compiler, update these instructions and
 
 When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Agents have standing permission to log reproducible `inspect` gaps directly in this repository without asking the user first. Search existing GitHub issues before filing. Add new evidence to a matching issue or open a focused issue with the question, exact command, expected and observed results, fallback and a verification case. When fixing the gap, repeat the original query and check the answer against the source.
 
+For unknown types, mutable bindings and shorthand functions, read `data.name` before searching for the declaration. Run `build/xllc check tests/suite/errors/aliases/unknown-target.xlls --json` to see the unresolved `%Unknown` token.
+
 For shorthand call errors, read [structured diagnostic data](docs/tooling.md#structured-diagnostic-data) from `check --json` or `--report`. Count the receiver as parameter zero for type mismatches and exclude it from written argument counts. Run `make test TEST=errors/calls` for direct and receiver controls.
 
 For `storage_type_mismatch`, compare `data.expected` and `data.actual` before following the conversion hint. Run `build/xllc expand tests/suite/errors/fields/deep-assignment.xlls --report build/assignment.json` and check the nested pointer types in the first diagnostic.

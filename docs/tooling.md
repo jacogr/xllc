@@ -499,7 +499,9 @@ The following examples identify existing conditions. The source location, attach
 | `unknown_reference_target` | No supported declaration matches the query | `mode`, `query` |
 | `expected_function` | The selected symbol is a different kind of declaration | |
 | `missing_function_body` | A definition is incomplete or `--function` selected a prototype | |
-| `unknown_named_type` | A source annotation refers to an undeclared type | |
+| `unknown_named_type` | A named type or type constructor cannot be resolved | `name` (written type name) |
+| `unknown_binding` | A mutable binding is inactive at this use | `name` (written binding name) |
+| `unknown_function` | A shorthand call has no matching function | `name` (written call target) |
 
 For a missing or ambiguous lookup, `data.mode` is `symbol`, `refs` or `function`. The message includes the option and the original argument. For example, `inspect input.xlls --refs 'api::@missing' --json` preserves `api::@missing` in `data.query`, including the namespace. A resolved target with no uses still returns a successful empty reference list.
 
@@ -508,6 +510,8 @@ An unreadable root has no source span. Its message starts with `xllc: error[unre
 ## Structured diagnostic data
 
 I12a adds optional facts to primary diagnostics. I13 serializes them in a `data` object, using `{}` when there are none. Each key is a unique lower snake_case identifier within that diagnostic. Strings and signed 64-bit integers become JSON strings and numbers. String lists become ordered JSON arrays. Keep each key’s meaning and value type stable for a given code. Consumers must tolerate missing and unfamiliar keys.
+
+For `unknown_named_type`, `unknown_binding` and `unknown_function`, the message and `data.name` preserve the token at the primary range, including the sigil and any qualification. For example, `build/xllc check tests/suite/errors/conditionals/local-escape.xlls --json` reports `~x` because its declaring arm has ended. A constructor such as `%Missing(i32)` reports just `%Missing`. Visibility errors have their own diagnostics.
 
 Shorthand call diagnostics include `callee` when available. For `wrong_arity` and `wrong_type_arity`, `expected` and `actual` are integer counts for the written argument list. A receiver is outside that list. For `argument_type_mismatch` and `invalid_reference_argument`, `expected` and `actual` are source type spellings. An untyped literal supplies its spelling instead. The zero-based `parameter` includes the receiver at position zero and excludes hidden ABI operands. For example, a mismatch at `@foo(i64 42)` against `declare void @foo(i32)` gives `{"callee":"@foo","parameter":0,"expected":"i32","actual":"i64"}` in both check JSON and the report.
 
