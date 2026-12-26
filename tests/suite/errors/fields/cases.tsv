@@ -14,7 +14,8 @@ unknown-field	json	result.json	/diagnostics/0	{"code": "unknown_field"}
 deep-assignment	run	["{xllc}","expand","{dir}/deep-assignment.xlls","--report","result.json"]
 deep-assignment	exit	1
 deep-assignment	eq	stdout	""
-deep-assignment	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+deep-assignment	contains	stderr	"error[storage_type_mismatch]: expected ptr(ptr(i32)), got ptr(ptr(i8))"
+deep-assignment	json	result.json	/diagnostics/0	{"code":"storage_type_mismatch","location":{"range":[215,221]},"data":{"expected":"ptr(ptr(i32))","actual":"ptr(ptr(i8))"}}
 
 address-type	run	["{xllc}","expand","{dir}/address-type.xlls","--report","result.json"]
 address-type	exit	1
@@ -24,7 +25,19 @@ address-type	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
 ref-type	run	["{xllc}","expand","{dir}/ref-type.xlls","--report","result.json"]
 ref-type	exit	1
 ref-type	eq	stdout	""
-ref-type	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+ref-type	json	result.json	/diagnostics/0	{"code":"storage_type_mismatch","message":"expected ptr(i32), got ptr(ptr(%N))","data":{"expected":"ptr(i32)","actual":"ptr(ptr(%N))"}}
+
+long-assignment	run	["{xllc}","check","{dir}/long-assignment.xlls","--json","--report","result.json"]
+long-assignment	exit	1
+long-assignment	json	stdout	/diagnostics/0/data	{"expected":"ptr(ptr(&const i32))","actual":"ptr(ptr(ptr(ptr(ptr(ptr(ptr(&const i8)))))))"}
+long-assignment	json	result.json	/diagnostics/0/data	{"expected":"ptr(ptr(&const i32))","actual":"ptr(ptr(ptr(ptr(ptr(ptr(ptr(&const i8)))))))"}
+
+slice-pointer	run	["{xllc}","check","{dir}/slice-pointer.xlls","--json"]
+slice-pointer	exit	1
+slice-pointer	json	stdout	/diagnostics/0	{"code":"storage_type_mismatch","data":{"expected":"ptr(&const i8)","actual":"{ptr(&const i8), i64}"},"help":"use &z\"...\" or &embed z\"...\" at the byte source for a terminated pointer"}
+
+raw-result	run	["{xllc}","check","{dir}/raw-result.xlls","--json"]
+raw-result	json	stdout	/success	true
 
 ref-literal	run	["{xllc}","expand","{dir}/ref-literal.xlls","--report","result.json"]
 ref-literal	exit	1

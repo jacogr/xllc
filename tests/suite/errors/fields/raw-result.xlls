@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; An unannotated LLVM instruction leaves the operand type to LLVM.
+define i32 @test() {
+	%raw = add i32 1, 2
+	~n: i32 = %raw
+	&ret ~n
+}

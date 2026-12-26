@@ -63,6 +63,8 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 For shorthand call errors, read [structured diagnostic data](docs/tooling.md#structured-diagnostic-data) from `check --json` or `--report`. Count the receiver as parameter zero for type mismatches and exclude it from written argument counts. Run `make test TEST=errors/calls` for direct and receiver controls.
 
+For `storage_type_mismatch`, compare `data.expected` and `data.actual` before following the conversion hint. Run `build/xllc expand tests/suite/errors/fields/deep-assignment.xlls --report build/assignment.json` and check the nested pointer types in the first diagnostic.
+
 ## Language changes
 
 Keep each `} &else &if condition {` on one line. Run `make test TEST=errors/conditionals` for malformed arms and `make test TEST=language/arm-query` for scoped condition bindings.
