@@ -7,7 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 **LLVM IR made pleasant.**
 
-xllc is a superset of textual LLVM IR.
+xllc is a superset of textual LLVM IR. It's an explicit memory-management language with optional contracts and compiler-assisted diagnostics.
 
 - **Start with plain LLVM.** Use the same opaque-pointer `.ll` files you compile with `clang -x ir`.
 - **Adopt extensions gradually.** Mix as much or as little XLLC as you like with ordinary LLVM IR.
