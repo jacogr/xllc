@@ -24,11 +24,26 @@ copied-location	run	["{xllc}","check","{dir}/invalid.xlls","--json"]
 copied-location	exit	1
 copied-location	json	stdout	/diagnostics	[{"code":"llvm_rejected_ir","location":{"line":6,"column":10},"data":{"origin":"exact","ir_line":6,"ir_column":10}}]
 copied-location	contains	stdout	"%missing"
+copied-location	contains	stdout	"\"reason\":\""
+copied-location	contains	stdout	"clang -cc1 version "
+copied-location	run	["{xllc}","check","{dir}/invalid.xlls"]
+copied-location	exit	1
+copied-location	contains	stderr	":6:10: error[llvm_rejected_ir]: "
+copied-location	absent	stderr	"clang -cc1 version "
+copied-location	absent	stderr	"<stdin>:"
+copied-location	count	stderr	2	"%missing"
 
 generated-location	run	["{xllc}","check","{dir}/generated.xlls","--json"]
 generated-location	exit	1
 generated-location	json	stdout	/diagnostics	[{"code":"llvm_rejected_ir","location":{"line":6,"column":2},"data":{"origin":"generated"}}]
 generated-location	contains	stdout	"%missing"
+generated-location	contains	stdout	"\"reason\":\""
+generated-location	run	["{xllc}","check","{dir}/generated.xlls","--report","mapped.json"]
+generated-location	exit	1
+generated-location	contains	stderr	":6:2: error[llvm_rejected_ir]: "
+generated-location	absent	stderr	"clang -cc1 version "
+generated-location	contains	mapped.json	"clang -cc1 version "
+generated-location	contains	mapped.json	"\"reason\":\""
 
 # Preserve both published files across a failed replacement. The backup uses
 # the same logical target so the two dependency rules must match byte for byte.
@@ -78,6 +93,7 @@ bare-cr	run	["{xllc}","check","{dir}/bare-cr.xlls","--json"]
 bare-cr	exit	1
 bare-cr	json	stdout	/diagnostics	[{"code":"llvm_generated_ir","data":{"origin":"synthetic","ir_line":5}}]
 bare-cr	absent	stdout	"\"location\":"
+bare-cr	absent	stdout	"\"reason\":"
 
 # A verifier error has no source coordinate. Optimization must not mask it.
 dominance	run	["{xllc}","check","{dir}/dominance.xlls","--json"]
@@ -85,6 +101,7 @@ dominance	exit	1
 dominance	json	stdout	/diagnostics	[{"code":"llvm_rejected_ir"}]
 dominance	contains	stdout	"does not dominate"
 dominance	absent	stdout	"\"location\":"
+dominance	absent	stdout	"\"reason\":"
 dominance	absent	stdout	"\"origin\":"
 dominance	run	["{xllc}","build","{dir}/dominance.xlls","-O2","-o","out.bc","--report","result.json"]
 dominance	exit	1

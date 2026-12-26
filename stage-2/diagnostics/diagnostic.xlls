@@ -17,7 +17,7 @@
 %Diagnostic = &struct {
 	code: %Str, primary: %Span,
 	unlocated: i1, ; A root open failure has no source bytes.
-	message: %Str,
+	message: %Str, headline: %Str, ; Optional concise text for a multiline message.
 	related: %Span, secondary: %Span, secondary_note: %Str,
 	note: %Str,
 	help: %Str,
@@ -164,6 +164,8 @@ define internal i1 @diagnostics.add(&ref %Diagnostics ~items, &ref %Diagnostic ~
 	}
 	; Explanations may be composed in a temporary buffer.
 	&try @diagnostics.copy(~items/text, ~dest/message)
+	; A headline can borrow the same transient tool output as the full message.
+	&try @diagnostics.copy(~items/text, ~dest/headline)
 	; Related text can include a generated spelling too.
 	&try @diagnostics.copy(~items/text, ~dest/note)
 	; Ambiguous names can refer to two independently located declarations.

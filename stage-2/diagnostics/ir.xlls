@@ -40,7 +40,7 @@ define private i1 @irdiag.number(%Str %text, &ref i64 ~pos, &ref i64 ~value) {
 }
 
 ; Accept LLVM's stdin error header with or without the tool name.
-define private i1 @irdiag.position(%Str %text, %Str %tool, &ref i64 ~line, &ref i64 ~column) {
+define private i1 @irdiag.position(%Str %text, %Str %tool, &ref i64 ~line, &ref i64 ~column, &ref %Str ~reason) {
 	~pos: i64 = 0
 	; Allow an optional executable prefix.
 	&if !@irdiag.take(%text, ~pos, &s"<stdin>:") {
@@ -53,7 +53,17 @@ define private i1 @irdiag.position(%Str %text, %Str %tool, &ref i64 ~line, &ref 
 	&try @irdiag.number(%text, ~pos, ~line)
 	; An omitted column is insufficient for selecting an origin.
 	&try @irdiag.number(%text, ~pos, ~column)
-	&ret @irdiag.take(%text, ~pos, &s" error:")
+	&try @irdiag.take(%text, ~pos, &s" error:")
+	; Borrow only this physical line, stripping header padding and a CRLF tail.
+	&while icmp ult i64 ~pos, %text/len {
+		&if icmp eq i64 &(@str.find_byte(&" \09", %text/data[~pos])), -1 { &break }
+		~pos = add i64 ~pos, 1
+	}
+	~end: i64 = %text/len
+	; A recognized header is nonempty even when it carries no explanation.
+	&if icmp eq i8 %text/data[&(sub i64 ~end, 1)], 13 { ~end = sub i64 ~end, 1 }
+	~reason = @str.slice(%text, ~pos, ~end)
+	&ret true
 }
 
 ; Consume one bounded decimal component of the frontend version.
@@ -156,12 +166,12 @@ define internal i1 @irdiag.supported(&ref %Str ~text) {
 }
 
 ; Ignore banners and warnings, but never borrow a later location from a verifier dump.
-define private i1 @irdiag.first(%Str ~text, %Str %tool, i1 %acceptVerifier, &ref i64 ~line, &ref i64 ~column) {
+define private i1 @irdiag.first(%Str ~text, %Str %tool, i1 %acceptVerifier, &ref i64 ~line, &ref i64 ~column, &ref %Str ~reason) {
 	; Keep parsing anchored to the beginning of a physical line.
 	&while icmp ne i64 ~text/len, 0 {
 		%row = @irdiag.line(~text)
 		; The original message remains intact even when its location is translated.
-		&if @irdiag.position(%row, %tool, ~line, ~column) { &ret true }
+		&if @irdiag.position(%row, %tool, ~line, ~column, ~reason) { &ret true }
 		~pos: i64 = 0
 		; Classification accepts verifier diagnostics without manufacturing a location.
 		&if @irdiag.take(%row, ~pos, &"error: invalid LLVM IR input") { &ret %acceptVerifier }
@@ -176,7 +186,8 @@ define private i1 @irdiag.first(%Str ~text, %Str %tool, i1 %acceptVerifier, &ref
 define internal i1 @irdiag.ir_error(%Str %text, %Str %tool) {
 	~line: i64
 	~column: i64
-	&ret @irdiag.first(%text, %tool, true, ~line, ~column)
+	~reason: %Str
+	&ret @irdiag.first(%text, %tool, true, ~line, ~column, ~reason)
 }
 
 ; Bound columns to one physical line. LF is its final byte and EOF has no run.
@@ -207,8 +218,9 @@ define private i32 @irdiag.lookup(&ref %Section ~ir, &ref %Source ~index, i64 %l
 define private void @irdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir, %Str %tool, %Str %diagnostics) {
 	~line: i64
 	~column: i64
+	~reason: %Str
 	; Never guess a source position from a verifier's instruction dump.
-	&if !@irdiag.first(%diagnostics, %tool, false, ~line, ~column) { &ret }
+	&if !@irdiag.first(%diagnostics, %tool, false, ~line, ~column, ~reason) { &ret }
 	@diagnostic.integer(~item, &s"ir_line", ~line)
 	@diagnostic.integer(~item, &s"ir_column", ~column)
 	~index: %Source = zeroinitializer
@@ -223,6 +235,11 @@ define private void @irdiag.translate(&ref %Diagnostic ~item, &ref %Section ~ir,
 		&ret
 	}
 	~item/unlocated = false
+	; Only a mapped header can replace raw stderr in the source-facing headline.
+	&if icmp ne i64 ~reason/len, 0 {
+		~item/headline = ~reason
+		@diagnostic.string(~item, &"reason", ~reason)
+	}
 	; Generated instructions select the entire originating expression.
 	&if icmp eq i32 %kind, &Mapping::Generated {
 		~item/help = &s"inspect the generated IR for this source expression"
