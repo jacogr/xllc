@@ -1,0 +1,24 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Box = &struct { n: i32 }
+declare i32 @pair(i32, i32)
+declare i32 @zero()
+declare void @box.put(&ref %Box, ptr, i32)
+declare void @box.finish(&ref %Box)
+
+; The receiver and the comma in the string are outside the nested argument list.
+define void @sample(&ref %Box ~box, i32 %n) {
+	&defer ~box.finish()
+	&defer ~box.put(&z"left,right", @pair( %n, @zero() ))
+	call void @raw(i32 %n)
+	&ret
+}
+declare void @raw(i32)
+
+; Erased calls can add type evidence that has no written expression.
+define<T> void @take(ptr(T) %p) { &ret }
+define void @generic(ptr(i32) %p) {
+	@take<i32>(%p)
+	&ret
+}

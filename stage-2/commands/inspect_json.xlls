@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:encoding/json> {
-	%Json, @json.object, @json.end_object, @json.end_array, @json.key, @json.string,
+	%Json, @json.array, @json.object, @json.end_object, @json.end_array, @json.key, @json.string,
 	@json.unsigned, @json.field.object, @json.field.array, @json.field.string,
 	@json.field.unsigned, @json.field.boolean
 }
@@ -599,6 +599,27 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 	&ret @json.end_object(~out)
 }
 
+; Callee and operand ranges inherit the selected definition's source.
+define private i1 @inspect.json.arguments(&ref %Json ~out, &ref %InspectCall ~row) {
+	~i: i64 = 0
+	; A written receiver is outside the parenthesized argument list.
+	&if ~row/arguments/receiver {
+		&try @json.range(~out, &"receiver_range", ~row/arguments/sites[0])
+		~i = 1
+	}
+	&try @json.field.array(~out, &"argument_ranges")
+	; Emit only authored operands, in order, before ABI lowering.
+	&while icmp ult i64 ~i, ~row/arguments/count {
+		%site = ~row/arguments/sites[~i]
+		&try @json.array(~out)
+		&try @json.unsigned(~out, %site/start)
+		&try @json.unsigned(~out, %site/end)
+		&try @json.end_array(~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(~out)
+}
+
 ; Inline one signature without recursively publishing callee observations.
 define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module) {
 	; Empty definitions still expose a complete, empty call inventory.
@@ -610,6 +631,8 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		&try @json.object(~out)
 		; The operand is an operation token or direct or indirect callee.
 		&try @json.range(~out, &s"range", ~row[]/site)
+		; Native LLVM observations have no shorthand argument information.
+		&if ~row[]/arguments/known { &try @inspect.json.arguments(~out, ~row[]) }
 		; Retain source spelling independently of resolution.
 		&try @json.field.string(~out, &s"spelling", @span.bytes(~files, ~row[]/site))
 		; Dispatch kind, result use and deferral are independent.

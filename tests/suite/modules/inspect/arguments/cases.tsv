@@ -1,0 +1,16 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The parenthesized arguments exclude the receiver and retain nested delimiters.
+nested	run	["{xllc}","inspect","{dir}/arguments.xlls","--symbol","@sample","--json"]
+nested	json	stdout	/symbol/calls/0	{"spelling":"finish","range":[379,385],"deferred":true,"receiver_range":[374,378],"argument_ranges":[]}
+nested	json	stdout	/symbol/calls/1	{"spelling":"put","range":[401,404],"deferred":true,"receiver_range":[396,400],"argument_ranges":[[405,419],[421,441]]}
+nested	json	stdout	/symbol/calls/2	{"spelling":"@pair","range":[421,426],"argument_ranges":[[428,430],[432,439]]}
+nested	json	stdout	/symbol/calls/3	{"spelling":"@zero","range":[432,437],"argument_ranges":[]}
+nested	json	stdout	/symbol/calls/4	{"spelling":"@raw","kind":"native"}
+nested	count	stdout	4	"\"argument_ranges\""
+nested	count	stdout	2	"\"receiver_range\""
+
+# Neither the type group nor generated ABI operands count as arguments.
+generic	run	["{xllc}","inspect","{dir}/arguments.xlls","--symbol","@generic","--json"]
+generic	json	stdout	/symbol/calls	[{"spelling":"@take","range":[646,651],"argument_ranges":[[657,659]]}]
