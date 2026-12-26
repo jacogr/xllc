@@ -5,15 +5,15 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # R7 · Incoming parameter name cleanup
 
-**Retain the single change to [`@edits.incoming`](../../src/module/edits.xlls) and stop for review.** Registering destruction beside initialization makes the scratch lifetime explicit. The previous version carried a mutable success flag across a conditional and a common exit. The pilot propagates a failed write with `&try` and returns the replacement result directly. It removes one local but adds a second static cleanup site. This is a clarity decision. The measurements below establish no speed advantage.
+**Retain the single change to [`@edits.incoming`](../../stage-2/module/edits.xlls) and stop for review.** Registering destruction beside initialization makes the scratch lifetime explicit. The previous version carried a mutable success flag across a conditional and a common exit. The pilot propagates a failed write with `&try` and returns the replacement result directly. It removes one local but adds a second static cleanup site. This is a clarity decision. The measurements below establish no speed advantage.
 
 ## Lifetime and exits
 
-[`@emit.span`](../../src/module/emit.xlls) starts with zeroed edits and sets the signature for a rewritten function header. Only `@edits.signature` calls this helper. The staging pointer stays null. The staged operand path stores a borrowed view and would require a separate lifetime analysis.
+[`@emit.span`](../../stage-2/module/emit.xlls) starts with zeroed edits and sets the signature for a rewritten function header. Only `@edits.signature` calls this helper. The staging pointer stays null. The staged operand path stores a borrowed view and would require a separate lifetime analysis.
 
 The only registration is `&defer @buffer.destroy(&~name)`. It runs against the same local slot after writing, so even a changed backing pointer is read at exit. No reassignment replaces the whole buffer. Each parameter finishes cleanup before the next invocation. There is no loop inside the helper and no ordering dependency on another cleanup.
 
-On success, `@edits.replace` calls [`@section.generated`](../../src/module/section.xlls). The section writer reserves a mapping and [appends a copy](../../vendor/xllc-lib/lib/buffer.xlls) before recording the source span. Only the boolean result survives in the return operand. The caller retains section bytes independent of scratch.
+On success, `@edits.replace` calls [`@section.generated`](../../stage-2/module/section.xlls). The section writer reserves a mapping and [appends a copy](../../vendor/xllc-lib/lib/buffer.xlls) before recording the source span. Only the boolean result survives in the return operand. The caller retains section bytes independent of scratch.
 
 | Path | Observed call order | Return | Generated mappings |
 |---|---|---|---|

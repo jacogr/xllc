@@ -2,11 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:encoding/json> { %Json, @json.object, @json.end_object, @json.finish, @json.destroy }
-&include "../../../src/diagnostics/diagnostic.xlls"
-&include "../../../src/diagnostics/json.xlls"
+&include "../../../stage-2/diagnostics/diagnostic.xlls"
+&include "../../../stage-2/diagnostics/json.xlls"
 &import <lib:buffer> { @buffer.view }
-&include "../../../src/lib/file.xlls"
-&include "../../../src/source/source.xlls"
+&include "../../../stage-2/lib/file.xlls"
+&include "../../../stage-2/source/source.xlls"
 
 ; Force a duplicate across value kinds without relying on a particular command.
 define private i1 @test.report(&ref %Json ~out, &ref %Diagnostics ~items) {

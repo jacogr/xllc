@@ -115,7 +115,7 @@ Derive the key by removing only the final `.xlls` from a relative path under the
 
 ## Testing disk catalogues
 
-The [module resolver](../src/source/roots.xlls) loads only requested modules. Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure.
+The [module resolver](../stage-2/source/roots.xlls) loads only requested modules. Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure.
 
 The [imports fixture](../tests/suite/modules/imports) exercises declaration activation and forwarding exports.
 

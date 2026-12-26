@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { %Arena }
-&include "../../../src/module/emit.xlls"
-&include "../../../src/module/prepare.xlls"
+&include "../../../stage-2/module/emit.xlls"
+&include "../../../stage-2/module/prepare.xlls"
 
 ; Keep each acquisition, invalidation and reason distinguishable across arms.
 define private ptr(&const %PathState) @witness(&ref %Arena ~arena, ptr(%StoragePath) %source, i1 %backing, i64 %start, i8 %reason) {

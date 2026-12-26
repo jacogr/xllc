@@ -9,6 +9,8 @@ description: Write, inspect, debug or review XLLC (.xlls) programs, add XLLC ext
 
 Use the project's compiler and build flags. Check `xllc --version` before adapting examples from a different revision. A source checkout builds `build/xllc` with `make build`. For toolchain prerequisites or a verified binary, see the [project README](https://github.com/jacogr/xllc#build-from-source).
 
+For the compiler itself, `stage-1/xllc.py` bootstraps the native implementation in `stage-2/`. Run `build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --usage` from the checkout. The executables under `build/stage-1/` and `build/stage-2/` are successive native builds.
+
 ## Start with the program root
 
 Use the root passed to the build, even when editing an included file. Repeat its `-I` and `--target` options on every source command so bindings and conditional declarations agree.

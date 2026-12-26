@@ -18,7 +18,7 @@ import tempfile
 import time
 
 
-compiler_root = Path(os.environ.get("XLLC_ROOT", "src/xllc.xlls"))
+compiler_root = Path(os.environ.get("XLLC_ROOT", "stage-2/xllc.xlls"))
 library = os.environ.get("LIB_DIR", "vendor/xllc-lib/lib")
 binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/ll-libc/bindings"), "-I", f"lib={library}")
 
@@ -53,7 +53,7 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 	label = "native_fixpoint"
 	out.mkdir(parents=True, exist_ok=True)
 	root = compiler_root
-	bootstrap = Path("bootstrap/xllc.py")
+	bootstrap = Path("stage-1/xllc.py")
 	llvm = Path(os.environ.get("LLVM_BIN", ""))
 	lli = llvm / "lli"
 	clang = [os.environ.get("CLANG") or str(llvm / "clang")]
@@ -255,7 +255,7 @@ def sample(directory, root, fixed, expected, binding_args):
 
 	# Python invokes Clang internally. Its wall time is deliberately inclusive.
 	python_bc = directory / "python.bc"
-	run("python_build", sys.executable, "bootstrap/xllc.py", "build", root, *binding_args, "-o", python_bc)
+	run("python_build", sys.executable, "stage-1/xllc.py", "build", root, *binding_args, "-o", python_bc)
 	compile_and_link("python", python_bc)
 	raw = directory / "raw.ll"
 	bc = directory / "raw.bc"

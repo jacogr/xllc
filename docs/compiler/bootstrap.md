@@ -9,11 +9,11 @@ The [catalogue reference](../bindings.md#installation-and-lookup) describes modu
 
 The Python translator has one customer, the controlled source of the native Stage 2 compiler. Translate valid bootstrap programs correctly. The [language specification](../language.md) describes the user-facing compiler. Python need not diagnose every violation of that specification or generalize beyond this subset.
 
-On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](../inputs.md#host-guards) use the native OS, architecture and pointer width. Python normalizes `arm64` to `aarch64` and supports no target override.
+On macOS and Linux with glibc, use `stage-2/xllc.xlls`. Its [guarded includes](../inputs.md#host-guards) use the native OS, architecture and pointer width. Python normalizes `arm64` to `aarch64` and supports no target override.
 
 ```sh
 make build/version.txt
-python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
+python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
 ```
 
 `build` is the only command. Read one root and its dependencies as one module, expand it in memory and send the expanded IR to Clang on stdin. The bootstrap requests native O0 bitcode with LLVM passes disabled. It rejects active authored target triples and data layouts before compilation so Clang cannot silently replace them. Raw expansion preserves these directives. Propagate tool failures. A short error with a source location when available is sufficient for translation failures. Do not recover from malformed input. Reject unsupported computational constructs. The G11 contract below applies to ordinary deferred calls in controlled compiler sources.
@@ -158,7 +158,7 @@ Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable ou
 
 ## Keep the implementation small
 
-- Start with one `bootstrap/xllc.py` using only the Python standard library. Use ordinary dictionaries, string or byte slices and integer offsets. No framework, package hierarchy, full token stream or instruction AST.
+- Start with one `stage-1/xllc.py` using only the Python standard library. Use ordinary dictionaries, string or byte slices and integer offsets. No framework, package hierarchy, full token stream or instruction AST.
 - Expand [`&include`](../language.md#source-inclusion) and [brace imports](#controlled-imports) into a single byte buffer before indexing. Resolve paths with `Path.resolve()` and mark each before recursion. Report unreadable files directly. Leave include-chain tracking to Stage 2.
 - After inclusion, collect module-level [constants and enums](../language.md#compile-time-constants) into one literal table. Remove their declarations while retaining line breaks. Substitute whole tokens at all depths before ordinary indexing. Shield comments and quoted text. Reuse the character decoder. Keep diagnostics short and avoid changes to individual instruction handlers.
 - Index declarations in source order. Retain half-open source, header and body spans so pass 2 can reuse parsed interfaces, copy raw gaps and expand bodies. Ignore braces inside comments and quotes. See [scanner and passes](architecture.md#shared-scanner).

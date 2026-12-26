@@ -97,7 +97,7 @@ xllc --version
 
 The example imports `<stdio.h>`. Pass the selected [libc bindings](docs/bindings.md#installation-and-lookup) with `-I "$BINDINGS_DIR"`. The compiler looks for `stdio.h.xlls` under the supplied directory. Programs without angled imports or includes need no module roots.
 
-xllc is [self-hosting](docs/compiler/bootstrap.md). Python builds `build/stage-1/xllc`, which compiles the same sources into `build/stage-2/xllc`. That compiler builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
+xllc is [self-hosting](docs/compiler/bootstrap.md). The two source trees contain the [Python bootstrap](stage-1/xllc.py) and the [native compiler](stage-2/xllc.xlls). Make compiles the native source three times. Python produces `build/stage-1/xllc`, which produces `build/stage-2/xllc`. That executable builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
 
 ## Run the example
 
@@ -127,7 +127,7 @@ xllc build sum.xlls -I "$BINDINGS_DIR" -O2 -o sum.o
 | What does this module declare? | `xllc inspect sum.xlls -I "$BINDINGS_DIR"` |
 | What are the locals and outgoing calls in this function? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --symbol @sum` |
 | Where is this function used? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --refs @sum` |
-| Which files does the compiler use? | `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --usage` |
+| Which files does the compiler use? | `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --usage` |
 
 Try the last command from the repository root. Add `--stats` to a build for phase timings, or run `make test` to exercise the compiler and verify that it can rebuild itself.
 

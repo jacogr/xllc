@@ -38,8 +38,8 @@ Run the compiler as its own pilot. Compare the same sources and toolchain before
 and after each gate. Keep the report and baseline under build/.
 
 ```sh
-build/xllc check src/xllc.xlls -I vendor/ll-libc/bindings -I lib=vendor/xllc-lib/lib --report build/memory.json --stats
-build/xllc inspect src/xllc.xlls -I vendor/ll-libc/bindings -I lib=vendor/xllc-lib/lib --symbol @literal.unsigned --json
+build/xllc check stage-2/xllc.xlls -I vendor/ll-libc/bindings -I lib=vendor/xllc-lib/lib --report build/memory.json --stats
+build/xllc inspect stage-2/xllc.xlls -I vendor/ll-libc/bindings -I lib=vendor/xllc-lib/lib --symbol @literal.unsigned --json
 ```
 
 Record tracked roots, fields, acquisitions, invalidations, redirects, partial

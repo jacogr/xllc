@@ -9,12 +9,12 @@ This is the original inspection design. For current commands, JSON fields and se
 
 After a source build, the compiler can describe its own interfaces without invoking LLVM at inspection time.
 
-On macOS and Linux with glibc, use `src/xllc.xlls`. Its [OS guards](../inputs.md#host-guards) select the host platform before loading common code.
+On macOS and Linux with glibc, use `stage-2/xllc.xlls`. Its [OS guards](../inputs.md#host-guards) select the host platform before loading common code.
 
 ```sh
 make
-build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}"
-build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --json
+build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}"
+build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --json
 ```
 
 For fallible and optional functions, text inspection includes the result marker. JSON adds `outcome` (`fallible` or `optional`) and `return_range` covering the complete marked result. The nested `return` describes the payload alone. Hidden output and layout parameters stay outside the source parameter list.
@@ -26,7 +26,7 @@ Both renderers consume the [pass 1 index](architecture.md#pass-1--collect-interf
 Create files as their responsibilities appear. Small related routines can share a file. Each file includes its direct dependencies. The build takes only the root and produces a single LLVM module.
 
 ```text
-src/
+stage-2/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
   lib/               platform.xlls, file.xlls

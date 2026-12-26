@@ -3,8 +3,8 @@
 
 &import <lib:array> { @array.reserve }
 &import <lib:str> { %Str, @str.equal }
-&include "../../../src/module/emit.xlls"
-&include "../../../src/module/prepare.xlls"
+&include "../../../stage-2/module/emit.xlls"
+&include "../../../stage-2/module/prepare.xlls"
 
 ; Exercise discovery without emitting an instruction. File zero retains the
 ; declaration names while file one supplies each independent operand.

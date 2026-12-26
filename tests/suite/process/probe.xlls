@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/heap> { @heap.release }
-&include "../../../src/lib/process.xlls"
+&include "../../../stage-2/lib/process.xlls"
 &import <lib:slice> { @slice.from }
 &import <unistd.h> { @read, @write, @dup2, @close }
 &import <fcntl.h> { @fcntl, &F_GETFD, &F_SETFD, &FD_CLOEXEC }

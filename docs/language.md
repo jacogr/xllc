@@ -38,14 +38,14 @@ Append `.xlls` once to the complete nonempty relative suffix. Thus `<stdio.h>` r
 `&include` composes one module from a root file and its dependencies. By convention each file lists its own dependencies at the top.
 
 ```llvm
-; src/xllc.xlls
-&include "commands/inspect.xlls"
-&include "lib/buffer.xlls"
+; stage-2/xllc.xlls
+&include "cli.xlls"
+&include "context.xlls"
 ```
 
 ```llvm
-; src/commands/inspect.xlls
-&include "../lib/buffer.xlls" ; shared with other commands
+; stage-2/cli.xlls
+&include "context.xlls" ; shared with the entry point
 ```
 
 - Place the directive on its own physical line at module scope between complete constructs. Allow surrounding whitespace and a trailing `;` comment. Text in comments and strings is inert. A file cannot supply part of a function or declaration.

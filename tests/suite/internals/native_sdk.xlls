@@ -3,9 +3,9 @@
 
 &import <lib:memory/arena> { @arena.destroy }
 &import <lib:str> { @str.equal }
-&include "../../../src/commands/clang.xlls"
-&include "../../../src/commands/machine.xlls"
-&include "../../../src/context.xlls"
+&include "../../../stage-2/commands/clang.xlls"
+&include "../../../stage-2/commands/machine.xlls"
+&include "../../../stage-2/context.xlls"
 
 ; Exercise Darwin argument construction on any host without invoking a linker.
 define private i1 @test.sdk(&ref %Context ~ctx) {

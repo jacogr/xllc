@@ -124,7 +124,7 @@ C returns a plain pointer from `bsearch`. The wrapper exposes only `ptr(&const T
 
 Run `make test TEST=callbacks/callback_pilot` for the [integer and record examples](../../tests/suite/callbacks/callback_pilot.xlls). The caller must supply a valid comparator and a live contiguous range of the stated count for nonempty input. Only use non-owning, byte-relocatable elements of positive size. The generic signature cannot establish these preconditions. The pilot neither moves owners nor changes the bootstrap.
 
-The compiler's [outgoing call ordering](../../src/commands/inspect_calls.xlls) merges linked lists and coalesces repeated deferred sites. The [reference index](../../src/commands/inspect_refs.xlls) merges scratch-backed runs and finds the first site at or after a source position. A lookup for any equal element would lose that lower bound. Keep both algorithms until a migration demonstrates equivalent behavior and a concrete benefit.
+The compiler's [outgoing call ordering](../../stage-2/commands/inspect_calls.xlls) merges linked lists and coalesces repeated deferred sites. The [reference index](../../stage-2/commands/inspect_refs.xlls) merges scratch-backed runs and finds the first site at or after a source position. A lookup for any equal element would lose that lower bound. Keep both algorithms until a migration demonstrates equivalent behavior and a concrete benefit.
 
 ## Delivery and reviews
 

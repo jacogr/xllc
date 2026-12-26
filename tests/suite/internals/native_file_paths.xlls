@@ -3,7 +3,7 @@
 
 &import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
 &import <lib:str> { @str.equal }
-&include "../../../src/lib/file.xlls"
+&include "../../../stage-2/lib/file.xlls"
 
 ; Opening the file for writing needs no permission to edit its path.
 define private i1 @roundtrip(ptr(&const i8) %path) {

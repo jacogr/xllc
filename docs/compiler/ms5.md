@@ -57,7 +57,7 @@ Keep inferred and explicitly typed locals, with an optional redundant ownership 
 
 ### Scanner ownership
 
-[`@scanner.init`](../../src/source/scanner.xlls) moves a zero-initialized `%Scanner` into its result. The scanner owns only its delimiter stack. The source bytes and diagnostic collector remain borrowed. No operation between initialization and return can fail. Every caller binds a fresh local and gets one automatic registration.
+[`@scanner.init`](../../stage-2/source/scanner.xlls) moves a zero-initialized `%Scanner` into its result. The scanner owns only its delimiter stack. The source bytes and diagnostic collector remain borrowed. No operation between initialization and return can fail. Every caller binds a fresh local and gets one automatic registration.
 
 Before the change, `inspect --refs` found 35 calls each to `@scanner.init` and `@scanner.destroy` across 34 functions in 23 files. Three releases used explicit defers. The rest were manual. After sharing the parameter scanner between function types and declarations, 34 initialization sites remain and there are no explicit releases. A wrapper such as `@include.range` can now return the scan result directly.
 

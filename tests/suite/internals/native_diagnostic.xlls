@@ -4,12 +4,12 @@
 &import <lib:fmt> { &Fmt::Ok, @fmt.write2 }
 &import <lib:memory/arena> { %Arena, @arena.alloc, @arena.destroy }
 &import <lib:str> { %Str, @str.equal }
-&include "../../../src/context.xlls"
-&include "../../../src/diagnostics/diagnostic.xlls"
+&include "../../../stage-2/context.xlls"
+&include "../../../stage-2/diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
-&include "../../../src/lib/file.xlls"
-&include "../../../src/source/source.xlls"
-&include "../../../src/source/span.xlls"
+&include "../../../stage-2/lib/file.xlls"
+&include "../../../stage-2/source/source.xlls"
+&include "../../../stage-2/source/span.xlls"
 &import <string.h> { @memcpy }
 
 ; Check the inline capacity independently of the visible diagnostic fixture.

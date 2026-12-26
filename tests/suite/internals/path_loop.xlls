@@ -2,8 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { %Arena }
-&include "../../../src/module/emit.xlls"
-&include "../../../src/module/prepare.xlls"
+&include "../../../stage-2/module/emit.xlls"
+&include "../../../stage-2/module/prepare.xlls"
 
 ; A fresh view can refer to a different source on the next iteration.
 define private ptr(&const %PathState) @view_state(&ref %Arena ~arena, ptr(%StoragePath) %source) {

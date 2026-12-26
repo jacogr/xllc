@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../../../src/stats.xlls"
+&include "../../../stage-2/stats.xlls"
 
 ; Model a coarse clock without depending on the resolution of the test host.
 define i32 @main() {

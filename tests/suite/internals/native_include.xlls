@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:str> { %Str, @str.equal }
-&include "../../../src/source/include.xlls"
+&include "../../../stage-2/source/include.xlls"
 
 ; Compare a fresh walk with a private traversal over the same preloaded sources.
 define private i1 @test.include() {

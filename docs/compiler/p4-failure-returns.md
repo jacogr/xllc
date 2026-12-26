@@ -9,7 +9,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 ## Which edges share a block
 
-A boolean guard reserves its failure target before evaluating its condition. A nested fallible argument may emit the branch and define the target first. The [native emitter](../../src/module/loops.xlls) records the name and whether it has been defined separately. Both live in the zero-initialized function emitter. Every success continuation remains distinct.
+A boolean guard reserves its failure target before evaluating its condition. A nested fallible argument may emit the branch and define the target first. The [native emitter](../../stage-2/module/loops.xlls) records the name and whether it has been defined separately. Both live in the zero-initialized function emitter. Every success continuation remains distinct.
 
 Each branch retains its own source location. Every propagation still splits flow and checks provisional transfers. The first failure block supplies the location for the shared return. A nonempty cleanup stack always gets a fresh target and inline cleanup. Explicit failure, ordinary returns and loop transfers keep their existing paths. Python is unchanged.
 

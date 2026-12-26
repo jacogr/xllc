@@ -11,7 +11,7 @@ CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
 
 # Select the platform once for both the compiler and its reproduction tests.
 HOST_OS := $(shell uname -s)
-XLLC_ROOT := src/xllc.xlls
+XLLC_ROOT := stage-2/xllc.xlls
 BINDINGS_DIR ?= vendor/ll-libc/bindings
 LIB_DIR ?= vendor/xllc-lib/lib
 ifeq ($(HOST_OS),Darwin)
@@ -44,7 +44,7 @@ CLANG_TOOL := $(call tool_path,$(CLANG))
 # All three translations use the same two module roots.
 INTERMEDIATES := build/stage-1/xllc.bc build/stage-1/xllc build/stage-2/xllc.bc build/stage-2/xllc build/xllc.bc
 NATIVE_STATS = $(if $(filter 1,$(STATS)), --stats)
-build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
+build/xllc: Makefile stage-1/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(CLANG_TOOL))
 	@# A source archive or nonrecursive clone may have an empty gitlink directory.
 	@test -d "$$BINDINGS_DIR" || { echo "Missing bindings at $$BINDINGS_DIR. Run git submodule update --init --recursive or set BINDINGS_DIR to an existing catalogue." >&2; exit 1; }
@@ -67,7 +67,7 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	test -f "$$LIB_DIR/str.xlls" || { echo "Missing xllc-lib sources. Run git submodule update --init --recursive or set LIB_DIR to the lib directory from the pinned archive."; exit 1; }
 	@mkdir -p build/stage-1 build/stage-2
 	@$(RM) build/settings build/fixpoint/record.json build/reproduction/record.json
-	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -o build/stage-1/xllc.bc
+	python3 stage-1/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -o build/stage-1/xllc.bc
 	"$$CLANG" $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
 	build/stage-1/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
 	"$$CLANG" $(LDFLAGS) build/stage-2/xllc.bc -o build/stage-2/xllc
@@ -160,7 +160,7 @@ tool_bin = $(if $(LLVM_BIN),$(LLVM_BIN)/)
 test_path = $(if $(filter /%,$(firstword $(1))),,$(CURDIR)/)$(1)
 test: $(if $(SELECT_ONLY),,build/xllc)
 	@python3 -B tests/run.py tests/suite --artifacts build/tests --jobs "$(JOBS)" \
-		-D root="$(CURDIR)" -D xllc="$(call test_path,$(COMPILER))" -D bootstrap="$(CURDIR)/bootstrap/xllc.py" \
+		-D root="$(CURDIR)" -D xllc="$(call test_path,$(COMPILER))" -D bootstrap="$(CURDIR)/stage-1/xllc.py" \
 		-D bindings="$(call test_path,$(BINDINGS_DIR))" -D lib="$(call test_path,$(LIB_DIR))" \
 		-D clang="$(CLANG)" -D lli="$(tool_bin)lli" -D opt="$(tool_bin)opt" -D dis="$(tool_bin)llvm-dis" \
 		--filter "$(TEST)" $(if $(LIST),--list) $(if $(filter 1,$(PLAN)),--plan) $(if $(filter 1,$(KEEP)),--keep)

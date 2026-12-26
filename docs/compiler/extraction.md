@@ -95,13 +95,13 @@ After X10, standalone `inspect --bindings` has an empty inventory without regist
 
 ## X6–X9 · Migrate consumers first
 
-Set `BINDINGS_DIR ?= bindings` in Make and include its value in the existing settings record. Pass the same quoted path to all three translations. The following commands show the translation steps with linking omitted.
+Make records both module roots in the build settings. Pass the same header directory and named library root to all three translations. The following commands show the translation steps with linking omitted.
 
 ```sh
-python3 bootstrap/xllc.py build "$XLLC_ROOT" -I "$BINDINGS_DIR" -o build/stage-1/xllc.bc
-build/stage-1/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" -o build/stage-2/xllc.bc \
+python3 stage-1/xllc.py build "$XLLC_ROOT" -I "$BINDINGS_DIR" -I "lib=$LIB_DIR" -o build/stage-1/xllc.bc
+build/stage-1/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" -I "lib=$LIB_DIR" -o build/stage-2/xllc.bc \
     --depfile build/xllc.d --dep-target build/xllc
-build/stage-2/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" -o build/xllc.bc
+build/stage-2/xllc build "$XLLC_ROOT" -I "$BINDINGS_DIR" -I "lib=$LIB_DIR" -o build/xllc.bc
 ```
 
 Preserve optional stats, the single build recipe, failed-build recovery and comparison-only `make verify`. Keep generating the embedded table while the compiler source still includes it. Verify the selected header paths through inspection and the depfile. Keep independent assembly, expansion and fixpoint comparisons against the same external input set. Migrate benchmarks, examples and [agent instructions](../../AGENTS.md) alongside each command change.
