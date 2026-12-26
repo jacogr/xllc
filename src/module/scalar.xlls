@@ -1558,7 +1558,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				}
 			}
 			; Alternates must follow the preceding closing brace on its line.
-			&if or i1 &(@str.equal(~previous, &s"&elif")), &(@str.equal(~previous, &s"&else")) {
+			&if @str.equal(~previous, &s"&else") {
 				&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"unexpected_arm", &s"conditional arm has no matching if", &s"put &else &if or &else on the same line as the preceding closing brace")
 			}
 			; All managed exits close this block, including early exits in arms.

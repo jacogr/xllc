@@ -224,7 +224,7 @@ define internal i1 @control.arm(&ref %Scanner ~scan, &ref %Span ~condition, &ref
 				~word/len = sub i64 ~name/end, %first
 				; Leave alternates and misplaced statements for the caller. Their
 				; braces cannot be the body of the current condition.
-				&if @operand.member(~word, &s"elif else if while scope break continue try defer own ret ref") {
+				&if @operand.member(~word, &s"else if while scope break continue try defer own ret ref") {
 					~scan/pos = ~suffix
 					&ret true
 				}
@@ -284,9 +284,8 @@ define internal i1 @control.chain(&ref %FunctionEmitter ~work, &ref %Scanner ~sc
 				&ret @outcome.missing(~work, ~failure, ~error)
 			}
 			~failure = zeroinitializer
-			%later = or i1 %alternate, &(@str.equal(%word, &s"&elif"))
 			; The optional final arm cannot itself have another successor.
-			&if or i1 ~final, &(xor i1 %later, true) {
+			&if or i1 ~final, &(xor i1 %alternate, true) {
 				&ret @diagnostics.error(~scan/diagnostics[], %op, &s"unexpected_arm", &s"unexpected conditional arm", &s"place each &else &if before a single final &else")
 			}
 			~final = ~otherwise
