@@ -84,6 +84,13 @@ define private i1 @roots.error(&ref %Diagnostics ~items, %Span %site, %Str %code
 	~item/primary = %site
 	~item/code = %code
 	~item/message = @buffer.view(~message)
+	; A named root conflict compares canonical directories in command order.
+	&if @str.equal(%code, &"conflicting_import_root") {
+		~item/help = &"use one directory per named root or choose distinct names"
+		@diagnostic.string(~item, &"root", %key)
+		@diagnostic.string(~item, &"first_path", %path)
+		@diagnostic.string(~item, &"second_path", %other)
+	}
 	; Only a filesystem failure supplies an attempted input to protect from sidecar writes.
 	&if @str.equal(%code, &"unreadable_source") { @diagnostic.string(~item, &"path", %path) }
 	@diagnostics.add(~items, ~item)
@@ -110,6 +117,24 @@ define private i1 @roots.kind(ptr(i8) %path, i32 %kind) {
 	&ret icmp eq i32 &(and i32 &(@roots.mode(~info)), &S_IFMT), %kind
 }
 
+; Preserve the authored directory and optional name independently of the
+; complete -I spelling. Neither failure has a source location.
+define private i1 @roots.invalid(&ref %Diagnostics ~items, %Str %arg, &ref %ImportRoot ~root) {
+	&owned ~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	&try icmp eq i32 &(@fmt.write1(~message, &"expected directory for -I {}", %arg)), &Fmt::Ok
+	~item: %Diagnostic = zeroinitializer
+	~item/unlocated = true
+	~item/code = &"invalid_import_root"
+	~item/message = @buffer.view(~message)
+	~item/help = &"pass an existing directory with -I DIR or -I name=DIR"
+	@diagnostic.string(~item, &"path", ~root/directory)
+	; Unnamed roots have no logical prefix.
+	&if icmp ne i64 ~root/name/len, 0 { @diagnostic.string(~item, &"root", ~root/name) }
+	@diagnostics.add(~items, ~item)
+	&ret false
+}
+
 ; Each directory borrows the first terminated argv spelling for alias dependencies.
 define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Str %arg) {
 	~root: %ImportRoot = zeroinitializer
@@ -125,12 +150,12 @@ define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %S
 	}
 	%resolved = @realpath(~root/directory/data, null)
 	&if icmp eq ptr %resolved, null {
-		&ret @roots.error(~items, zeroinitializer, &"invalid_import_root", &"expected directory for -I {}", %arg, &"", &"")
+		&ret @roots.invalid(~items, %arg, ~root)
 	}
 	&defer @free(%resolved)
 	; Validate the directory itself without enumerating its contents.
 	&if !@roots.kind(%resolved, &S_IFDIR) {
-		&ret @roots.error(~items, zeroinitializer, &"invalid_import_root", &"expected directory for -I {}", %arg, &"", &"")
+		&ret @roots.invalid(~items, %arg, ~root)
 	}
 	~root/canonical/data = %resolved
 	~root/canonical/len = @strlen(%resolved)

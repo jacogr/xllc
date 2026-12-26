@@ -180,3 +180,50 @@ device	contains	stderr	"expected regular file"
 device	run	["python3","{bootstrap}","build","{dir}/unnamed.xlls","-I.","-o","out.bc"]
 device	exit	1
 device	contains	stderr	"expected regular file"
+
+# A failed registration precedes source loading and report publication.
+invalid-json	run	["{xllc}","inspect","{dir}/main.xlls","--report","result.json","-I","absent-dir","--json"]
+invalid-json	exit	1
+invalid-json	json	stdout	/success	false
+invalid-json	json	stdout	/diagnostics	[{"code":"invalid_import_root","data":{"path":"absent-dir"}}]
+invalid-json	eq	stderr	""
+invalid-json	missing	result.json
+
+named-json	run	["{xllc}","check","{dir}/main.xlls","--json","-Ilib=absent-dir"]
+named-json	exit	1
+named-json	json	stdout	/diagnostics	[{"code":"invalid_import_root","data":{"root":"lib","path":"absent-dir"}}]
+named-json	eq	stderr	""
+
+conflict-json	run	["{xllc}","inspect","{dir}/main.xlls","-Ilib={dir}","-I","lib={dir}/lib","--json"]
+conflict-json	exit	1
+conflict-json	json	stdout	/diagnostics	[{"code":"conflicting_import_root","data":{"root":"lib"}}]
+conflict-json	contains	stdout	"\"first_path\":"
+conflict-json	contains	stdout	"/roots\",\"second_path\":"
+conflict-json	contains	stdout	"/roots/lib\""
+conflict-json	eq	stderr	""
+
+early-target	run	["{xllc}","check","{dir}/main.xlls","--target=native","--json"]
+early-target	exit	2
+early-target	json	stdout	/diagnostics	[{"code":"unsupported_target"}]
+early-target	eq	stderr	""
+
+test-json	run	["{xllc}","test","--json","{dir}/main.xlls","-I","absent-dir"]
+test-json	exit	1
+test-json	json	stdout	/diagnostics	[{"code":"invalid_import_root","data":{"path":"absent-dir"}}]
+test-json	eq	stderr	""
+
+# Literal option operands never enable JSON, even after an earlier failure.
+literal-json	run	["{xllc}","inspect","{dir}/main.xlls","-I","--json"]
+literal-json	exit	1
+literal-json	eq	stdout	""
+literal-json	contains	stderr	"expected directory for -I --json"
+literal-json	contains	stderr	"help: pass an existing directory"
+literal-json	run	["{xllc}","test","{dir}/main.xlls","-Ibad","--filter","--json"]
+literal-json	exit	1
+literal-json	eq	stdout	""
+literal-json	contains	stderr	"error[invalid_import_root]"
+literal-json	run	["{xllc}","check","{dir}/main.xlls","-Ibad","--report","--json"]
+literal-json	exit	1
+literal-json	eq	stdout	""
+literal-json	contains	stderr	"error[invalid_import_root]"
+literal-json	missing	--json
