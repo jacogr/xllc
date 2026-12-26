@@ -950,23 +950,24 @@ define internal i1 @call.unwrap(&ref %FunctionEmitter ~work, &ref %Span ~rhs, &r
 	%prefix = @str.slice(%bytes, 0, 4)
 	&if !@str.equal(%prefix, &s"&try") {
 		; Move directives share the complete operand boundary.
-		&if !@str.equal(%prefix, &s"&mov") {
-			; Other directives and ordinary operands need no normalization.
-			&if !@str.equal(%prefix, &s"&ext") { &ret true }
-		}
+		&if !@str.equal(%prefix, &s"&mov") { &ret true }
 	}
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
 	; Distinguish the directive from wrappers, addresses and named constants.
 	&try @type.parts(~parser, ~rhs, ~parts)
 	%op = ~parts/first[0]
-	; Only whole initializers and returns can extract a lifetime.
-	&if @str.equal(@span.bytes(~parser/sources[], %op), &s"&extract") {
-		~extract = true
-		&ret @lifetime.path(~work, ~parts, ~rhs)
+	; Only a complete operand ending in a subscript can move out of
+	; external storage. Slot validation still rejects inline elements.
+	&if @str.equal(@span.bytes(~parser/sources[], %op), &s"&move") {
+		%last = @span.bytes(~parser/sources[], ~parts/last)
+		&if icmp eq i8 %last/data[0], '[' {
+			~extract = true
+			&ret @lifetime.path(~work, ~parts, ~rhs)
+		}
+		; Bare names retain whole-owner checks and move preparation.
+		&ret @move.source(~work, ~parts, ~rhs, %returning)
 	}
-	; A move consumes a binding directly without propagation.
-	&if @str.equal(@span.bytes(~parser/sources[], %op), &s"&move") { &ret @move.source(~work, ~parts, ~rhs, %returning) }
 	; All other directives retain their original operand boundaries.
 	&if !@str.equal(@span.bytes(~parser/sources[], %op), &s"&try") { &ret true }
 	; Top-level assignments and returns already supply a dedicated operand range.

@@ -11,67 +11,67 @@ extract-argument	run	["{xllc}","expand","{dir}/extract-argument.xlls","--report"
 extract-argument	exit	1
 extract-argument	eq	stdout	""
 extract-argument	contains	stderr	"help: "
-extract-argument	json	report.json	/diagnostics	[{"code":"invalid_extraction","location":{"line":9,"column":7,"range":[223,236]}}]
+extract-argument	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":9,"column":7,"range":[223,233]}}]
 
 extract-const-reference	run	["{xllc}","expand","{dir}/extract-const-reference.xlls","--report","report.json"]
 extract-const-reference	exit	1
 extract-const-reference	eq	stdout	""
 extract-const-reference	contains	stderr	"help: "
-extract-const-reference	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":8,"column":7,"range":[208,220]}}]
+extract-const-reference	json	report.json	/diagnostics	[{"code":"not_owner","location":{"line":8,"column":13,"range":[214,217]}}]
 
 extract-field	run	["{xllc}","expand","{dir}/extract-field.xlls","--report","report.json"]
 extract-field	exit	1
 extract-field	eq	stdout	""
 extract-field	contains	stderr	"help: "
-extract-field	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":10,"column":7,"range":[261,278]}}]
+extract-field	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":10,"column":7,"range":[261,275]}}]
 
 extract-mismatch	run	["{xllc}","expand","{dir}/extract-mismatch.xlls","--report","report.json"]
 extract-mismatch	exit	1
 extract-mismatch	eq	stdout	""
 extract-mismatch	contains	stderr	"help: "
-extract-mismatch	json	report.json	/diagnostics	[{"code":"extraction_type_mismatch","location":{"line":9,"column":24,"range":[254,258]}}]
+extract-mismatch	json	report.json	/diagnostics	[{"code":"extraction_type_mismatch","location":{"line":9,"column":21,"range":[251,255]}}]
 
 extract-owner	run	["{xllc}","expand","{dir}/extract-owner.xlls","--report","report.json"]
 extract-owner	exit	1
 extract-owner	eq	stdout	""
 extract-owner	contains	stderr	"help: "
-extract-owner	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":10,"column":7,"range":[227,238]}}]
+extract-owner	json	report.json	/diagnostics	[{"code":"managed_lifetime","location":{"line":11,"column":13,"range":[262,271]}}]
 
 extract-pointer	run	["{xllc}","expand","{dir}/extract-pointer.xlls","--report","report.json"]
 extract-pointer	exit	1
 extract-pointer	eq	stdout	""
 extract-pointer	contains	stderr	"help: "
-extract-pointer	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":8,"column":7,"range":[214,225]}}]
+extract-pointer	json	report.json	/diagnostics	[{"code":"not_owner","location":{"line":8,"column":13,"range":[220,222]}}]
 
 extract-readonly	run	["{xllc}","expand","{dir}/extract-readonly.xlls","--report","report.json"]
 extract-readonly	exit	1
 extract-readonly	eq	stdout	""
 extract-readonly	contains	stderr	"help: "
-extract-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":8,"column":16,"range":[224,229]}}]
+extract-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":8,"column":13,"range":[221,226]}}]
 
 extract-reassignment	run	["{xllc}","expand","{dir}/extract-reassignment.xlls","--report","report.json"]
 extract-reassignment	exit	1
 extract-reassignment	eq	stdout	""
 extract-reassignment	contains	stderr	"help: "
-extract-reassignment	json	report.json	/diagnostics	[{"code":"invalid_extraction","location":{"line":9,"column":16,"range":[222,226]}}]
+extract-reassignment	json	report.json	/diagnostics	[{"code":"invalid_extraction","location":{"line":9,"column":13,"range":[219,223]}}]
 
 extract-reference	run	["{xllc}","expand","{dir}/extract-reference.xlls","--report","report.json"]
 extract-reference	exit	1
 extract-reference	eq	stdout	""
 extract-reference	contains	stderr	"help: "
-extract-reference	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":8,"column":7,"range":[213,226]}}]
+extract-reference	json	report.json	/diagnostics	[{"code":"not_owner","location":{"line":8,"column":13,"range":[219,223]}}]
 
 extract-return	run	["{xllc}","expand","{dir}/extract-return.xlls","--report","report.json"]
 extract-return	exit	1
 extract-return	eq	stdout	""
 extract-return	contains	stderr	"help: "
-extract-return	json	report.json	/diagnostics	[{"code":"invalid_extraction","location":{"line":8,"column":16,"range":[225,229]}}]
+extract-return	json	report.json	/diagnostics	[{"code":"invalid_extraction","location":{"line":8,"column":13,"range":[222,226]}}]
 
 extract-ssa	run	["{xllc}","expand","{dir}/extract-ssa.xlls","--report","report.json"]
 extract-ssa	exit	1
 extract-ssa	eq	stdout	""
 extract-ssa	contains	stderr	"help: "
-extract-ssa	json	report.json	/diagnostics	[{"code":"invalid_extraction","location":{"line":8,"column":16,"range":[206,210]}}]
+extract-ssa	json	report.json	/diagnostics	[{"code":"invalid_extraction","location":{"line":8,"column":13,"range":[203,207]}}]
 
 init-cast-readonly	run	["{xllc}","expand","{dir}/init-cast-readonly.xlls","--report","report.json"]
 init-cast-readonly	exit	1
@@ -125,16 +125,41 @@ relocate-mismatch	run	["{xllc}","expand","{dir}/relocate-mismatch.xlls","--repor
 relocate-mismatch	exit	1
 relocate-mismatch	eq	stdout	""
 relocate-mismatch	contains	stderr	"help: "
-relocate-mismatch	json	report.json	/diagnostics	[{"code":"extraction_type_mismatch","location":{"line":9,"column":24,"range":[277,281]}}]
+relocate-mismatch	json	report.json	/diagnostics	[{"code":"extraction_type_mismatch","location":{"line":9,"column":21,"range":[274,278]}}]
 
 relocate-readonly	run	["{xllc}","expand","{dir}/relocate-readonly.xlls","--report","report.json"]
 relocate-readonly	exit	1
 relocate-readonly	eq	stdout	""
 relocate-readonly	contains	stderr	"help: "
-relocate-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":8,"column":24,"range":[254,259]}}]
+relocate-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":8,"column":21,"range":[251,256]}}]
 
 use-after-init	run	["{xllc}","expand","{dir}/use-after-init.xlls","--report","report.json"]
 use-after-init	exit	1
 use-after-init	eq	stdout	""
 use-after-init	contains	stderr	"help: "
 use-after-init	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":12,"column":7,"range":[291,293]},"related":{"location":{"line":11,"column":15,"range":[276,284]}}}]
+
+retired	run	["{xllc}","expand","{dir}/retired.xlls","--report","report.json"]
+retired	exit	1
+retired	eq	stdout	""
+retired	json	report.json	/diagnostics	[{"code":"unsupported_extension","location":{"line":8,"column":7,"range":[224,237]}}]
+
+consume	run	["{xllc}","expand","{dir}/consume.xlls","--report","report.json"]
+consume	exit	1
+consume	eq	stdout	""
+consume	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":10,"column":11,"range":[248,258]}}]
+
+scalar	run	["{xllc}","expand","{dir}/scalar.xlls","--report","report.json"]
+scalar	exit	1
+scalar	eq	stdout	""
+scalar	json	report.json	/diagnostics	[{"code":"invalid_extracted_type","location":{"line":8,"column":13,"range":[229,233]}}]
+
+pointer-element	run	["{xllc}","expand","{dir}/pointer-element.xlls","--report","report.json"]
+pointer-element	exit	1
+pointer-element	eq	stdout	""
+pointer-element	json	report.json	/diagnostics	[{"code":"invalid_extracted_type","location":{"line":8,"column":13,"range":[233,237]}}]
+
+inline	run	["{xllc}","expand","{dir}/inline.xlls","--report","report.json"]
+inline	exit	1
+inline	eq	stdout	""
+inline	json	report.json	/diagnostics	[{"code":"managed_lifetime","location":{"line":9,"column":13,"range":[236,245]}}]

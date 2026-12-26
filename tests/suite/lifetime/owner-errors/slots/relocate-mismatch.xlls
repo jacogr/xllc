@@ -6,6 +6,6 @@
 
 ; Relocation must check the extracted type against the target slot.
 define void @test(ptr(%R) %p, ptr(%Other) %q) {
-	&init %q[] = &extract %p[]
+	&init %q[] = &move %p[]
 	&ret
 }

@@ -6,6 +6,6 @@
 ; Extraction requires a fresh binding.
 define void @test(ptr(%R) %p) {
 	~a: %R = zeroinitializer
-	~a = &extract %p[]
+	~a = &move %p[]
 	&ret
 }

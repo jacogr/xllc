@@ -5,6 +5,6 @@
 
 ; A reference binding cannot be extracted as an external slot.
 define void @test(&ref %R ~ref) {
-	~a = &extract ~ref
+	~a = &move ~ref
 	&ret
 }

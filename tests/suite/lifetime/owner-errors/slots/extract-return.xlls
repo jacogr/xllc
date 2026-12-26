@@ -5,5 +5,5 @@
 
 ; A direct return cannot take responsibility for an extracted slot.
 define void @test(ptr(%R) %p) {
-	&ret &extract %p[]
+	&ret &move %p[]
 }

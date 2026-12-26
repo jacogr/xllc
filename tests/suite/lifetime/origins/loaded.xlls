@@ -29,7 +29,7 @@ define internal i32 @tracked(&ref ptr(%Box) ~slot) {
 	~item: %Box = zeroinitializer
 	~item/n = 25
 	&init %value[] = ~item
-	~copy = &extract %value[]
+	~copy = &move %value[]
 	&defer @drop(~copy)
 	&ret ~copy/n
 }

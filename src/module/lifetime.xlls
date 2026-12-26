@@ -78,7 +78,7 @@ define internal i1 @lifetime.check(&ref %FunctionEmitter ~work, %Span %site, &re
 
 ; Extraction delivers an obligation only to a supported whole-expression consumer.
 define internal i1 @lifetime.invalid(&ref %FunctionEmitter ~work, %Span %site) {
-	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extraction", &s"extraction requires an owning destination", &s"initialize a fresh mutable binding, return an &owned result or relocate with &init")
+	&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extraction", &s"external move requires an owning destination", &s"initialize a fresh mutable binding, return an &owned result or relocate with &init")
 }
 
 ; Resolve the source exactly once after the destination has been captured.
@@ -92,11 +92,11 @@ define internal i1 @lifetime.extract(&ref %FunctionEmitter ~work, %Span %site, p
 	&ref ~actual: %Type = @type.canonical(~source/type[])
 	; The extracted payload must admit the same ownership shape as a result.
 	&if and i1 &(icmp ne i32 ~actual/kind, &Type::Named), &(icmp ne i32 ~actual/kind, &Type::Variable) {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extracted_type", &s"expected an object for extraction", &s"extract a named resource or a generic object")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"invalid_extracted_type", &s"external move requires an object", &s"move a named resource or a generic object")
 	}
 	; A relocation must not change the element layout.
 	&if !@type.equal(~actual, @type.canonical(%expected)) {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"extraction_type_mismatch", &s"extracted object does not match the destination", &s"use the same object type for both slots")
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"extraction_type_mismatch", &s"external object does not match the destination", &s"use the same object type for both slots")
 	}
 	~work/acquired = true
 	&ret true

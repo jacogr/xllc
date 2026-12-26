@@ -193,11 +193,9 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	}
 	~annotation: ptr(%Type)
 	~operand: %Span
-	; Nested operands cannot acquire an extracted lifetime.
-	&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&extract") { &ret @lifetime.invalid(~work, %expr) }
 	; Whole initializers and returns have already consumed valid moves.
 	&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&move") {
-		&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move into an owning local, a transfer parameter or an &owned result")
+		&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move a slot into a fresh mutable owner first or pass a whole owner to a consuming parameter")
 	}
 	; An explicit operand annotation is local to this use, even for an unknown SSA name.
 	&try @typed.split(~work, ~parts, ~annotation, ~operand)

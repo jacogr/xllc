@@ -5,6 +5,6 @@
 
 ; A read-only reference binding is not an external slot.
 define void @test(&const %R ~in) {
-	~a = &extract ~in
+	~a = &move ~in
 	&ret
 }

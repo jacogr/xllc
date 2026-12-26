@@ -6,6 +6,6 @@
 
 ; The destination record must match the extracted slot type.
 define void @test(ptr(%R) %p) {
-	~a: %Other = &extract %p[]
+	~a: %Other = &move %p[]
 	&ret
 }

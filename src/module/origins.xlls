@@ -45,13 +45,11 @@ define internal i1 @origin.needed(%Str %body) {
 		%remaining = sub i64 %body/len, ~i
 		; A short tail cannot contain an assertion.
 		&if icmp ult i64 %remaining, 5 { &ret false }
-		; Initialization starts a new lifetime.
-		&if @str.equal(@str.slice(%body, ~i, &(add i64 ~i, 5)), &s"&init") { &ret true }
-		; Extraction requires the longer directive.
-		&if icmp uge i64 %remaining, 8 {
-			; The operand is validated separately by the statement parser.
-			&if @str.equal(@str.slice(%body, ~i, &(add i64 ~i, 8)), &s"&extract") { &ret true }
-		}
+		; Track aliases from function entry, before a later move can
+		; identify a slot. Whole-owner moves conservatively opt in too.
+		%prefix = @str.slice(%body, ~i, &(add i64 ~i, 5))
+		&if @str.equal(%prefix, &s"&init") { &ret true }
+		&if @str.equal(%prefix, &s"&move") { &ret true }
 		~i = add i64 ~i, 1
 	}
 	&ret false

@@ -121,7 +121,7 @@ define internal &owned !%Buffer @buffer.create(i64 %capacity) {
 
 A particular binding acquires cleanup responsibility through an explicitly owning return, a successful move or explicit local adoption. Inferred and typed fresh locals both preserve that responsibility. Ordinary untracked values retain shallow copy semantics. A zero-initialized owned local requires a valid destructible zero state. Use [native local SSA owners](language.md#local-ssa-owners) for directly representable values. Uninitialized owners and automatic replacement of live owners remain unsupported. Raw pointers have no inferred destructor for their pointees.
 
-- Use `&move ~name` or native `&move %name` for transfers into mutable storage and owning returns. Resolved consuming parameters transfer whole owners implicitly. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject ordinary `&move` from fields, indexed slots and dereferenced pointers. A collection operation can implement extraction explicitly while maintaining its initialized range.
+- Use `&move ~name` or native `&move %name` for transfers into mutable storage and owning returns. Resolved consuming parameters transfer whole owners implicitly. Reject implicit duplication, moving borrowed storage and passing a move to an ordinary value parameter. Borrow with `&const` or `&ref`, or clone deliberately. Reject partial moves from fields and inline arrays. A collection can move whole elements out of independent backing slots while maintaining its initialized range.
 - Require an owning return signature to return responsibility. Fresh owned results may forward directly. Reject discarded owned results. A fresh binding initialized from `&move` becomes owned. A moved mutable binding can be reinitialized after a successful new acquisition. Account for each acquisition separately.
 - Call a consuming function directly or schedule it with an ordinary defer. Forwarding an owner requires no trait bound.
 - Check the selected defers in execution order. Reject duplicate destruction, later uses and moves that strand a deferred use. A failure-only defer can coexist with a successful terminal return of the owner.
@@ -182,12 +182,12 @@ The native compiler supports [external slot lifetimes](language.md#external-slot
 ```llvm
 ; Install an owner, recover it, or relocate between distinct slots.
 &init %destination[] = &move ~value
-~removed = &extract %source[]
+~removed = &move %source[]
 ~removed.destroy()
-&init ~items/data[~hole] = &extract ~items/data[~last]
+&init ~items/data[~hole] = &move ~items/data[~last]
 ```
 
-These are independent examples. Resolve the destination before the source and each address once. The author guarantees available uninitialized destination storage, a live owned source for extraction, compatible layouts, valid lifetimes and independent slots. The compiler checks known access, types and transfer eligibility. Initialization invokes no old destructor. Ordinary values can initialize storage without acquiring ownership. Extraction leaves the old bytes logically dead and delivers an owner to a fresh binding, owning return or direct relocation. Defer arbitrary nested extractions. Preserve an independent temporary for a fallible producer targeting an arbitrary slot. On failure publish nothing. Keep the target valid during evaluation.
+These are independent examples. Resolve the destination before the source and each address once. The author guarantees available uninitialized destination storage, a live owned source for extraction, compatible layouts, valid lifetimes and independent slots. The compiler checks known access, types and transfer eligibility. Initialization invokes no old destructor. Ordinary values can initialize storage without acquiring ownership. Moving out leaves the old bytes logically dead and delivers an owner to a fresh mutable binding, owning return or direct relocation. Bind it first before passing it to a consumer. Preserve an independent temporary for a fallible producer targeting an arbitrary slot. On failure publish nothing. Keep the target valid during evaluation.
 
 ```llvm
 ; Publish the new element only after reserve succeeds.
@@ -208,7 +208,7 @@ define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
         &none
     }
     ~items/len = sub i64 ~items/len, 1
-    &ret &extract ~items/data[~items/len]
+    &ret &move ~items/data[~items/len]
 }
 ```
 

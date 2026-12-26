@@ -5,6 +5,6 @@
 
 ; Extraction requires an addressed slot beyond the pointer value.
 define void @test(ptr(%R) %p) {
-	~a = &extract %p
+	~a = &move %p
 	&ret
 }

@@ -6,6 +6,6 @@ declare void @use(%R)
 
 ; Extraction cannot feed an ordinary value argument.
 define void @test(ptr(%R) %p) {
-	@use(&extract %p[])
+	@use(&move %p[])
 	&ret
 }
