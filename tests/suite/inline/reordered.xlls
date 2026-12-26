@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i64 @write(i32, ptr, i64)
+
+; A well-sized completion with another case's ID cannot finish the active case.
+@wrong = constant [5 x i64] [i64 2, i64 1, i64 0, i64 0, i64 0]
+&test "bad id" {
+	call i64 @write(i32 3, ptr @wrong, i64 40)
+}
+&test "later" {}

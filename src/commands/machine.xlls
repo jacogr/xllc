@@ -339,6 +339,8 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&try @machine.duration(~out, &"compile", ~time/compile)
 	; Only executable builds attempt a separate link.
 	&try @machine.duration(~out, &s"link", ~time/link)
+	; Test execution is separate from linking the temporary executable.
+	&try @machine.duration(~out, &"execute", ~time/execute)
 	; Omit skipped publish timing while retaining measured zero.
 	&try @machine.duration(~out, &s"publish", ~time/publish)
 	; Omit skipped total timing while retaining measured zero.

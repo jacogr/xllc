@@ -80,6 +80,7 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 ; Parse build-only arguments after common report and depfile flags are removed.
 define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %argv) {
 	&ref ~run: %RunReport = ~ctx/report
+	%arity = select i1 ~ctx/testing, &typeof(%Str) &"test expects one input file", &typeof(%Str) &"build expects one input file"
 	~run/source = null
 	~i: i64 = 2
 	; Each option consumes exactly its own arguments, in either root position.
@@ -211,13 +212,13 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			}
 		}
 		; Other flags cannot silently become source or target paths.
-		&if icmp eq i8 ~arg[0], '-' { &ret @cli.usage(~ctx, &s"unknown_option", &s"unknown build option") }
+		&if icmp eq i8 ~arg[0], '-' { &ret @cli.usage(~ctx, &s"unknown_option", &(select i1 ~ctx/testing, &typeof(%Str) &"unknown test option", &typeof(%Str) &"unknown build option")) }
 		; Exactly one root supplies the basename and inclusion graph.
-		&if icmp ne ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", &s"build expects one input file") }
+		&if icmp ne ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", %arity) }
 		~run/source = ~arg
 	}
 	; A missing input cannot establish a report or derived filename.
-	&if icmp eq ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", &s"build expects one input file") }
+	&if icmp eq ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", %arity) }
 	; Default to the unoptimized level.
 	&if icmp eq i64 ~run/plan/optimization/len, 0 {
 		~run/plan/optimization = &s"O0"
@@ -232,6 +233,13 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 	; Usage errors never write reports or read the source.
 	&if icmp ne i32 %status, &Status.Success { &ret %status }
 	&ref ~run: %RunReport = ~ctx/report
+	; Test executables stay private until the workspace is released.
+	&if ~ctx/testing {
+		; Public outputs bypass the private executable contract.
+		&if or i1 &(icmp ne ptr ~run/output, null), &(icmp ne i64 ~run/plan/emit/len, 0) {
+			&ret @cli.usage(~ctx, &"unexpected_test_output", &"test does not accept -o or --emit")
+		}
+	}
 	~suffix: %Str = zeroinitializer
 	; Only a requested destination can supply an inferred extension.
 	&if icmp ne ptr ~run/output, null {
@@ -257,6 +265,10 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 	}
 	; Resolve inferred and explicit executables before opening files or selecting Clang.
 	&if @str.equal(~run/plan/emit, &"exe") {
+		; Test never offers cross-compilation as a fallback.
+		&if and i1 ~ctx/testing, &(xor i1 &(@profile.native_link(~ctx/inputs/target)), true) {
+			&ret @cli.usage(~ctx, &"unsupported_target_command", &"test requires a host-compatible target")
+		}
 		; Source selection checks the same policy once the root has been loaded.
 		&if !@profile.native_link(~ctx/inputs/target) {
 			; The default output is still a native executable.
@@ -291,7 +303,7 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 	}
 	~run/stage = &s"plan"
 	; Default destinations are independent of the source directory.
-	&if icmp eq ptr ~run/output, null {
+	&if and i1 &(icmp eq ptr ~run/output, null), &(xor i1 ~ctx/testing, true) {
 		; No later phase can safely consume a partial output spelling.
 		&if !@driver.default(~ctx, ~suffix) {
 			@stage.error(~ctx/diagnostics, &s"output_render_failed", &s"cannot derive output filename", &s"check available memory")
@@ -323,6 +335,12 @@ define private i32 @driver.execute(&ref %Context ~ctx) {
 	&if !%ready { &ret &Status.Failure }
 	; Explicit link inputs join the dependency inventory before destination checks.
 	&if !@link.inputs(~ctx) { &ret &Status.Failure }
+	; A test run consumes its staged executable before workspace cleanup.
+	&if ~ctx/testing {
+		; Propagate collection, tool, process and assertion failures alike.
+		&if !@build.tests(~ctx) { &ret &Status.Failure }
+		&ret &Status.Success
+	}
 	; Verification owns all staged outputs through final publication.
 	&if !@verify.module(~ctx, ~run/output) { &ret &Status.Failure }
 	&ret &Status.Success

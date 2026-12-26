@@ -2,11 +2,16 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer }
+&import "../../vendor/xllc-lib/lib/array.xlls" { %Array, @array.reserve }
+&import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
+&import "../../vendor/xllc-lib/lib/slice.xlls" { %Slice, @slice.from }
+&import <dirent.h> { @opendir, @closedir, @readdir, &DirentNameOffset }
+&import <stdlib.h> { @atoi }
 &include "platform.xlls"
 &include "file.xlls"
-&import <errno.h> { &EINTR, &ENOMEM }
-&import <fcntl.h> { @fcntl, &F_DUPFD, &F_GETFD, &F_SETFD, &FD_CLOEXEC }
-&import <stdio.h> { %FILE, @fclose, @tmpfile, @fileno, @fseek, &SEEK_SET }
+&import <errno.h> { @errno_location, &EBADF, &EINTR, &EINVAL, &EIO, &ENOMEM }
+&import <fcntl.h> { @fcntl, &F_DUPFD_CLOEXEC, &F_GETFD }
+&import <stdio.h> { %FILE, @fclose, @tmpfile, @fileno, @fread, @ferror, @fseek, &SEEK_SET }
 &import <sys/wait.h> { @waitpid }
 &import <unistd.h> { @write, @fork, @dup2, @close, @execvp, @_exit }
 
@@ -36,7 +41,7 @@ define internal void @process.fail(&ref %Process.Result ~result, i32 %operation,
 	&ret
 }
 
-; Report a child setup failure using only the original capture fd and stack storage.
+; Report a child setup failure using only the private launch fd and stack storage.
 define private void @process.abort(i32 %fd, i32 %operation, i32 %error) {
 	~record: %Process.Launch
 	~record/magic = &Process.Magic
@@ -61,34 +66,93 @@ define private void @process.abort(i32 %fd, i32 %operation, i32 %error) {
 	unreachable
 }
 
-; All sources are above stderr, including when a borrowed descriptor was 0, 1 or 2.
-define private void @process.child(ptr(ptr) %argv, i32 %input, i32 %output, i32 %error) {
-	; Keep the original error descriptor available through every setup step.
-	&if icmp slt i32 &(@dup2(%input, 0)), 0 {
-		@process.abort(%error, &ProcessOp::Input, @system.errno())
-	}
-	; Output may name the same source as input.
-	&if icmp slt i32 &(@dup2(%output, 1)), 0 {
-		@process.abort(%error, &ProcessOp::Output, @system.errno())
-	}
-	; The new stderr survives exec while the original is close-on-exec.
-	&if icmp slt i32 &(@dup2(%error, 2)), 0 {
-		@process.abort(%error, &ProcessOp::Error, @system.errno())
-	}
-	; Only the child releases its inherited copies of the caller's descriptors.
-	&if icmp slt i32 &(@close(%input)), 0 {
-		@process.abort(%error, &ProcessOp::Release, @system.errno())
-	}
-	; A shared descriptor must be closed exactly once.
-	&if icmp ne i32 %input, %output {
-		; Refuse to execute with a redundant output descriptor.
-		&if icmp slt i32 &(@close(%output)), 0 {
-			@process.abort(%error, &ProcessOp::Release, @system.errno())
+; Preserve only sources inside the target range. Repeated slots share one copy.
+define private void @process.child(ptr(ptr) %argv, %Slice(&const i32) %map, i32 %launch, %Array(i32) %open) {
+	%limit = trunc i64 %map/len to i32
+	~copies: [4 x i32] = zeroinitializer
+	~i: i64 = 0
+	; No target can be written until all overlapping sources are protected.
+	&while icmp ult i64 ~i, %map/len {
+		%fd = %map/data[~i]
+		; High sources cannot be overwritten by any dup2 below.
+		&if icmp ult i32 %fd, %limit {
+			; The minimum is positive so zero means no copy yet.
+			&if icmp eq i32 ~copies[%fd], 0 {
+				%copy = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 &F_DUPFD_CLOEXEC, i32 %limit)
+				; The original launch descriptor remains valid on failure.
+				&if icmp slt i32 %copy, 0 { @process.abort(%launch, &ProcessOp::Duplicate, @system.errno()) }
+				~copies[%fd] = %copy
+			}
 		}
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Every source differs from its target so dup2 also clears FD_CLOEXEC.
+	&while icmp ult i64 ~i, %map/len {
+		~source: i32 = %map/data[~i]
+		; All references to the same low descriptor use its single backup.
+		&if icmp ult i32 ~source, %limit { ~source = ~copies[~source] }
+		%target = trunc i64 ~i to i32
+		; Any redirection failure prevents exec.
+		&if icmp slt i32 &(@dup2(~source, %target)), 0 {
+			@process.abort(%launch, @process.operation(%target), @system.errno())
+		}
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; The snapshot includes the directory handle already closed by the parent.
+	&while icmp ult i64 ~i, %open/len {
+		%extra = %open/data[~i]
+		; Each inherited descriptor appears once in the snapshot.
+		&if icmp ne i32 &(@close(%extra)), 0 {
+			%err = @system.errno()
+			; Already closed directory handles are harmless.
+			&if icmp ne i32 %err, &EBADF { @process.abort(%launch, &ProcessOp::Release, %err) }
+		}
+		~i = add i64 ~i, 1
 	}
 	@execvp(%argv[], %argv)
-	@process.abort(%error, &ProcessOp::Exec, @system.errno())
+	@process.abort(%launch, &ProcessOp::Exec, @system.errno())
 	unreachable
+}
+
+; Match the three traditional setup errors and identify the additional descriptor.
+define private i32 @process.operation(i32 %target) {
+	&if icmp eq i32 %target, 0 { &ret &ProcessOp::Input }
+	&if icmp eq i32 %target, 1 { &ret &ProcessOp::Output }
+	&if icmp eq i32 %target, 2 { &ret &ProcessOp::Error }
+	&ret &ProcessOp::Descriptor
+}
+
+; Collect inherited extras before fork. Neither allocation nor directory I/O is safe in the child.
+define private void @process.extras(i32 %limit, i32 %launch, &ref %Array(i32) ~extras, &ref %Process.Result ~result) {
+	&if %dir = @opendir(&z"/dev/fd") {
+		&defer @closedir(%dir)
+		~slot: ptr(i32) = @errno_location()
+		; Enumerate sparsely allocated descriptors without scanning the entire limit.
+		&while true {
+			~slot[] = 0
+			~entry: ptr(i8) = @readdir(%dir)
+			; Refuse a partial descriptor inventory.
+			&if icmp eq ptr ~entry, null {
+				&if icmp ne i32 ~slot[], 0 { @process.fail(~result, &ProcessOp::Descriptor, ~slot[]) }
+				&ret
+			}
+			%fd = @atoi(&addr(~entry[&DirentNameOffset]))
+			; Dot entries parse as zero. Targets are overwritten and launch is close-on-exec.
+			&if icmp slt i32 %fd, %limit { &continue }
+			&if icmp eq i32 %fd, %launch { &continue }
+			; Never launch with an incomplete list of inherited descriptors.
+			&if !@array.reserve(~extras/data, ~extras/cap, ~extras/len, 1) {
+				@process.fail(~result, &ProcessOp::Descriptor, &ENOMEM)
+				&ret
+			}
+			~extras/data[~extras/len] = %fd
+			~extras/len = add i64 ~extras/len, 1
+		}
+	}
+	@process.fail(~result, &ProcessOp::Descriptor, @system.errno())
+	&ret
 }
 
 ; Reap only this child and retain the distinction between exit and signal status.
@@ -121,70 +185,99 @@ define private void @process.wait(i32 %pid, &ref %Process.Result ~result) {
 	unreachable
 }
 
-; Consume only an exact launch failure. All other bytes belong to the tool.
-define private void @process.record(&ref %Process.Result ~result) {
-	; Neither a signal nor a parent error can carry a launch record.
-	&if icmp ne i32 ~result/kind, &Process::Exited { &ret }
-	; A tool can itself exit 127 with arbitrary stderr.
-	&if icmp ne i32 ~result/code, 127 { &ret }
-	; Reject short records and records followed by additional tool output.
-	&if icmp ne i64 ~result/stderr/len, &sizeof(%Process.Launch) { &ret }
-	; Check alignment before interpreting the captured bytes as a launch record.
-	%bytes = ~result/stderr/data
-	%address = ptrtoint ptr %bytes to i64
-	; An unaligned buffer remains ordinary tool output.
-	&if icmp ne i64 &(urem i64 %address, &alignof(%Process.Launch)), 0 { &ret }
-	%launch = ptr(%Process.Launch) %bytes
-	&ref ~record: %Process.Launch = %launch
-	; The magic word distinguishes ordinary text of the same size.
-	&if icmp ne i32 ~record/magic, &Process.Magic { &ret }
-	; Only the contiguous child operations can appear in the private protocol.
-	&if icmp ult i32 ~record/operation, &ProcessOp::Input { &ret }
-	; Reject unknown future operation codes.
-	&if icmp ugt i32 ~record/operation, &ProcessOp::Exec { &ret }
-	; Both supported hosts use positive errno values below 4096.
-	&if icmp uge i32 &(sub i32 ~record/error, 1), 4095 { &ret }
+; The close-on-exec stream cannot contain child output, even on exit 127.
+define private void @process.record(ptr(%FILE) %stream, &ref %Process.Result ~result) {
+	; A successful exec leaves the stream empty.
+	&if icmp ne i32 &(@fseek(%stream, 0, &SEEK_SET)), 0 {
+		@process.fail(~result, &ProcessOp::Seek, @system.errno())
+		&ret
+	}
+	~record: %Process.Launch
+	%n = @fread(&addr(~record), 1, &sizeof(%Process.Launch), %stream)
+	; A read error must not be interpreted as a successful launch.
+	&if icmp ne i32 &(@ferror(%stream)), 0 {
+		@process.fail(~result, &ProcessOp::Read, @system.errno())
+		&ret
+	}
+	; Ordinary program exit 127 has no setup record.
+	&if icmp eq i64 %n, 0 { &ret }
+	; Never decode a partially written failure.
+	&if icmp ne i64 %n, &sizeof(%Process.Launch) {
+		@process.fail(~result, &ProcessOp::Read, &EIO)
+		&ret
+	}
+	; Reject an unexpected private record instead of decoding arbitrary words.
+	&if icmp ne i32 ~record/magic, &Process.Magic {
+		@process.fail(~result, &ProcessOp::Read, &EIO)
+		&ret
+	}
 	@process.fail(~result, ~record/operation, ~record/error)
-	~result/stderr/len = 0
 	&ret
 }
 
-; Keep all redirection sources above the three targets before creating a child.
-define private void @process.start(ptr(ptr) %argv, &ref [3 x i32] ~fds, &ref %Process.Result ~result) {
-	~i: i32 = 0
-	; Duplicate only low descriptors. The owner tracks each replacement for cleanup.
-	&while icmp ult i32 ~i, 3 {
-		; F_DUPFD reserves an unused descriptor at or above the given minimum.
-		&if icmp slt i32 ~fds[~i], 3 {
-			%copy = call i32 (i32, i32, ...) @fcntl(i32 ~fds[~i], i32 &F_DUPFD, i32 3)
-			; Do not publish a negative descriptor into the cleanup list.
-			&if icmp slt i32 %copy, 0 {
-				@process.fail(~result, &ProcessOp::Duplicate, @system.errno())
-				&ret
-			}
-			~fds[~i] = %copy
-		}
-		~i = add i32 ~i, 1
-	}
-	; F_SETFD with FD_CLOEXEC keeps the record channel open until successful exec.
-	%flags = call i32 (i32, i32, ...) @fcntl(i32 ~fds[2], i32 &F_SETFD, i32 &FD_CLOEXEC)
-	; Never launch with a leaking capture descriptor.
-	&if icmp slt i32 %flags, 0 {
-		@process.fail(~result, &ProcessOp::Flags, @system.errno())
+; Only a failing exec or setup can write the launch stream.
+define private void @process.start(ptr(ptr) %argv, %Slice(&const i32) %map, ptr(%FILE) %stream, &ref %Process.Result ~result) {
+	; The stream remains owned by the synchronous caller.
+	%fd = @fileno(%stream)
+	&if icmp slt i32 %fd, 0 {
+		@process.fail(~result, &ProcessOp::Descriptor, @system.errno())
 		&ret
 	}
+	%limit = trunc i64 %map/len to i32
+	; Protect the private channel even when tmpfile returned a low descriptor.
+	%launch = call i32 (i32, i32, ...) @fcntl(i32 %fd, i32 &F_DUPFD_CLOEXEC, i32 %limit)
+	&if icmp slt i32 %launch, 0 {
+		@process.fail(~result, &ProcessOp::Duplicate, @system.errno())
+		&ret
+	}
+	&defer @close(%launch)
+	~extras: %Array(i32) = zeroinitializer
+	&defer @heap.release(~extras/data)
+	@process.extras(%limit, %launch, ~extras, ~result)
+	; Without a complete inventory the child could inherit unrelated files.
+	&if icmp eq i32 ~result/kind, &Process::Failed { &ret }
+	; No additional descriptors may be opened between the snapshot and fork.
 	%pid = @fork()
-	; Failed fork creates no child to reap.
 	&if icmp slt i32 %pid, 0 {
 		@process.fail(~result, &ProcessOp::Fork, @system.errno())
 		&ret
 	}
-	; Child setup never returns through the caller's cleanup path.
+	; Child setup always replaces the image or exits without unwinding.
 	&if icmp eq i32 %pid, 0 {
-		@process.child(%argv, ~fds[0], ~fds[1], ~fds[2])
-		unreachable
+		@process.child(%argv, %map, %launch, ~extras)
+		&ret
 	}
 	@process.wait(%pid, ~result)
+	; A program can exit 127 but cannot write the private stream.
+	&if and i1 &(icmp eq i32 ~result/kind, &Process::Exited), &(icmp eq i32 ~result/code, 127) {
+		@process.record(%stream, ~result)
+	}
+	&ret
+}
+
+; Borrow three standard streams and optionally the result channel for synchronous execution.
+define internal void @process.mapped(ptr(ptr) %argv, %Slice(&const i32) %map, &ref %Process.Result ~result) {
+	@process.reset(~result)
+	; Only standard streams and one optional result slot are supported.
+	&if icmp ugt i64 &(sub i64 %map/len, 3), 1 {
+		@process.fail(~result, &ProcessOp::Descriptor, &EINVAL)
+		&ret
+	}
+	~i: i64 = 0
+	; Validate every source before tmpfile can reuse an invalid number.
+	&while icmp ult i64 ~i, %map/len {
+		&if !@process.validate(%map/data[~i], @process.operation(&(trunc i64 ~i to i32)), ~result) { &ret }
+		~i = add i64 ~i, 1
+	}
+	%stream = @tmpfile()
+	; Launch failures require a private stream separate from stderr.
+	&if icmp eq ptr %stream, null {
+		@process.fail(~result, &ProcessOp::Temporary, @system.errno())
+		&ret
+	}
+	@process.start(%argv, %map, %stream, ~result)
+	; Closing the private file must preserve an earlier process error.
+	&if icmp ne i32 &(@fclose(%stream)), 0 { @process.fail(~result, &ProcessOp::Close, @system.errno()) }
 	&ret
 }
 
@@ -202,42 +295,6 @@ define private void @process.capture(ptr(%FILE) %stream, &ref %Process.Result ~r
 	} &else &if icmp eq i32 %read, &File::NoSpace {
 		; A checked allocation failure has no portable errno from the buffer helper.
 		@process.fail(~result, &ProcessOp::Read, &ENOMEM)
-	} &else {
-		; Decode only a complete capture.
-		@process.record(~result)
-	}
-	&ret
-}
-
-; Release only descriptors duplicated by preparation, including on partial failure.
-define private void @process.redirect(ptr(ptr) %argv, i32 %input, i32 %output, ptr(%FILE) %stream, &ref %Process.Result ~result) {
-	%error = @fileno(%stream)
-	; The outer owner still closes the temporary stream on failure.
-	&if icmp slt i32 %error, 0 {
-		@process.fail(~result, &ProcessOp::Descriptor, @system.errno())
-		&ret
-	}
-	~original: [3 x i32]
-	~original[0] = %input
-	~original[1] = %output
-	~original[2] = %error
-	~fds: [3 x i32] = ~original
-	@process.start(%argv, &addr(~fds), ~result)
-	; Only a terminal child status makes the capture complete.
-	&if icmp ne i32 ~result/kind, &Process::Failed {
-		@process.capture(%stream, ~result)
-	}
-	~i: i32 = 0
-	; Compare against the borrowed descriptors even when preparation stopped early.
-	&while icmp ult i32 ~i, 3 {
-		; An unchanged descriptor remains owned by the caller or the stream.
-		&if icmp ne i32 ~fds[~i], ~original[~i] {
-			; Continue releasing the remaining duplicates after a close error.
-			&if icmp ne i32 &(@close(~fds[~i])), 0 {
-				@process.fail(~result, &ProcessOp::Close, @system.errno())
-			}
-		}
-		~i = add i32 ~i, 1
 	}
 	&ret
 }
@@ -275,7 +332,12 @@ define internal void @process.run(ptr(ptr) %argv, i32 %input, i32 %output, &ref 
 		@process.fail(~result, &ProcessOp::Temporary, @system.errno())
 		&ret
 	}
-	@process.redirect(%argv, %input, %output, %stream, ~result)
+	~fds: [3 x i32]
+	~fds[0] = %input
+	~fds[1] = %output
+	~fds[2] = @fileno(%stream)
+	@process.mapped(%argv, @slice.from<&const i32>(&addr(~fds[0]), 3), ~result)
+	&if icmp ne i32 ~result/kind, &Process::Failed { @process.capture(%stream, ~result) }
 	; Release the capture even when setup, waiting or reading failed.
 	&if icmp ne i32 &(@fclose(%stream)), 0 {
 		@process.fail(~result, &ProcessOp::Close, @system.errno())

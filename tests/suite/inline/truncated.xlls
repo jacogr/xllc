@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i64 @write(i32, ptr, i64)
+declare void @_exit(i32) noreturn
+
+; A partial completion has a valid ID and status but no site or scalar slots.
+@fragment = constant [2 x i64] [i64 1, i64 1]
+&test "partial" {
+	call i64 @write(i32 3, ptr @fragment, i64 16)
+	call void @_exit(i32 0)
+}

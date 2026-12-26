@@ -1,0 +1,92 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
+&include "../../../src/lib/process.xlls"
+&import "../../../vendor/xllc-lib/lib/slice.xlls" { @slice.from }
+&import <unistd.h> { @read, @write, @dup2, @close }
+&import <fcntl.h> { @fcntl, &F_GETFD, &F_SETFD, &FD_CLOEXEC }
+
+; A borrowed descriptor outside the mapping must not survive exec.
+define private i32 @child() {
+	%outside = call i32 (i32, i32, ...) @fcntl(i32 47, i32 &F_GETFD)
+	&if icmp sge i32 %outside, 0 { &ret 10 }
+	; Descriptor zero was filled from the parent's descriptor three.
+	~byte: i8
+	&if icmp ne i64 &(@read(0, &addr(~byte), 1)), 1 { &ret 11 }
+	&if icmp ne i8 ~byte, 'A' { &ret 12 }
+	; The two writes to the shared source must arrive in order.
+	@write(1, &z"O", 1)
+	@write(2, &z"E", 1)
+	@write(3, &z"R", 1)
+	&ret 0
+}
+
+; Deliberately imitate an exec failure on ordinary stderr.
+define private i32 @imitate() {
+	~record: %Process.Launch
+	~record/magic = &Process.Magic
+	~record/operation = &ProcessOp::Exec
+	~record/error = 2
+	@write(2, &addr(~record), &sizeof(%Process.Launch))
+	&ret 127
+}
+
+; Re-enter this executable with an isolated argument vector for each child.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	&if icmp eq i32 %argc, 2 { &ret @child() }
+	&if icmp eq i32 %argc, 3 { &ret @imitate() }
+	; Leave a high descriptor open and force a low close-on-exec source.
+	&if icmp ne i32 &(@dup2(1, 47)), 47 { &ret 20 }
+	&if icmp ne i32 &(@dup2(0, 3)), 3 { &ret 21 }
+	%set = call i32 (i32, i32, ...) @fcntl(i32 3, i32 &F_SETFD, i32 &FD_CLOEXEC)
+	&if icmp ne i32 %set, 0 { &ret 22 }
+	~args: [4 x ptr] = zeroinitializer
+	~args[0] = %argv[]
+	~args[1] = %argv[]
+	~result: %Process.Result = zeroinitializer
+	&defer @heap.release(~result/stderr/data)
+	~fds: [4 x i32]
+	~fds[0] = 3
+	~fds[1] = 2
+	~fds[2] = 1
+	~fds[3] = 2
+	%map = @slice.from<&const i32>(&addr(~fds[0]), 4)
+	@process.mapped(&addr(~args[0]), %map, ~result)
+	&if icmp ne i32 ~result/kind, &Process::Exited { &ret 23 }
+	&if icmp ne i32 ~result/code, 0 { &ret ~result/code }
+	; Mapping must preserve the borrowed descriptors and their flags.
+	%flags = call i32 (i32, i32, ...) @fcntl(i32 3, i32 &F_GETFD)
+	&if icmp ne i32 %flags, &FD_CLOEXEC { &ret 24 }
+	; A repeated high source must be closed once in the child and left open in the parent.
+	~fds[0] = 0
+	~fds[1] = 47
+	~fds[2] = 47
+	~fds[3] = 2
+	@process.mapped(&addr(~args[0]), %map, ~result)
+	&if icmp ne i32 ~result/kind, &Process::Exited { &ret 34 }
+	&if icmp ne i32 ~result/code, 0 { &ret ~result/code }
+	&if icmp ne i32 &(@close(47)), 0 { &ret 25 }
+	; A closed fourth source cannot be filled by opening the launch file.
+	@close(3)
+	~fds[1] = 1
+	~fds[2] = 2
+	~fds[0] = 0
+	~fds[3] = 3
+	@process.mapped(&addr(~args[0]), %map, ~result)
+	&if icmp ne i32 ~result/kind, &Process::Failed { &ret 26 }
+	&if icmp ne i32 ~result/operation, &ProcessOp::Descriptor { &ret 27 }
+	; A successful exec can return 127 with exact private record bytes.
+	~args[2] = %argv[]
+	@process.run(&addr(~args[0]), 1, 1, ~result)
+	&if icmp ne i32 ~result/kind, &Process::Exited { &ret 28 }
+	&if icmp ne i32 ~result/code, 127 { &ret 29 }
+	&if icmp ne i64 ~result/stderr/len, &sizeof(%Process.Launch) { &ret 30 }
+	; A missing executable must still report a real launch failure.
+	~args[0] = &z"./missing-program"
+	@process.run(&addr(~args[0]), 1, 1, ~result)
+	&if icmp ne i32 ~result/kind, &Process::Failed { &ret 31 }
+	&if icmp ne i32 ~result/operation, &ProcessOp::Exec { &ret 32 }
+	&if icmp ne i64 ~result/stderr/len, 0 { &ret 33 }
+	&ret 0
+}

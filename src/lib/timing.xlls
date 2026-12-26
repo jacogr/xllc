@@ -8,7 +8,7 @@
 %Timing = &struct {
 	clock: i32, start: i64, total: %Duration,
 	load: %Duration, collect: %Duration, resolve: %Duration, expand: %Duration,
-	inspect: %Duration, check: %Duration, compile: %Duration, link: %Duration, publish: %Duration
+	inspect: %Duration, check: %Duration, compile: %Duration, link: %Duration, execute: %Duration, publish: %Duration
 }
 
 ; Clock zero disables collection. Never substitute wall time for a failed read.
