@@ -1,6 +1,20 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+# Retain the supplied and required source slots across nested pointer comparisons.
+contract-parameter	run	["{xllc}","check","{dir}/contract-parameter.xlls","--json","--report","result.json"]
+contract-parameter	exit	1
+contract-parameter	json	stdout	/diagnostics/0	{"code":"incompatible_callback","data":{"expected":"i32 (i64, ptr(i8))","actual":"i32 (i64, ptr(i16))","parameter":1},"related":{"message":"required callback parameter","location":{"line":4,"column":35}},"secondary":{"message":"supplied callback parameter","location":{"line":5,"column":34}}}
+contract-parameter	json	result.json	/diagnostics/0/data	{"expected":"i32 (i64, ptr(i8))","actual":"i32 (i64, ptr(i16))","parameter":1}
+
+result	run	["{xllc}","check","{dir}/result.xlls","--json"]
+result	exit	1
+result	json	stdout	/diagnostics/0	{"code":"incompatible_callback","data":{"expected":"i32 (i64, ptr(i8))","actual":"i64 (i64, ptr(i8))","component":"return"},"related":{"location":{"line":4,"column":25}},"secondary":{"location":{"line":5,"column":24}}}
+result	absent	stdout	"\"parameter\""
+
+compatible	run	["{xllc}","check","{dir}/compatible.xlls","--json"]
+compatible	json	stdout	/diagnostics	[]
+
 address	run	["{xllc}","expand","{dir}/address.xlls","--report","result.json"]
 address	exit	1
 address	eq	stdout	""
@@ -19,7 +33,9 @@ reverse	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
 hidden	run	["{xllc}","expand","{dir}/hidden.xlls","--report","result.json"]
 hidden	exit	1
 hidden	eq	stdout	""
-hidden	json	result.json	/diagnostics/0	{"code": "incompatible_callback"}
+hidden	json	result.json	/diagnostics/0	{"code":"incompatible_callback","data":{"expected":"i32 (&const T, &const T)","actual":"i32 (&const U, &const U)"}}
+hidden	absent	result.json	"\"parameter\":"
+hidden	absent	result.json	"\"component\":"
 
 write	run	["{xllc}","expand","{dir}/write.xlls","--report","result.json"]
 write	exit	1
