@@ -33,4 +33,4 @@ callback_pilot	eq	stderr	""
 
 contract	run	["{xllc}","check","{dir}/callback_mismatches.xlls","--json"]
 contract	exit	1
-contract	json	stdout	/diagnostics/0	{"code":"incompatible_callback","location":{"line":26,"column":10},"related":{"message":"first declaration here"}}
+contract	json	stdout	/diagnostics/0	{"code":"incompatible_callback","location":{"line":26,"column":10},"related":{"message":"required callback parameter","location":{"line":4}},"secondary":{"message":"supplied callback parameter","location":{"line":10}},"data":{"parameter":0}}
