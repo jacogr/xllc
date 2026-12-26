@@ -44,7 +44,7 @@ Use a small `%StringSet` containing `%Array(%Str)` and the existing `%Index`. Re
 
 Look up duplicates before any required growth. Reserve descriptor capacity before inserting a new key into the index. Publish the descriptor and length only after success. No fallible work follows publication. Duplicate inserts preserve the first backing bytes and ID even at capacity.
 
-[The string set](../../src/lib/string_set.xlls) starts zero-initialized.
+[The string set](../../vendor/xllc-lib/lib/collections/string_set.xlls) starts zero-initialized.
 Use `@string_set.insert` for immutable bytes and `@string_set.intern` for
 a temporary view with caller-supplied arena storage. Both return the first
 zero-based ID or -1 on failure. Iterate `items/data` up to `items/len`.

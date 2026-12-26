@@ -8,8 +8,8 @@
 &include "profile.xlls"
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.take, @buffer.view }
 &include "../lib/file.xlls"
-&include "../lib/index.xlls"
-&include "../lib/string_set.xlls"
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.find, @index.insert }
+&import "../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet, @string_set.destroy, @string_set.insert, @string_set.intern }
 &import <unistd.h> { @readlink }
 
 ; A live file ID and zero-based half-open byte range [start, end).

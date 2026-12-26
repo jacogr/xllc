@@ -4,7 +4,7 @@
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.create }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.slice }
 &include "../context.xlls"
-&include "../lib/index.xlls"
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.insert }
 
 ; Both ordinary and registering includes retain the authored directive kind.
 define internal %Str @inspect.edge_kind(i32 %kind) {

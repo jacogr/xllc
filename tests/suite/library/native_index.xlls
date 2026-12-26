@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.hash }
-&include "../../../src/lib/index.xlls"
+&import "../../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.find, @index.insert, @index.reserve }
 
 ; Check FNV-1a against fixed vectors, including zero and high-bit bytes.
 define private i1 @test.hash() {

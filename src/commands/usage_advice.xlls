@@ -10,7 +10,7 @@
 &include "../lib/bitrows.xlls"
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.destroy, @buffer.view }
 &include "../lib/file.xlls"
-&include "../lib/index.xlls"
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.find }
 &include "../module/candidates.xlls"
 &include "../module/contexts.xlls"
 &include "../module/module.xlls"

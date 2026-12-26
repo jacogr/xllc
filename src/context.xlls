@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../vendor/xllc-lib/lib/collections/string_set.xlls" { @string_set.destroy }
+&import "../vendor/xllc-lib/lib/collections/index.xlls" { @index.destroy }
 &import "../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.destroy }
 &import "../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &include "catalogue/records.xlls"
