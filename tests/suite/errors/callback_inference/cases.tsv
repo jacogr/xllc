@@ -18,7 +18,7 @@ compatible	json	stdout	/diagnostics	[]
 address	run	["{xllc}","expand","{dir}/address.xlls","--report","result.json"]
 address	exit	1
 address	eq	stdout	""
-address	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+address	json	result.json	/diagnostics/0	{"code":"conflicting_type_arguments","data":{"variable":"T","first_type":"i32","conflicting_type":"i64"}}
 address	run	["{xllc}","check","{dir}/address.xlls","--json"]
 address	exit	1
 address	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","location":{"range":[425,430]},"related":{"location":{"range":[418,423]}},"data":{"variable":"T","first_type":"i32","conflicting_type":"i64"}}]
@@ -31,7 +31,7 @@ stored	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
 reverse	run	["{xllc}","expand","{dir}/reverse.xlls","--report","result.json"]
 reverse	exit	1
 reverse	eq	stdout	""
-reverse	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments"}
+reverse	json	result.json	/diagnostics/0	{"code":"conflicting_type_arguments","data":{"variable":"T","first_type":"i64","conflicting_type":"i32"}}
 
 hidden	run	["{xllc}","expand","{dir}/hidden.xlls","--report","result.json"]
 hidden	exit	1

@@ -126,7 +126,7 @@ opaque	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":
 
 path	run	["{xllc}","check","{dir}/path.xlls","--json"]
 path	exit	1
-path	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","location":{"range":[411,423]},"related":{"location":{"range":[384,409]}},"help":"pass arguments with matching annotations for this type variable"}]
+path	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","data":{"variable":"U","first_type":"i16","conflicting_type":"i32"},"location":{"range":[411,423]},"related":{"location":{"range":[384,409]}},"help":"pass arguments with matching annotations for this type variable"}]
 
 explicit	run	["{xllc}","check","{dir}/explicit.xlls","--json"]
 explicit	exit	1

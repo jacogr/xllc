@@ -288,9 +288,9 @@ define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgu
 	~item/message = @buffer.view(~work/scratch)
 	~item/help = &s"pass arguments with matching annotations for this type variable"
 	; These constraints are peers in inference order, including access qualifiers.
-	@diagnostic.string(~item, &"variable", %name)
-	@diagnostic.string(~item, &"first_type", @str.slice(~item/message, %first, %end))
-	@diagnostic.string(~item, &"conflicting_type", @str.slice(~item/message, %second, ~item/message/len))
+	@diagnostic.string(~item, &s"variable", %name)
+	@diagnostic.string(~item, &s"first_type", @str.slice(~item/message, %first, %end))
+	@diagnostic.string(~item, &s"conflicting_type", @str.slice(~item/message, %second, ~item/message/len))
 	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }
@@ -331,7 +331,7 @@ define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substit
 			&try @buffer.append(~work/scratch, ~param/name)
 			; An unbound parameter supplies no evidence for a concrete type.
 			~item: %Diagnostic = zeroinitializer
-			@diagnostic.string(~item, &"variable", ~param/name)
+			@diagnostic.string(~item, &s"variable", ~param/name)
 			&ret @call.submit(~item, ~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(~work/scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
 		}
 		; An ordinary binder cannot recover writable access by forwarding.
