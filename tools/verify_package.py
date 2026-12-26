@@ -64,6 +64,7 @@ def smoke(root, version, cwd):
 	"""Relocate the executable and link a local provider outside the package."""
 	env = os.environ.copy()
 	env.pop("BINDINGS_DIR", None)
+	env.pop("LIB_DIR", None)
 	if sys.platform == "darwin" and not env.get("SDKROOT"):
 		# Make's SDK flags are local to the build, so select the active SDK here.
 		env["SDKROOT"] = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
@@ -79,14 +80,19 @@ def smoke(root, version, cwd):
 	project.mkdir()
 	provider = project / "modules/package_probe.h.xlls"
 	provider.parent.mkdir()
-	provider.write_text("&const SEED = 35\ndeclare i32 @package_add(i32)\n")
+	helper = project / "local library/seed.xlls"
+	helper.parent.mkdir()
+	helper.write_text("&const SEED = 35\n")
+	provider.write_text("declare i32 @package_add(i32)\n")
 	source = project / "main.xlls"
-	source.write_text("&import <package_probe.h> { @package_add, &SEED }\n"
+	source.write_text("&import <package_probe.h> { @package_add }\n"
+		"&import <lib:seed> { &SEED }\n"
 		"define i32 @main() { &ret @package_add(&SEED) }\n")
-	module = [source, "-I", provider.parent]
+	module = [source, "-I", provider.parent, "-I", f"lib={helper.parent}"]
 	report = json.loads(subprocess.check_output([driver, "inspect", *module, "--json"], cwd=cwd, env=env))
 	origins = [(row.get("header"), row["provider_source"]) for row in report["imports"]]
-	if not report["success"] or report["sources"] != [str(source), str(provider)] or origins != [("package_probe.h", 1)]:
+	if (not report["success"] or report["sources"] != [str(source), str(provider), str(helper)]
+			or origins != [("package_probe.h", 1), ("lib:seed", 2)]):
 		# The selected import must resolve to this file even if another provider exists.
 		raise ValueError(f"unexpected binding origins: {origins}, sources: {report['sources']}")
 	# Compile the implementation separately so the link needs the supplied object.

@@ -15,17 +15,18 @@ mkdir -p "$(dirname "$dest")"
 mkdir "$dest"
 work=$(cd "$dest" && pwd -P)
 export BINDINGS_DIR="$work/external headers"
-mkdir "$work/source" "$BINDINGS_DIR"
+export LIB_DIR="$work/external library"
+mkdir "$work/source" "$BINDINGS_DIR" "$LIB_DIR"
 # Export both pinned revisions even if the submodule trees have local edits.
 helpers=$(git rev-parse "$revision:vendor/xllc-lib")
 pin=$(git rev-parse "$revision:vendor/ll-libc")
-git archive "$revision" -- . ':(exclude)vendor/ll-libc' | tar xf - -C "$work/source"
-mkdir -p "$work/source/vendor/xllc-lib"
-git -C vendor/xllc-lib archive "$helpers" lib | tar xf - -C "$work/source/vendor/xllc-lib"
+git archive "$revision" -- . ':(exclude)vendor/ll-libc' ':(exclude)vendor/xllc-lib' | tar xf - -C "$work/source"
+git -C vendor/xllc-lib archive "$helpers:lib" | tar xf - -C "$LIB_DIR"
 git -C vendor/ll-libc archive "$pin:bindings" | tar xf - -C "$BINDINGS_DIR"
 cd "$work/source"
 test ! -e bindings
 test ! -e vendor/ll-libc
+test ! -e vendor/xllc-lib
 test ! -e build
 # A compiler archive without the dependency should explain both recovery paths.
 if (unset BINDINGS_DIR; make build) > "$work/missing.log" 2>&1; then
@@ -34,7 +35,13 @@ if (unset BINDINGS_DIR; make build) > "$work/missing.log" 2>&1; then
 fi
 grep -F 'git submodule update --init --recursive' "$work/missing.log"
 grep -F 'BINDINGS_DIR' "$work/missing.log"
-echo "External rehearsal $revision with BINDINGS_DIR=$BINDINGS_DIR"
+# Supplying only the headers must still identify the missing helper tree.
+if (unset LIB_DIR; make build) > "$work/missing-library.log" 2>&1; then
+    echo "Unexpected build without project library" >&2
+    exit 1
+fi
+grep -F 'LIB_DIR' "$work/missing-library.log"
+echo "External rehearsal $revision with BINDINGS_DIR=$BINDINGS_DIR and LIB_DIR=$LIB_DIR"
 
 # Change one unselected declaration in a header the compiler actually imports.
 # Build the modified copy first so the full suite sees the original reviewed bytes.
@@ -71,11 +78,27 @@ cmp "$work/version" build/version.txt
 cmp "$work/edited.bc" build/xllc.bc
 echo "Identical compiler bitcode with and without the strcoll edit at $XLLC_BUILD_VERSION"
 
-# Run the same command fixtures against the external module root.
+# Changing just the named root must invalidate settings and replace the old prerequisites.
+original=$LIB_DIR
+export LIB_DIR="$work/relocated library"
+cp -R "$original" "$LIB_DIR"
+make build
+make verify
+make -q
+grep -Fx "LIB_DIR=$LIB_DIR" build/settings
+grep -F 'relocated\ library/array.xlls:' build/xllc.d
+if grep -F 'external\ library/' build/xllc.d; then
+    echo "Stale library prerequisite" >&2
+    exit 1
+fi
+cmp "$work/edited.bc" build/xllc.bc
+
+# Run the same command fixtures against both external module roots.
 make test JOBS="$jobs"
 make verify
 test ! -e bindings
 test ! -e vendor/ll-libc
+test ! -e vendor/xllc-lib
 test ! -e build/bindings.xlls
 test ! -e build/bindings.skips
 test ! -e build/bindings

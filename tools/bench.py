@@ -19,7 +19,8 @@ import time
 
 
 compiler_root = Path(os.environ.get("XLLC_ROOT", "src/xllc.xlls"))
-binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/ll-libc/bindings"))
+library = os.environ.get("LIB_DIR", "vendor/xllc-lib/lib")
+binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/ll-libc/bindings"), "-I", f"lib={library}")
 
 
 # Keep generation identities independent of the shared executable basename.
@@ -95,20 +96,26 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 		module = json.loads(run(driver, "inspect", root, *binding_args, "--json").stdout)
 		sources = module["sources"]
 		headers = {}
+		helpers = {}
 		for entry in module["imports"]:
 			# Quoted module imports have no catalogue key.
 			if "header" not in entry:
 				continue
 			key = entry["header"]
 			path = sources[entry["provider_source"]]
-			if (Path(directory) / (key + ".xlls")).resolve(strict=True) != Path(path):
+			# Check named helpers against their own root, even for matching basenames.
+			base, name, selected = (library, key[4:], helpers) if key.startswith("lib:") else (directory, key, headers)
+			if (Path(base) / (name + ".xlls")).resolve(strict=True) != Path(path):
 				# Matching IR cannot prove the compiler used the requested tree.
 				sys.exit(f"{label}: {driver} used {path} for <{key}> outside the configured module root")
-			headers[key] = path
+			selected[name] = path
 		if not headers:
 			# The compiler itself always needs host declarations.
 			sys.exit(f"{label}: {driver} reported no compiler headers")
-		return sources, headers
+		if not helpers:
+			# A quoted fallback would bypass verification of the library root.
+			sys.exit(f"{label}: {driver} reported no library imports")
+		return sources, headers, helpers
 
 	# A failed rerun must never leave a previous successful comparison on display.
 	(out / "record.json").unlink(missing_ok=True)
@@ -118,10 +125,10 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 	expand(a, root, first)
 	expand(b, root, second)
 	compare(first, second)
-	sources, headers = inputs(a)
+	sources, headers, helpers = inputs(a)
 	for driver in (b, c):
 		# Compare the full ordered source graph as well as the key-to-path mapping.
-		if inputs(driver) != (sources, headers):
+		if inputs(driver) != (sources, headers, helpers):
 			sys.exit(f"{label}: {a} and {driver} selected different compiler inputs")
 	revision = None
 	if shutil.which("git"):
@@ -130,6 +137,7 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 	record = {
 		"revision": revision, "bootstrap_sha256": digest(bootstrap),
 		"bindings": {"directory": directory, "headers": headers},
+		"library": {"directory": str(Path(library).resolve()), "modules": helpers},
 		"sources": [{"path": os.path.relpath(path), "sha256": digest(Path(path))} for path in sources],
 		"python": sys.version, "target": run(*link, "-print-target-triple").stdout.decode().strip(),
 		"tools": {}, "commands": commands,
