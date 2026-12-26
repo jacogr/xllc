@@ -1,0 +1,28 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The private callers share a module with the definitions under test.
+lower	run	["{xllc}","build","{dir}/expand.xlls","-I","{bindings}","-o","expand"]
+lower	run	["./expand","inspect","{dir}/bodies.xlls","--json"]
+lower	json	stdout	/declarations/0	{"name":"@.xllc_.test.0","source":0,"name_range":[164,170],"range":[158,365],"body_range":[171,365]}
+lower	json	stdout	/declarations/1	{"name":"@.xllc_.test.1","source":0,"name_range":[387,393],"range":[381,471],"body_range":[394,471]}
+lower	run	["./expand","expand","{dir}/bodies.xlls","-o","tests.ll"]
+lower	count	tests.ll	5	"define private i1 @.xllc_.test."
+lower	absent	tests.ll	"&test"
+lower	run	["tee","-a","tests.ll"]
+lower	stdin-file	{dir}/runner.ll
+lower	run	["{lli}","tests.ll"]
+lower	run	["{opt}","-O2","tests.ll","-o","optimized.bc"]
+lower	run	["{lli}","optimized.bc"]
+
+# Open tests discharge ordinary ownership obligations at the closing brace.
+errors	run	["{xllc}","build","{dir}/expand.xlls","-I","{bindings}","-o","expand"]
+errors	run	["./expand","expand","{dir}/leak.xlls"]
+errors	exit	1
+errors	contains	stderr	"leak.xlls:6:1: error[unreleased_owner]"
+errors	run	["./expand","expand","{dir}/missing.xlls"]
+errors	exit	1
+errors	contains	stderr	"error[missing_terminator]"
+errors	run	["./expand","expand","{dir}/helper.xlls"]
+errors	exit	1
+errors	contains	stderr	"error[try_error_mismatch]"

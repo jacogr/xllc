@@ -1218,15 +1218,19 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 		&if icmp ne i32 ~signature/outcome, &Outcome::Optional {
 			&ret @call.error(~work, %head, ~signature/return_span, &s"invalid_try_replacement", &s"coded propagation requires an optional call or boolean guard", &s"use bare &try for matching errors or handle failure with &else")
 		}
-	} &elif !@signature.same_error(~signature, ~work/fn[]/signature) {
-		&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"try_error_mismatch", &s"propagation requires the same error domain", &s"handle the call with &if and map the failure explicitly")
+	} &elif !~work/fn[]/test {
+		; Only a test can reject without forwarding the callee's error domain.
+		&if !@signature.same_error(~signature, ~work/fn[]/signature) {
+			&ret @call.error(~work, %head, ~work/fn[]/signature/return_span, &s"try_error_mismatch", &s"propagation requires the same error domain", &s"handle the call with &if and map the failure explicitly")
+		}
 	}
 	; Returning false from an unconditional owning function would publish a handle.
 	%ordinary = icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Ordinary
 	%predicate = and i1 &(xor i1 ~work/fn[]/signature/owned, true), &(@type.boolean(~work/fn[]/signature/result))
 	%direct = icmp ne i64 ~signature/sentinel/len, 0
 	%guarded = and i1 &(and i1 %ordinary, %direct), %predicate
-	%matching = icmp eq i32 ~signature/outcome, ~work/fn[]/signature/outcome
+	; Tests reject any error domain or absence while still checking payload use.
+	%matching = or i1 ~work/fn[]/test, &(icmp eq i32 ~signature/outcome, ~work/fn[]/signature/outcome)
 	%mismatch = xor i1 &(or i1 %matching, &(or i1 %coded, %guarded)), true
 	&if and i1 %mismatch, &(icmp eq i32 ~signature/outcome, &Outcome::Optional) {
 		&ret @call.error(~work, %head, ~signature/return_span, &s"try_optional", &s"cannot propagate absence as failure", &s"handle presence explicitly and choose what absence means")

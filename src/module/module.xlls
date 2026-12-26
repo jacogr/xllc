@@ -337,7 +337,11 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 	; The index borrows stable decoded bytes while the record keeps the source.
 	&try @module.key(~arena, %name, ~item/key)
 	; Keep conflicts for resolution without replacing the first occurrence.
-	&try @index.insert(~module/names, ~item/key, ~module/len, ~item/previous)
+	; Anonymous test definitions cannot be called by a source-level name.
+	~item/previous = -1
+	&if icmp ne i64 ~item/key/len, 0 {
+		&try @index.insert(~module/names, ~item/key, ~module/len, ~item/previous)
+	}
 	~module/data[~module/len] = ~item
 	~module/len = add i64 ~module/len, 1
 	&ret true

@@ -1,0 +1,65 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Duplicate descriptions remain distinct, including nested declarations.
+&test "same" {
+	&defer(success) @record(3)
+	&defer(failure) @record(9)
+	&scope { &defer @record(1) }
+	%fd = &try @open()
+	&defer @release(%fd)
+	%value = &try @option(true)
+	&try !%value
+	&try @option(true)
+}
+
+&cfg(test) {
+	&test "same" {
+		&defer(success) @record(4)
+		&if true { &ret } &else { &ret(failure) }
+	}
+
+	&test "typed zero" {
+		&defer(failure) @record(5)
+		&try @first()
+		&try @second()
+	}
+
+	&test "absent" {
+		&defer(failure) @record(6)
+		&try @option(false)
+	}
+
+	&test "empty" {}
+}
+
+; A later quoted definition occupies the default prefix.
+@".xllc.test.0" = internal global i32 0
+@trace = internal global i32 0
+%A = &enum i8 { Zero }
+%B = &enum i16 { Zero }
+
+define internal !(%A)void @first() { &ret }
+define internal !(%B)void @second() { &ret(failure) &B::Zero }
+define internal ?i1 @option(i1 %present) {
+	&if !%present { &ret(none) }
+	&ret false
+}
+
+define internal &owned !i32 @open() {
+	&owned %fd: i32 = 2
+	&ret &move %fd
+}
+
+define internal void @release(&owned i32 %fd) {
+	@record(%fd)
+	&disown %fd
+	&ret
+}
+
+define internal void @record(i32 %digit) {
+	%old = load i32, ptr @trace
+	%next = add i32 &(mul i32 %old, 10), %digit
+	store i32 %next, ptr @trace
+	&ret
+}

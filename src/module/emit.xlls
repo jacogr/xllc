@@ -645,8 +645,15 @@ define private i1 @emit.entry(&ref %FunctionEmitter ~work, &ref %Span ~rest) {
 ; Lower a definition privately, reusing pass one's signature and body facts.
 define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~item) {
 	&ref ~fn: %Function = &addr(~work/fn[])
-	; Scan attributes for symbolic operands even in native signatures.
-	&try @emit.span(~work/inputs, ~work/header, ~item/header, null, &addr(~item))
+	; A test has no authored LLVM signature or parameters.
+	&if ~fn/test {
+		&try @section.generated(~work/header, &"define private i1 ", ~item/header)
+		&try @section.generated(~work/header, ~item/name, ~item/name_span)
+		&try @section.generated(~work/header, &"() ", ~item/header)
+	} &else {
+		; Scan attributes for symbolic operands even in native signatures.
+		&try @emit.span(~work/inputs, ~work/header, ~item/header, null, &addr(~item))
+	}
 	~work/tracking = @origin.needed(@span.bytes(~work/inputs/sources[], ~item/body))
 	; Parameter definitions precede even an explicit entry label.
 	&try @parameters.emit(~work, ~item/body)
@@ -662,6 +669,16 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	&if or i1 ~fn/body_candidate, ~work/flow/managed {
 		; A failed operand discards this definition's header as well.
 		&try @scalar.sequence(~work, ~rest, null)
+		; Only a reachable test fallthrough acts like a bare success return.
+		&if and i1 ~fn/test, &(xor i1 ~work/flow/block/terminated, true) {
+			~end: %Span = ~item/body
+			~end/start = ~rest/end
+			~work/propagation = zeroinitializer
+			&try @section.synthetic(~work/body, &"\0A\09")
+			&try @call.return(~work, ~end, zeroinitializer)
+			@block.close(~work, ~end)
+			&try @section.synthetic(~work/body, &"\0A")
+		}
 		; Validate all native target constraints before committing the function.
 		&try @flow.finish(~work)
 		; Resolve native uses after later condition names and labels are known.
