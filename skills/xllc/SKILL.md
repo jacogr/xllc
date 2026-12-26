@@ -18,6 +18,7 @@ Use the root passed to the build, even when editing an included file. Repeat its
 - Find the declaration and its local context with `xllc inspect main.xlls --symbol @sum --json`. For a function, check parameters, locals, outgoing calls and cleanup paths.
 - To distinguish repeated shorthand calls in `symbol.calls`, slice the source bytes with each half-open `argument_ranges` pair. A dotted receiver has its own `receiver_range`. An empty list means no written arguments. A missing list means the operands were not split.
 - Before changing a signature, run `xllc inspect main.xlls --refs @sum --json`. Check same-file uses and function addresses as well as direct calls. For an alias such as `api::@sum`, check each reference’s `spelling` because all aliases share a target. Search text for unresolved uses, other roots and native IR outside the reported references.
+- To include tests, run `xllc inspect main.xlls --refs @sum --tests --json`. Only the root activates its tests and `&cfg(test)` helpers. Follow each `enclosing` index to distinguish tests with matching descriptions.
 - For a named global, use `xllc inspect main.xlls --refs @counter --json`. Read the enclosing function or initializer at each reported range to distinguish reads, writes and address uses.
 - For visibility problems, run `xllc inspect main.xlls --usage --json`. Trace the provider and import path before adding a declaration. Quote shell arguments containing `&`.
 - Treat source ranges as half-open byte offsets into the indicated file. Slice the original bytes before decoding.

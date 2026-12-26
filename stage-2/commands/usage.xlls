@@ -22,7 +22,7 @@ define internal i32 @cli.option(&ref %Context ~ctx, %Str %code, %Str %reason, %S
 	~item/unlocated = true
 	~item/code = %code
 	~item/message = %reason
-	~item/help = &s"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept --stats and --report PATH)"
+	~item/help = &s"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME [--tests] | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept --stats and --report PATH)"
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	; General usage errors have no single offending option.

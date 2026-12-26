@@ -707,6 +707,18 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 	&try @json.object(~out)
 	; Nested ranges inherit this source index.
 	&try @json.field.unsigned(~out, &s"source", &(zext i32 ~item/full/file to i64))
+	; Ordinary inspection preserves the lowered function inventory.
+	&if icmp ne ptr ~module/usage/filter, null {
+		; Keep the enclosing index even for repeated descriptions. Omit the synthetic ABI.
+		&if @module.test(~item) {
+			&try @json.field.string(~out, &"kind", &"test")
+			&try @json.range(~out, &"range", ~item/full)
+			; Match test output while keeping the complete quoted token navigable.
+			&try @json.field.string(~out, &"name", @span.bytes(~files, @type.interior(~item/name_span)))
+			&try @json.range(~out, &"name_range", ~item/name_span)
+			&ret @json.end_object(~out)
+		}
+	}
 	; Member queries keep the owner and only the selected source ranges.
 	&if and i1 ~module/focus/symbol_only, &(@module.enum(~item)) {
 		; An owner query still uses the normal enum renderer.
