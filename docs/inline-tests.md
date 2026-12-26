@@ -1,0 +1,99 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Inline tests and the xllc test command
+
+This delivery plan describes proposed syntax. See the [language reference](language.md) and [tooling guide](tooling.md) for shipped behavior.
+
+Libraries and applications share one native command. Keep compiler rejection cases, IR comparisons and CLI tests in external fixtures. Put executable examples of library behavior beside the implementation.
+
+## CLI contract
+
+```sh
+xllc test lib/reader.xlls
+xllc test lib/
+xllc test lib/ --filter "truncated" --json
+xllc test lib/buffer.xlls -I "$BINDINGS_DIR" -O2
+```
+
+Select one file or recursively discover physical `.xlls` roots in stable path order. Apply the filter to test descriptions before building. Use file and declaration location as identity so equal descriptions in different files remain distinguishable. Skip roots with no selected tests. Report an empty selection explicitly. Proposed default for CI is a nonzero exit if the entire selection is empty.
+
+Compile one host executable per selected root. Use the existing build flags, process handling and temporary workspace. Run cases in source order. Continue after ordinary expectation failures. A crash or tool error fails the run and leaves unfinished tests unreported as passes. For the first release, diagnose a conflicting authored `@main` with a suggestion to select a library root. Do not silently rename user symbols.
+
+The compiler owns discovery, diagnostics and the summary. Generated code calls test functions and returns status and failure data through a channel separate from user output. Human reports include the test name, source location, excerpt and available expected and actual outcomes. Keep stdout machine-readable with `--json`. Reuse existing source ranges, diagnostic conventions and per-case identities. A failed test or incomplete run exits nonzero. No separately installed runner is required.
+
+## Source selection
+
+```llvm
+; The helper is available only when this file is the selected test root.
+&cfg(test) {
+    &import "../str.xlls" { %Str }
+
+    ; Hash the exact byte range.
+    define private i64 @hash(%Str %text) {
+        &ret @fnv1a64(%text/data, %text/len)
+    }
+
+    &test "empty input" {
+        &try(success = 14695981039346656037) @hash(&"")
+    }
+}
+```
+
+A named test can also stand alone at module scope. Active guards use the enclosing module's ordinary scope. Nested platform guards still apply. Only the selected root sees `test` as true. Imported or included dependencies contribute ordinary code, even when they are tested separately in the same directory run.
+
+Bootstrap and ordinary native commands skip balanced test bodies and inactive guarded contents before registering dependencies. Test-only imports, includes and assets must never become prerequisites of a regular build. Preserve original spans and diagnose broken delimiter structure. Python needs no test execution support.
+
+## Outcome expectations
+
+Evaluate the call once. Match its status before reading any payload. A successful comparison continues the current scope. Rejection uses the enclosing failure path. Keep ordinary boolean negation and the existing `&try(code)` error translation rules.
+
+| Expression | Required outcome |
+| --- | --- |
+| `&try @f()` or `&try(success) @f()` | Success or presence. An ordinary boolean guard must be true |
+| `&try(success = 42) @f()` | Success or presence with a matching payload |
+| `&try(failure) @f()` | Failure. Bind a typed error with `%err = &try(failure) @f()` |
+| `&try(failure = &DecodeError::Truncated) @f()` | Failure with that specific error code |
+| `&try(none) @f()` | Optional absence |
+| `%byte = &try(&DecodeError::Truncated) @f()` | Translate optional absence to the supplied error in a matching typed function |
+
+An equals sign always compares. Zero is a valid error code. Present false differs from absence. Start with complete direct and receiver calls and scalar equality on integers, typed enums, distinct integer aliases and pointers. Reject missing payloads, incompatible outcomes and discarded owning results. Apply transfers and invalidations according to the actual call result, even if the expectation rejects it.
+
+**IT1 review decision.** Start with ordinary `i1` and untyped fallible functions for new rejection paths. Keep existing typed propagation when an appropriate error is available. If an expectation can reject without a compatible code, propose a diagnostic pointing to explicit `&if` and `&else` handling. Confirm this boundary from fixtures before implementing test-specific behavior.
+
+## Test bodies and failures
+
+The following illustrative decoder returns `!(%DecodeError)i32` and reads a single integer from a reader.
+
+```llvm
+&test "one integer followed by EOF" {
+    ~reader = @reader.from(&"\2A")
+    &try(success = 42) @decode(~reader)
+    &try(none) ~reader.byte()
+}
+
+&test "truncated integer" {
+    ~reader = @reader.from(&"")
+    &try(failure = &DecodeError::Truncated) @decode(~reader)
+}
+```
+
+Lower each test as a private `!void` body. Insert a successful `&ret` only at reachable open fallthrough. Explicit `&ret` and `&ret(failure)` work normally. A test can receive unexpected absence or typed failures from different domains through bare `&try`. Helpers retain ordinary function rules. The first failing expectation exits the test. An expected failure that matches is a successful check.
+
+Retain static site IDs with source spans, expected outcomes and error domains. Capture the failing ID and required dynamic scalar values before unwinding once through normal cleanup. Preserve the width of observed values. Distinguish shared return sites in test code without changing ordinary lowering. Report the propagating test call when a helper fails. Do not infer the original helper line from a returned status.
+
+## Delivery and review
+
+| Step | Dependency and evidence |
+| --- | --- |
+| [IT1 Outcome expectations](https://github.com/jacogr/xllc/issues/1123) | Exercise ordinary functions first. Review error domains, cleanup, ownership and generated IR |
+| [IT2 Source selection](https://github.com/jacogr/xllc/issues/1124) | After IT1 review, prove ordinary builds and bootstrap ignore inactive dependencies |
+| [IT3 Test bodies](https://github.com/jacogr/xllc/issues/1125) | After IT2, check early exits, implicit success and conditional cleanup |
+| [IT4 Failure sites](https://github.com/jacogr/xllc/issues/1126) | After IT3, distinguish two failure sites with and without optimization |
+| [IT5 File command](https://github.com/jacogr/xllc/issues/1127) | After IT4, exercise compilation, execution, failure and crash handling |
+| [IT6 Directory and reporting](https://github.com/jacogr/xllc/issues/1128) | After IT5, check shared dependencies, filtering and JSON. Review before publishing a supporting nightly |
+| [IT7 Library adoption](https://github.com/jacogr/xllc-lib/issues/39) | After that nightly, pilot one core and one libc-backed module. Compare coverage and retain negative compiler fixtures |
+
+The [JAM readiness review](https://github.com/jacogr/xllc/issues/1118) requires storage adoption and this test workflow. Record a maintainer decision before starting codec implementation.
