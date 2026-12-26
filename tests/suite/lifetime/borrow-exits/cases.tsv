@@ -95,3 +95,18 @@ sibling-slot	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@sibli
 sibling-slot	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r/other/data"}}]
 pointed	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@pointed","--json"]
 pointed	absent	stdout	"\"findings\":["
+
+# Count unchecked erased payloads at the return site, never at the caller.
+erased	run	["{xllc}","inspect","{dir}/erased.xlls","--symbol","@choose","--json","--report","choose.json"]
+erased	json	choose.json	/stats/analysis	{"bodies":1,"unknowns":2,"findings":0}
+erased	absent	stdout	"borrow_escape"
+erased-optional	run	["{xllc}","inspect","{dir}/erased.xlls","--symbol","@maybe","--json","--report","maybe.json"]
+erased-optional	json	maybe.json	/stats/analysis	{"bodies":1,"unknowns":1,"findings":0}
+erased-caller	run	["{xllc}","inspect","{dir}/erased.xlls","--symbol","@caller","--json","--report","caller.json"]
+erased-caller	json	caller.json	/stats/analysis	{"unknowns":0,"paths":{"acquisitions":1}}
+erased-caller	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"source":"~a","value":"%v"}}]
+# The fixed, plain and failure-only bodies add no gaps to the focused sum.
+erased-module	run	["{xllc}","check","{dir}/erased.xlls","--json","--report","check.json"]
+erased-module	json	stdout	/diagnostics	[]
+erased-module	json	check.json	/stats/analysis	{"bodies":6,"unknowns":3}
+erased-module	json	check.json	/findings	[{"code":"borrow_escape","data":{"function":"@fixed","reason":"contract"}},{"code":"borrow_invalidated","data":{"function":"@caller","source":"~a"}}]
