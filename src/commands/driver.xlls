@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc }
+&import "../../vendor/xllc-lib/lib/encoding/json.xlls" { @json.object, @json.field.array }
 &import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "usage.xlls"
@@ -80,7 +81,7 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 ; Parse build-only arguments after common report and depfile flags are removed.
 define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %argv) {
 	&ref ~run: %RunReport = ~ctx/report
-	%arity = select i1 ~ctx/testing, &typeof(%Str) &"test expects one input file", &typeof(%Str) &"build expects one input file"
+	%arity = select i1 ~ctx/testing, &typeof(%Str) &"test expects one file or directory", &typeof(%Str) &"build expects one input file"
 	~run/source = null
 	~i: i64 = 2
 	; Each option consumes exactly its own arguments, in either root position.
@@ -88,6 +89,26 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		~arg: ptr(i8) = %argv[~i]
 		%word = @machine.string(~arg)
 		~i = add i64 ~i, 1
+		; Test selectors consume literal descriptions, including flag-like values.
+		&if ~ctx/testing {
+			; The JSON renderer owns stdout for the entire invocation.
+			&if @str.equal(%word, &"--json") {
+				; One stream cannot be selected twice.
+				&if ~ctx/test_json { &ret @cli.usage(~ctx, &"unexpected_arguments", &"duplicate --json") }
+				~ctx/test_json = true
+				&continue
+			}
+			; A missing argument differs from an empty substring.
+			&if @str.equal(%word, &"--filter") {
+				; Never silently replace a previous selector.
+				&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/filter/data, null) {
+					&ret @cli.usage(~ctx, &"invalid_filter", &"expected one --filter TEXT")
+				}
+				~ctx/filter = @machine.string(%argv[~i])
+				~i = add i64 ~i, 1
+				&continue
+			}
+		}
 		; Verbose output is build-only and independent of file reports and timing.
 		&if @str.equal(%word, &s"--verbose") {
 			; Multiple requests cannot produce duplicate records.
@@ -310,6 +331,34 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 			&ret &Status.Failure
 		}
 	}
+	; Discover once, then substitute one canonical path per fresh context.
+	&if ~ctx/testing {
+		&ref ~suite: %TestPlan = &addr(~ctx/tests[])
+		; Argument validation precedes any filesystem walk.
+		&if !~suite/directory {
+			~suite/json = ~ctx/test_json
+			; Open one case array across all root contexts.
+			&if ~suite/json {
+				&if !@json.object(~suite/out) { &ret &Status.Failure }
+				&if !@json.field.array(~suite/out, &"cases") { &ret &Status.Failure }
+			}
+			; Never execute a partial discovery after an unreadable candidate.
+			&if !@tests.discover(~suite, ~run/source) {
+				@stage.error(~ctx/diagnostics, &"test_discovery_failed", &"cannot enumerate test roots", &"check directory permissions and file aliases")
+				&ret &Status.Failure
+			}
+			; A single report cannot represent multiple independent workspaces.
+			&if and i1 ~suite/directory, &(icmp ne ptr ~run/path, null) {
+				&ret @cli.usage(~ctx, &"unexpected_arguments", &"--report requires one test file")
+			}
+		}
+		; An empty directory has no source to prepare.
+		&if ~suite/directory {
+			&if icmp eq i64 ~suite/roots/items/len, 0 { &ret &Status.Success }
+			~run/source = ~suite/roots/items/data[~suite/next]/data
+			~suite/next = add i64 ~suite/next, 1
+		}
+	}
 	%result = @driver.execute(~ctx)
 	; A cleanup failure cannot mask an earlier failing phase.
 	&if !@workspace.finish(~ctx) {
@@ -333,6 +382,8 @@ define private i32 @driver.execute(&ref %Context ~ctx) {
 	}
 	; Never expand a partially collected module.
 	&if !%ready { &ret &Status.Failure }
+	; A skipped root never requires link inputs or workspace preparation.
+	&if ~ctx/skip_tests { &ret &Status.Success }
 	; Explicit link inputs join the dependency inventory before destination checks.
 	&if !@link.inputs(~ctx) { &ret &Status.Failure }
 	; A test run consumes its staged executable before workspace cleanup.

@@ -349,7 +349,18 @@ define internal i1 @verify.module(&ref %Context ~ctx, ptr(i8) %path) {
 ; Keep the mapped expansion live through compilation, then run the sealed executable.
 define internal i1 @build.tests(&ref %Context ~ctx) {
 	~run: %TestRun = zeroinitializer
+	&defer @tests.release(~run)
 	&try @tests.select(~ctx, ~run)
+	; Empty directory members require no staging or tool processes.
+	&if icmp eq i64 ~run/len, 0 { &ret true }
+	%ok = @build.selected(~ctx, ~run)
+	; Compiler and link errors leave selected cases unstarted.
+	&try @tests.render(~ctx, ~run)
+	&ret %ok
+}
+
+; Staging and execution never decide how a partial run is displayed.
+define private i1 @build.selected(&ref %Context ~ctx, &ref %TestRun ~run) {
 	&scope {
 		~out: %ModuleEmitter = zeroinitializer
 		&defer @emitter.destroy(~out)

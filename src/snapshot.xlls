@@ -28,7 +28,7 @@
 %RunReport = &struct {
 	workspace: %Workspace,
 	plan: %BuildPlan,
-	enabled: i1, path: ptr(i8), command: ptr(i8), source: ptr(i8), output: ptr(i8),
+	enabled: i1, path: ptr(i8), command: ptr(i8), source: ptr(&const i8), output: ptr(i8),
 	complete: i1, stage: %Str, data: ptr(%FunctionStats), len: i64, cap: i64, failed: i1,
 	compile: %Invocation, link: %Invocation
 }

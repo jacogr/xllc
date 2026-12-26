@@ -3,9 +3,11 @@
 
 &import "../vendor/xllc-lib/lib/collections/string_set.xlls" { @string_set.destroy }
 &import "../vendor/xllc-lib/lib/collections/index.xlls" { @index.destroy }
+&import "../vendor/xllc-lib/lib/str.xlls" { %Str }
 &import "../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.destroy }
 &import "../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &include "catalogue/records.xlls"
+&include "commands/test_plan.xlls"
 &include "diagnostics/diagnostic.xlls"
 &include "diagnostics/text.xlls"
 &import "../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.reset, @buffer.view }
@@ -18,7 +20,7 @@
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &struct { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, findings: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, testing: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
+%Context = &struct { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, findings: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, testing: i1, tests: ptr(%TestPlan), filter: %Str, test_json: i1, skip_tests: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
 
 ; Count each observation without making a worker depend on its retention.
 define internal void @context.finding(&ref %Context ~ctx, &ref %Diagnostic ~item) {

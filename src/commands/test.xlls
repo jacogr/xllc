@@ -6,7 +6,12 @@
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc }
 &import "../../vendor/xllc-lib/lib/slice.xlls" { @slice.from }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import "../../vendor/xllc-lib/lib/encoding/json.xlls" {
+	%Json, @json.object, @json.end_object, @json.end_array, @json.field.boolean,
+	@json.field.object, @json.field.string, @json.field.unsigned, @json.finish
+}
 &include "stage.xlls"
+&include "../diagnostics/json.xlls"
 &include "../diagnostics/text.xlls"
 &include "../lib/process.xlls"
 &include "../module/test_sites.xlls"
@@ -20,13 +25,18 @@
 	output: %Buffer, error: %Buffer, records: %Buffer, process: %Process.Result
 }
 
+; Captured bytes and scalar slots must remain available until rendering ends.
+define internal void @tests.release(&ref %TestRun ~run) {
+	@heap.release(~run/output/data)
+	@heap.release(~run/error/data)
+	@heap.release(~run/records/data)
+	@heap.release(~run/process/stderr/data)
+	&ret
+}
+
 ; Root selection has already suppressed tests inside dependencies.
 define internal i1 @tests.select(&ref %Context ~ctx, &ref %TestRun ~run) {
 	%main = @module.find(~ctx/module, &"@main")
-	; The generated host entry point owns the main symbol.
-	&if icmp ne i64 %main, -1 {
-		&ret @diagnostics.error(~ctx/diagnostics, ~ctx/module/data[%main]/name_span, &"test_main_conflict", &"test executable requires its own @main", &"select a library root without @main")
-	}
 	~i: i64 = 0
 	; Keep declaration order even when descriptions repeat.
 	&while icmp ult i64 ~i, ~ctx/module/len {
@@ -45,8 +55,14 @@ define internal i1 @tests.select(&ref %Context ~ctx, &ref %TestRun ~run) {
 		~run/cases[~run/len]/decl = &addr(~item)
 		~run/len = add i64 ~run/len, 1
 	}
+	; A selected file and an explicit unfiltered root both reserve @main.
+	&if icmp ne i64 %main, -1 {
+		&ret @diagnostics.error(~ctx/diagnostics, ~ctx/module/data[%main]/name_span, &"test_main_conflict", &"test executable requires its own @main", &"select a library root without @main")
+	}
 	; An empty file selection does not produce an executable.
 	&if icmp eq i64 ~run/len, 0 {
+		; Directory emptiness is decided only after the final root.
+		&if ~ctx/tests[]/directory { &ret true }
 		&ret @stage.error(~ctx/diagnostics, &"no_tests", &"0 tests selected", &"select a root with active &test declarations")
 	}
 	&ret true
@@ -206,42 +222,32 @@ define private i1 @tests.failure(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Te
 	; A direct rejection has no predicate or live output.
 	&if icmp eq i32 ~site/kind, &TestFailure::Explicit {
 		&try @buffer.append(~out, &"explicit failure")
-	} &else &if icmp eq i32 ~site/kind, &TestFailure::Predicate {
-		; A rejected boolean guard is necessarily false.
-		&try @buffer.append(~out, &"expected true, actual false")
-	} &else &if icmp eq i32 ~site/kind, &TestFailure::Mismatch {
-		; The two operands use this site's width, independent of the largest case.
-		&try @buffer.append(~out, &"expected ")
-		&try @tests.value(~out, ~site, &addr(~row/values[~site/words]))
-		&try @buffer.append(~out, &", actual ")
-		&try @tests.value(~out, ~site, ~row/values)
-	} &else &if icmp eq i32 ~site/kind, &TestFailure::UnexpectedSuccess {
-		; Present optional results and successful fallible calls have distinct expectations.
-		&if icmp eq i32 ~site/expectation, &Expect::None {
-			&try @buffer.append(~out, &"expected absence, actual presence")
-		} &else {
-			; The error slot is not live after a successful call.
-			&try @buffer.append(~out, &"expected failure, actual success")
-		}
-	} &else &if icmp eq i32 ~site/kind, &TestFailure::Absent {
-		; Absence has no payload to inspect.
-		&try @buffer.append(~out, &"expected presence, actual absence")
 	} &else {
-		; Only a typed failure has an observable error code.
-		&try @buffer.append(~out, &"expected success, actual failure")
-		&if icmp ne i64 ~site/bits, 0 {
-			&try @buffer.append_byte(~out, 32)
-			&try @tests.value(~out, ~site, ~row/values)
-		}
+		; Both renderers consume the same status and scalar spellings.
+		~expected: %Buffer = zeroinitializer
+		~actual: %Buffer = zeroinitializer
+		&defer @buffer.destroy(~expected)
+		&defer @buffer.destroy(~actual)
+		&try @tests.values(~row, ~expected, ~actual)
+		&try @buffer.append(~out, &"expected ")
+		&try @buffer.append(~out, @buffer.view(~expected))
+		&try @buffer.append(~out, &", actual ")
+		&try @buffer.append(~out, @buffer.view(~actual))
 	}
 	&try @buffer.append_byte(~out, 10)
 	&ret @text.excerpt(~out, ~ctx/sources, ~site/site, %loc/line)
 }
 
 ; Pending cases are never counted as completed or shown as successes.
-define private i1 @tests.render(&ref %Context ~ctx, &ref %TestRun ~run) {
-	&try @file.write_all(1, @buffer.view(~run/output))
+define internal i1 @tests.render(&ref %Context ~ctx, &ref %TestRun ~run) {
+	&ref ~suite: %TestPlan = &addr(~ctx/tests[])
+	~suite/selected = add i64 ~suite/selected, ~run/len
+	~suite/passed = add i64 ~suite/passed, ~run/passed
+	~suite/failed = add i64 ~suite/failed, ~run/failed
+	&try @file.write_all(&(select i1 ~suite/json, i32 2, i32 1), @buffer.view(~run/output))
 	&try @file.write_all(2, @buffer.view(~run/error))
+	; Child bytes cannot share the machine-readable output channel.
+	&if ~suite/json { &ret @tests.json(~suite/out, ~ctx, ~run) }
 	~out: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~out)
 	~i: i64 = 0
@@ -268,7 +274,14 @@ define private i1 @tests.render(&ref %Context ~ctx, &ref %TestRun ~run) {
 		&if icmp ne ptr ~row/failure, null { &try @tests.failure(~out, ~ctx, ~row) }
 		~i = add i64 ~i, 1
 	}
-	&try @buffer.append_decimal(~out, ~run/len)
+	&ret @file.write_all(2, @buffer.view(~out))
+}
+
+; A directory receives one combined total after all root reports.
+define internal i1 @tests.totals(&ref %TestPlan ~run) {
+	~out: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~out)
+	&try @buffer.append_decimal(~out, ~run/selected)
 	&try @buffer.append(~out, &" selected, ")
 	&try @buffer.append_decimal(~out, ~run/passed)
 	&try @buffer.append(~out, &" passed, ")
@@ -279,16 +292,11 @@ define private i1 @tests.render(&ref %Context ~ctx, &ref %TestRun ~run) {
 
 ; Keep process status independent of protocol completeness and expectation failures.
 define internal i1 @tests.execute(&ref %Context ~ctx, &ref %TestRun ~run) {
-	&defer @heap.release(~run/output/data)
-	&defer @heap.release(~run/error/data)
-	&defer @heap.release(~run/records/data)
-	&defer @heap.release(~run/process/stderr/data)
 	; File errors preclude a trustworthy result inventory.
 	&if !@tests.launch(~ctx, ~run) {
 		&ret @stage.error(~ctx/diagnostics, &"test_capture_failed", &"cannot capture test output", &"check temporary file access")
 	}
 	%complete = @tests.collect(~run)
-	&try @tests.render(~ctx, ~run)
 	; Setup errors explain the absence of records before the first case.
 	&if icmp eq i32 ~run/process/kind, &Process::Failed {
 		&ret @stage.error(~ctx/diagnostics, &"test_launch_failed", &"cannot run test executable", &"check host execution permissions")
@@ -306,4 +314,97 @@ define internal i1 @tests.execute(&ref %Context ~ctx, &ref %TestRun ~run) {
 		&ret @stage.error(~ctx/diagnostics, &"test_exit_failed", &"test executable exited unsuccessfully", &"check the executable output")
 	}
 	&ret icmp eq i64 ~run/failed, 0
+}
+
+; Attach the rejecting expression and retain scalar precision as text.
+define private i1 @tests.outcome(&ref %Json ~out, &ref %Context ~ctx, &ref %TestCase ~row) {
+	&ref ~site: %TestSite = &addr(~row/failure[])
+	&try @json.field.object(~out, &"failure")
+	&try @diagnostic.json.location(~out, ~ctx/sources, ~site/site)
+	~expected: %Buffer = zeroinitializer
+	~actual: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~expected)
+	&defer @buffer.destroy(~actual)
+	; An explicit failure has no comparison operands.
+	&if icmp eq i32 ~site/kind, &TestFailure::Explicit {
+		&try @json.field.string(~out, &"kind", &"explicit")
+		&ret @json.end_object(~out)
+	}
+	&try @tests.values(~row, ~expected, ~actual)
+	&try @json.field.string(~out, &"kind", &"expectation")
+	&try @json.field.string(~out, &"expected", @buffer.view(~expected))
+	&try @json.field.string(~out, &"actual", @buffer.view(~actual))
+	&ret @json.end_object(~out)
+}
+
+; Preserve wide values and inspect only live operands at the rejection site.
+define private i1 @tests.values(&ref %TestCase ~row, &ref %Buffer ~expected, &ref %Buffer ~actual) {
+	&ref ~site: %TestSite = &addr(~row/failure[])
+	; Match the human renderer without converting wide values to JSON numbers.
+	&if icmp eq i32 ~site/kind, &TestFailure::Predicate {
+		&try @buffer.append(~expected, &"true")
+		&try @buffer.append(~actual, &"false")
+	} &else &if icmp eq i32 ~site/kind, &TestFailure::Mismatch {
+		; Only a mismatch carries both live slots.
+		&try @tests.value(~expected, ~site, &addr(~row/values[~site/words]))
+		&try @tests.value(~actual, ~site, ~row/values)
+	} &else &if icmp eq i32 ~site/kind, &TestFailure::UnexpectedSuccess {
+		; A successful call cannot supply a failure payload.
+		%none = icmp eq i32 ~site/expectation, &Expect::None
+		&try @buffer.append(~expected, &(select i1 %none, &typeof(%Str) &"absence", &typeof(%Str) &"failure"))
+		&try @buffer.append(~actual, &(select i1 %none, &typeof(%Str) &"presence", &typeof(%Str) &"success"))
+	} &else &if icmp eq i32 ~site/kind, &TestFailure::Absent {
+		; The optional payload is unavailable.
+		&try @buffer.append(~expected, &"presence")
+		&try @buffer.append(~actual, &"absence")
+	} &else {
+		; Only typed errors supply an additional scalar.
+		&try @buffer.append(~expected, &"success")
+		&try @buffer.append(~actual, &"failure")
+		&if icmp ne i64 ~site/bits, 0 {
+			&try @buffer.append_byte(~actual, 32)
+			&try @tests.value(~actual, ~site, ~row/values)
+		}
+	}
+	&ret true
+}
+
+; Include pending cases explicitly so a crash cannot truncate the selection.
+define private i1 @tests.json(&ref %Json ~out, &ref %Context ~ctx, &ref %TestRun ~run) {
+	~i: i64 = 0
+	; Each declaration owns an independent identity even for identical descriptions.
+	&while icmp ult i64 ~i, ~run/len {
+		&ref ~row: %TestCase = ~run/cases[~i]
+		%span = ~row/decl[]/name_span
+		&try @json.object(~out)
+		&try @diagnostic.json.location(~out, ~ctx/sources, %span)
+		&try @json.field.string(~out, &"description", @span.bytes(~ctx/sources, @type.interior(%span)))
+		~status: %Str = &"not_run"
+		; Only a completion can assign a final pass or failure.
+		&if icmp eq i32 ~row/state, &TestState::Started { ~status = &"incomplete" }
+		&if icmp eq i32 ~row/state, &TestState::Passed { ~status = &"passed" }
+		&if icmp eq i32 ~row/state, &TestState::Failed {
+			~status = &"failed"
+			&try @tests.outcome(~out, ~ctx, ~row)
+		}
+		&try @json.field.string(~out, &"status", ~status)
+		&try @json.end_object(~out)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Publish once after every root's cleanup, even when execution failed.
+define internal i1 @tests.summary(&ref %TestPlan ~plan, i1 %success) {
+	&try @json.end_array(~plan/out)
+	&try @json.field.boolean(~plan/out, &"success", %success)
+	&try @json.field.object(~plan/out, &"summary")
+	&try @json.field.unsigned(~plan/out, &"selected", ~plan/selected)
+	&try @json.field.unsigned(~plan/out, &"passed", ~plan/passed)
+	&try @json.field.unsigned(~plan/out, &"failed", ~plan/failed)
+	&try @json.field.unsigned(~plan/out, &"unfinished", &(sub i64 ~plan/selected, &(add i64 ~plan/passed, ~plan/failed)))
+	&try @json.end_object(~plan/out)
+	&try @json.end_object(~plan/out)
+	&try @json.finish(~plan/out)
+	&ret @file.write_all(1, @buffer.view(~plan/out/buffer))
 }

@@ -1,0 +1,69 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../catalogue/directory.xlls"
+&include "../catalogue/discovery.xlls"
+&import "../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet, @string_set.insert, @string_set.destroy }
+&import "../../vendor/xllc-lib/lib/encoding/json.xlls" { %Json, @json.destroy }
+&import <stdlib.h> { @free, @realpath }
+&import <dirent.h> { &DT_DIR, &DT_REG, &DT_LNK }
+&import <string.h> { @strlen }
+
+; Only paths, rendered results and totals survive a root's workspace.
+%TestPlan = &struct {
+	walk: %DirectoryWalk, roots: %StringSet, next: i64, directory: i1,
+	json: i1, out: %Json, selected: i64, passed: i64, failed: i64
+}
+
+; Dispose canonical names after the index which borrows them.
+define internal void @tests.destroy(&ref %TestPlan ~plan) {
+	@json.destroy(~plan/out)
+	@string_set.destroy(~plan/roots)
+	@directory.destroy(~plan/walk)
+	&ret
+}
+
+; Resolve file aliases once in discovery order without following directory cycles.
+define private i1 @tests.remember(&ref %TestPlan ~plan, %DirectoryItem %item) {
+	~path: %Str = %item/path
+	; Ordinary entries already descend from the canonical directory.
+	&if icmp eq i8 %item/kind, &DT_LNK {
+		%resolved = @realpath(~path/data, null)
+		&try icmp ne ptr %resolved, null
+		&defer @free(%resolved)
+		~path/data = %resolved
+		~path/len = @strlen(%resolved)
+		; Directory links never start another traversal.
+		&if icmp ne i8 &(@directory.kind(~path)), &DT_REG { &ret true }
+		&try @discovery.copy(~plan/walk/names, ~path)
+	}
+	&ret icmp sge i64 &(@string_set.insert(~plan/roots, ~path)), 0
+}
+
+; Leave ordinary files and unreadable arguments to the source loader.
+define internal i1 @tests.discover(&ref %TestPlan ~plan, ptr(&const i8) %source) {
+	%resolved = @realpath(%source, null)
+	; The normal file diagnostic includes the requested spelling.
+	&if icmp eq ptr %resolved, null { &ret true }
+	&defer @free(%resolved)
+	~path: %Str
+	~path/data = %resolved
+	~path/len = @strlen(%resolved)
+	; Explicit file arguments are independent of their suffix.
+	&if icmp ne i8 &(@directory.kind(~path)), &DT_DIR { &ret true }
+	~plan/directory = true
+	&try @directory.children(~plan/walk, ~path)
+	; The directory heap merges siblings and descendants in byte order.
+	&while icmp ne i64 ~plan/walk/queue/len, 0 {
+		%item = @directory.pop(~plan/walk)
+		; Only physical subdirectories contribute children.
+		&if icmp eq i8 %item/kind, &DT_DIR {
+			&try @directory.children(~plan/walk, %item/path)
+		} &else {
+			; The shared walker already restricted candidates to .xlls entries.
+			&try @tests.remember(~plan, %item)
+		}
+	}
+	&ret true
+}

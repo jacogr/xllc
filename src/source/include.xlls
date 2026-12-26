@@ -64,14 +64,29 @@ define private i1 @include.guarded(%Str %line) {
 }
 
 ; Require a quoted description and one balanced body on the same statement.
-define private i1 @include.test_header(%Str %line) {
+define private i1 @include.test_header(%Str %line, &ref %Str ~description) {
 	~pos: i64 = 5
 	&try @include.take(%line, ~pos, &"\22")
 	%tail = @str.slice(%line, ~pos, %line/len)
 	%end = @str.find_byte(%tail, '"')
 	&try icmp ne i64 %end, -1
+	~description = @str.slice(%tail, 0, %end)
 	~pos = add i64 ~pos, &(add i64 %end, 1)
 	&ret @include.take(%line, ~pos, &"{")
+}
+
+; Match the authored description as literal bytes, including punctuation.
+define private i1 @include.matches(%Str %name, %Str %filter) {
+	; Empty filters match every declaration.
+	&if icmp eq i64 %filter/len, 0 { &ret true }
+	~offset: i64 = 0
+	; Bound each candidate before slicing the description.
+	&while icmp uge i64 &(sub i64 %name/len, ~offset), %filter/len {
+		; One matching occurrence selects this declaration once.
+		&if @str.equal(@str.slice(%name, ~offset, &(add i64 ~offset, %filter/len)), %filter) { &ret true }
+		~offset = add i64 ~offset, 1
+	}
+	&ret false
 }
 
 ; Match a literal after horizontal whitespace, leaving a mismatch for alternatives.
@@ -233,7 +248,7 @@ define internal i1 @include.relative(%Str ~path) {
 }
 
 ; Borrow only the stable owners shared across recursive visits.
-%Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1, testing: i1, standalone_end: ptr(i64) }
+%Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1, testing: i1, filter: %Str, matched: ptr(i1), standalone_end: ptr(i64) }
 
 ; Keep the diagnostics owner typed while recording a failed path lookup.
 define internal i1 @include.unreadable(ptr(%Diagnostics) %items, %Span ~site, %Str %path) {
@@ -438,6 +453,15 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		&if and i1 &(or i1 ~directive, ~test), &(icmp eq i32 ~token/kind, &Token::Close) {
 			~closed = and i1 &(icmp eq i64 ~scan/depth, 0), &(icmp eq i8 ~scan/data[~token/span/start], '}')
 		}
+		; Switch to structural scanning before an unmatched body's first embed.
+		&if and i1 ~test, &(icmp eq i32 ~token/kind, &Token::String) {
+			; Only the top-level quoted token names the test.
+			&if icmp eq i64 ~scan/depth, 0 {
+				%literal = @span.bytes(%walk/files, ~token/span)
+				%name = @str.slice(%literal, 1, &(sub i64 %literal/len, 1))
+				&if !@include.matches(%name, %walk/filter) { ~scan/structural = true }
+			}
+		}
 		; Quoted text, characters and punctuation are opaque.
 		&if icmp ne i32 ~token/kind, &Token::Word { &continue }
 		; Avoid constructing views for ordinary names.
@@ -472,6 +496,8 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		&if ~directive { &continue }
 		; Longer extension names have independent meanings.
 		&if @str.equal(%word, &s"&embed") {
+			; Discovery must never perform asset I/O, even inside active declarations.
+			&if icmp ne ptr %walk/matched, null { &continue }
 			; Only a standalone binding probe lacks a module for embed operands.
 			&if and i1 %walk/catalogue, &(icmp ne ptr %walk/visited, null) {
 				&ret @diagnostics.error(%walk/items, ~token/span, &s"invalid_catalogue_item", &s"embed in catalogue", &s"use external declarations and export mappings")
@@ -509,10 +535,18 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		%line = @span.bytes(%walk/files, ~site)
 		; Retain the original spans of selected tests for later collection.
 		&if ~test {
-			&if !@include.test_header(%line) {
+			~name: %Str
+			&if !@include.test_header(%line, ~name) {
 				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_test", &s"expected a named test body", &s"write &test \22description\22 { ... }")
 			}
-			&if !%walk/testing {
+			%selected = and i1 %walk/testing, &(@include.matches(~name, %walk/filter))
+			; The probe sees only the candidate root before any dependency access.
+			&if icmp ne ptr %walk/matched, null {
+				&if %selected { %walk/matched[] = true }
+				&continue
+			}
+			; Discard inactive and unmatched bodies at their original spans.
+			&if !%selected {
 				&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
 				~start = ~site/end
 			}
@@ -520,6 +554,8 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		}
 		; Keep the marker out of module fragments without changing source offsets.
 		&if ~binding {
+			; Record a marker only during the actual load.
+			&if icmp ne ptr %walk/matched, null { &continue }
 			%id = zext i32 ~site/file to i64
 			&try @binding.record(%walk/files[]/data[%id], %walk/items, ~site, %line)
 			&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
@@ -574,6 +610,8 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 			@diagnostics.add(%walk/items, ~item)
 			&ret false
 		}
+		; A root without matching tests must not load test-only dependencies.
+		&if icmp ne ptr %walk/matched, null { &continue }
 		; Flush the parent prefix before visiting the dependency in place.
 		&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
 		; Inactive paths never reach canonicalization or registration.
@@ -585,6 +623,19 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		~start = ~site/end
 	}
 	unreachable
+}
+
+; Probe guarded declarations using the normal scanner without loading dependencies.
+define internal i1 @include.tests(%Inclusion ~walk, i32 %id, &ref i1 ~matched) {
+	~walk/matched = &addr(~matched)
+	~walk/standalone_end = null
+	~range: %Span = zeroinitializer
+	~range/file = %id
+	~range/end = ~walk/files[]/data[&(zext i32 %id to i64)]/bytes/len
+	%ok = @include.range(~walk, ~range, zeroinitializer, 0)
+	; The real walk reuses the reserved span storage in original order.
+	~walk/parts[]/len = 0
+	&ret %ok
 }
 
 ; Only the visited index belongs to this walk. The caller retains even partial fragments.

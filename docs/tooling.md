@@ -49,9 +49,27 @@ The bootstrap expands one root and its included sources, then invokes Clang once
 
 ## Stage 2
 
-Run `xllc test input.xlls` on a library root without an authored `@main`. Only the root activates its test declarations. The command accepts repeated `-I` registrations, build optimization levels and host link inputs. It compiles and links once in a private workspace. Use `--stats` to see compile, link and execution time separately.
+### Run inline tests
+
+Run `xllc test FILE|DIR` on library roots without an authored `@main`. Each selected file compiles and links once in a private workspace. Only the root activates its own `&cfg(test)` blocks and `&test` declarations. The command accepts repeated `-I` registrations, optimization levels and host link inputs. Use `--stats` for separate compile, link and execution timings. A `--report PATH` sidecar requires a single file.
+
+Try these examples from the checkout.
+
+```sh
+build/xllc test tests/suite/inline/selection/roots/a.xlls
+build/xllc test tests/suite/inline/selection/roots --filter shared --json
+build/xllc test tests/suite/inline/pass.xlls -I vendor/ll-libc/bindings -O2
+```
+
+Discovery walks visible subdirectories and `.xlls` entries in bytewise path order. File aliases use the first spelling encountered for ordering and run once per canonical path. Directory links inside the tree are skipped. The case-sensitive `--filter TEXT` matches a literal substring of the authored description. Every matching declaration runs, including duplicates. Empty roots are skipped. An entirely empty selection prints a diagnostic and exits 1.
 
 Tests run in source order. Failed expectations report their locations and available values, then the next test runs. A signal, an early exit with missing records or a malformed record fails the run. Completed results remain visible and an active test is marked incomplete. An empty selection also exits nonzero. The executable reserves descriptor 3 for results. The driver captures stdout and stderr separately for the whole executable and replays each on its original stream before the summary on stderr.
+
+With `--json`, stdout carries a single object. Both captured program streams are replayed on stderr alongside diagnostics. The `cases` array follows execution order. Each item has a `description`, a `location` with canonical path, one-based line and byte column and half-open byte range, and a `status` of `passed`, `failed`, `incomplete` or `not_run`. The path and declaration range identify the case. A `failure` object records the failing site and kind, with `expected` and `actual` as strings when available.
+
+The `summary` counts `selected`, `passed`, `failed` and `unfinished` cases. Unfinished includes interrupted and unstarted tests. Check `success` and the exit status too. A load or tool failure can occur without any failed expectation. A crash leaves later roots eligible to run. Any failure keeps the overall exit at 1. Usage errors exit 2.
+
+### Other native commands
 
 The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, objects and executables. Start with `check` to validate a module or `expand` to read the generated instructions.
 
