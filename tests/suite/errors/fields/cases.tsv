@@ -4,7 +4,14 @@
 missing-deref	run	["{xllc}","expand","{dir}/missing-deref.xlls","--report","result.json"]
 missing-deref	exit	1
 missing-deref	eq	stdout	""
-missing-deref	json	result.json	/diagnostics/0	{"code": "missing_dereference"}
+missing-deref	json	result.json	/diagnostics/0	{"code":"missing_dereference","location":{"range":[221,226]},"related":{"location":{"range":[118,125]}},"data":{"path":"~obj/next","type":"ptr(%N)","field":"value"},"help":"dereference the pointer first with '~obj/next[]/value'"}
+missing-deref	contains	stderr	"'~obj/next' has type 'ptr(%N)'"
+
+opaque	run	["{xllc}","check","{dir}/opaque.xlls","--json"]
+opaque	exit	1
+opaque	json	stdout	/diagnostics/0	{"code":"missing_dereference","related":{"location":{"range":[165,168]}},"data":{"path":"~p","type":"ptr","field":"field"},"help":"annotate the pointer with its struct element type before selecting a field"}
+
+dereferenced	run	["{xllc}","check","{dir}/dereferenced.xlls"]
 
 unknown-field	run	["{xllc}","expand","{dir}/unknown-field.xlls","--report","result.json"]
 unknown-field	exit	1

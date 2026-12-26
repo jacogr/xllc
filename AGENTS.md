@@ -71,6 +71,8 @@ For unknown types, mutable bindings and shorthand functions, read `data.name` be
 
 For shorthand call errors, read [structured diagnostic data](docs/tooling.md#structured-diagnostic-data) from `check --json` or `--report`. Count the receiver as parameter zero for type mismatches and exclude it from written argument counts. Run `make test TEST=errors/calls` for direct and receiver controls.
 
+Run `build/xllc check tests/suite/errors/fields/missing-deref.xlls --json` for `missing_dereference`. Compare `data.path` and `data.field` with the pointer annotation at the related location. For `ptr(%N)`, check that `%N` declares the field before inserting `[]`. An opaque `ptr` needs an element annotation first.
+
 For `storage_type_mismatch`, compare `data.expected` and `data.actual` before following the conversion hint. Run `build/xllc expand tests/suite/errors/fields/deep-assignment.xlls --report build/assignment.json` and check the nested pointer types in the first diagnostic.
 
 For `incompatible_callback`, run `build/xllc check tests/suite/errors/callback_inference/contract-parameter.xlls --json`. Follow `related` to the required parameter and `secondary` to the supplied one. The index in `data.parameter` belongs to the callback signature.

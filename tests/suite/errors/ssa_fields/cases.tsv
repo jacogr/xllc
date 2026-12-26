@@ -64,7 +64,7 @@ mutable-receiver	json	result.json	/diagnostics/0	{"code": "receiver_requires_sto
 missing-deref	run	["{xllc}","expand","{dir}/missing-deref.xlls","--report","result.json"]
 missing-deref	exit	1
 missing-deref	eq	stdout	""
-missing-deref	json	result.json	/diagnostics/0	{"code": "missing_dereference"}
+missing-deref	json	result.json	/diagnostics/0	{"code":"missing_dereference","related":{"location":{"range":[147,162]}},"data":{"path":"%t/p","type":"ptr(&const i32)","field":"value"},"help":"the pointer element has no named fields"}
 
 array-index	run	["{xllc}","expand","{dir}/array-index.xlls","--report","result.json"]
 array-index	exit	1
