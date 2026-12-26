@@ -42,7 +42,7 @@
 &include "scalar.xlls"
 
 ; Report a use together with the original interface that constrains it.
-define private i1 @call.submit(&ref %Diagnostic ~item, &ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
+define internal i1 @call.submit(&ref %Diagnostic ~item, &ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
 	~item/code = %code
 	~item/primary = %site
 	~item/related = %decl

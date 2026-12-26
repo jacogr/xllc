@@ -49,7 +49,16 @@ typed-null	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"
 inferred-pointer	run	["{xllc}","expand","{dir}/inferred-pointer.xlls","--report","result.json"]
 inferred-pointer	exit	1
 inferred-pointer	eq	stdout	""
-inferred-pointer	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+inferred-pointer	json	result.json	/diagnostics/0	{"code":"missing_type_arguments","data":{"variable":"T"}}
+inferred-pointer	run	["{xllc}","check","{dir}/inferred-pointer.xlls","--json"]
+inferred-pointer	exit	1
+inferred-pointer	json	stdout	/diagnostics	[{"code":"missing_type_arguments","location":{"range":[437,445]},"related":{"location":{"range":[257,258]}},"data":{"variable":"T"}}]
+inferred-pointer	absent	stdout	"first_type"
+inferred-pointer	absent	stdout	"conflicting_type"
+
+explicit-pointer	run	["{xllc}","check","{dir}/explicit-pointer.xlls","--json"]
+explicit-pointer	json	stdout	/success	true
+explicit-pointer	json	stdout	/diagnostics	[]
 
 receiver	run	["{xllc}","expand","{dir}/receiver.xlls","--report","result.json"]
 receiver	exit	1

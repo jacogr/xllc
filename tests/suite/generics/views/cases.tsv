@@ -47,6 +47,7 @@ shallow	exit	42
 conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
 conflict	exit	1
 conflict	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from i32 and &const i32","location":{"range":[287,289]},"related":{"location":{"range":[283,285]}}}]
+conflict	json	stdout	/diagnostics/0/data	{"variable":"T","first_type":"i32","conflicting_type":"&const i32"}
 
 alias-write	run	["{xllc}","check","{dir}/alias-write.xlls","--json"]
 alias-write	exit	1

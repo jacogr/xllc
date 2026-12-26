@@ -31,6 +31,7 @@ missing-arguments	run	["{xllc}","expand","{dir}/missing-arguments.xlls","--repor
 missing-arguments	exit	1
 missing-arguments	eq	stdout	""
 missing-arguments	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+missing-arguments	absent	result.json	"\"variable\""
 
 arity	run	["{xllc}","expand","{dir}/arity.xlls","--report","result.json"]
 arity	exit	1
