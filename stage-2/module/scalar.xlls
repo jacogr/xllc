@@ -923,11 +923,9 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~item/help = &s"use a writable pointer or &ref parameter, or modify a local copy"
 			@diagnostic.string(~item, &s"path", @span.bytes(~work/inputs/sources[], ~path/span))
 			; A preserving variable alone does not establish a specific qualifier.
-			&if ~target/readonly {
-				&if icmp ne i64 ~target/protection/end, 0 {
-					~item/related = ~target/protection
-					~item/note = &s"read-only access established here"
-				}
+			&if and i1 ~target/readonly, &(icmp ne i64 ~target/protection/end, 0) {
+				~item/related = ~target/protection
+				~item/note = &s"read-only access established here"
 			}
 			@diagnostics.add(~work/inputs/diagnostics[], ~item)
 			&ret false
