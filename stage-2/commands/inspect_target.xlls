@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
+&import <lib:fmt> { &Fmt::Ok, @fmt.write2 }
 &import <lib:memory/arena> { @arena.create }
 &import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../catalogue/imports.xlls"
@@ -8,10 +10,46 @@
 &include "../context.xlls"
 &include "../module/candidates.xlls"
 &include "../module/module.xlls"
-&include "../module/diagnostics.xlls"
+&include "../diagnostics/diagnostic.xlls"
 &include "../module/usage.xlls"
 &include "../module/visibility.xlls"
-&include "stage.xlls"
+
+; Preserve the command-line spelling even when lookup decoded or split the name.
+define private i1 @target.error(&ref %Context ~ctx, %Span %later, %Span %first) {
+	&ref ~focus: %InspectTarget = ~ctx/module/focus
+	~mode: %Str = &"refs"
+	~item: %Diagnostic = zeroinitializer
+	~item/help = &"use @function, @global, %Type, %Trait, &Constant or &Enum::Member, optionally qualified in the root"
+	; Focused expansion borrows symbol lookup but requires a function definition.
+	&if ~focus/function_only {
+		~mode = &"function"
+		~item/help = &"use @function, optionally qualified in the root"
+	} &else &if ~focus/symbol_only {
+		~mode = &"symbol"
+		~item/help = &"use @function, @global, %Type, %Trait, &Constant, &Enum or &Enum::Member, optionally qualified in the root"
+	}
+	~format: %Str = &"no declaration matches --{} '{}'"
+	; Missing names have no source span. Conflicts retain both declarations.
+	&if icmp eq i64 ~focus/candidate, -1 {
+		~item/unlocated = true
+		~item/code = &"unknown_reference_target"
+	} &else {
+		~item/primary = %later
+		~item/related = %first
+		~item/note = &"first declaration here"
+		~item/code = &"ambiguous_reference_target"
+		~format = &"multiple declarations match --{} '{}'"
+		~item/help = &"qualify the name or inspect a root with one declaration"
+	}
+	&owned ~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	&try icmp eq i32 &(@fmt.write2(~message, ~format, ~mode, ~focus/query)), &Fmt::Ok
+	~item/message = @buffer.view(~message)
+	@diagnostic.string(~item, &"mode", ~mode)
+	@diagnostic.string(~item, &"query", ~focus/query)
+	@diagnostics.add(~ctx/diagnostics, ~item)
+	&ret false
+}
 
 ; Keep each authored target distinct even when LLVM shares a physical symbol.
 define private i1 @target.accept(&ref %Context ~ctx, i64 %id) {
@@ -36,7 +74,7 @@ define private i1 @target.accept(&ref %Context ~ctx, i64 %id) {
 			; Different decoded names remain distinct even behind a common alias.
 			&if @str.equal(~first/key, ~item/key) { &ret true }
 		}
-		&ret @resolve.conflict(~ctx/diagnostics, ~item/name_span, ~first/name_span, &s"ambiguous_reference_target", &s"multiple declarations match the reference target", &s"qualify the name or inspect a root with one declaration")
+		&ret @target.error(~ctx, ~item/name_span, ~first/name_span)
 	}
 	~focus/candidate = %id
 	&ret true
@@ -187,11 +225,7 @@ define internal i1 @inspect.target(&ref %Context ~ctx) {
 	}
 	; A valid target with no uses still gets a successful empty report.
 	&if icmp eq i64 ~focus/candidate, -1 {
-		; Keep the reference diagnostic stable while documenting the wider domain.
-		&if ~focus/symbol_only {
-			&ret @stage.error(~ctx/diagnostics, &s"unknown_reference_target", &s"no declaration matches the symbol", &s"use @function, @global, %Type, &Constant, &Enum or &Enum::Member, optionally qualified in the root")
-		}
-		&ret @stage.error(~ctx/diagnostics, &s"unknown_reference_target", &s"no declaration matches the reference target", &s"use @function, %Type, &Constant or &Enum::Member, optionally qualified in the root")
+		&ret @target.error(~ctx, zeroinitializer, zeroinitializer)
 	}
 	&ret true
 }

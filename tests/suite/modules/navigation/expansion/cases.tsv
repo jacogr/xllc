@@ -49,13 +49,16 @@ missing	run	["{xllc}","expand","{dir}/selection.xlls","--function","@absent","-o
 missing	exit	1
 missing	eq	stdout	""
 missing	contains	stderr	"error[unknown_reference_target]"
-missing	json	failure.json		{"success":false,"diagnostics":[{"code":"unknown_reference_target"}]}
+missing	json	failure.json		{"success":false,"diagnostics":[{"code":"unknown_reference_target","data":{"mode":"function","query":"@absent"}}]}
 missing	same	saved.ll	{dir}/selection.xlls
 
 ambiguous	run	["{xllc}","expand","{dir}/selection.xlls","--function","@many"]
 ambiguous	exit	1
 ambiguous	eq	stdout	""
-ambiguous	contains	stderr	"error[ambiguous_reference_target]"
+ambiguous	contains	stderr	"error[ambiguous_reference_target]: multiple declarations match --function '@many'"
+ambiguous	run	["{xllc}","inspect","{dir}/selection.xlls","--refs","@many","--json"]
+ambiguous	exit	1
+ambiguous	json	stdout	/diagnostics	[{"code":"ambiguous_reference_target","message":"multiple declarations match --refs '@many'","location":{"range":[141,146]},"related":{"location":{"range":[120,125]}},"data":{"mode":"refs","query":"@many"}}]
 
 declaration	run	["{xllc}","expand","{dir}/selection.xlls","--function","@other"]
 declaration	exit	1

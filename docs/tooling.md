@@ -493,11 +493,13 @@ The following examples identify existing conditions. The source location, attach
 | `duplicate_field` | A managed type repeats a field name | `field` (string), `first_ordinal` (zero-based integer) |
 | `missing_return_type` | A function header omits its result type | |
 | `unreadable_source` | The root or an included file cannot be read | `path` (attempted path string) |
-| `ambiguous_reference_target` | Several authored declarations match the query | First declaration |
-| `unknown_reference_target` | No supported declaration matches the query | |
+| `ambiguous_reference_target` | Several authored declarations match the query | `mode`, `query` and a related location for the first declaration |
+| `unknown_reference_target` | No supported declaration matches the query | `mode`, `query` |
 | `expected_function` | The selected symbol is a different kind of declaration | |
 | `missing_function_body` | A definition is incomplete or `--function` selected a prototype | |
 | `unknown_named_type` | A source annotation refers to an undeclared type | |
+
+For a missing or ambiguous lookup, `data.mode` is `symbol`, `refs` or `function`. The message includes the option and the original argument. For example, `inspect input.xlls --refs 'api::@missing' --json` preserves `api::@missing` in `data.query`, including the namespace. A resolved target with no uses still returns a successful empty reference list.
 
 An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.
 
