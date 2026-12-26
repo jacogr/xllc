@@ -508,11 +508,6 @@ define private i1 @type.sequence(&ref %Type.Parser ~parser, &ref %Type ~out, i1 
 	&ret @type.lower(~parser, ~out)
 }
 
-; Share the migration hint across type, statement and raw operand scans.
-define internal i1 @operand.removed(&ref %Diagnostics ~items, %Span %site) {
-	&ret @diagnostics.error(~items, %site, &s"removed_typed_operand", &s"removed &typed marker", &s"use &operand(value) for an LLVM type and value")
-}
-
 ; Give raw and parsed occurrences the same replacement and marker range.
 define internal i1 @type.removed(&ref %Diagnostics ~items, %Span %site) {
 	&ret @diagnostics.error(~items, %site, &s"removed_type_marker", &s"removed &type substitution", &s"use &typeof(Type) to substitute a type")
@@ -549,12 +544,6 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 	; Only a parameter, local borrow or immediate pointer layer consumes &const.
 	&if @str.equal(%first, &s"&const") {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"invalid_input_type", &s"misplaced access qualifier", &s"use ptr(&const T) or apply &const to the binding")
-	}
-	; Catch the old marker before a surrounding pointer erases the annotation.
-	&if @str.equal(%first, &s"&typed") { &ret @operand.removed(~parser/diagnostics[], ~parts/first[0]) }
-	; Erasing a pointer annotation must never silently discard a value request.
-	&if @str.equal(%first, &s"&operand") {
-		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"invalid_typed_placement", &s"typed operand in a type position", &s"use &typeof(value) for its type inside a function or write the type explicitly")
 	}
 	; A retired substitution must not disappear under an erased pointer.
 	&if @str.equal(%first, &s"&type") {

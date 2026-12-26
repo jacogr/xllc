@@ -4,134 +4,69 @@
 retired	run	["{xllc}","expand","{dir}/retired.xlls","--report","result.json"]
 retired	exit	1
 retired	eq	stdout	""
-retired	json	result.json	/diagnostics/0	{"code": "removed_typed_operand", "location": {"line": 7, "column": 15, "range": [183, 189]}}
+retired	json	result.json	/diagnostics/0	{"code":"removed_typed_operand","location":{"line":7,"column":15,"range":[183,189]},"help":"write the LLVM type and value separately or use &typeof for the type"}
 
 retired-global	run	["{xllc}","expand","{dir}/retired-global.xlls","--report","result.json"]
 retired-global	exit	1
 retired-global	eq	stdout	""
-retired-global	json	result.json	/diagnostics/0	{"code": "removed_typed_operand", "location": {"line": 4, "column": 13, "range": [97, 103]}}
+retired-global	json	result.json	/diagnostics/0	{"code":"removed_typed_operand","location":{"line":4,"column":13,"range":[97,103]}}
 
 retired-type	run	["{xllc}","expand","{dir}/retired-type.xlls","--report","result.json"]
 retired-type	exit	1
 retired-type	eq	stdout	""
-retired-type	json	result.json	/diagnostics/0	{"code": "removed_typed_operand", "location": {"line": 4, "column": 13, "range": [97, 103]}}
+retired-type	json	result.json	/diagnostics/0	{"code":"removed_typed_operand","location":{"line":4,"column":13,"range":[97,103]}}
 
 global	run	["{xllc}","expand","{dir}/global.xlls","--report","result.json"]
 global	exit	1
 global	eq	stdout	""
-global	json	result.json	/diagnostics/0	{"code": "invalid_typed_placement", "location": {"line": 4, "column": 13, "range": [97, 105]}}
-
-declaration	run	["{xllc}","expand","{dir}/declaration.xlls","--report","result.json"]
-declaration	exit	1
-declaration	eq	stdout	""
-declaration	json	result.json	/diagnostics/0	{"code": "invalid_typed_placement", "location": {"line": 4, "column": 9, "range": [93, 101]}}
-
-standalone	run	["{xllc}","expand","{dir}/standalone.xlls","--report","result.json"]
-standalone	exit	1
-standalone	eq	stdout	""
-standalone	json	result.json	/diagnostics/0	{"code": "invalid_typed_placement", "location": {"line": 7, "column": 1, "range": [169, 177]}}
-
-assignment	run	["{xllc}","expand","{dir}/assignment.xlls","--report","result.json"]
-assignment	exit	1
-assignment	eq	stdout	""
-assignment	json	result.json	/diagnostics/0	{"code": "invalid_typed_placement", "location": {"line": 7, "column": 6, "range": [174, 182]}}
+global	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"line":4,"column":13,"range":[97,105]}}
 
 nested-type	run	["{xllc}","expand","{dir}/nested-type.xlls","--report","result.json"]
 nested-type	exit	1
 nested-type	eq	stdout	""
-nested-type	json	result.json	/diagnostics/0	{"code": "invalid_typed_placement", "location": {"line": 7, "column": 25, "range": [193, 201]}}
+nested-type	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"line":7,"column":25,"range":[193,201]}}
 
 erased-item	run	["{xllc}","expand","{dir}/erased-item.xlls","--report","result.json"]
 erased-item	exit	1
 erased-item	eq	stdout	""
-erased-item	json	result.json	/diagnostics/0	{"code": "erased_value"}
-
-raw-reuse	run	["{xllc}","expand","{dir}/raw-reuse.xlls","--report","result.json"]
-raw-reuse	exit	1
-raw-reuse	eq	stdout	""
-raw-reuse	json	result.json	/diagnostics/0	{"code": "missing_typed_operand_type"}
-
-null	run	["{xllc}","expand","{dir}/null.xlls","--report","result.json"]
-null	exit	1
-null	eq	stdout	""
-null	json	result.json	/diagnostics/0	{"code": "missing_typed_operand_type", "location": {"line": 7, "column": 24, "range": [192, 196]}}
-
-undef	run	["{xllc}","expand","{dir}/undef.xlls","--report","result.json"]
-undef	exit	1
-undef	eq	stdout	""
-undef	json	result.json	/diagnostics/0	{"code": "missing_typed_operand_type", "location": {"line": 7, "column": 24, "range": [192, 197]}}
+erased-item	json	result.json	/diagnostics/0	{"code":"erased_value","location":{"line":7,"column":19,"range":[187,192]}}
 
 instruction	run	["{xllc}","expand","{dir}/instruction.xlls","--report","result.json"]
 instruction	exit	1
 instruction	eq	stdout	""
-instruction	json	result.json	/diagnostics/0	{"code": "missing_typed_operand_type", "location": {"line": 7, "column": 24, "range": [192, 207]}}
-
-address-space	run	["{xllc}","expand","{dir}/address-space.xlls","--report","result.json"]
-address-space	exit	1
-address-space	eq	stdout	""
-address-space	json	result.json	/diagnostics/0	{"code": "invalid_operand_type", "location": {"line": 7, "column": 24, "range": [192, 208]}}
-
-duplicate-pointer	run	["{xllc}","expand","{dir}/duplicate-pointer.xlls","--report","result.json"]
-duplicate-pointer	exit	1
-duplicate-pointer	eq	stdout	""
-duplicate-pointer	json	result.json	/diagnostics/0	{"code": "duplicate_operand_type"}
-
-duplicate-named	run	["{xllc}","expand","{dir}/duplicate-named.xlls","--report","result.json"]
-duplicate-named	exit	1
-duplicate-named	eq	stdout	""
-duplicate-named	json	result.json	/diagnostics/0	{"code": "duplicate_operand_type", "location": {"line": 7, "column": 41, "range": [209, 213]}}
-
-wrong-width	run	["{xllc}","expand","{dir}/wrong-width.xlls","--report","result.json"]
-wrong-width	exit	1
-wrong-width	eq	stdout	""
-wrong-width	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
-
-empty	run	["{xllc}","expand","{dir}/empty.xlls","--report","result.json"]
-empty	exit	1
-empty	eq	stdout	""
-empty	json	result.json	/diagnostics/0	{"code": "invalid_typed_operand", "location": {"line": 7, "column": 15, "range": [183, 193]}}
-
-extra-value	run	["{xllc}","expand","{dir}/extra-value.xlls","--report","result.json"]
-extra-value	exit	1
-extra-value	eq	stdout	""
-extra-value	json	result.json	/diagnostics/0	{"code": "invalid_typed_operand", "location": {"line": 7, "column": 15, "range": [183, 197]}}
-
-missing-list	run	["{xllc}","expand","{dir}/missing-list.xlls","--report","result.json"]
-missing-list	exit	1
-missing-list	eq	stdout	""
-missing-list	json	result.json	/diagnostics/0	{"code": "invalid_typed_operand", "location": {"line": 7, "column": 15, "range": [183, 191]}}
+instruction	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"line":7,"column":15,"range":[183,191]},"help":"write the LLVM type and value separately or use &typeof for the type"}
 
 phi	run	["{xllc}","expand","{dir}/phi.xlls","--report","result.json"]
 phi	exit	1
 phi	eq	stdout	""
-phi	json	result.json	/diagnostics/0	{"code": "direct_operand_required", "location": {"line": 7, "column": 16, "range": [184, 192]}}
+phi	json	result.json	/diagnostics/0	{"code":"direct_operand_required","location":{"line":7,"column":16,"range":[184,185]}}
 
 alignment	run	["{xllc}","expand","{dir}/alignment.xlls","--report","result.json"]
 alignment	exit	1
 alignment	eq	stdout	""
-alignment	json	result.json	/diagnostics/0	{"code": "constant_operand_required", "location": {"line": 7, "column": 25, "range": [193, 201]}}
+alignment	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":25,"range":[193,194]}}
 
 metadata	run	["{xllc}","expand","{dir}/metadata.xlls","--report","result.json"]
 metadata	exit	1
 metadata	eq	stdout	""
-metadata	json	result.json	/diagnostics/0	{"code": "constant_operand_required", "location": {"line": 7, "column": 24, "range": [192, 200]}}
+metadata	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":28,"range":[196,197]}}
 
 constant-cast	run	["{xllc}","expand","{dir}/constant-cast.xlls","--report","result.json"]
 constant-cast	exit	1
 constant-cast	eq	stdout	""
-constant-cast	json	result.json	/diagnostics/0	{"code": "constant_operand_required", "location": {"line": 7, "column": 29, "range": [197, 205]}}
+constant-cast	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":33,"range":[201,202]}}
 
 switch	run	["{xllc}","expand","{dir}/switch.xlls","--report","result.json"]
 switch	exit	1
 switch	eq	stdout	""
-switch	json	result.json	/diagnostics/0	{"code": "constant_operand_required", "location": {"line": 7, "column": 29, "range": [197, 205]}}
+switch	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":33,"range":[201,202]}}
 
 invoke	run	["{xllc}","expand","{dir}/invoke.xlls","--report","result.json"]
 invoke	exit	1
 invoke	eq	stdout	""
-invoke	json	result.json	/diagnostics/0	{"code": "constant_operand_required", "location": {"line": 7, "column": 17, "range": [185, 193]}}
+invoke	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":21,"range":[189,190]}}
 
 musttail	run	["{xllc}","expand","{dir}/musttail.xlls","--report","result.json"]
 musttail	exit	1
 musttail	eq	stdout	""
-musttail	json	result.json	/diagnostics/0	{"code": "musttail_adjacency", "location": {"line": 8, "column": 1, "range": [198, 218]}}
+musttail	json	result.json	/diagnostics/0	{"code":"musttail_adjacency","location":{"line":8,"column":1,"range":[198,222]}}

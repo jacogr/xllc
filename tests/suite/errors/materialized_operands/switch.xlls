@@ -4,6 +4,6 @@
 &generic T
 define void @probe(&ref T ~item, ptr %fn, i32 %n) {
  %raw = add i32 1, 2
-switch i32 %n, label %out [ &operand(1), label %out ]
+switch i32 %n, label %out [ i32 &(add i32 %n, 1), label %out ]
 ret void
 }

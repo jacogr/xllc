@@ -5,6 +5,6 @@
 define void @probe(&ref T ~item, ptr %fn, i32 %n) {
  %raw = add i32 1, 2
 %v = musttail call i32 %fn()
-ret &operand(i32 %v)
+ret i32 &(add i32 %v, 1)
 ret void
 }

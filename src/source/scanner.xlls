@@ -334,6 +334,14 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 		~word: %Str
 		~word/data = &addr(~scan/data[~token/span/start])
 		~word/len = sub i64 ~scan/pos, ~token/span/start
+		; Retired pair markers must also fail inside erased type annotations.
+		&if @str.equal(~word, &s"&operand") {
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_operand", &s"removed &operand marker", &s"write the LLVM type and value separately or use &typeof for the type")
+		}
+		; Older sources receive the same guidance without a retired intermediate spelling.
+		&if @str.equal(~word, &s"&typed") {
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_typed_operand", &s"removed &typed marker", &s"write the LLVM type and value separately or use &typeof for the type")
+		}
 		; Unconditional ownership has one spelling in all positions.
 		&if @str.equal(~word, &s"&own") {
 			&ret @scanner.fail(~scan, ~token/span, &s"removed_own", &s"removed &own directive", &s"use &owned")

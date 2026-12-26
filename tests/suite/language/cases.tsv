@@ -119,6 +119,12 @@ pointer_operands	run	["{lli}","program.bc"]
 pointer_operands	exit	42
 pointer_operands	eq	stderr	""
 
+materialized_operands	run	["{xllc}","expand","{dir}/materialized_operands.xlls"]
+materialized_operands	count	stdout	2	"ret ptr addrspace(1) %p"
+materialized_operands	contains	stdout	"%sink(i64 42, i1 true, i8 65, double 1.5,"
+materialized_operands	contains	stdout	"ptr null, i32 %raw, i16 %"
+materialized_operands	count	stdout	2	"call i64 @advance("
+materialized_operands	count	stdout	3	"&operand(~unknown)"
 materialized_operands	run	["{xllc}","build","{dir}/materialized_operands.xlls","-I","{bindings}","-o","program.bc"]
 materialized_operands	run	["{lli}","program.bc"]
 materialized_operands	exit	42

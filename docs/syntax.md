@@ -111,7 +111,7 @@ Y1–Y8 required no catalogue support in Python. The [current bootstrap](bootstr
 |---|---|---|
 | `&alias %Word = i32` inside a function | `%Word = &alias i32` | Same spelling as a module alias, with local scope |
 | `%Pair = &type { left: i32, right: i32 }` | `%Pair = &struct { left: i32, right: i32 }` | Named fields with unchanged layout |
-| `store &typed(~n), ptr %p` | `store &operand(~n), ptr %p` | Materialize the LLVM type and value together |
+| `store &typed(~n), ptr %p` | `store &typeof(~n) ~n, ptr %p` | Resolve the type without loading the value |
 | `@size = constant &type(%Word) 42` | `@size = constant &typeof(%Word) 42` | Resolve a supplied type to its LLVM spelling |
 | `~copy: &typeof(~n)` | Unchanged | Discover the type of a value without reading it |
 
@@ -124,12 +124,12 @@ Recognize a local alias by the keyword immediately after `=`. Resolve its right-
 define void @write(&ref %Pair ~pair, ptr %out) {
     %Element = &alias &typeof(~pair/left)
     ~value: %Element = ~pair/left
-    store &operand(~value), ptr %out
+    store &typeof(~value) ~value, ptr %out
     &ret
 }
 ```
 
-Use the same evaluation and temporary handling for materialized values wherever possible. `&operand(~items[@next()])` evaluates the index once and supplies both the type and the loaded value. `&(instruction)` and `&(call)` still supply just a value. In `store i32 &(mul i32 %a, %b), ptr %out` the author supplies the result type. Do not infer native opcode results, insert prerequisites on phi edges or invent a direct representation for an erased value. Use `&operand(&addr(~item))` when a pointer is intended.
+Use the same evaluation and temporary handling for materialized values wherever possible. `i32 ~items[@next()]` evaluates the index once and loads the value. `&(instruction)` and `&(call)` still supply just a value. In `store i32 &(mul i32 %a, %b), ptr %out` the author supplies the result type. Do not infer native opcode results, insert prerequisites on phi edges or invent a direct representation for an erased value. Use `ptr &addr(~item)` when a pointer is intended.
 
 ### One query input rule
 
@@ -205,4 +205,4 @@ The Y21 inventory predates the extraction of [libc bindings](bindings.md). Check
 
 Each step must build from clean source with Python and LLVM and pass `make verify` for stage-2 and final bitcode. Migrate affected live examples and producers with their consumers. Preserve explicit diagnostics for old syntax where practical. No permanent compatibility aliases. Check native passthrough, `native_fixpoint`, `native_reproduction` and the supported host matrix before closure.
 
-Y23 ended with 37 named built-ins. [Y24](https://github.com/jacogr/xllc/issues/951) reduces that to 36 by combining entry and provisional transfers under `&owned`. Replace `&own` with `&owned` and `&take` with `&owned(success)`. The [current index](builtins.md) includes `&disown` and omits the retired `&hook` and `&builtin` directives. Adding `&struct` and retiring `&type` cancel out. `&operand` replaces `&typed`. Keep both roles of `&const`, ordinary and filtered `&defer`, nested materialization and the explicit slice prefix.
+Y23 ended with 37 named built-ins. [Y24](https://github.com/jacogr/xllc/issues/951) reduces that to 36 by combining entry and provisional transfers under `&owned`. Replace `&own` with `&owned` and `&take` with `&owned(success)`. The [current index](builtins.md) includes `&disown` and omits the retired `&hook` and `&builtin` directives. Adding `&struct` and retiring `&type` cancel out. Both `&operand` and its predecessor `&typed` are retired. Keep both roles of `&const`, ordinary and filtered `&defer`, nested materialization and the explicit slice prefix.
