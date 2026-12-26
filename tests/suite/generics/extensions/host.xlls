@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &binding c <probe.h>
-&export @probe as @adjust
+@adjust = &alias @probe
 
 ; Match the C object on each supported host. Linux arm64 uses plain slots.
 &cfg(os = "darwin") {

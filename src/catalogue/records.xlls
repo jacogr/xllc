@@ -33,7 +33,7 @@
 %Qualified = &struct { location: %SiteKey, site: %Span, namespace: %Str, key: %Str, matches: ptr(%Match), next: ptr(%Qualified) }
 ; Omitted directives and deferred prototypes leave their surrounding trivia.
 %Omission = &struct { site: %Span, next: ptr(%Omission) }
-%ExportMapping = &struct { physical: %Span, local: %Span, next: ptr(%ExportMapping) }
+%ExportMapping = &struct { physical: %Span, local: %Span, candidate: i64, next: ptr(%ExportMapping) }
 %ExportMappings = &struct { first: ptr(%ExportMapping), last: ptr(%ExportMapping) }
 %Imports = &struct {
 	deferred: %Module, mappings: %ExportMappings, omitted: ptr(%Omission), end: ptr(%Omission), adding: i1, keep: i1, root_parts: i64,

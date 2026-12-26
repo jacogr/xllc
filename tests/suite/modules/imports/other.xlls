@@ -2,4 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 declare i32 @alternative(i32)
-&export @alternative as @go
+@go = &alias @alternative

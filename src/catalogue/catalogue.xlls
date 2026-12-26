@@ -30,83 +30,84 @@ define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) 
 	&ret -1
 }
 
-; Resolve overrides first so swaps never collide with transient defaults.
+; Index physical spellings first. Extra provider rows borrow their declaration
+; and candidate without adding anything to the compiler's emission inventory.
 define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, ptr(%ExportMapping) ~map, &ref %Module ~items, i1 %shared) {
 	%count = ~items/len
-	; An empty catalogue needs no storage unless a mapping names a missing target.
-	&if icmp ne i64 %count, 0 {
-		~cat/names = @arena.alloc(~ctx/arena, %count)
-		; Every declaration needs a slot for its effective name location.
-		&try icmp ne ptr ~cat/names, null
-		~slot: i64 = 0
-		; An empty span distinguishes defaults from explicit overrides.
-		&while icmp ult i64 ~slot, %count {
-			~cat/names[~slot] = zeroinitializer
-			~slot = add i64 ~slot, 1
-		}
+	~capacity: i64 = %count
+	~cursor: ptr(%ExportMapping) = ~map
+	; Each mapping contributes at most one additional public spelling.
+	&while icmp ne ptr ~cursor, null {
+		&try @array.add(~capacity, 1, ~capacity)
+		~cursor = ~cursor[]/next
 	}
-	; Every target resolves against physical identities, including quoted names.
-	&while icmp ne ptr ~map, null {
-		; Mappings follow includes only, never the provider's own imports.
-		&if %shared {
-			; Other providers can publish different names for a common leaf.
-			&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 ~cat/root to i64), &(zext i32 ~map[]/physical/file to i64)) {
-				~map = ~map[]/next
-				&continue
-			}
-		}
-		%id = @module.find(~items, @span.bytes(~ctx/sources, ~map[]/physical))
-		; No mapping can target another exposed alias.
-		&if icmp eq i64 %id, -1 {
-			&ret @diagnostics.error(~ctx/diagnostics, ~map[]/physical, &s"unknown_export", &s"unknown export target", &s"name a function declared in this catalogue")
-		}
-		; A parent cannot lend a declaration to its child's export directive.
-		&if %shared {
-			%target = @catalogue.public(~ctx, ~map[]/physical/file, ~items/data[%id]/key)
-			; A sibling may have supplied the first compatible declaration.
-			&if icmp eq i64 %target, -1 {
-				&ret @diagnostics.error(~ctx/diagnostics, ~map[]/physical, &s"unknown_export", &s"inaccessible export target", &s"export a public name from this source or its includes")
-			}
-			; Navigate the first override to the occurrence its author can see.
-			&if icmp eq i64 ~cat/names[%id]/end, 0 {
-				&ref ~origin: %Decl = @candidate.origin(~ctx/module, %target)
-				~items/data[%id] = ~origin
-			}
-		}
-		%local = @span.bytes(~ctx/sources, ~map[]/local)
-		; Repeating the same mapping keeps the first location.
-		&if icmp ne i64 ~cat/names[%id]/end, 0 {
-			; Only distinct overrides contradict one another.
-			&if !@str.equal(%local, @span.bytes(~ctx/sources, ~cat/names[%id])) {
-				&ret @resolve.conflict(~ctx/diagnostics, ~map[]/local, ~cat/names[%id], &s"conflicting_export", &s"conflicting export mappings", &s"choose one name for this function")
-			}
-		} &else {
-			; The first override replaces only this physical declaration.
-			~cat/names[%id] = ~map[]/local
-		}
-		~map = ~map[]/next
-	}
+	; Empty interfaces need no backing spans.
+	&if icmp eq i64 ~capacity, 0 { &ret true }
+	~cat/names = @arena.alloc(~ctx/arena, ~capacity)
+	; Keep the exposed site separate from the physical declaration.
+	&try icmp ne ptr ~cat/names, null
 	~i: i64 = 0
-	; Publish only final names in declaration order.
+	; The physical table already rejected incompatible duplicates.
 	&while icmp ult i64 ~i, %count {
+		~cat/names[~i] = ~items/data[~i]/name_span
+		~prior: i64
+		&try @index.insert(~cat/exports, ~items/data[~i]/key, ~i, ~prior)
+		~i = add i64 ~i, 1
+	}
+	; Never look through an alias when resolving another alias.
+	&while icmp ne ptr ~map, null {
+		&ref ~alias: %ExportMapping = &addr(~map[])
+		~map = ~map[]/next
+		; Only shared catalogues can contain mappings from other roots.
+		&if %shared {
+			; Skip aliases outside this provider's include closure.
+			&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 ~cat/root to i64), &(zext i32 ~alias/local/file to i64)) { &continue }
+		}
+		%name = @span.bytes(~ctx/sources, ~alias/physical)
+		%id = @module.find(~items, %name)
+		; Imports, alias chains and unknown names cannot provide definitions.
+		&if icmp eq i64 %id, -1 {
+			&ret @diagnostics.error(~ctx/diagnostics, ~alias/physical, &s"unknown_export", &s"unknown or inaccessible alias target", &s"name a public function in this source or its includes")
+		}
+		; Storage and native aliases must retain their own LLVM semantics.
+		&if icmp ne i32 ~items/data[%id]/kind, &Decl::Function {
+			&ret @resolve.conflict(~ctx/diagnostics, ~alias/physical, ~items/data[%id]/name_span, &s"invalid_function_alias", &s"alias target is not a function", &s"name a public function")
+		}
+		~target: i64 = ~items/data[%id]/candidate
+		; A parent cannot lend a declaration to its child's mapping.
+		&if %shared {
+			~target = @catalogue.public(~ctx, ~alias/local/file, ~items/data[%id]/key)
+			; The first compatible occurrence may belong to a sibling.
+			&if icmp eq i64 ~target, -1 {
+				&ret @diagnostics.error(~ctx/diagnostics, ~alias/physical, &s"unknown_export", &s"inaccessible alias target", &s"name a public function in this source or its includes")
+			}
+		}
+		~alias/candidate = ~target
 		~key: %Str
-		; Unmapped functions expose decoded LLVM names while retaining source spans.
-		&if icmp eq i64 ~cat/names[~i]/end, 0 {
-			~cat/names[~i] = ~items/data[~i]/name_span
-			; Use the same quoted-name and escape rules as the physical index.
-			~key = ~items/data[~i]/key
-		} &else {
-			; Explicit local names were already checked for simple identifier syntax.
-			~key = @span.bytes(~ctx/sources, ~cat/names[~i])
+		&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/local), ~key)
+		; Numbered slots and empty names have no stable public spelling.
+		&if or i1 &(icmp ult i64 ~key/len, 2), &(icmp eq i8 ~key/data[0], 1) {
+			&ret @diagnostics.error(~ctx/diagnostics, ~alias/local, &s"invalid_function_alias", &s"expected a named function alias", &s"use a nonempty global name")
 		}
 		~previous: i64
-		; Borrow immutable spelling bytes for the lifetime of this index.
-		&try @index.insert(~cat/exports, ~key, ~i, ~previous)
-		; Both explicit aliases and unchanged defaults occupy the same space.
+		&try @index.insert(~cat/exports, ~key, ~items/len, ~previous)
+		; Identical repeats retain the first authored site.
 		&if icmp ne i64 ~previous, -1 {
-			&ret @resolve.conflict(~ctx/diagnostics, ~cat/names[~i], ~cat/names[~previous], &s"duplicate_export", &s"duplicate export name", &s"choose a distinct name for each function")
+			&if and i1 &(icmp uge i64 ~previous, %count), &(@str.equal(~items/data[~previous]/key, ~items/data[%id]/key)) { &continue }
+			&ret @resolve.conflict(~ctx/diagnostics, ~alias/local, ~cat/names[~previous], &s"duplicate_export", &s"conflicting function name", &s"choose a distinct name for each function")
 		}
-		~i = add i64 ~i, 1
+		; Reserve before borrowing any row from the movable projection.
+		&try @array.reserve(~items/data, ~items/cap, ~items/len, 1)
+		&if %shared {
+			; Preserve the physical occurrence visible to the alias author.
+			&ref ~origin: %Decl = @candidate.origin(~ctx/module, ~target)
+			~items/data[~items/len] = ~origin
+		} &else {
+			; Isolated catalogues have only their own declaration inventory.
+			~items/data[~items/len] = ~items/data[%id]
+		}
+		~cat/names[~items/len] = ~alias/local
+		~items/len = add i64 ~items/len, 1
 	}
 	&ret true
 }

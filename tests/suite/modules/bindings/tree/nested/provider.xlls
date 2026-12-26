@@ -3,4 +3,4 @@
 
 &binding web <web/dom>
 declare i32 @physical()
-&export @physical as @dom_text
+@dom_text = &alias @physical

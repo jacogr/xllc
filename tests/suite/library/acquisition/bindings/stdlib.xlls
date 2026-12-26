@@ -3,6 +3,6 @@
 
 &binding c <stdlib.h>
 declare &owned(failure = null) ptr @reject(i64, i64)
-&export @reject as @calloc
+@calloc = &alias @reject
 declare ptr @realloc(ptr, i64)
 declare void @free(&owned ptr)

@@ -2,4 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "leaf.ll"
-&export @physical as @go
+@go = &alias @physical

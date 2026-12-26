@@ -204,9 +204,9 @@ declare i32 @foo_version()
 ; vendor/foo/foo.xlls — XLLC interface over the unchanged declarations
 &include "generated/foo.ll"
 
-&export @foo_create as @create
-&export @foo_destroy as @destroy
-&export @foo_process as @process
+@create = &alias @foo_create
+@destroy = &alias @foo_destroy
+@process = &alias @foo_process
 ```
 
 ```llvm
@@ -254,9 +254,9 @@ define ptr @allocate(i64 %bytes) {
 }
 ```
 
-Use standalone module-scope directives. Angle brackets select a registered binding by key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. An `&export @physical as @local` directive replaces a public name in the provider interface and preserves its LLVM spelling. Private and internal names cannot be exported. A nested import never contributes to that public interface.
+Use standalone module-scope directives. Angle brackets select a registered binding by key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. A function alias `@local = &alias @physical` adds a public spelling and preserves the LLVM symbol. Private and internal names cannot be exported. A nested import never contributes to that public interface.
 
-Every eligible declaration is exposed under its physical name by default. `&export @physical as @local` replaces only that entry. It refers to the declaration's original name regardless of order. Other declarations retain their default names. In the example `foo::@create` refers to `@foo_create`, `foo::@foo_version` remains available, and `foo::@foo_create` is unavailable. Diagnose unknown mapping targets, contradictory mappings and collisions with default names. Do not generate wrappers, LLVM aliases, renamed definitions or symbol mangling. Namespace imports require qualified lookup.
+In the example, `foo::@create` and `foo::@foo_create` resolve to the same declaration. Both names can also be selected together. The original `foo::@foo_version` remains available. The [function alias rules](modules.md#mixed-sources-and-external-declarations) preserve a single ABI without generating wrappers, LLVM aliases or renamed definitions.
 
 Native discovery also records explicit selections and empty registrations for either provider spelling. Each entry is one sigil-bearing name. Separate entries with commas, optionally ending with a trailing comma. Lists can span lines and contain comments. Select enum members individually. Wildcards, per-entry aliases and nested namespaces are invalid.
 

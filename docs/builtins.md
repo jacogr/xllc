@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **33 named operations**. The first column lists each spelling once. **Both** marks the 30 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
+XLLC has **32 named operations**. The first column lists each spelling once. **Both** marks the 29 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -17,7 +17,6 @@ Count a word once even when it has several uses. [Literal prefixes, nesting and 
 | `&cfg` | Both | `&cfg(arch = "wasm32") { … }` selects module statements by [target](inputs.md#host-guards). Test `target`, `os`, `arch` or `pointer_width` on a block or one inline include. |
 | `&include` | Both | `&include "types.xlls"` composes a source relative to its requester. |
 | `&import` | Both | `&import <stdio.h> { @puts }` selects names. Native code also supports `as io` for namespace access. |
-| `&export` | Both | `&export @foo_create as @create` changes the public spelling and preserves the physical symbol. |
 | `&embed` | Both | `&embed "data.bin"` supplies file bytes as a slice. Use `&embed z"data.bin"` for a terminated pointer. |
 
 See [source inclusion](language.md#source-inclusion), [names and exports](bindings.md#names-and-exports) and [embedded bytes](inputs.md#named-bytes).
@@ -29,7 +28,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access and accepts `&const` on arguments to preserving type parameters. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
-| `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. |
+| `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. `@go = &alias @physical` adds a local and public name for a function. |
 | `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. Both stages translate `&generic T: &const` for slices. Native checking [enforces element access](language.md#types-fields-and-indexing). |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. Select one explicitly with `%Key::hash(~slot)`. |
 | `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. Named receivers can use a unique reachable method when conventional lookup misses. Explicit overrides may delegate read-only `Self` inputs to a domain’s underlying integer. |

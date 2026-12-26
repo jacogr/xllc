@@ -680,21 +680,25 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 	&ret @collect.target_value(~ctx, ~site, ~literal, false, ~ctx/module/layout_site)
 }
 
-; An export changes only the exposed spelling. Resolve its target after discovery.
-define private i1 @collect.export(&ref %Context ~ctx, &ref %Head ~head) {
-	; Validate the complete directive before reading either name.
+; Keep both authored sites until all physical declarations have been indexed.
+define private i1 @collect.function_alias(&ref %Context ~ctx, &ref %Head ~head, i1 %legacy) {
+	; A malformed mapping must never survive as an LLVM global.
 	&if icmp eq i64 ~head/count, 4 {
-		%name = @span.bytes(~ctx/sources, ~head/first[1])
-		%alias = @span.bytes(~ctx/sources, ~head/first[3])
+		%local = select i1 %legacy, %Span ~head/first[3], %Span ~head/first[0]
+		%physical = select i1 %legacy, %Span ~head/first[1], %Span ~head/first[3]
+		%name = @span.bytes(~ctx/sources, %physical)
+		%alias = @span.bytes(~ctx/sources, %local)
 		%globals = and i1 &(icmp eq i8 %name/data[0], '@'), &(icmp eq i8 %alias/data[0], '@')
-		%valid = and i1 %globals, &(@str.equal(@span.bytes(~ctx/sources, ~head/first[2]), &s"as"))
-		; A simple alias can expose even a quoted physical target.
-		&if and i1 %valid, &(@lexical.storage_name(@str.slice(%alias, 1, %alias/len))) {
+		%separator = select i1 %legacy, i64 2, i64 1
+		%expected = select i1 %legacy, &typeof(%Str) &s"as", &typeof(%Str) &s"="
+		%valid = and i1 %globals, &(@str.equal(@span.bytes(~ctx/sources, ~head/first[%separator]), %expected))
+		; Both names use ordinary global lookup, including quoted names.
+		&if %valid {
 			~map: ptr(%ExportMapping) = @arena.create(~ctx/arena)
-			; The two original name sites survive every provider view.
+			; Never link a partial mapping into the ordered list.
 			&try icmp ne ptr ~map, null
-			~map[]/physical = ~head/first[1]
-			~map[]/local = ~head/first[3]
+			~map[]/physical = %physical
+			~map[]/local = %local
 			~map[]/next = null
 			; Keep mappings in authored order for duplicate diagnostics.
 			&if icmp eq ptr ~ctx/imports/mappings/first, null {
@@ -707,7 +711,7 @@ define private i1 @collect.export(&ref %Context ~ctx, &ref %Head ~head) {
 			&ret @collect.omit(~ctx, ~head/full)
 		}
 	}
-	&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_export", &s"invalid export mapping", &s"use &export @physical as @local")
+	&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_function_alias", &s"invalid function alias", &s"use @local = &alias @physical")
 }
 
 ; Provider prototypes share the ordinary parser without claiming a physical slot.
@@ -868,8 +872,8 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			&try @collect.omit(~ctx, ~head/full)
 			&continue
 		} &elif @str.equal(%first, &s"&export") {
-			; An export is a naming directive, never an LLVM declaration.
-			&try @collect.export(~ctx, ~head)
+			; The pinned libc catalogue still uses the former directive.
+			&try @collect.function_alias(~ctx, ~head, true)
 			&continue
 		} &elif @str.equal(%first, &s"&generic") {
 			; Bound the parameter list without changing the following header span.
@@ -885,6 +889,14 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			; Limit the binder scan to this declaration.
 			&try @collect.binders(~ctx, ~list, ~pending[])
 			&continue
+		}
+		; A native LLVM alias has no sigil on its opcode.
+		&if and i1 &(icmp eq i8 %first/data[0], '@'), &(icmp uge i64 ~head/count, 3) {
+			; Consume only the managed form before classifying global storage.
+			&if @str.equal(@span.bytes(~ctx/sources, ~head/first[2]), &s"&alias") {
+				&try @collect.function_alias(~ctx, ~head, false)
+				&continue
+			}
 		}
 		; Imported bodies and storage definitions always participate.
 		&if ~ctx/imports/adding {

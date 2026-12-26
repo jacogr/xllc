@@ -17,7 +17,7 @@
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
 %UsageKey = &struct { registration_file: i64, registration: i64, source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
 ; A namespace directive or selection entry distinguishes shared declarations.
-%UsageBinding = &struct { site: %Span, provider: i32, exposed: %Str, space: %Str }
+%UsageBinding = &struct { site: %Span, provider: i32, exposed: %Str, space: %Str, projection: i64, included: i1 }
 ; Earliest ordinary use and earliest receiver selection are independent facts.
 %UsageRow = &struct { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
 ; Only stable source offsets and permanent type spellings outlive a worker.
@@ -92,7 +92,10 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 		~key/registration_file = zext i32 %binding/site/file to i64
 		~key/registration = %binding/site/end
 		~key/symbol = %symbol
-		~key/provenance = zext i32 %provenance to i64
+		; A single namespace registration can supply several names for one candidate.
+		~key/start = %binding/projection
+		%access = select i1 %binding/included, i32 &UsageSource::Ordinary, i32 %provenance
+		~key/provenance = zext i32 %access to i64
 	}
 	~key/source = zext i32 %site/file to i64
 	~key/candidate = %candidate

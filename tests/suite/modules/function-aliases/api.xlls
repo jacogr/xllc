@@ -1,0 +1,21 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Extra names are forward references. The first repeated spelling owns the site.
+@go = &alias @physical
+@again = &alias @physical
+@go = &alias @physical
+@idle = &alias @unused
+declare i32 @unused(i32)
+
+; Preserve the physical symbol and its ABI.
+define i32 @physical(i32 %n) { &ret add i32 %n, 1 }
+
+@callback = constant ptr @again
+@native = alias i32 (i32), ptr @physical
+
+; Both spellings work locally.
+define i32 @local(i32 %n) {
+	%a = @go(%n)
+	&ret @physical(%a)
+}

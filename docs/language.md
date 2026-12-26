@@ -146,6 +146,7 @@ reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ tryMarker ] call | path | address | size | nested))
 size        = ("&sizeof" | "&alignof" | "&countof") "(" (type | queryValue) ")"
 nativeType  = "&typeof" "(" (type | queryValue) ")"
+functionAlias = globalName "=" "&alias" globalName
 localAlias  = namedType "=" "&alias" type
 queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | [ tryMarker ] call) ")"
@@ -252,6 +253,8 @@ Native XLLC preserves element access on a marked generic header, alias or functi
 A `%Slice(i32)` has a `ptr(i32)` field. A `%Slice(&const i32)` has a `ptr(&const i32)` field. The LLVM layout stays the same. A call such as `@view(%p)` infers the access of the incoming pointer. Repeated arguments must agree. Use `@view<&const i32>(%p)` to request a protected view of writable elements. Forward the marked binder through aliases, nested headers and receiver calls. A generic body may read an element or forward its address with the same access. It cannot write through a potentially protected pointer or bind the element as a writable reference.
 
 Copying a descriptor by value can weaken access from `%Slice(T)` to `%Slice(&const T)`. Writable references and pointer slots keep the exact descriptor type. A header such as `%Array(T)` with an ordinary binder stays invariant. A preserving declaration cannot expose `ptr(ptr(T))` or `ptr(%Slice(T))` because those slots could accept a protected replacement. A `%Slice(&const ptr(i32))` protects the slot itself. A pointer read from that slot can still write its integer.
+
+Here `globalName` denotes a named LLVM global identifier. At module scope, `@go = &alias @physical` adds a name for a public function in the same source or its includes. Both names work locally and through [imports](modules.md#mixed-sources-and-external-declarations). They share the original signature, address and LLVM symbol. This form replaces `&export @physical as @go`, which hid the physical spelling from importers.
 
 A module-level `%Word = &alias i32` gives a type another spelling. Place `&generic` before an alias to declare a template. Supply all template arguments, even when the target is a header that supports bare use.
 
@@ -570,7 +573,7 @@ In a managed call, the final dot separates the operation from a typed path or kn
 
 The receiver supplies the first parameter and participates in ordinary generic inference. Evaluate it once before the written arguments. For a reference, borrow storage as in `~items.append(~source)` for `@array.append(~items, ~source)`, or pass an existing SSA pointer. Use `~p[].operation()` to borrow the pointee of a mutable pointer slot. Value parameters read the receiver normally. Use explicit `[]` for pointer-to-value conversion or extra pointer levels. Opaque pointers supply no owner. Bind an intermediate result before another operation. Use direct calls for other namespaces.
 
-For `wasm32-unknown-unknown`, a fixed-arity declaration can carry the two LLVM string attributes `"wasm-import-module"="env" "wasm-import-name"="inc"` in either order. A definition can carry `"wasm-export-name"="result"`. Keep the attributes on the same logical declaration. A newline immediately after `)` ends the declaration. These exact suffixes with nonempty names preserve direct shorthand eligibility. Other ABI restrictions still apply. The attributes remain in LLVM IR. An `&export` alias changes only the name visible to XLLC consumers.
+For `wasm32-unknown-unknown`, a fixed-arity declaration can carry the two LLVM string attributes `"wasm-import-module"="env" "wasm-import-name"="inc"` in either order. A definition can carry `"wasm-export-name"="result"`. Keep the attributes on the same logical declaration. A newline immediately after `)` ends the declaration. These exact suffixes with nonempty names preserve direct shorthand eligibility. Other ABI restrictions still apply. The attributes remain in LLVM IR. A function alias adds a source name without changing either Wasm attribute.
 
 A direct fixed-arity call can carry one explicit `zeroext` or `signext` per narrow integer slot. Write the attribute before the return type and after each ordinary by-value parameter type. Use literal `i1`, `i8` or `i16` types and omit the parameter name or use an SSA name. The declaration supplies the ABI even through an imported alias.
 

@@ -50,7 +50,7 @@ define private i1 @imports.error(&ref %Diagnostics ~items, %Span %site, %Span %r
 ; their final export keys. Ordinary providers use the public include closure.
 define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, ptr(%Catalogue) ~catalogue, %Str %key, &ref i64 ~local) {
 	&ref ~module: %Module = ~ctx/module
-	; An explicit export replaces its default physical spelling.
+	; Both physical and additional spellings resolve to the original candidate.
 	&if icmp ne ptr ~catalogue, null {
 		~local = @catalogue.find(~catalogue[], %key)
 		; Never fall back to the physical index after an export miss.
@@ -114,12 +114,53 @@ define private i1 @imports.absent(&ref %Context ~ctx, i32 %root, %Span %site, %S
 		~id = ~module/candidates/data[~id]/next
 		; Only declarations of this provider can explain its export miss.
 		&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 %root to i64), &(zext i32 ~decl/full/file to i64)) { &continue }
-		; A mapped public name still receives a missing-export diagnostic.
+		; A public candidate needs no linkage diagnostic.
 		&if @visibility.public(~ctx/visibility, ~decl, %root) { &ret true }
 		~related: %Span = ~decl/name_span
 		; Preserve the exact member rather than its containing declaration.
 		&if icmp ne i64 ~symbol, -1 { ~related = ~module/symbols/data[~symbol]/name_span }
 		&ret @access.denied(~ctx/diagnostics, %site, ~related, ~decl)
+	}
+	&ret true
+}
+
+; Aliases follow includes like their physical functions. Use the same
+; per-source index as explicit selections without activating unused prototypes.
+define private i1 @imports.aliases(&ref %Context ~ctx) {
+	~map: ptr(%ExportMapping) = ~ctx/imports/mappings/first
+	; Avoid allocating selection tables in modules without aliases.
+	&if icmp eq ptr ~map, null { &ret true }
+	&try @imports.rows(~ctx)
+	&ref ~module: %Module = ~ctx/module
+	; Public name conflicts have already been checked in each projection.
+	&while icmp ne ptr ~map, null {
+		&ref ~alias: %ExportMapping = &addr(~map[])
+		~map = ~map[]/next
+		~key: %Str
+		&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/local), ~key)
+		~first: i64
+		; This index explains missing imports but never authorizes a use.
+		&try @index.insert(~module/aliases, ~key, ~alias/candidate, ~first)
+		~file: i64 = 0
+		; An import or a sibling include does not grant the local spelling.
+		&while icmp ult i64 ~file, ~module/selection_count {
+			%source = ~file
+			~file = add i64 ~file, 1
+			; Visibility follows the alias declaration, not just its target.
+			&if !@bitrows.test(~ctx/visibility/includes, %source, &(zext i32 ~alias/local/file to i64)) { &continue }
+			~id: i64 = @index.find(~module/names, ~key)
+			; Private and internal declarations can collide only in the local view.
+			&while icmp ne i64 ~id, -1 {
+				; A hidden sibling declaration does not occupy this name.
+				&if @visibility.candidate(~ctx/visibility, &(trunc i64 %source to i32), ~id) {
+					&ref ~prior: %Decl = @candidate.origin(~module, ~id)
+					&ret @resolve.conflict(~ctx/diagnostics, ~alias/local, ~prior/name_span, &s"duplicate_export", &s"alias conflicts with a visible declaration", &s"choose a distinct name")
+				}
+				~id = ~module/candidates/data[~id]/next
+			}
+			~previous: i64
+			&try @index.insert(~module/selections[%source], ~key, ~alias/candidate, ~previous)
+		}
 	}
 	&ret true
 }
@@ -410,8 +451,13 @@ define private i1 @imports.operands(&ref %Context ~ctx, &ref %Scanner ~scan, &re
 		; Only a standalone physical global can require another prototype.
 		&if icmp ne i8 ~scan/data[~token/span/start], '@' { &continue }
 		%word = @span.bytes(~ctx/sources, ~token/span)
-		; An explicit alias was already resolved independently.
-		&if icmp ne i64 &(@module.selected(~module, ~scan/file, %word)), -1 { &continue }
+		; A provider body can use a local alias without an explicit selection.
+		%selected = @module.selected(~module, ~scan/file, %word)
+		&if icmp ne i64 %selected, -1 {
+			; Explicit selections already hold their physical slot.
+			&try @imports.activate(~ctx, %selected, ~token/span)
+			&continue
+		}
 		~id: i64 = @module.lookup(~module/names, %word)
 		; A definition's own name is never an operand requiring a prototype.
 		&if icmp ult i64 ~id, &(sub i64 ~module/len, ~module/imported) {
@@ -507,6 +553,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	&try @module.interfaces(~ctx)
 	; Export tables must be complete before matching any use.
 	&try @providers.freeze(~ctx)
+	&try @imports.aliases(~ctx)
 	~row = ~ctx/imports/first
 	; Match every explicit name before activating any physical prototype.
 	&while icmp ne ptr ~row, null {

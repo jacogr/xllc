@@ -3,5 +3,5 @@
 
 &binding c <probe.h>
 ; Export a public spelling while keeping the C symbol at the ABI boundary.
-&export @probe as @adjust
+@adjust = &alias @probe
 declare zeroext i16 @probe(i16 zeroext, i8 signext)

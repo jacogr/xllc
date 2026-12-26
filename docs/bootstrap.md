@@ -38,7 +38,7 @@ Repeat `-I PATH` or `-IPATH` on Python `build`. Relative arguments start in the 
 
 An active marked include in the root’s ordinary include graph registers its key before angle lookup, even for an earlier import. It contributes no declarations on its own. Aliases, overlaps and repeated arguments share one canonical registration. Distinct canonical paths claiming the same key fail with `duplicate_binding`, including hard links. See [Make dependencies](inputs.md#reports-and-make) for the recorded paths.
 
-An active `&export @physical as @logical` in a header maps selected `@logical` tokens in the importing file to `@physical`. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [import fixtures](../tests/suite/modules/imports).
+A module-level `@logical = &alias @physical` maps `@logical` tokens in the defining source, its includers and files explicitly selecting that spelling to `@physical`. Both spellings remain available. Native checking validates public visibility and the target identity. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [import fixtures](../tests/suite/modules/imports).
 
 The translator consumes one leading `private` or `internal` on managed `&struct`, `&alias`, `&const` and `&enum` declarations. Native LLVM linkage stays intact. Visibility enforcement, namespace lookup, declaration activation, ABI coalescing and traits remain outside this subset. Keep compiler sources within the [shared subset](modules.md#bootstrap-and-boundaries).
 
