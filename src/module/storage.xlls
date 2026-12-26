@@ -4,7 +4,6 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"

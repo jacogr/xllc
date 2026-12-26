@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, %Arena.Block }
 &import "../vendor/xllc-lib/lib/str.xlls" { %Str }
-&include "lib/arena.xlls"
 &include "module/module.xlls"
 
 ; Only reports retain committed function data and tool metadata.

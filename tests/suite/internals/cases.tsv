@@ -106,3 +106,7 @@ path-join	eq	stderr	""
 path-loop	run	["{xllc}","build","{dir}/path_loop.xlls","-I","{bindings}","-o","loop.bc"]
 path-loop	run	["{lli}","loop.bc"]
 path-loop	eq	stderr	""
+
+# Snapshot accounting includes the header, padded allocations and unused space.
+arena-snapshot	run	["{xllc}","build","{dir}/arena_snapshot.xlls","-I","{bindings}","-o","snapshot.bc"]
+arena-snapshot	run	["{lli}","snapshot.bc"]

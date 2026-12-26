@@ -61,7 +61,7 @@ The explicit G2 forms are `@arena.create<%Type>` and `@array.reserve_typed<%Bind
 
 ### Helper bodies and invariants
 
-The following bodies show the complete calls into [arena.alloc](../src/lib/arena.xlls#L30) and [array.reserve](../src/lib/array.xlls#L30). Distinct names allow both interfaces in one module.
+The following bodies show the complete calls into [arena.alloc](../vendor/xllc-lib/lib/memory/arena.xlls) and [array.reserve](../vendor/xllc-lib/lib/array.xlls). Distinct names allow both interfaces in one module.
 
 ```llvm
 ; Allocate one object without claiming to know its initial value.

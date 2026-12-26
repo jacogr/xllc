@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../../../../src/lib/array.xlls"
-&include "../../../../src/lib/heap.xlls"
+&import "../../../../vendor/xllc-lib/lib/array.xlls" { %Array, @array.reserve }
+&import "../../../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 
 ; The owner may replace each pointer but can only read the borrowed integers.
 define internal i1 @grow(&ref %Array(ptr(&const i32)) ~items, &const i32 ~first, &const i32 ~last) {

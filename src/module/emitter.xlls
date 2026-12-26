@@ -1,13 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.alloc, @arena.create, @arena.destroy }
+&import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/arena.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/heap.xlls"
 &include "../source/source.xlls"
 &include "bindings.xlls"
 &include "contexts.xlls"

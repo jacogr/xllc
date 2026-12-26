@@ -14,16 +14,16 @@ growth	exit	42
 
 strengthen	run	["{xllc}","check","{dir}/strengthen.xlls","-I","{bindings}","--json"]
 strengthen	exit	1
-strengthen	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[295,300]}}]
+strengthen	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[325,330]}}]
 
 weaken	run	["{xllc}","check","{dir}/weaken.xlls","-I","{bindings}","--json"]
 weaken	exit	1
-weaken	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[292,297]}}]
+weaken	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[322,327]}}]
 
 erase	run	["{xllc}","check","{dir}/erase.xlls","-I","{bindings}","--json"]
 erase	exit	1
-erase	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[285,290]}}]
+erase	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[315,320]}}]
 
 write	run	["{xllc}","check","{dir}/write.xlls","-I","{bindings}","--json"]
 write	exit	1
-write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[425,441]}}]
+write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[463,479]}}]

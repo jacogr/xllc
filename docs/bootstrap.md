@@ -130,7 +130,7 @@ edges against the same physical provider in both compilers.
 
 The bootstrap reads fixed external [failure sentinels](language.md#external-failure-sentinels) from selected binding catalogues. Use a fresh mutable binding such as `~fd = &try @acquire(%n)` in an unowned `i1` or non-owning optional function. Python emits the original call and a single comparison. Rejection runs failure cleanup before returning false. Only success initializes the slot. Compare both stages with `make test TEST=lifetime/sentinels/bootstrap`.
 
-For local handling, `&if %stream = @fopen(%path, %mode)` binds the direct result on success. Use a consuming call such as `@fclose(%stream)` there, directly or deferred. After publishing an allocation into caller storage, `&disown %data` ends the obligation without a reset. The native compiler checks ownership and provisional transfers. Use native compilation for typed rejection. See [heap publication](../src/lib/heap.xlls) and run `make test TEST=library/acquisition`.
+For local handling, `&if %stream = @fopen(%path, %mode)` binds the direct result on success. Use a consuming call such as `@fclose(%stream)` there, directly or deferred. After publishing an allocation into caller storage, `&disown %data` ends the obligation without a reset. The native compiler checks ownership and provisional transfers. Use native compilation for typed rejection. See [heap publication](../vendor/xllc-lib/lib/memory/heap.xlls) and run `make test TEST=library/acquisition`.
 
 ## MS5b concrete owning results
 

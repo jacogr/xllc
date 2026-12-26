@@ -1,13 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
+&import "../../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, %Arena.Block, @arena.create, @arena.destroy }
+&import "../../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &import "../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max }
 &import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
-&include "../../../src/lib/arena.xlls"
-&include "../../../src/lib/array.xlls"
 &include "../../../src/module/functions.xlls"
 &include "../../../src/module/bindings.xlls"
-&include "../../../src/lib/heap.xlls"
 
 ; Use the production parameter field and initialize the concrete record at its owner.
 define private i1 @pilot.create(&ref %Type.Parser ~parser, &ref %Parameter ~arg) {

@@ -1,8 +1,6 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../../../../src/lib/heap.xlls"
-
 ; Preserve access on the borrowed elements inside a writable record.
 %Slice = &struct<T: &const> { data: ptr(T), len: i64 }
 %Record = &struct { first: ptr(&const i32), rest: %Slice(&const i32) }

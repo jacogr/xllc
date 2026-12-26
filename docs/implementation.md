@@ -133,7 +133,7 @@ The two alternatives below use the existing boolean convention. Keep the pilot i
 &try @array.reserve_typed(&addr(~bindings/data), &addr(~bindings/cap), ~bindings/len, 1)
 ```
 
-Keep a raw allocator behind the typed wrapper. The [current arena](../src/lib/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Test zero stride and unsupported alignment for growth as well as allocation. The realloc-based growth helper cannot promise arbitrary alignment. Reject unsupported requests before changing the old pointer or capacity. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
+Keep a raw allocator behind the typed wrapper. The [current arena](../vendor/xllc-lib/lib/memory/arena.xlls) supports alignment up to eight bytes. It must honor the requested alignment or reject the request before publishing a result. Test zero stride and unsupported alignment for growth as well as allocation. The realloc-based growth helper cannot promise arbitrary alignment. Reject unsupported requests before changing the old pointer or capacity. Include no full expression checker, alias analysis or implementation-body ABI inference in this group.
 
 ### G4 review point
 

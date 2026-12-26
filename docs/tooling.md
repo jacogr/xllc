@@ -551,10 +551,11 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 `make build` and `make verify` work offline. Make never fetches a dependency.
 
 Git source archives omit submodule contents. Extract the
-[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/19373fb6995f68f6701efe388b3340c308d9c48a.tar.gz)
-into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/encoding/decimal.xlls`,
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/b190b8c70455946a71a3acd734c87d3b04d0d874.tar.gz)
+into `vendor/xllc-lib` with `lib/array.xlls`, `lib/array_type.xlls`,
+`lib/bytes.xlls`, `lib/encoding/decimal.xlls`,
 `lib/encoding/hex.xlls`, `lib/encoding/utf8.xlls`, `lib/hashing/fnv1a.xlls`,
-`lib/size.xlls`, `lib/slice.xlls` and
+`lib/memory/arena.xlls`, `lib/memory/heap.xlls`, `lib/size.xlls`, `lib/slice.xlls` and
 `lib/str.xlls` intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
@@ -613,7 +614,15 @@ It emits one replacement character per invalid prefix. The
 [include parser](../src/source/include.xlls) uses `@utf8.valid` to reject a
 malformed path as a whole.
 
-The [array allocator](../src/lib/array.xlls) chooses the growth policy.
+The compiler uses the pinned library for dynamic storage. Import
+`%Array` from `lib/array_type.xlls` in layout-only providers. Import
+`@array.reserve` and, when needed, `%Array` from `lib/array.xlls` in
+growing clients. The optional heap and arena modules use the external
+libc bindings. The [snapshot code](../src/snapshot.xlls) walks
+`%Arena.Block` to count headers, padded payloads and remaining capacity.
+Run `make test TEST=internals/arena-snapshot` to check two-block accounting.
+
+The [array allocator](../vendor/xllc-lib/lib/array.xlls) chooses the growth policy.
 It checks counts and byte sizes with `@size.add` and `@size.bytes` from
 `lib/size.xlls`. Both leave the output unchanged on failure.
 
