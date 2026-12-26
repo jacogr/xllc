@@ -47,7 +47,12 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(CLANG_TOOL))
 	@# A source archive or nonrecursive clone may have an empty gitlink directory.
 	@test -d "$$BINDINGS_DIR" || { echo "Missing bindings at $$BINDINGS_DIR. Run git submodule update --init --recursive or set BINDINGS_DIR to an existing catalogue." >&2; exit 1; }
-	@test -f vendor/xllc-lib/lib/bytes.xlls && test -f vendor/xllc-lib/lib/slice.xlls && test -f vendor/xllc-lib/lib/str.xlls || { echo "Missing xllc-lib sources. Run git submodule update --init --recursive or restore vendor/xllc-lib from the pinned archive."; exit 1; }
+	@test -f vendor/xllc-lib/lib/bytes.xlls && \
+	test -f vendor/xllc-lib/lib/encoding/decimal.xlls && \
+	test -f vendor/xllc-lib/lib/encoding/hex.xlls && \
+	test -f vendor/xllc-lib/lib/hashing/fnv1a.xlls && \
+	test -f vendor/xllc-lib/lib/slice.xlls && \
+	test -f vendor/xllc-lib/lib/str.xlls || { echo "Missing xllc-lib sources. Run git submodule update --init --recursive or restore vendor/xllc-lib from the pinned archive."; exit 1; }
 	@mkdir -p build/stage-1 build/stage-2
 	@$(RM) build/settings build/fixpoint/record.json build/reproduction/record.json
 	python3 bootstrap/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -o build/stage-1/xllc.bc
