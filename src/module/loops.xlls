@@ -38,6 +38,7 @@ define private i1 @loop.expand(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	%repeating = ~work/repeating
 	~work/repeating = true
 	~targets/cleanup = ~work/cleanup
+	~targets/outer = ~work/scopes
 	; Breaks join the exit independently of ordinary body fallthrough.
 	&try @move.snapshot(~work, ~targets/join)
 	~entry: %Str
@@ -106,7 +107,7 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~op, &s"outside_loop", &s"loop transfer outside a loop", &s"use &break or &continue inside an enclosing &while body")
 	}
 	; Both transfers leave this iteration but retain the outer registrations.
-	&try @cleanup.exit(~work, ~loop[]/cleanup, ~site, &(select i1 %exit, &typeof(%Str) &s"break", &typeof(%Str) &s"continue"), &CleanupWhen::Success)
+	&try @cleanup.leave(~work, ~loop[]/cleanup, ~loop[]/outer, ~site, &(select i1 %exit, &typeof(%Str) &s"break", &typeof(%Str) &s"continue"), &CleanupWhen::Success)
 	; Break contributes to the exit while continue repeats the header.
 	&if %exit {
 		@path_loop.edge(~work, ~work/path_loop[]/exits)

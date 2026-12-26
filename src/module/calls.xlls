@@ -12,6 +12,7 @@
 &include "../source/span.xlls"
 &include "annotations.xlls"
 &include "bindings.xlls"
+&include "borrow_returns.xlls"
 &include "candidates.xlls"
 &include "constants.xlls"
 &include "edits.xlls"
@@ -378,17 +379,7 @@ define private void @call.capture(&ref %FunctionEmitter ~work, &ref %BorrowActua
 	&while icmp ne ptr ~source, null {
 		; A source needs a reversible destination until its siblings finish.
 		&if icmp eq i64 ~source[]/ordinal, %ordinal {
-			%slot = @arena.create<%StoragePath>(~work/arena)
-			; Losing temporary tracking must not block emission.
-			&if icmp eq ptr %slot, null {
-				@borrow.count(~work, &BorrowAction::Unknown)
-				&ret
-			}
-			%slot[] = zeroinitializer
-			%slot[]/state = ~arg/state
-			%slot[]/destination = ~work/captures
-			~work/captures = %slot
-			~arg/pending = %slot
+			~arg/pending = @borrow.snapshot(~work, ~arg/path, ~arg/state)
 			&ret
 		}
 		~source = ~source[]/next
@@ -1674,7 +1665,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; The caller supplied the output, so no additional local is needed.
 		&try @erased.copy(~work, ~target, ~source, ~rhs, ~site)
 		; Release the source before exit cleanup.
-		&try @move.commit(~work)
+		&try @move.commit(~work, false)
 		; Preserve the erased bytes before cleanup can mutate their source.
 		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
 		; The output is now complete for either return convention.
@@ -1705,18 +1696,22 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 			&ret @diagnostics.error(~work/inputs/diagnostics[], ~rhs, &s"owned_copy", &s"cannot copy an SSA owner into an owning return", &s"return the original handle with &ret &move %name")
 		}
 	}
+	; Snapshot managed dependencies before selected cleanup can change them.
+	%mark = ~work/captures
+	&if !%boolean { @borrow.return_capture(~work, ~value, ~rhs) }
 	; Publish only after evaluating and validating the entire successful RHS.
 	&if %status {
 		; A false boolean payload is distinct from the following success bit.
 		&try @storage.store(~work, ~target, ~value/value, ~rhs)
 		; Release the source before exit cleanup.
-		&try @move.commit(~work)
+		&try @move.commit(~work, false)
 		; The hidden output now owns the captured payload.
 		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
+		@borrow.publish(~work, %mark, ~rhs, ~site)
 		&ret @section.generated(~work/body, &s"\0A\09ret i1 true", ~site)
 	}
 	; Release the source before exit cleanup.
-	&try @move.commit(~work)
+	&try @move.commit(~work, false)
 	~outcome: i32 = &CleanupWhen::Success
 	; Plain boolean outputs also depend on the result without cleanup.
 	&if and i1 %boolean, &(or i1 &(icmp ne ptr ~work/cleanup, null), &(icmp ne ptr ~work/outputs, null)) {
@@ -1726,6 +1721,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	}
 	; A shared cleanup reports both possibilities without branching on the value.
 	&try @cleanup.exit(~work, null, ~site, &s"return", ~outcome)
+	@borrow.publish(~work, %mark, ~rhs, ~site)
 	; Keep the generated opcode associated with the whole return.
 	&try @section.generated(~work/body, &s"ret ", ~site)
 	; The function signature alone determines the LLVM return type.

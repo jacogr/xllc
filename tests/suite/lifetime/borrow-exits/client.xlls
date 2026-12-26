@@ -1,0 +1,285 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &struct { data: ptr(i8), inline: [4 x i8] }
+%View = &struct { data: ptr(i8), len: i64 }
+%Record = &struct { view: %View, tag: i32 }
+declare &borrowed %View @view(&const %Bytes ~b)
+declare void @use(%View)
+declare void @inspect(ptr)
+declare void @mut(&ref(invalidate) %Bytes ~b)
+declare void @take(&owned %Bytes)
+declare !void @accept(&owned(success) %Bytes)
+
+; Failure reaches the original view before the repair.
+define i1 @early(&ref %Bytes ~b, i1 %ok) {
+	~v = @view(~b)
+	&defer @use(~v)
+	@mut(~b)
+	&try %ok
+	~v = @view(~b)
+	&ret true
+}
+
+; The nested call acquires its view when the selected cleanup runs.
+define i1 @fresh(&ref %Bytes ~b, i1 %ok) {
+	&defer(failure) @use(@view(~b))
+	@mut(~b)
+	&try %ok
+	&ret true
+}
+
+; Each jump runs the inner cleanup with the current iteration's view.
+define void @edges(&ref %Bytes ~b, i1 %again, i1 %skip) {
+	; Each iteration starts with a fresh view.
+	&while %again {
+		~v = @view(~b)
+		&defer @use(~v)
+		; Both exits have distinct invalidating calls.
+		&if %skip {
+			@mut(~b)
+			&continue
+		}
+		@mut(~b)
+		&break
+	}
+	&ret
+}
+
+; The inner defer observes live storage. Only the outer read is stale.
+define void @scope() {
+	~v: %View = zeroinitializer
+	; Transfer a descriptor past the lifetime of its source.
+	&scope {
+		~b: %Bytes = zeroinitializer
+		~v = @view(~b)
+		&defer @use(~v)
+	}
+	@use(~v)
+	&ret
+}
+
+; Return crosses the inner scope before running the outer cleanup.
+define void @outer() {
+	~v: %View = zeroinitializer
+	&defer @use(~v)
+	; The two scopes share a cleanup mark.
+	&scope {
+		~b: %Bytes = zeroinitializer
+		~v = @view(~b)
+		&ret
+	}
+}
+
+; Release ends the backing guarantee while the descriptor remains.
+define void @released() {
+	&owned ~b: %Bytes = zeroinitializer
+	%v = @view(~b)
+	%p = &addr(~b)
+	&release ~b
+	@inspect(%p)
+	@use(%v)
+	&ret
+}
+
+; The accepting edge alone commits the transfer.
+define void @conditional() {
+	&owned ~b: %Bytes = zeroinitializer
+	%v = @view(~b)
+	; A rejected transfer leaves the caller responsible.
+	&if @accept(&move ~b) {
+		@use(%v)
+	} &else {
+		@use(%v)
+		&release ~b
+	}
+	&ret
+}
+
+; Observe the saved view after a deferred transfer.
+define void @taken() {
+	&owned ~b: %Bytes = zeroinitializer
+	%v = @view(~b)
+	&defer @use(%v)
+	&defer @take(&move ~b)
+	&ret
+}
+
+; Reverse registration to consume the view before handing off ownership.
+define void @last() {
+	&owned ~b: %Bytes = zeroinitializer
+	%v = @view(~b)
+	&defer @take(&move ~b)
+	&defer @use(%v)
+	&ret
+}
+
+; A local descriptor cannot provide backing to the caller.
+define %View @escape() {
+	~b: %Bytes = zeroinitializer
+	&ret @view(~b)
+}
+
+; Stored fields retain their original source through publication.
+define %Record @field() {
+	~b: %Bytes = zeroinitializer
+	~out: %Record = zeroinitializer
+	~out/view = @view(~b)
+	&ret ~out
+}
+
+; The descriptor is evaluated before cleanup changes the backing.
+define &borrowed(~b) %View @publication(&ref %Bytes ~b) {
+	&defer @mut(~b)
+	&ret @view(~b)
+}
+
+; Copied metadata no longer depends on the backing.
+define i64 @length(&ref %Bytes ~b) {
+	%v = @view(~b)
+	&defer @mut(~b)
+	&ret %v/len
+}
+
+; Only the second return contradicts the declared source.
+define &borrowed(%a) ptr @contract(ptr %a, ptr %b, i1 %ok) {
+	; Returning the declared parameter is legal.
+	&if %ok { &ret %a }
+	&ret %b
+}
+
+; The backing behind data is distinct from its slot.
+define &borrowed(~b/data[]) ptr @slot(&ref %Bytes ~b) {
+	&ret &addr(~b/data)
+}
+
+; The same address remains valid when explicitly declared.
+define &borrowed(~b/data) ptr @allowed(&ref %Bytes ~b) {
+	&ret &addr(~b/data)
+}
+
+; A local array has no caller-owned storage.
+define ptr @inline() {
+	~b: %Bytes = zeroinitializer
+	&ret &addr(~b/inline[0])
+}
+
+; A returned owner leaves before the deferred read.
+define &owned %Bytes @handoff() {
+	&owned ~b: %Bytes = zeroinitializer
+	%v = @view(~b)
+	&defer @use(%v)
+	&ret &move ~b
+}
+
+; Publication of a successful payload crosses the same cleanup boundary.
+define !%View @payload(&ref %Bytes ~b) {
+	~v = @view(~b)
+	&defer @mut(~b)
+	&ret ~v
+}
+
+; The first mutation survives a later release and scope exit.
+define void @first() {
+	~v: %View = zeroinitializer
+	; Multiple events affect the same origin.
+	&scope {
+		&owned ~b: %Bytes = zeroinitializer
+		~v = @view(~b)
+		@mut(~b)
+		&release ~b
+	}
+	@use(~v)
+	&ret
+}
+
+; A different parameter cannot satisfy the declared view source.
+define &borrowed(~a) %View @wrong(&const %Bytes ~a, &const %Bytes ~b) {
+	&ret @view(~b)
+}
+
+; The field retains caller-provided storage across the return.
+define %Record @caller(&const %Bytes ~b) {
+	~out: %Record = zeroinitializer
+	~out/view = @view(~b)
+	&ret ~out
+}
+
+; A local pointer slot does not imply a local allocation.
+define ptr @unknown(ptr(i8) %input) {
+	~p = %input
+	&ret &addr(~p[0])
+}
+
+; Rejection retains the guarantee, including in deferred reads.
+define void @rejected() {
+	&owned ~b: %Bytes = zeroinitializer
+	%v = @view(~b)
+	; Run the deferred read before release on the rejected arm.
+	&if @accept(&move ~b) { &ret } &else {
+		&scope { &defer @use(%v) }
+		&release ~b
+	}
+	&ret
+}
+
+; Stored physical addresses expire even when the owner was released.
+define void @address() {
+	~p: ptr = null
+	; Release ends the obligation first.
+	&scope {
+		&owned ~b: %Bytes = zeroinitializer
+		~p = &addr(~b)
+		&release ~b
+		@inspect(~p)
+	}
+	@inspect(~p)
+	&ret
+}
+
+; Delayed consumption invalidates the captured field in the returned copy.
+define %Record @drained() {
+	&owned ~b: %Bytes = zeroinitializer
+	~out: %Record = zeroinitializer
+	~out/view = @view(~b)
+	&defer @take(&move ~b)
+	&ret ~out
+}
+
+; Returning an inline address from an inner block also escapes.
+define ptr @inner() {
+	&scope {
+		~b: %Bytes = zeroinitializer
+		&ret &addr(~b/inline[0])
+	}
+}
+
+; A pointer to a by-value parameter names a local copy.
+define ptr @copied(%Bytes ~b) {
+	&ret &addr(~b)
+}
+
+; A fresh view from an unrelated owner survives the inner scope.
+define void @sibling(&const %Bytes ~a) {
+	~v = @view(~a)
+	&scope {
+		~b: %Bytes = zeroinitializer
+		@mut(~b)
+	}
+	@use(~v)
+	&ret
+}
+
+declare &borrowed %View @ssa_view(%Bytes %b)
+declare %Bytes @new()
+
+; An SSA descriptor established in the body also has local duration.
+define %View @from_ssa() {
+	%b = @new()
+	&ret @ssa_view(%b)
+}
+
+; A pointer load matches the terminal backing projection.
+define &borrowed(~b/data[]) ptr(i8) @pointer(&const %Bytes ~b) {
+	&ret ~b/data
+}

@@ -985,7 +985,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	; Nested calls preserve this borrow until the captured address is no longer needed.
 	~work/borrowed = %borrows
 	; Publish the transfer only once the destination has received its bytes.
-	&try @move.commit(~work)
+	&try @move.commit(~work, true)
 	~binding: ptr(%Binding)
 	; Both a new owner and a restored owner publish into the live binding table.
 	&if ~declare {

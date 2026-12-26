@@ -376,7 +376,7 @@ define internal void @borrow.move(&ref %FunctionEmitter ~work, ptr(%StoragePath)
 ; Count work identically for backing changes and local owner transitions.
 define private void @borrow.transition(&ref %FunctionEmitter ~work, ptr(%StoragePath) %source, %Span %site, i8 %reason, ptr(%StoragePath) %redirect) {
 	~work/scans/scans = add i64 ~work/scans/scans, 1
-	; Captured operands remain live only through later argument evaluation.
+	; Captures span later arguments or the cleanup of a pending return.
 	%named = @borrow.scan(~work, ~work/destinations, %source, %site, %reason, %redirect)
 	%pending = @borrow.scan(~work, ~work/captures, %source, %site, %reason, %redirect)
 	%count = add i64 %named, %pending
@@ -393,12 +393,91 @@ define private i64 @borrow.scan(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~
 	&while icmp ne ptr ~path, null {
 		~count = add i64 ~count, 1
 		; Lost evidence is a coverage gap, never an emission failure.
-		&if !@path_state.transition(~work, ~path, %source, true, %site, %reason, %redirect) {
+		&if !@path_state.transition(~work, ~path, %source, &(icmp ne i8 %reason, &Invalidation::Slot), %site, %reason, %redirect) {
 			~work/path_gaps = add i64 ~work/path_gaps, 1
 		}
 		~path = ~path[]/destination
 	}
 	&ret ~count
+}
+
+; Pointer backing can outlive a slot. The slot itself always has
+; lexical storage duration, as do locally owned descriptors.
+define internal i1 @borrow.lexical(&ref %Type ~written, i1 %backing) {
+	; Physical addresses follow the slot regardless of its contents.
+	&if !%backing { &ret true }
+	%type = @type.canonical(~written)
+	&ret xor i1 true, &(or i1 &(icmp eq i32 %type[]/kind, &Type::Pointer), &(@type.native_pointer(%type[])))
+}
+
+; The end of a pointer slot's scope does not prove its pointee died.
+define private void @borrow.expire_slot(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, &ref %Type ~written, %Span %site) {
+	%reason = select i1 &(@borrow.lexical(~written, true)), i8 &Invalidation::Scope, i8 &Invalidation::Slot
+	@borrow.transition(~work, %path, %site, %reason, null)
+	&ret
+}
+
+; Keep only table indices across declaration growth. End storage after the
+; last selected cleanup of its scope and before the first outer cleanup.
+define internal void @borrow.expire(&ref %FunctionEmitter ~work, &ref %BorrowScope ~frame, i64 %bindings, i64 %definitions, %Span %site) {
+	; Without any views the scope cannot invalidate a dependency.
+	&if and i1 &(icmp eq ptr ~work/destinations, null), &(icmp eq ptr ~work/captures, null) { &ret }
+	~i = ~frame/bindings
+	; Reference bindings borrow another slot whose own declaration controls expiry.
+	&while icmp ult i64 ~i, %bindings {
+		&ref ~binding: %Binding = ~work/bindings/data[~i]
+		%root = ~binding/storage/selection/path
+		&if and i1 &(xor i1 ~binding/reference, true), &(icmp ne ptr %root, null) {
+			@borrow.expire_slot(~work, %root, ~binding/storage/type[], %site)
+		}
+		~i = add i64 ~i, 1
+	}
+	; Ordinary SSA values have function scope. Only scoped definitions
+	; such as successful payloads can expire at this boundary.
+	~i = ~frame/definitions
+	&while icmp ult i64 ~i, %definitions {
+		&ref ~def: %Definition = ~work/definitions/data[~i]
+		%scoped = or i1 &(icmp eq i32 ~def/kind, &Definition::Outcome), &(icmp ne ptr ~def/owner, null)
+		&if and i1 %scoped, &(icmp ne ptr ~def/path, null) {
+			@borrow.expire_slot(~work, ~def/path, ~def/typ[], %site)
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret
+}
+
+; An ownership event ends backing guarantees without ending the slot's
+; lexical lifetime. The owner can predate creation of its first path.
+define internal void @borrow.discharge(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Span %site) {
+	; No established guarantee exists until a view is tracked.
+	&if and i1 &(icmp eq ptr ~work/destinations, null), &(icmp eq ptr ~work/captures, null) { &ret }
+	~root: ptr(%StoragePath) = null
+	; SSA owner records have stable identities even when definitions grow.
+	&if ~owner/ssa {
+		~i = ~work/definitions/len
+		&while icmp ne i64 ~i, 0 {
+			~i = sub i64 ~i, 1
+			&ref ~def: %Definition = ~work/definitions/data[~i]
+			; Derived pointer definitions can share their owner's availability.
+			&if icmp eq i64 ~def/site/start, ~owner/site/start {
+				~root = ~def/path
+				&break
+			}
+		}
+	} &else {
+		%name = @span.bytes(~work/inputs/sources[], ~owner/site)
+		%binding = @bindings.find(~work/bindings, %name)
+		; Fresh call temporaries have no named caller slot.
+		&if icmp ne ptr %binding, null {
+			&if icmp eq i64 %binding[]/site/start, ~owner/site/start { ~root = %binding[]/storage/selection/path }
+		}
+	}
+	; A consuming call loses proof without proving deallocation.
+	&if icmp ne ptr ~root, null {
+		%why = select i1 ~owner/state/released, i8 &Invalidation::Release, i8 &Invalidation::Transfer
+		@borrow.transition(~work, ~root, %site, %why, null)
+	}
+	&ret
 }
 
 ; Delay an effect until its particular test successor becomes active.

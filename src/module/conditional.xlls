@@ -23,7 +23,7 @@
 &const Control.MaxDepth = 64
 
 ; Recursive statement walks borrow the innermost active loop or null.
-%Loop = &struct { continued: %Span, join: ptr(%OwnerJoin), cleanup: ptr(%Cleanup), header: %Str, exit: %Str }
+%Loop = &struct { outer: ptr(%BorrowScope), continued: %Span, join: ptr(%OwnerJoin), cleanup: ptr(%Cleanup), header: %Str, exit: %Str }
 
 ; Generated labels reopen a block without participating in native region checks.
 define internal i1 @block.label(&ref %FunctionEmitter ~work, %Str %name, %Span %site) {
@@ -142,6 +142,12 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	%outer_scope = ~work/inspection_scope
 	~work/inspection_scope = %body
 	%mark = ~work/bindings/len
+	~frame: %BorrowScope
+	~frame/bindings = %mark
+	~frame/definitions = ~work/definitions/len
+	~frame/cleanup = %cleanup
+	~frame/outer = ~work/scopes
+	~work/scopes = &addr(~frame)
 	%outer = ~work/aliases/start
 	~work/aliases/start = ~work/aliases/len
 	%parent = ~work/flow/region
@@ -155,8 +161,9 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		~close: %Span = %body
 		~close/start = %body/end
 		~close/end = add i64 %body/end, 1
-		~ok = @cleanup.exit(~work, %cleanup, ~close, &s"fallthrough", &CleanupWhen::Success)
+		~ok = @cleanup.leave(~work, %cleanup, ~frame/outer, ~close, &s"fallthrough", &CleanupWhen::Success)
 	}
+	~work/scopes = ~frame/outer
 	~work/inspection_scope = %outer_scope
 	@cleanup.drop(~work, %cleanup)
 	@bindings.restore(~work/bindings, %mark)
