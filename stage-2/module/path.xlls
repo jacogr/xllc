@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:fmt> { &Fmt::Ok, @fmt.write2 }
 &import <lib:memory/arena> { @arena.alloc }
 &import <lib:str> { %Str, @str.equal, @str.find_byte }
 &include "access.xlls"
@@ -424,8 +425,55 @@ define private i1 @path.extract(&ref %FunctionEmitter ~work, %Str %aggregate, &r
 	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }
 
+; Suggest one dereference only when the immediate pointee declares the field.
+define private i1 @path.pointer_field(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~path, %Span ~field, %Str %name) {
+	~path/end = sub i64 ~field/start, 1
+	%base = @span.bytes(~work/inputs/sources[], ~path)
+	~item: %Diagnostic = zeroinitializer
+	~item/code = &"missing_dereference"
+	~item/primary = ~field
+	~item/message = &"field selection requires struct storage"
+	@diagnostic.string(~item, &"field", %name)
+	@diagnostic.string(~item, &"path", %base)
+	&owned ~description: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~description)
+	&owned ~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; Render the resolved pointer including its element annotation.
+	&if @type.describe(~description, ~work/inputs/sources[], ~typ, false) {
+		@diagnostic.string(~item, &"type", @buffer.view(~description))
+		; Keep the static message if the description cannot be formatted.
+		&if icmp eq i32 &(@fmt.write2(~message, &"'{}' has type '{}', but field selection requires struct storage", %base, @buffer.view(~description))), &Fmt::Ok {
+			~item/message = @buffer.view(~message)
+		}
+	}
+	; Synthesized pointers may have no declaration separate from the use.
+	&if icmp ult i64 ~typ/span/start, ~typ/span/end {
+		~item/related = ~typ/span
+		~item/note = &"pointer type here"
+	}
+	~item/help = &"select a field declared on the pointed-to struct"
+	~element: ptr(%Type) = ~typ/children
+	; An opaque pointer needs an annotation before any field access.
+	&if icmp eq ptr ~element, null {
+		~item/help = &"annotate the pointer with its struct element type before selecting a field"
+	} &else &if icmp eq ptr ~element[]/identity, null {
+		~item/help = &"the pointer element has no named fields"
+	} &else &if ~element[]/identity[]/native {
+		~item/help = &"native types have no named fields"
+	} &else &if icmp ne ptr &(@typedef.find(~element[]/identity[], %name)), null {
+		~work/scratch/len = 0
+		; Retain the general help if formatting fails.
+		&if icmp eq i32 &(@fmt.write2(~work/scratch, &"dereference the pointer first with '{}[]/{}'", %base, %name)), &Fmt::Ok {
+			~item/help = @buffer.view(~work/scratch)
+		}
+	}
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
+}
+
 ; Resolve exactly one slash field. Receiver selection already removed the operation.
-define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit, ptr(%Buffer) %indices) {
+define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, %Span %root, i1 %emit, ptr(%Buffer) %indices) {
 	; A dot after storage or inside a field is never part of the LLVM root.
 	&if icmp ne i64 &(@str.find_byte(@span.bytes(~work/inputs/sources[], ~group), '.')), -1 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_name", &s"dot in field selection", &s"use / before each field, as in ~value/outer/inner")
@@ -439,7 +487,8 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&ref ~typ: %Type = &addr(~object/type[])
 	; A stored pointer requires an explicit dereference even for a struct.
 	&if icmp eq i32 ~typ/kind, &Type::Pointer {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"missing_dereference", &s"field selection requires struct storage", &s"dereference the pointer with [] before selecting a field")
+		; The root excludes an enclosing &addr, which remains in the IR mapping.
+		&ret @path.pointer_field(~work, ~typ, %root, ~group, %name)
 	}
 	; Scalar and anonymous types have no managed field table.
 	&if icmp eq ptr ~typ/identity, null {
@@ -665,7 +714,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; Embedded fields never become independent lifetime destinations.
 		~object/external = false
 		; Both storage and SSA fields share layout lookup and substitution.
-		&try @path.field(~work, ~object, ~group, ~target, ~site, %emit, ~ordinals)
+		&try @path.field(~work, ~object, ~group, ~target, ~site, ~root/span, %emit, ~ordinals)
 		; Storage selections already have an address.
 		&if !~ssa { &continue }
 		; Extend a contiguous field run without emitting partial extractions.

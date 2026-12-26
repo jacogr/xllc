@@ -481,15 +481,17 @@ Stage 2 must make the first reported error actionable **from the first native mi
 - Recover at reliable statement or block boundaries where practical. Suppress errors caused by an earlier invalid construct.
 - Test diagnostic content and locations alongside functionality. Preserve origin spans so include chains and downstream LLVM diagnostics can be mapped to source. Until accurate remapping exists, label LLVM locations as generated IR.
 
-For example, given `~node: ptr(%Node)` and a known field `slot`, the missing dereference should be apparent without opening the compiler source.
+Run `build/xllc check tests/suite/errors/fields/missing-deref.xlls` for a pointer to a struct with a known field.
 
 ```text
-lookup.xlls:12:12: error[missing_dereference]: member access requires struct storage
-  12 | %id = ~node/slot
-     |            ^^^^^
-note: '~node' has type 'ptr(%Node)' (declared at lookup.xlls:8:1)
-help: dereference the pointer first with '~node[]/slot'
+missing-deref.xlls:6:20: error[missing_dereference]: '~obj/next' has type 'ptr(%N)', but field selection requires struct storage
+  |  ret i32 ~obj/next/value
+  |                    ^^^^^
+missing-deref.xlls:4:34: note: pointer type here
+help: dereference the pointer first with '~obj/next[]/value'
 ```
+
+With `--json`, `data.path` selects the pointer expression, `data.type` describes its type and `data.field` names the requested field. The related location identifies the pointer type when available. The compiler suggests inserting `[]` only when the immediate pointee declares that field. An opaque pointer needs an element annotation first. A scalar pointee has no named fields.
 
 ### Diagnostic codes
 
