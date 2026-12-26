@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.create }
 &import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.zero }
 &import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_upper }

@@ -4,7 +4,7 @@
 &import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_lower }
 &import "../../vendor/xllc-lib/lib/encoding/utf8.xlls" { @utf8.next }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.slice }
-&include "buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.reset }
 
 ; The caller pairs containers and discards the writer after any failure.
 ; Input slices must not alias the growable output allocation.

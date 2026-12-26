@@ -9,7 +9,7 @@
 &include "providers.xlls"
 &include "../module/candidates.xlls"
 &include "../lib/file.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
 
 ; Direct inventory queries have no importing source in which to locate a failure.
 define internal i1 @imports.header_error(&ref %Context ~ctx, %Span %site, %Str %code, %Str %message, %Str %help) {

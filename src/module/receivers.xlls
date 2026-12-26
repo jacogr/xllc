@@ -7,7 +7,7 @@
 &include "../catalogue/usage.xlls"
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte }
 &include "../source/span.xlls"
 &include "emitter.xlls"
 &include "candidates.xlls"

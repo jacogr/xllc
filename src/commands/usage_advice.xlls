@@ -8,7 +8,7 @@
 &include "../catalogue/providers.xlls"
 &include "../catalogue/records.xlls"
 &include "../lib/bitrows.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.destroy, @buffer.view }
 &include "../lib/file.xlls"
 &include "../lib/index.xlls"
 &include "../module/candidates.xlls"

@@ -3,7 +3,7 @@
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.slice }
 &include "diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal }
 &include "../lib/fmt.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"

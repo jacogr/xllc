@@ -6,7 +6,7 @@
 &include "catalogue/records.xlls"
 &include "diagnostics/diagnostic.xlls"
 &include "diagnostics/text.xlls"
-&include "lib/buffer.xlls"
+&import "../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.reset, @buffer.view }
 &include "lib/file.xlls"
 &include "lib/timing.xlls"
 &include "module/module.xlls"

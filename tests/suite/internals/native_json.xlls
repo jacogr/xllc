@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../../vendor/xllc-lib/lib/str.xlls" { %Str }
-&include "../../../src/lib/buffer.xlls"
+&import "../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
 &include "../../../src/lib/file.xlls"
 &include "../../../src/lib/json.xlls"
 

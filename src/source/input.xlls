@@ -6,7 +6,7 @@
 &import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte }
 &include "profile.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.take, @buffer.view }
 &include "../lib/file.xlls"
 &include "../lib/index.xlls"
 &include "../lib/string_set.xlls"
@@ -104,12 +104,12 @@ define private i32 @input.read(&ref %Input ~src, %Str %path) {
 	; Terminate the owned path only for libc, excluding the zero from its view.
 	&if !@buffer.append_byte(~name, 0) { &ret &File::NoSpace }
 	~name/len = sub i64 ~name/len, 1
-	~src/path = @buffer.detach(~name, ~src/path_owner)
+	~src/path = @buffer.take(~name, ~src/path_owner)
 	~content: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~content)
 	%status = @file.read(~src/path/data, ~content)
 	; Transfer even partial bytes to the descriptor's single cleanup path.
-	~src/bytes = @buffer.detach(~content, ~src/bytes_owner)
+	~src/bytes = @buffer.take(~content, ~src/bytes_owner)
 	&ret %status
 }
 

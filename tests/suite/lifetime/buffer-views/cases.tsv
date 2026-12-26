@@ -70,3 +70,13 @@ propagation	json	calls.json	/findings/7	{"code":"borrow_conflict","location":{"l
 propagation	json	calls.json	/findings/8	{"code":"borrow_conflict","location":{"line":70,"column":12},"secondary":{"location":{"column":20}}}
 propagation	run	["{xllc}","inspect","{dir}/propagation.xlls","-I","{bindings}","--symbol","@both","--json"]
 propagation	json	stdout	/symbol/findings	[{"code":"borrow_conflict","location":{"line":47}}]
+
+# Check the imported mutators, including both descriptors of replace.
+mutations	run	["{xllc}","check","{dir}/mutations.xlls","-I","{bindings}","--report","mutations.json"]
+mutations	json	mutations.json	/stats/analysis	{"findings":6,"dropped":0}
+mutations	json	mutations.json	/findings/0	{"code":"borrow_invalidated","location":{"line":9},"data":{"function":"@byte"}}
+mutations	json	mutations.json	/findings/1	{"code":"borrow_invalidated","location":{"line":17},"data":{"function":"@decimal"}}
+mutations	json	mutations.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@reset"}}
+mutations	json	mutations.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@take","value":"%v"}}
+mutations	json	mutations.json	/findings/4	{"code":"borrow_invalidated","data":{"function":"@replace","source":"~dst"}}
+mutations	json	mutations.json	/findings/5	{"code":"borrow_invalidated","data":{"function":"@replace","source":"~src"}}

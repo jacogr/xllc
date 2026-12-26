@@ -7,7 +7,6 @@
 &include "adapters.xlls"
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"

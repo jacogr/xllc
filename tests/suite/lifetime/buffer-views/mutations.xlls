@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append_byte, @buffer.append_decimal, @buffer.replace, @buffer.reset, @buffer.take, @buffer.view }
+
+; Each append invalidates the view only on its successful edge.
+define i64 @byte(&ref %Buffer ~buf) {
+	%v = @buffer.view(~buf)
+	&if @buffer.append_byte(~buf, 0) { &ret %v/len }
+	&ret %v/len
+}
+
+; Invert the branch so the failed edge reads the view first.
+define i64 @decimal(&ref %Buffer ~buf) {
+	%v = @buffer.view(~buf)
+	&if !@buffer.append_decimal(~buf, 42) { &ret %v/len }
+	&ret %v/len
+}
+
+; Reset releases the backing allocation.
+define i64 @reset(&ref %Buffer ~buf) {
+	%v = @buffer.view(~buf)
+	@buffer.reset(~buf)
+	&ret %v/len
+}
+
+; Only the newly returned view follows the allocation into the owner slot.
+define i64 @take(&ref %Buffer ~buf, &ref ptr(i8) ~owner) {
+	%v = @buffer.view(~buf)
+	%bytes = @buffer.take(~buf, ~owner)
+	&ret add i64 %bytes/len, %v/len
+}
+
+; Replacement invalidates views of both the released and the moved allocation.
+define i64 @replace(&ref %Buffer ~dst, &ref %Buffer ~src) {
+	%old = @buffer.view(~dst)
+	%next = @buffer.view(~src)
+	@buffer.replace(~dst, ~src)
+	%a = %old/len
+	&ret add i64 %a, %next/len
+}

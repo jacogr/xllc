@@ -3,7 +3,7 @@
 
 &include "../../../src/diagnostics/diagnostic.xlls"
 &include "../../../src/diagnostics/json.xlls"
-&include "../../../src/lib/buffer.xlls"
+&import "../../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.view }
 &include "../../../src/lib/file.xlls"
 &include "../../../src/lib/json.xlls"
 &include "../../../src/source/source.xlls"

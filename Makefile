@@ -49,6 +49,7 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	@test -d "$$BINDINGS_DIR" || { echo "Missing bindings at $$BINDINGS_DIR. Run git submodule update --init --recursive or set BINDINGS_DIR to an existing catalogue." >&2; exit 1; }
 	@test -f vendor/xllc-lib/lib/array.xlls && \
 	test -f vendor/xllc-lib/lib/array_type.xlls && \
+	test -f vendor/xllc-lib/lib/buffer.xlls && \
 	test -f vendor/xllc-lib/lib/bytes.xlls && \
 	test -f vendor/xllc-lib/lib/encoding/decimal.xlls && \
 	test -f vendor/xllc-lib/lib/encoding/hex.xlls && \

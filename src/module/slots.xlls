@@ -3,7 +3,7 @@
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "access.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.append, @buffer.view }
 &include "../source/span.xlls"
 &include "bindings.xlls"
 &include "constants.xlls"

@@ -3,7 +3,7 @@
 
 &import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../../../../src/diagnostics/diagnostic.xlls"
-&include "../../../../src/lib/buffer.xlls"
+&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.reset, @buffer.view }
 
 ; Publish while the message is live. Alter the source before growth so
 ; even an in-place append cannot make a shallow copy pass the byte check.

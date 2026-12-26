@@ -7,7 +7,7 @@
 &include "inspect_calls.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../diagnostics/text.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal }
 &include "../lib/fmt.xlls"
 &include "../module/candidates.xlls"
 &include "../module/functions.xlls"
