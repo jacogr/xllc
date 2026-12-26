@@ -582,7 +582,16 @@ define private i1 @function.invalidation(&ref %Type.Parser ~parser, &ref %Parame
 	&try @type.parts(~parser, @type.interior(%group), ~effect)
 	; Reject selectors on read-only parameters and unknown assignments.
 	&if and i1 &(icmp eq i32 ~arg/mode, &Parameter::Reference), &(icmp ne i64 ~effect/len, 0) {
-		; Both accepted forms start with a single effect name.
+		; Outputs always replace backing, even if a partial write fails.
+		&if icmp eq i64 ~effect/len, 1 {
+			; The success guarantee applies only to initialization.
+			&if @str.equal(@span.bytes(~parser/sources[], ~effect/first[0]), &s"out") {
+				~arg/mode = &Parameter::Output
+				~arg/invalidation = &InvalidateWhen::Always
+				&ret true
+			}
+		}
+		; Explicit invalidation can instead be filtered on success.
 		&if @str.equal(@span.bytes(~parser/sources[], ~effect/first[0]), &s"invalidate") {
 			; The short form applies on both outgoing edges.
 			&if icmp eq i64 ~effect/len, 1 {
@@ -601,7 +610,7 @@ define private i1 @function.invalidation(&ref %Type.Parser ~parser, &ref %Parame
 			}
 		}
 	}
-	&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_invalidation", &s"invalid reference effect", &s"use &ref(invalidate) or &ref(invalidate = success)")
+	&ret @diagnostics.error(~parser/diagnostics[], %group, &s"invalid_invalidation", &s"invalid reference effect", &s"use &ref(out), &ref(invalidate) or &ref(invalidate = success)")
 }
 
 ; Parse one fixed argument in place. A single named type can be anonymous.
@@ -617,13 +626,14 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	&if @str.equal(%first, &s"&in") {
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"removed_input", &s"removed &in qualifier", &s"use &const for read-only access")
 	}
+	; Keep migration guidance specific to parameter declarations.
+	&if @str.equal(%first, &s"&init") {
+		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"removed_output", &s"removed &init parameter", &s"use &ref(out) T ~dest for output storage")
+	}
 	%input = @str.equal(%first, &s"&const")
-	%output = @str.equal(%first, &s"&init")
-	%ref = or i1 %output, &(or i1 %input, &(@str.equal(%first, &s"&ref")))
+	%ref = or i1 %input, &(@str.equal(%first, &s"&ref"))
 	; A reference binds directly to caller storage.
-	&if %output {
-		~arg/mode = &Parameter::Output
-	} &elif %ref {
+	&if %ref {
 		~arg/mode = select i1 %input, i32 &Parameter::Input, i32 &Parameter::Reference
 	} &elif @str.equal(%first, &s"&unpack") {
 		; Point at the obsolete marker without changing the aggregate ABI.
@@ -650,6 +660,10 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	}
 	~range: %Span = ~parts/first[~index]
 	%base = @span.bytes(~parser/sources[], ~range)
+	; A second selector cannot supply a reference's object type.
+	&if and i1 %ref, &(icmp eq i8 %base/data[0], '(') {
+		&ret @diagnostics.error(~parser/diagnostics[], ~range, &s"invalid_invalidation", &s"multiple reference effects", &s"use a single selector on &ref")
+	}
 	; A repeated directive or a mutable binding cannot supply the type.
 	&if and i1 &(icmp ne i64 &(@str.find_byte(&s"~&", %base/data[0])), -1), &(xor i1 &(@type.marker(%base)), true) {
 		&ret @diagnostics.error(~parser/diagnostics[], ~range, &s"invalid_parameter_type", &s"expected parameter type", &s"write one optional directive followed by the type")
@@ -959,7 +973,7 @@ define internal %Str @parameter.mode(i32 %mode) {
 	; Inspection distinguishes input access despite an identical pointer ABI.
 	&if icmp eq i32 %mode, &Parameter::Input { &ret &s"&const" }
 	; A successful output still uses the ordinary reference ABI.
-	&if icmp eq i32 %mode, &Parameter::Output { &ret &s"&init" }
+	&if icmp eq i32 %mode, &Parameter::Output { &ret &s"&ref(out)" }
 	; Direct references retain their object annotation.
 	&if icmp eq i32 %mode, &Parameter::Reference { &ret &s"&ref" }
 	&ret &s"ordinary"

@@ -1,0 +1,99 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &struct { data: ptr(i8), len: i64 }
+%Pair = &struct { a: %Bytes, b: %Bytes }
+
+declare &borrowed(~b/data[]) ptr(i8) @bytes.view(&const %Bytes ~b)
+declare &borrowed(~p/a) ptr @descriptor(&const %Pair ~p)
+declare &borrowed(~p/a/data) ptr @field(&const %Pair ~p)
+declare i1 @bytes.replace(&ref(out) %Bytes ~b)
+declare void @fill(&ref(out) %Bytes ~b)
+declare void @consume(&ref(out) %Bytes ~b, ptr(i8) %input)
+declare void @read(ptr(i8))
+
+; The old bytes cannot be used on either edge. A fresh view needs success.
+define void @edges(&ref %Bytes ~b) {
+	%old = ~b.view()
+	&if ~b.replace() {
+		@read(%old)
+		@read(~b.view())
+	} &else {
+		@read(%old)
+		%bad = ~b/len
+	}
+	&ret
+}
+
+; An output can overlap an input captured later in the same call.
+define void @conflict(&ref %Bytes ~b) {
+	%old = ~b.view()
+	@consume(~b, %old)
+	&ret
+}
+
+; Replacing one descriptor preserves physical addresses and other backing.
+define i1 @independent(&ref %Pair ~p, &const %Bytes ~external) {
+	%a = @descriptor(~p)
+	%data = @field(~p)
+	%count = ~p/a/len
+	%other = ~p/b.view()
+	%outside = ~external.view()
+	@fill(~p/a)
+	@read(%other)
+	@read(%outside)
+	&ret and i1 &(icmp eq ptr %a, %data), &(icmp eq i64 %count, 0)
+}
+
+; Only the success exit executes the replacement before the deferred read.
+define i1 @cleanup(&ref %Bytes ~b, i1 %ready) {
+	%old = ~b.view()
+	&defer @read(%old)
+	&defer(success) @fill(~b)
+	@read(%old)
+	&try %ready
+	&ret true
+}
+
+; Failure leaves the previous bytes visible without preserving a saved view.
+define void @failure(&ref %Bytes ~b) {
+	%old = ~b.view()
+	&if ~b.replace() { &ret }
+	@read(%old)
+	&ret
+}
+
+; An output replaces the old field evidence, not its independent source.
+define void @reused(&ref %Bytes ~b, &ref %Bytes ~ext) {
+	%outside = ~ext.view()
+	~b/data = %outside
+	@fill(~b)
+	@read(%outside)
+	%fresh = ~b.view()
+	@fill(~ext)
+	@read(~b/data)
+	@read(%fresh)
+	&ret
+}
+
+; The failure-only replacement is skipped on this successful exit.
+define i1 @skipped(&ref %Bytes ~b) {
+	%old = ~b.view()
+	&defer @read(%old)
+	&defer(failure) @fill(~b)
+	&ret true
+}
+
+declare ?i1 @optional(&ref(out) %Bytes ~b)
+
+; A present false bit still establishes fresh output bytes.
+define void @present(&ref %Bytes ~b) {
+	%old = ~b.view()
+	&if %bit = @optional(~b) {
+		; Both payloads can use the newly written field.
+		&if !%bit { @read(~b/data) }
+	} &else {
+		@read(%old)
+	}
+	&ret
+}

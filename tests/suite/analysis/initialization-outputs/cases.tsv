@@ -22,9 +22,9 @@ hidden	contains	stdout	"define i1 @make(ptr %xllc.out.0, ptr %xllc.arg.0, i1 %ok
 
 # Inspection preserves the source mode independently of pointer lowering.
 inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@build","--json"]
-inspect	json	stdout	/symbol/parameters/0	{"name":"~out","mode":"&init","abi":"ptr"}
+inspect	json	stdout	/symbol/parameters/0	{"name":"~out","mode":"&ref(out)","invalidate":"always","abi":"ptr"}
 inspect	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@build"]
-inspect	contains	stdout	"param &init %Pair ~out"
+inspect	contains	stdout	"param &ref(out) %Pair ~out"
 
 # Failures do not require completion. Unknown writers cannot prove success.
 exits	run	["{xllc}","check","{dir}/exits.xlls","--report","exits.json","--json"]
@@ -95,3 +95,61 @@ forward	json	forward.json	/findings/1	{"code":"init_uninitialized","data":{"func
 forward	json	forward.json	/findings/2	{"code":"init_incomplete","data":{"function":"@replaced"},"location":{"line":31}}
 forward	json	forward.json	/findings/3	{"code":"init_incomplete","data":{"function":"@filtered_replace"},"location":{"line":42}}
 forward	json	forward.json	/findings/4	{"code":"init_incomplete","data":{"function":"@nested"},"location":{"line":48}}
+
+# A successful call supplies fresh data. Failure still invalidates saved views.
+backing	run	["{xllc}","check","{dir}/backing.xlls","--report","backing.json","--json"]
+backing	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+backing	eq	stderr	""
+backing	json	backing.json	/stats/analysis	{"findings":6,"unknowns":0,"dropped":0}
+backing	json	backing.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@edges"},"location":{"line":19},"related":{"location":{"line":17}},"secondary":{"location":{"line":18}}}
+backing	json	backing.json	/findings/1	{"code":"init_uninitialized","data":{"function":"@edges"},"location":{"line":23}}
+backing	json	backing.json	/findings/2	{"code":"borrow_conflict","data":{"function":"@conflict"},"location":{"line":31},"related":{"location":{"line":30}}}
+backing	json	backing.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@cleanup"},"location":{"line":51},"secondary":{"location":{"line":52}}}
+backing	json	backing.json	/findings/4	{"code":"borrow_invalidated","data":{"function":"@failure"},"location":{"line":62},"secondary":{"location":{"line":61}}}
+backing	json	backing.json	/findings/5	{"code":"borrow_invalidated","data":{"function":"@present"},"location":{"line":96},"secondary":{"location":{"line":92}}}
+
+receiver	run	["{xllc}","inspect","{dir}/backing.xlls","--symbol","%Bytes","--json"]
+receiver	json	stdout	/symbol/operations/1	{"name":"@bytes.replace","parameters":[{"mode":"&ref(out)","invalidate":"always","abi":"ptr"}]}
+receiver	run	["{xllc}","inspect","{dir}/backing.xlls","--symbol","@edges","--json"]
+receiver	json	stdout	/symbol/calls/1	{"kind":"receiver","spelling":"replace","invalidations":[{"parameter":0,"edge":"completion"}],"target":{"parameters":[{"mode":"&ref(out)","invalidate":"always","abi":"ptr"}]}}
+receiver	run	["{xllc}","inspect","{dir}/backing.xlls","--symbol","@cleanup","--json"]
+receiver	json	stdout	/symbol/calls/2	{"deferred":true,"spelling":"@fill","invalidations":[{"parameter":0,"edge":"completion"}]}
+
+retired	run	["{xllc}","check","{dir}/retired.xlls","--json"]
+retired	exit	1
+retired	json	stdout	/diagnostics/0	{"code":"removed_output","help":"use &ref(out) T ~dest for output storage"}
+retired	run	["python3","{bootstrap}","build","{dir}/retired.xlls","-o","old.bc"]
+retired	exit	1
+retired	contains	stderr	"removed &init parameter: use &ref(out)"
+retired	missing	old.bc
+
+combined	run	["{xllc}","check","{dir}/combined.xlls","--json"]
+combined	exit	1
+combined	json	stdout	/diagnostics/0	{"code":"invalid_invalidation"}
+combined	run	["python3","{bootstrap}","build","{dir}/combined.xlls","-o","combined.bc"]
+combined	exit	1
+combined	contains	stderr	"invalid reference effect"
+combined	missing	combined.bc
+
+stacked	run	["{xllc}","expand","{dir}/stacked.xlls","--report","stacked.json"]
+stacked	exit	1
+stacked	json	stacked.json	/diagnostics/0	{"code":"invalid_invalidation","message":"multiple reference effects"}
+stacked	run	["python3","{bootstrap}","build","{dir}/stacked.xlls","-o","stacked.bc"]
+stacked	exit	1
+stacked	contains	stderr	"multiple reference effects"
+stacked	missing	stacked.bc
+
+order	run	["{xllc}","build","{dir}/order.xlls","-o","native.bc"]
+order	run	["{lli}","native.bc"]
+order	run	["python3","{bootstrap}","build","{dir}/order.xlls","-o","bootstrap.bc"]
+order	run	["{lli}","bootstrap.bc"]
+
+# A local success binding observes the new output before entering its arm.
+result-views	run	["{xllc}","check","{dir}/result-views.xlls","--report","result.json","--json"]
+result-views	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+result-views	eq	stderr	""
+result-views	json	result.json	/stats/analysis	{"findings":4,"unknowns":0,"dropped":0}
+result-views	json	result.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@fallible","source":"~ext/data"},"location":{"line":21},"related":{"location":{"line":15}},"secondary":{"location":{"line":19}}}
+result-views	json	result.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@fallible","source":"~b/data"},"location":{"line":23},"related":{"location":{"line":18}},"secondary":{"location":{"line":22}}}
+result-views	json	result.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@optional","source":"~b/data"},"location":{"line":36},"related":{"location":{"line":32}},"secondary":{"location":{"line":35}}}
+result-views	json	result.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@multiple","source":"~other/data"},"location":{"line":49},"related":{"location":{"line":45}},"secondary":{"location":{"line":48}}}

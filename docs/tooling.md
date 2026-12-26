@@ -129,7 +129,7 @@ The initialization pilot reports `init_uninitialized` at the first managed read 
 
 A whole named record read checks its declared fields recursively in declaration order. `init_incomplete` identifies the first missing leaf. For either kind of field finding, `data.value` names the local and `data.field` gives the full path, such as `~box/pair/b`. The secondary location points to the field declaration. Reading a supplied field does not require its siblings. A whole assignment replaces earlier field states. A whole array initializer supplies all elements. Indexed writes alone leave coverage unknown, even with constant indices. Run `make test TEST=analysis/initialization-fields` for these cases.
 
-For [output parameters](language.md#output-parameters), `inspect` shows mode `&init` and ABI `ptr`. A successful exit without proof reports `init_incomplete` with `data.operation` set to `return`. The primary location is the exit, the related location is the output parameter and a secondary location identifies a missing field when available. A writable escape can produce both a coverage gap and an incomplete output finding. Compare `@literal.unsigned` with the appending `@file.read_stream` or run `make test TEST=analysis/initialization-outputs`.
+For [output parameters](language.md#output-parameters), `inspect` shows mode `&ref(out)`, `invalidate` set to `always` and ABI `ptr`. A successful exit without proof reports `init_incomplete` with `data.operation` set to `return`. The primary location is the exit, the related location is the output parameter and a secondary location identifies a missing field when available. A writable escape can produce both a coverage gap and an incomplete output finding. Compare `@literal.unsigned` with the appending `@file.read_stream` or run `make test TEST=analysis/initialization-outputs`.
 
 The borrowed-view pilot reports `borrow_invalidated` at the first managed use after a declared backing change and `borrow_conflict` when an input view overlaps an invalidating argument. Related locations identify the acquisition and the invalidating argument. For example, a successful `@buffer.append` can invalidate the result of `@buffer.view`. Reacquiring the view repairs that binding. An unsuccessful append preserves the view, and taking the address of the descriptor is independent of its backing. An ordinary content write has no declared invalidation. An empty findings list makes no guarantee about unknown aliases or native instructions.
 
@@ -206,9 +206,9 @@ For LLVM rejections, `message` retains tool stderr when present. The `data` obje
 
 ## Inspection JSON
 
-For [reference invalidation](language.md#reference-invalidation), a parameter
+For explicit [reference invalidation](language.md#reference-invalidation), a parameter
 keeps `mode` equal to `&ref` and adds `invalidate` equal to `always` or
-`success`. Ordinary references omit the field. Run
+`success`. Outputs retain `mode` equal to `&ref(out)` with `invalidate` set to `always`. Ordinary references omit the field. Run
 `build/xllc inspect tests/suite/lifetime/invalidation/edges.xlls --symbol @edges --json`.
 Each affected call has an `invalidations` array in argument order. Each item
 gives the zero-based `parameter` (receiver first), actual argument byte

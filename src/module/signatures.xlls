@@ -183,6 +183,8 @@ define internal i1 @signature.implements(&ref %Signature ~required, &ref %Signat
 
 ; Keep the complete reference contract visible in text and mismatch diagnostics.
 define internal %Str @parameter.label(&ref %Parameter ~arg) {
+	; The output spelling includes its unconditional backing effect.
+	&if icmp eq i32 ~arg/mode, &Parameter::Output { &ret @parameter.mode(~arg/mode) }
 	; An unqualified reference promises no invalidation.
 	&if icmp eq i32 ~arg/invalidation, &InvalidateWhen::None { &ret @parameter.mode(~arg/mode) }
 	; A conditional replacement preserves backing on rejection.

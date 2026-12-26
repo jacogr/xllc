@@ -3,66 +3,66 @@
 
 %Pair = &struct { a: i32, b: i32 }
 declare void @maybe(&ref i32 ~slot)
-declare void @fill(&init i32 ~slot)
+declare void @fill(&ref(out) i32 ~slot)
 
-define i1 @partial(&init %Pair ~out, i1 %ok) {
+define i1 @partial(&ref(out) %Pair ~out, i1 %ok) {
 	~out/a = 1
 	&if !%ok { &ret false }
 	&ret true
 }
 
-define void @read(&init i32 ~out) {
+define void @read(&ref(out) i32 ~out) {
 	~out = add i32 ~out, 1
 	&ret
 }
 
-define void @unknown(&init i32 ~out) {
+define void @unknown(&ref(out) i32 ~out) {
 	@maybe(~out)
 	&ret
 }
 
-define void @multiple(&init i32 ~a, &init i32 ~b, i1 %flag) {
+define void @multiple(&ref(out) i32 ~a, &ref(out) i32 ~b, i1 %flag) {
 	&if %flag { &ret }
 	~a = 1
 	&ret
 }
 
-define i1 @dynamic(&init i32 ~out, i1 %status) {
+define i1 @dynamic(&ref(out) i32 ~out, i1 %status) {
 	&ret %status
 }
 
-define !i32 @fallible(&init i32 ~out, i1 %ok) {
+define !i32 @fallible(&ref(out) i32 ~out, i1 %ok) {
 	&if !%ok { &fail }
 	&ret 4
 }
 
-define ?i32 @optional(&init i32 ~out, i1 %ok) {
+define ?i32 @optional(&ref(out) i32 ~out, i1 %ok) {
 	&if !%ok { &none }
 	&ret 4
 }
 
-define void @native(&init i32 ~out) {
+define void @native(&ref(out) i32 ~out) {
 	ret void
 }
 
-define i1 @rejected(&init i32 ~out) {
+define i1 @rejected(&ref(out) i32 ~out) {
 	ret i1 false
 }
 
-define void @deferred(&init i32 ~out, i1 %early) {
+define void @deferred(&ref(out) i32 ~out, i1 %early) {
 	&defer @fill(~out)
 	&if %early { &ret }
 	&ret
 }
 
 ; A false payload is still a successful fallible result.
-define !i1 @payload(&init i32 ~out) {
+define !i1 @payload(&ref(out) i32 ~out) {
 	&ret false
 }
 
 ; An ignored result removes even a previously established aggregate proof.
-declare i1 @test(&init i32)
-define void @lost(&init %Pair ~out) {
+declare i1 @test(&ref(out) i32)
+define void @lost(&ref(out) %Pair ~out) {
 	~out = zeroinitializer
 	%ok = @test(~out/a)
 	&ret

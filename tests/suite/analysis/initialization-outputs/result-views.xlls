@@ -1,0 +1,52 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &struct { data: ptr(i8), len: i64 }
+declare &borrowed(~b/data[]) ptr(i8) @view(&const %Bytes ~b)
+declare &borrowed %Bytes @snapshot(&const %Bytes ~b)
+declare &borrowed(~b/data[]) !ptr(i8) @produce(&ref(out) %Bytes ~b)
+declare &borrowed(~b/data[]) ?ptr(i8) @maybe(&ref(out) %Bytes ~b)
+declare &borrowed(~b/data[], ~other/data[]) ?ptr(i8) @choose(&ref(out) %Bytes ~b, &const %Bytes ~other)
+declare void @fill(&ref(out) %Bytes ~b)
+declare void @read(ptr(i8))
+
+; The result follows the new backing. A saved copy follows the old one.
+define void @fallible(&ref %Bytes ~b, &ref %Bytes ~ext) {
+	~b/data = @view(~ext)
+	%saved = ~b/data
+	; Only a successful result can observe the replacement.
+	&if %v = @produce(~b) {
+		@fill(~ext)
+		@read(%v)
+		@read(%saved)
+		@fill(~b)
+		@read(%v)
+	} &else { &ret }
+	&ret
+}
+
+; An optional result also replaces a prior whole-descriptor dependency.
+define void @optional(&ref %Bytes ~ext) {
+	~b = @snapshot(~ext)
+	; Presence provides a new source independent of the snapshot.
+	&if %v = @maybe(~b) {
+		@fill(~ext)
+		@read(%v)
+		@fill(~b)
+		@read(%v)
+	}
+	&ret
+}
+
+; Only the output source sheds its prior dependencies.
+define void @multiple(&ref %Bytes ~b, &ref %Bytes ~ext, &ref %Bytes ~other) {
+	~b/data = @view(~ext)
+	; The other declared source can still invalidate the result.
+	&if %v = @choose(~b, ~other) {
+		@fill(~ext)
+		@read(%v)
+		@fill(~other)
+		@read(%v)
+	}
+	&ret
+}
