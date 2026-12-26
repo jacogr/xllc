@@ -553,12 +553,12 @@ into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/encoding/decimal.xlls`,
 `lib/str.xlls` intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
-Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/e84086026a4c83c35ecd6882149f9f58cc345851.tar.gz)
+Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/5246d39d6a78ca09483a5a8d7fbe204362cfc76b.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
-export BINDINGS_DIR="$PWD/../xllc-bindings-libc-e84086026a4c83c35ecd6882149f9f58cc345851/bindings"
+export BINDINGS_DIR="$PWD/../xllc-bindings-libc-5246d39d6a78ca09483a5a8d7fbe204362cfc76b/bindings"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build
 make verify
