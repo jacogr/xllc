@@ -185,3 +185,11 @@ trailing-test	contains	stderr	"error[missing_arm_body]"
 trailing-test	run	["python3","{bootstrap}","build","{dir}/trailing-test.xlls","-o","bad.bc"]
 trailing-test	exit	1
 trailing-test	contains	stderr	"missing conditional body"
+
+retired	run	["{xllc}","inspect","{dir}/retired.xlls","--json"]
+retired	exit	1
+retired	json	stdout	/diagnostics	[{"code":"removed_elif","location":{"range":[192,197]},"help":"use &else &if for another condition"}]
+retired	run	["python3","{bootstrap}","build","{dir}/retired.xlls","-o","out.bc"]
+retired	exit	1
+retired	eq	stderr	"removed &elif directive: use &else &if for another condition\n"
+retired	missing	out.bc

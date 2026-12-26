@@ -26,6 +26,9 @@ def units(source, start, end, *, structural=False):
 		# Only the outermost opener and matching closer belong to this depth.
 		left, right = match.span()
 		text = match[0]
+		if not structural and text == b"&elif":
+			# Reject a retired arm before treating its block as an operand.
+			raise ValueError("removed &elif directive: use &else &if for another condition")
 		if not structural and text == b"&generic":
 			# Retired directives cannot carry a scope into a later declaration.
 			raise ValueError("removed &generic directive: attach <T> to the declaration keyword")
@@ -2152,7 +2155,7 @@ class Function:
 			# A structural brace group ends the statement or precedes the next arm.
 			last = i == len(parts) - 1
 			if text[part.start:part.start + 1] != b"{" or (
-					not last and text[parts[i + 1]] not in (b"&elif", b"&else")):
+					not last and text[parts[i + 1]] != b"&else"):
 				# Aggregate operands can also contain braces at condition depth.
 				continue
 			binding = None

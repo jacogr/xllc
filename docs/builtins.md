@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **32 named operations**. The first column lists each spelling once. **Both** marks the 29 spellings shared with the [Python bootstrap](compiler/bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
+XLLC has **31 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](compiler/bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -58,8 +58,7 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 |---|---|---|
 | `&scope` | Both | `&scope { … }` executes once in the current block and runs local cleanup on exit. |
 | `&if` | Both | `&if !%valid { … }` branches on a condition. Both stages can bind a present [optional result](compiler/bootstrap.md#optional-results). |
-| `&else &if` | Both | `&else &if %ready { … }` tests another condition in the same chain. |
-| `&else` | Both | `&else { … }` handles the remaining path. Native typed failures require `&else %err { … }`. |
+| `&else` | Both | `&else { … }` handles the remaining path. Use `&else &if %ready { … }` for another test in the same chain. Native typed failures require `&else %err { … }`. |
 | `&while` | Both | `&while %more { … }` tests before each iteration. |
 | `&break` | Both | Exit the nearest loop. |
 | `&continue` | Both | Return to the nearest loop test. |

@@ -72,7 +72,7 @@ define private i1 @query.index(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 		; A type between a binding colon and equals is never an SSA definition.
 		%annotation = and i1 ~binding, &(@str.equal(%word, &s":"))
 		~binding = or i1 &(icmp eq i8 %word/data[0], '%'), &(icmp eq i8 %word/data[0], '~')
-		%condition = or i1 &(@str.equal(%word, &s"&if")), &(or i1 &(@str.equal(%word, &s"&elif")), &(@str.equal(%word, &s"&while")))
+		%condition = or i1 &(@str.equal(%word, &s"&if")), &(@str.equal(%word, &s"&while"))
 		~skip = or i1 %condition, %annotation
 	}
 	unreachable
