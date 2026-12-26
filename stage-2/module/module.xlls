@@ -273,6 +273,13 @@ define internal i64 @module.find_literal(&ref %Module ~module, %Str %key) {
 	&ret %id
 }
 
+; Only authored test bodies carry descriptions. Helpers are ordinary functions.
+define internal i1 @module.test(&ref %Decl ~item) {
+	; Other declaration kinds have no function metadata.
+	&if icmp ne i32 ~item/kind, &Decl::Function { &ret false }
+	&ret ~item/function[]/test
+}
+
 ; Both standalone and typed enums publish individual member symbols.
 define internal i1 @module.enum(&ref %Decl ~item) {
 	&ret and i1 &(icmp ne ptr ~item/literal, null), &(icmp ne i32 ~item/kind, &Decl::Constant)

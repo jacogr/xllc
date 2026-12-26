@@ -199,7 +199,9 @@ build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings
 build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --refs '&Token::Word'
 ```
 
-Keep ordinary inspection shallow and `--usage` grouped by dependency. Choose either `--refs NAME` or `--usage`, with optional `--json` last. Resolve the sigil-bearing target once using authored identity. Use the root's registrations for exposed and qualified spellings. Allow a unique authored name elsewhere in the graph for private helper searches. Diagnose unknown or ambiguous targets with actionable locations where available. A known target with no observed sites succeeds with an empty list.
+With `--refs NAME --tests`, start the source walk in test mode for the selected physical root, as for `test FILE`. Descend into dependencies in production mode. Resolve the active graph without constructing a test harness. Keep each authored test in declaration order so references can identify its enclosing declaration even when descriptions repeat.
+
+Keep ordinary inspection shallow and `--usage` grouped by dependency. Choose either `--refs NAME [--tests]` or `--usage`, with optional `--json` last. Resolve the sigil-bearing target once using authored identity. Use the root's registrations for exposed and qualified spellings. Allow a unique authored name elsewhere in the graph for private helper searches. Diagnose unknown or ambiguous targets with actionable locations where available. A known target with no observed sites succeeds with an empty list.
 
 Reuse the second pass and scanner replay without invoking LLVM or a linker. Observe uses before the cross-file filter and earliest-use grouping, including receiver resolution. Filter by target before storing sites. Keep the enclosing declaration and original half-open byte range. Deduplicate observations of the same target at the same physical span. Order by source inventory position and byte offset. Exclude declarations of the target, import registrations, comments, strings and generated uses.
 

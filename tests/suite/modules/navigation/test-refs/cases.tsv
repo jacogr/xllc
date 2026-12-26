@@ -1,0 +1,39 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+production	run	["{xllc}","inspect","{dir}/root.xlls","--refs","@answer","--json"]
+production	json	stdout	/edges	[]
+production	json	stdout	/declarations	[{"name":"@answer"}]
+production	json	stdout	/references	[]
+
+inactive	run	["{xllc}","inspect","{dir}/root.xlls","--refs","@helper","--json"]
+inactive	exit	1
+inactive	json	stdout	/diagnostics	[{"code":"unknown_reference_target","data":{"query":"@helper"}}]
+
+private	run	["{xllc}","inspect","{dir}/root.xlls","--refs","@helper","--tests","--json"]
+private	env	PATH	""
+private	env	CLANG	"/missing/clang"
+private	json	stdout	/declarations	[{"name":"@answer"},{"name":"@helper","linkage":"private"},{"kind":"test","name":"same","range":[395,483],"name_range":[401,407],"source":0},{"kind":"test","name":"same","range":[530,581],"name_range":[536,542],"source":0},{"name":"@echo","source":1}]
+private	json	stdout	/references	[{"source":0,"range":[431,438],"spelling":"@helper","kind":"call","enclosing":2},{"source":0,"range":[467,474],"spelling":"@helper","kind":"call","enclosing":2},{"source":0,"range":[566,573],"spelling":"@helper","kind":"call","enclosing":3}]
+private	absent	stdout	"@.xllc"
+
+callers	run	["{xllc}","inspect","{dir}/root.xlls","--refs","@helper","--tests"]
+callers	count	stdout	3	"call in test \"same\""
+callers	contains	stdout	"3 sites, 2 callers, 1 file"
+
+import	run	["{xllc}","inspect","{dir}/root.xlls","--refs","support::@echo","--tests","--json"]
+import	json	stdout	/edges	[{"source":0,"provider_source":1,"kind":"import"}]
+import	json	stdout	/target	{"target_source":1,"name":"@echo"}
+import	json	stdout	/references	[{"source":0,"range":[301,315],"spelling":"support::@echo","kind":"call","enclosing":1}]
+
+provider	run	["{xllc}","inspect","{dir}/provider.xlls","--refs","@echo","--tests"]
+provider	contains	stdout	"provider.xlls:8:39  call in test \"provider\""
+provider	contains	stdout	"1 site, 1 caller, 1 file"
+
+symbol	run	["{xllc}","inspect","{dir}/root.xlls","--symbol","@answer","--tests","--json"]
+symbol	exit	2
+symbol	json	stdout	/diagnostics	[{"code":"unexpected_arguments","data":{"option":"--tests"}}]
+
+repeat	run	["{xllc}","inspect","{dir}/root.xlls","--refs","@answer","--tests","--tests","--json"]
+repeat	exit	2
+repeat	json	stdout	/diagnostics	[{"code":"unexpected_arguments","data":{"option":"--tests"}}]

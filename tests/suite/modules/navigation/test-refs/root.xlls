@@ -1,0 +1,23 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Production code is present in both graphs.
+define i32 @answer() { &ret 42 }
+
+&cfg(test) {
+  &import "provider.xlls" as support
+
+  ; Only the selected root can see this helper.
+  define private i32 @helper() { &ret support::@echo(@answer()) }
+}
+
+; Repeated descriptions still belong to separate declarations.
+&test "same" {
+  &try icmp eq i32 &(@helper()), 42
+  &try icmp eq i32 &(@helper()), 42
+}
+
+; This body would fail if inspection ran it.
+&test "same" {
+  &try icmp eq i32 &(@helper()), 0
+}

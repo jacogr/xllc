@@ -180,9 +180,14 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 		}
 		; Keep the column at the original operation or qualified spelling.
 		&try @inspect.position(~out, ~ctx/sources, ~row/site, false)
-		%ownerName = select i1 &(icmp eq i64 ~owner/name/len, 0), &typeof(%Str) &s"<raw>", &typeof(%Str) ~owner/name
-		; A global initializer is a named enclosure too.
-		&try icmp eq i32 &(@fmt.write2(~out, &s"{} in {}\0A", %kind, %ownerName)), &Fmt::Ok
+		; Show the authored test description instead of the generated function name.
+		&if @module.test(~owner) {
+			&try icmp eq i32 &(@fmt.write2(~out, &s"{} in test {}\0A", %kind, @span.bytes(~ctx/sources, ~owner/name_span))), &Fmt::Ok
+		} &else {
+			%ownerName = select i1 &(icmp eq i64 ~owner/name/len, 0), &typeof(%Str) &s"<raw>", &typeof(%Str) ~owner/name
+			; A global initializer is a named enclosure too.
+			&try icmp eq i32 &(@fmt.write2(~out, &s"{} in {}\0A", %kind, %ownerName)), &Fmt::Ok
+		}
 		~i = add i64 ~i, 1
 	}
 	; Keep the summary unambiguous for zero and repeated sites.

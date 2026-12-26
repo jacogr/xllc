@@ -95,7 +95,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report cross-file uses, behaviour dependencies and import suggestions without running LLVM |
 | `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
-| `xllc inspect input.xlls --refs NAME [--json]` | Find function, global, named type, trait and symbolic literal references and enclosing declarations |
+| `xllc inspect input.xlls --refs NAME [--tests] [--json]` | Find function, global, named type, trait and symbolic literal references and enclosing declarations |
 
 Use `xllc --help` for options and `xllc --version` for the installed version. Human diagnostics go to stderr. A zero exit status indicates success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -378,7 +378,17 @@ Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take
 
 ### Finding references
 
-Run `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+Run `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME [--tests]` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+
+To include tests, select the file that owns them and put `--tests` after the reference name.
+
+```sh
+build/xllc inspect vendor/xllc-lib/lib/memory/arena.xlls -I vendor/ll-libc/bindings -I lib=vendor/xllc-lib/lib --refs @arena.create --tests --json
+```
+
+By default the arena file has no production calls to `@arena.create`. This query finds five calls in two tests. As with `test FILE`, only the selected root activates its tests and `&cfg(test)` imports and helpers. Dependencies stay in production mode, so selecting the compiler root leaves the arena tests inactive. Inspection resolves the active code without generating a harness, invoking Clang or running tests.
+
+In JSON, follow a site's `enclosing` index into `declarations`. A test has `kind` of `test`, its description in `name`, and a `source` index. The `range` covers the declaration and `name_range` includes the quotes. Separate tests can share a description.
 
 Before changing a named LLVM global, run `build/xllc inspect tests/suite/modules/navigation/globals/client.xlls --refs data::@counter --json` on the [example client](../tests/suite/modules/navigation/globals/client.xlls). The six sites include reads, writes and addresses in functions and global initializers. Each has kind `reference`. Use the range and enclosing declaration to read the instruction. Inspection does not classify opcodes or follow a pointer after it leaves the named operand.
 
