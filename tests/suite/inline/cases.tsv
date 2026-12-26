@@ -1,0 +1,83 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+pass	run	["{xllc}","test","-I","{bindings}/unistd.xlls","{dir}/pass.xlls","-I{bindings}/string.xlls","-O2","--stats","--report","result.json"]
+pass	eq	stdout	"A\u0000B"
+pass	contains	stderr	"E\u0000F\n"
+pass	count	stderr	2	"PASS binary"
+pass	contains	stderr	"2 selected, 2 passed, 0 failed"
+pass	contains	stderr	"  execute: "
+pass	json	result.json	/command	"test"
+pass	json	result.json	/success	true
+pass	missing	pass
+
+sites	run	["{xllc}","test","{dir}/../test-bodies/sites.xlls","-O2"]
+sites	exit	1
+sites	contains	stderr	"sites.xlls:7:2: expected true, actual false"
+sites	contains	stderr	"sites.xlls:12:15: expected success, actual failure 1"
+sites	contains	stderr	"sites.xlls:17:28: expected 1, actual 0"
+sites	contains	stderr	"expected failure, actual success"
+sites	contains	stderr	"expected presence, actual absence"
+sites	contains	stderr	"explicit failure"
+sites	contains	stderr	"expected 0x00000000000000000000000000000001, actual 0x00000000000000010000000000000000"
+sites	contains	stderr	"expected 0x0000000000000000, actual 0x"
+sites	contains	stderr	"9 selected, 0 passed, 9 failed"
+
+continue	run	["{xllc}","test","{dir}/../test-bodies/bodies.xlls"]
+continue	exit	1
+continue	contains	stderr	"FAIL typed zero"
+continue	contains	stderr	"PASS empty"
+continue	contains	stderr	"5 selected, 3 passed, 2 failed"
+
+exit	run	["{xllc}","test","{dir}/exit.xlls"]
+exit	exit	1
+exit	contains	stderr	"PASS finished"
+exit	contains	stderr	"INCOMPLETE stopped"
+exit	absent	stderr	"unreached"
+exit	contains	stderr	"error[test_incomplete]"
+
+signal	run	["{xllc}","test","{dir}/signal.xlls"]
+signal	exit	1
+signal	contains	stderr	"PASS completed"
+signal	contains	stderr	"INCOMPLETE interrupted"
+signal	absent	stderr	"not started"
+signal	contains	stderr	"error[test_signaled]"
+
+truncated	run	["{xllc}","test","{dir}/truncated.xlls"]
+truncated	exit	1
+truncated	contains	stderr	"INCOMPLETE partial"
+truncated	contains	stderr	"error[test_incomplete]"
+
+reordered	run	["{xllc}","test","{dir}/reordered.xlls"]
+reordered	exit	1
+reordered	contains	stderr	"INCOMPLETE bad id"
+reordered	absent	stderr	"PASS later"
+reordered	contains	stderr	"error[test_incomplete]"
+
+compile	run	["{xllc}","test","{dir}/compile.xlls"]
+compile	exit	1
+compile	contains	stderr	"compile.xlls:6:"
+compile	contains	stderr	"error[llvm_rejected_ir]"
+compile	absent	stderr	"PASS "
+
+main	run	["{xllc}","test","{dir}/../language/control.xlls"]
+main	exit	1
+main	contains	stderr	"error[test_main_conflict]"
+main	contains	stderr	"select a library root"
+
+empty	run	["{xllc}","test","{dir}/empty.xlls"]
+empty	exit	1
+empty	contains	stderr	"error[no_tests]: 0 tests selected"
+
+private	run	["{xllc}","test","{dir}/empty.xlls","-o","out"]
+private	exit	2
+private	contains	stderr	"error[unexpected_test_output]"
+private	missing	out
+
+arity	run	["{xllc}","test"]
+arity	exit	2
+arity	contains	stderr	"test expects one input file"
+
+foreign	run	["{xllc}","test","{dir}/pass.xlls","--target=wasm32-unknown-unknown"]
+foreign	exit	2
+foreign	contains	stderr	"test requires a host-compatible target"

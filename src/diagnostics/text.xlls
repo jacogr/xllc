@@ -28,7 +28,7 @@ define private i1 @text.starts_character(i8 %byte) {
 
 ; Show the first affected line without its LF or CRLF and clip the underline
 ; to that line. A zero-width span, including EOF, still gets one caret.
-define private i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, %Span %span, i64 %line) {
+define internal i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, %Span %span, i64 %line) {
 	%id = zext i32 %span/file to i64
 	&ref ~src: %Source = ~files/data[%id]
 	%start = ~src/starts[&(sub i64 %line, 1)]

@@ -3,6 +3,7 @@
 
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.reset, @buffer.view }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&include "test.xlls"
 &include "../diagnostics/ir.xlls"
 &include "stage.xlls"
 &include "depfile.xlls"
@@ -342,4 +343,20 @@ define internal i1 @verify.module(&ref %Context ~ctx, ptr(i8) %path) {
 	; Only check omits a destination.
 	&if icmp eq ptr %path, null { &ret @check.discard(~ctx, ~out/output) }
 	&ret @build.run(~ctx, ~out/output, %path)
+}
+
+; Keep the mapped expansion live through compilation, then run the sealed executable.
+define internal i1 @build.tests(&ref %Context ~ctx) {
+	~run: %TestRun = zeroinitializer
+	&try @tests.select(~ctx, ~run)
+	&scope {
+		~out: %ModuleEmitter = zeroinitializer
+		&defer @emitter.destroy(~out)
+		&try @stage.module(~ctx, ~out)
+		&try @tests.entry(~ctx, ~run, ~out/output)
+		&try @workspace.create(~ctx)
+		&try @build.compile(~ctx, ~out/output)
+	}
+	&try @link.run(~ctx)
+	&ret @tests.execute(~ctx, ~run)
 }

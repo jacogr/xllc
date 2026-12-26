@@ -1,0 +1,8 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+descriptors	run	["{xllc}","build","{dir}/probe.xlls","-I","{bindings}","-o","probe"]
+descriptors	run	["./probe"]
+descriptors	stdin	"AA"
+descriptors	eq	stdout	"EOE"
+descriptors	eq	stderr	"ORR"

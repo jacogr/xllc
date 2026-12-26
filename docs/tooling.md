@@ -36,7 +36,7 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](input
 
 Ordinary builds, checks, expansion and inspection leave `&cfg(test)` inactive. They skip named `&test` bodies and omit their private inputs from depfiles. Bootstrap follows the same selection and never runs tests.
 
-Run `make test TEST=test-bodies` to check [named test lowering](language.md#named-test-bodies) before the test command is available. The fixture selects a root through the compiler context and calls its private definitions in the same LLVM module, both before and after optimization. Run `make test TEST=test-bodies/records` to check [failure records](compiler/inline-tests.md#failure-record), including separate nested and outer rejection sites, wide comparisons and cleanup order.
+Run `make test TEST=test-bodies` to check [named test lowering](language.md#named-test-bodies). The fixture selects a root through the compiler context and calls its private definitions in the same LLVM module, both before and after optimization. Run `make test TEST=test-bodies/records` to check [failure records](compiler/inline-tests.md#failure-record), including separate nested and outer rejection sites, wide comparisons and cleanup order.
 
 ```sh
 make build/version.txt
@@ -49,10 +49,15 @@ The bootstrap expands one root and its included sources, then invokes Clang once
 
 ## Stage 2
 
+Run `xllc test input.xlls` on a library root without an authored `@main`. Only the root activates its test declarations. The command accepts repeated `-I` registrations, build optimization levels and host link inputs. It compiles and links once in a private workspace. Use `--stats` to see compile, link and execution time separately.
+
+Tests run in source order. Failed expectations report their locations and available values, then the next test runs. A signal, an early exit with missing records or a malformed record fails the run. Completed results remain visible and an active test is marked incomplete. An empty selection also exits nonzero. The executable reserves descriptor 3 for results. The driver captures stdout and stderr separately for the whole executable and replays each on its original stream before the summary on stderr.
+
 The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, objects and executables. Start with `check` to validate a module or `expand` to read the generated instructions.
 
 | Invocation | Contract |
 |---|---|
+| `xllc test input.xlls -O2` | Compile and run the [named tests](language.md#named-test-bodies) in one host executable |
 | `xllc build input.xlls` | Generate an object and link the host executable `input` |
 | `xllc build input.xlls -o build/output.bc` | Compile verified native bitcode with Clang |
 | `xllc build input.xlls -O2 -o build/output.s` | Generate optimized host assembly |

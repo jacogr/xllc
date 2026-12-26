@@ -1,0 +1,309 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.view, @buffer.destroy }
+&import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
+&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc }
+&import "../../vendor/xllc-lib/lib/slice.xlls" { @slice.from }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "stage.xlls"
+&include "../diagnostics/text.xlls"
+&include "../lib/process.xlls"
+&include "../module/test_sites.xlls"
+&import <stdio.h> { %FILE, @tmpfile, @fileno, @fclose, @fseek, &SEEK_SET }
+
+; Each completion borrows its original words until rendering has finished.
+&enum TestState { Pending, Started, Passed, Failed }
+%TestCase = &struct { decl: ptr(%Decl), state: i32, failure: ptr(%TestSite), values: ptr(i64) }
+%TestRun = &struct {
+	cases: ptr(%TestCase), len: i64, stride: i64, passed: i64, failed: i64,
+	output: %Buffer, error: %Buffer, records: %Buffer, process: %Process.Result
+}
+
+; Root selection has already suppressed tests inside dependencies.
+define internal i1 @tests.select(&ref %Context ~ctx, &ref %TestRun ~run) {
+	%main = @module.find(~ctx/module, &"@main")
+	; The generated host entry point owns the main symbol.
+	&if icmp ne i64 %main, -1 {
+		&ret @diagnostics.error(~ctx/diagnostics, ~ctx/module/data[%main]/name_span, &"test_main_conflict", &"test executable requires its own @main", &"select a library root without @main")
+	}
+	~i: i64 = 0
+	; Keep declaration order even when descriptions repeat.
+	&while icmp ult i64 ~i, ~ctx/module/len {
+		&ref ~item: %Decl = ~ctx/module/data[~i]
+		~i = add i64 ~i, 1
+		; Non-function declarations have no test metadata.
+		&if icmp ne i32 ~item/kind, &Decl::Function { &continue }
+		; Test helpers remain ordinary functions.
+		&if !~item/function[]/test { &continue }
+		; Allocate only after finding a test in this root.
+		&if icmp eq ptr ~run/cases, null {
+			~run/cases = @arena.alloc<%TestCase>(~ctx/arena, ~ctx/module/len)
+			&try icmp ne ptr ~run/cases, null
+		}
+		~run/cases[~run/len] = zeroinitializer
+		~run/cases[~run/len]/decl = &addr(~item)
+		~run/len = add i64 ~run/len, 1
+	}
+	; An empty file selection does not produce an executable.
+	&if icmp eq i64 ~run/len, 0 {
+		&ret @stage.error(~ctx/diagnostics, &"no_tests", &"0 tests selected", &"select a root with active &test declarations")
+	}
+	&ret true
+}
+
+; LLVM's raw assembler names avoid redeclaring an authored @write or errno accessor.
+define private i1 @tests.runtime(&ref %Buffer ~out, %Str %writer, %Str %errno) {
+	&try @buffer.append(~out, &"\0Adeclare i64 ")
+	&try @buffer.append(~out, %writer)
+	&try @buffer.append(~out, &"(i32, ptr, i64)\0Adeclare ptr ")
+	&try @buffer.append(~out, %errno)
+	&try @buffer.append(~out, &"()\0Adefine i32 @main() {\0Aentry:\0A  %writer = getelementptr i8, ptr ")
+	&try @buffer.append(~out, %writer)
+	&try @buffer.append(~out, &", i64 0\0A  %errno = getelementptr i8, ptr ")
+	&try @buffer.append(~out, %errno)
+	&ret @buffer.append(~out, &", i64 0\0A")
+}
+
+; Append one driver without disturbing source mappings for the authored IR.
+define internal i1 @tests.entry(&ref %Context ~ctx, &ref %TestRun ~run, &ref %Section ~ir) {
+	~run/stride = mul i64 &(@test.record_words(~ctx/module)), 8
+	~out: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~out)
+	; The host ABI determines assembler prefixes and the thread-local errno symbol.
+	&if icmp eq i32 &System.IsDarwin, 1 {
+		&try @tests.runtime(~out, &"@\22\5C01_write\22", &"@\22\5C01___error\22")
+	} &else {
+		; glibc exposes its errno slot via __errno_location.
+		&try @tests.runtime(~out, &"@\22\5C01write\22", &"@\22\5C01__errno_location\22")
+	}
+	&try @buffer.append(~out, &"  %stride = add i64 0, ")
+	&try @buffer.append_decimal(~out, ~run/stride)
+	&try @buffer.append(~out, &"\0A  %count = add i64 0, ")
+	&try @buffer.append_decimal(~out, ~run/len)
+	&try @buffer.append(~out, &"\0A  %tests = alloca ptr, i64 %count\0A")
+	~i: i64 = 0
+	; Names are the collision-safe physical names assigned during resolution.
+	&while icmp ult i64 ~i, ~run/len {
+		&try @buffer.append(~out, &"  %test.")
+		&try @buffer.append_decimal(~out, ~i)
+		&try @buffer.append(~out, &" = getelementptr ptr, ptr %tests, i64 ")
+		&try @buffer.append_decimal(~out, ~i)
+		&try @buffer.append(~out, &"\0A  store ptr ")
+		&try @buffer.append(~out, ~run/cases[~i]/decl[]/name)
+		&try @buffer.append(~out, &", ptr %test.")
+		&try @buffer.append_decimal(~out, ~i)
+		&try @buffer.append_byte(~out, 10)
+		~i = add i64 ~i, 1
+	}
+	&try @buffer.append(~out, &embed s"test_main.ll")
+	&ret @section.synthetic(~ir, @buffer.view(~out))
+}
+
+; Each temporary file is rewound only after the child has terminated.
+define private i1 @tests.read(ptr(%FILE) %file, &ref %Buffer ~bytes) {
+	&try icmp eq i32 &(@fseek(%file, 0, &SEEK_SET)), 0
+	&ret icmp eq i32 &(@file.read_stream(%file, ~bytes)), &File::Ok
+}
+
+; Nothing in the two user streams participates in the record protocol.
+define private i1 @tests.launch(&ref %Context ~ctx, &ref %TestRun ~run) {
+	; Reject an unavailable stdin before a temporary file can acquire its number.
+	&try @process.validate(0, &ProcessOp::Input, ~run/process)
+	~args: [2 x ptr] = zeroinitializer
+	~args[0] = ~ctx/report/workspace/linked/complete
+	%out = @tmpfile()
+	&try icmp ne ptr %out, null
+	&defer @fclose(%out)
+	%err = @tmpfile()
+	&try icmp ne ptr %err, null
+	&defer @fclose(%err)
+	%records = @tmpfile()
+	&try icmp ne ptr %records, null
+	&defer @fclose(%records)
+	~fds: [4 x i32]
+	~fds[0] = 0
+	~fds[1] = @fileno(%out)
+	~fds[2] = @fileno(%err)
+	~fds[3] = @fileno(%records)
+	~ctx/report/stage = &"execute"
+	%start = @system.monotonic_ns(~ctx/timing/clock)
+	@process.mapped(&addr(~args[0]), @slice.from<&const i32>(&addr(~fds[0]), 4), ~run/process)
+	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/execute)
+	; Read the completed prefix even after an abnormal exit.
+	&try @tests.read(%records, ~run/records)
+	&try @tests.read(%out, ~run/output)
+	&ret @tests.read(%err, ~run/error)
+}
+
+; Commit only complete ordered pairs, leaving a started case visible after a crash.
+define private i1 @tests.collect(&ref %TestRun ~run) {
+	~offset: i64 = 0
+	~i: i64 = 0
+	; Stop at the first untrusted byte without discarding earlier results.
+	&while icmp ult i64 ~i, ~run/len {
+		&ref ~row: %TestCase = ~run/cases[~i]
+		%id = add i64 ~i, 1
+		; Both the allocation and every stride are aligned for native words.
+		&try icmp uge i64 &(sub i64 ~run/records/len, ~offset), ~run/stride
+		%start = ptr(i64) &addr(~run/records/data[~offset])
+		&try icmp eq i64 %start[0], %id
+		&try icmp eq i64 %start[1], 0
+		&try icmp eq i64 %start[2], 0
+		~row/state = &TestState::Started
+		~offset = add i64 ~offset, ~run/stride
+		; Neither a partial completion nor the next test can stand in for this one.
+		&try icmp uge i64 &(sub i64 ~run/records/len, ~offset), ~run/stride
+		%end = ptr(i64) &addr(~run/records/data[~offset])
+		&try icmp eq i64 %end[0], %id
+		&if icmp eq i64 %end[1], 1 {
+			; A passing test has no failure site.
+			&try icmp eq i64 %end[2], 0
+			~row/state = &TestState::Passed
+			~run/passed = add i64 ~run/passed, 1
+		} &else {
+			; Site IDs are local to the selected function.
+			&try icmp eq i64 %end[1], 2
+			~row/failure = @test.site(~row/decl[]/function[], %end[2])
+			&try icmp ne ptr ~row/failure, null
+			~row/values = &addr(%end[3])
+			~row/state = &TestState::Failed
+			~run/failed = add i64 ~run/failed, 1
+		}
+		~offset = add i64 ~offset, ~run/stride
+		~i = %id
+	}
+	; Extra bytes are also a protocol violation.
+	&ret icmp eq i64 ~offset, ~run/records/len
+}
+
+; Narrow integers use unsigned decimal. Preserve every bit of wide values and addresses.
+define private i1 @tests.value(&ref %Buffer ~out, &ref %TestSite ~site, ptr(i64) %words) {
+	; The normal decimal path can represent a complete non-pointer word.
+	&if and i1 &(icmp eq i64 ~site/words, 1), &(xor i1 ~site/pointer, true) {
+		&ret @buffer.append_decimal(~out, %words[])
+	}
+	&try @buffer.append(~out, &"0x")
+	~digits: %Str = &"0123456789abcdef"
+	~n: i64 = lshr i64 &(add i64 ~site/bits, 3), 2
+	; Display the most significant nibble first, independent of word boundaries.
+	&while icmp ne i64 ~n, 0 {
+		~n = sub i64 ~n, 1
+		%word = %words[&(lshr i64 ~n, 4)]
+		%shift = and i64 &(shl i64 ~n, 2), 63
+		%index = and i64 &(lshr i64 %word, %shift), 15
+		&try @buffer.append_byte(~out, ~digits/data[%index])
+	}
+	&ret true
+}
+
+; Use the authored expectation location even if a deferred action changed the value.
+define private i1 @tests.failure(&ref %Buffer ~out, &ref %Context ~ctx, &ref %TestCase ~row) {
+	&ref ~site: %TestSite = &addr(~row/failure[])
+	%loc = @span.location(~ctx/sources, ~site/site)
+	&try @text.position(~out, ~ctx/sources, ~site/site/file, %loc)
+	&try @buffer.append(~out, &": ")
+	; A direct rejection has no predicate or live output.
+	&if icmp eq i32 ~site/kind, &TestFailure::Explicit {
+		&try @buffer.append(~out, &"explicit failure")
+	} &else &if icmp eq i32 ~site/kind, &TestFailure::Predicate {
+		; A rejected boolean guard is necessarily false.
+		&try @buffer.append(~out, &"expected true, actual false")
+	} &else &if icmp eq i32 ~site/kind, &TestFailure::Mismatch {
+		; The two operands use this site's width, independent of the largest case.
+		&try @buffer.append(~out, &"expected ")
+		&try @tests.value(~out, ~site, &addr(~row/values[~site/words]))
+		&try @buffer.append(~out, &", actual ")
+		&try @tests.value(~out, ~site, ~row/values)
+	} &else &if icmp eq i32 ~site/kind, &TestFailure::UnexpectedSuccess {
+		; Present optional results and successful fallible calls have distinct expectations.
+		&if icmp eq i32 ~site/expectation, &Expect::None {
+			&try @buffer.append(~out, &"expected absence, actual presence")
+		} &else {
+			; The error slot is not live after a successful call.
+			&try @buffer.append(~out, &"expected failure, actual success")
+		}
+	} &else &if icmp eq i32 ~site/kind, &TestFailure::Absent {
+		; Absence has no payload to inspect.
+		&try @buffer.append(~out, &"expected presence, actual absence")
+	} &else {
+		; Only a typed failure has an observable error code.
+		&try @buffer.append(~out, &"expected success, actual failure")
+		&if icmp ne i64 ~site/bits, 0 {
+			&try @buffer.append_byte(~out, 32)
+			&try @tests.value(~out, ~site, ~row/values)
+		}
+	}
+	&try @buffer.append_byte(~out, 10)
+	&ret @text.excerpt(~out, ~ctx/sources, ~site/site, %loc/line)
+}
+
+; Pending cases are never counted as completed or shown as successes.
+define private i1 @tests.render(&ref %Context ~ctx, &ref %TestRun ~run) {
+	&try @file.write_all(1, @buffer.view(~run/output))
+	&try @file.write_all(2, @buffer.view(~run/error))
+	~out: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~out)
+	~i: i64 = 0
+	; Emit each completed case and at most one interrupted case.
+	&while icmp ult i64 ~i, ~run/len {
+		&ref ~row: %TestCase = ~run/cases[~i]
+		; The first missing start ends the validated prefix.
+		&if icmp eq i32 ~row/state, &TestState::Pending { &break }
+		%name = ~row/decl[]/name_span
+		&try @text.position(~out, ~ctx/sources, %name/file, @span.location(~ctx/sources, %name))
+		; A started test has no trustworthy outcome yet.
+		&if icmp eq i32 ~row/state, &TestState::Started {
+			&try @buffer.append(~out, &": INCOMPLETE ")
+		} &else &if icmp eq i32 ~row/state, &TestState::Failed {
+			; A completed rejection is distinct from an interruption.
+			&try @buffer.append(~out, &": FAIL ")
+		} &else {
+			; Only validated successes remain.
+			&try @buffer.append(~out, &": PASS ")
+		}
+		&try @buffer.append(~out, @span.bytes(~ctx/sources, @type.interior(%name)))
+		&try @buffer.append_byte(~out, 10)
+		; Only a validated failure has a site and live scalar slots.
+		&if icmp ne ptr ~row/failure, null { &try @tests.failure(~out, ~ctx, ~row) }
+		~i = add i64 ~i, 1
+	}
+	&try @buffer.append_decimal(~out, ~run/len)
+	&try @buffer.append(~out, &" selected, ")
+	&try @buffer.append_decimal(~out, ~run/passed)
+	&try @buffer.append(~out, &" passed, ")
+	&try @buffer.append_decimal(~out, ~run/failed)
+	&try @buffer.append(~out, &" failed\0A")
+	&ret @file.write_all(2, @buffer.view(~out))
+}
+
+; Keep process status independent of protocol completeness and expectation failures.
+define internal i1 @tests.execute(&ref %Context ~ctx, &ref %TestRun ~run) {
+	&defer @heap.release(~run/output/data)
+	&defer @heap.release(~run/error/data)
+	&defer @heap.release(~run/records/data)
+	&defer @heap.release(~run/process/stderr/data)
+	; File errors preclude a trustworthy result inventory.
+	&if !@tests.launch(~ctx, ~run) {
+		&ret @stage.error(~ctx/diagnostics, &"test_capture_failed", &"cannot capture test output", &"check temporary file access")
+	}
+	%complete = @tests.collect(~run)
+	&try @tests.render(~ctx, ~run)
+	; Setup errors explain the absence of records before the first case.
+	&if icmp eq i32 ~run/process/kind, &Process::Failed {
+		&ret @stage.error(~ctx/diagnostics, &"test_launch_failed", &"cannot run test executable", &"check host execution permissions")
+	}
+	; A signal is more specific than the interrupted record sequence.
+	&if icmp eq i32 ~run/process/kind, &Process::Signaled {
+		&ret @stage.error(~ctx/diagnostics, &"test_signaled", &"test executable terminated by signal", &"check the last started test")
+	}
+	; A zero exit still requires one pair per selected case.
+	&if !%complete {
+		&ret @stage.error(~ctx/diagnostics, &"test_incomplete", &"missing or invalid test records", &"check for early exit or writes to descriptor 3")
+	}
+	; A failure during shutdown can follow the final record.
+	&if icmp ne i32 ~run/process/code, 0 {
+		&ret @stage.error(~ctx/diagnostics, &"test_exit_failed", &"test executable exited unsuccessfully", &"check the executable output")
+	}
+	&ret icmp eq i64 ~run/failed, 0
+}

@@ -19,7 +19,10 @@ define internal i1 @workspace.create(&ref %Context ~ctx) {
 	; A saved build may already own its directory from before expansion.
 	&if ~space/created { &ret true }
 	; A partially allocated template is never a directory to clean up.
-	&if @build.template(~space/directory, @machine.string(~ctx/report/output)) {
+	~destination: %Str = zeroinitializer
+	; A test has no public destination and stages in the current directory.
+	&if icmp ne ptr ~ctx/report/output, null { ~destination = @machine.string(~ctx/report/output) }
+	&if @build.template(~space/directory, ~destination) {
 		; Retain the mutable generated path through report serialization.
 		&if icmp ne ptr &(@mkdtemp(~space/directory/data)), null {
 			~space/directory/len = sub i64 ~space/directory/len, 1

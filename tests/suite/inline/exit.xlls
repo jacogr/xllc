@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @_exit(i32) noreturn
+
+&test "finished" {}
+; A clean process exit cannot vouch for a missing completion.
+&test "stopped" { call void @_exit(i32 0) }
+&test "unreached" {}
