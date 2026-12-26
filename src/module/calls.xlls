@@ -400,8 +400,7 @@ define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32
 	&if icmp ne ptr ~arg/pending, null { ~state = ~arg/pending[]/state }
 	; A writable reference supplies the descriptor at result binding.
 	; Keep this lookup separate from the captured conflict inputs.
-	%writable = or i1 &(icmp eq i32 %mode, &Parameter::Reference), &(icmp eq i32 %mode, &Parameter::Output)
-	&if and i1 %writable, &(icmp ne ptr ~arg/path, null) {
+	&if and i1 &(icmp eq i32 %mode, &Parameter::Reference), &(icmp ne ptr ~arg/path, null) {
 		~state = ~arg/path[]/state
 	}
 	; Plain arguments have no analysis state.
@@ -414,11 +413,16 @@ define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32
 ; Resolve a source relative to the actual receiver or ordinary argument.
 ; Neither the field steps nor the terminal projection emit instructions.
 define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUnion ~set, &ref %BorrowSource ~source, &ref %BorrowActual ~arg, i32 %mode, %Span %site) {
-	%state = @call.backing(~arg, %mode)
-	&try @borrow.inherit(~set, %state)
 	%whole = icmp eq i64 ~source/suffix/len, 0
-	; A plain reborrow flattens directly to its prior sources.
-	&if and i1 %whole, &(icmp ne ptr %state, null) { &ret true }
+	%output = icmp eq i32 %mode, &Parameter::Output
+	; A local result exists only on success, even when the arm has yet
+	; to apply its queued output replacement. Use the new path identity.
+	&if !%output {
+		%state = @call.backing(~arg, %mode)
+		&try @borrow.inherit(~set, %state)
+		; A plain reborrow flattens directly to its prior sources.
+		&if and i1 %whole, &(icmp ne ptr %state, null) { &ret true }
+	}
 	~path = ~arg/path
 	; Preserve known alternatives even without a named projection root.
 	&if icmp eq ptr ~path, null {
@@ -432,7 +436,8 @@ define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUn
 		%field = ~step[]/field
 		~path = @storage_path.child(~work/arena, ~path, %field[]/ordinal, %field[]/name, %field[]/name_span)
 		&try icmp ne ptr ~path, null
-		&try @borrow.inherit(~set, ~path[]/state)
+		; Replaced fields also shed their old backing on success.
+		&if !%output { &try @borrow.inherit(~set, ~path[]/state) }
 		~step = ~step[]/next
 	}
 	; Explicit fields denote storage unless [] selects their backing.

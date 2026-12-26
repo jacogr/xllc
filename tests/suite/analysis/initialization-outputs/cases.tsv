@@ -143,3 +143,13 @@ order	run	["{xllc}","build","{dir}/order.xlls","-o","native.bc"]
 order	run	["{lli}","native.bc"]
 order	run	["python3","{bootstrap}","build","{dir}/order.xlls","-o","bootstrap.bc"]
 order	run	["{lli}","bootstrap.bc"]
+
+# A local success binding observes the new output before entering its arm.
+result-views	run	["{xllc}","check","{dir}/result-views.xlls","--report","result.json","--json"]
+result-views	eq	stdout	"{\"success\":true,\"diagnostics\":[]}\n"
+result-views	eq	stderr	""
+result-views	json	result.json	/stats/analysis	{"findings":4,"unknowns":0,"dropped":0}
+result-views	json	result.json	/findings/0	{"code":"borrow_invalidated","data":{"function":"@fallible","source":"~ext/data"},"location":{"line":21},"related":{"location":{"line":15}},"secondary":{"location":{"line":19}}}
+result-views	json	result.json	/findings/1	{"code":"borrow_invalidated","data":{"function":"@fallible","source":"~b/data"},"location":{"line":23},"related":{"location":{"line":18}},"secondary":{"location":{"line":22}}}
+result-views	json	result.json	/findings/2	{"code":"borrow_invalidated","data":{"function":"@optional","source":"~b/data"},"location":{"line":36},"related":{"location":{"line":32}},"secondary":{"location":{"line":35}}}
+result-views	json	result.json	/findings/3	{"code":"borrow_invalidated","data":{"function":"@multiple","source":"~other/data"},"location":{"line":49},"related":{"location":{"line":45}},"secondary":{"location":{"line":48}}}
