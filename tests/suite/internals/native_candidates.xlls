@@ -71,8 +71,11 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 	~row: ptr(%Registration) = ~ctx/imports/first
 	; Every registration still reaches its provider's own shared declaration.
 	&while icmp ne ptr ~row, null {
-		; The private table points back to the shared authored occurrence.
-		&try icmp eq i64 ~row[]/provider[]/module/data[0]/candidate, 7
+		&ref ~provider: %Source = ~ctx/sources/data[&(zext i32 ~row[]/provider to i64)]
+		; Source IDs survive inventory growth, including repeated registrations.
+		&try ~provider/imported
+		; The public key points directly to the shared authored occurrence.
+		&try icmp eq i64 &(@index.find(~provider/exports, &s"@common")), 7
 		~row = ~row[]/next
 	}
 	&ref ~inactive: %Decl = @candidate.origin(&addr(~module), 16)

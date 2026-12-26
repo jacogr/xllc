@@ -1,19 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy }
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index }
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer }
 &import "../../vendor/xllc-lib/lib/array_type.xlls" { %Array }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../module/module.xlls"
 &import "../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet }
-
-; Physical declarations and exposed @names have independent lookup tables.
-%Catalogue = &struct {
-	module: %Module, exports: %Index, names: ptr(%Span),
-	root: i32, indexed: i1, next: ptr(%Catalogue)
-}
-%Catalogues = &struct { first: ptr(%Catalogue) }
 
 ; Authored selections keep their sigils, duplicates and exact source ranges.
 %ImportEntry = &struct { site: %Span, id: i64, next: ptr(%ImportEntry) }
@@ -29,34 +22,17 @@
 
 ; A registration retains its containing file and original directive even on a cache hit.
 %Registration = &struct {
-	site: %Span, clause: %Span, entries: ptr(%ImportEntry), namespace: %Str, name: %Str, angle: i1, binding: ptr(%BindingFile), provider: ptr(%Catalogue), next: ptr(%Registration)
+	site: %Span, clause: %Span, entries: ptr(%ImportEntry), namespace: %Str, name: %Str, angle: i1, binding: ptr(%BindingFile), provider: i32, next: ptr(%Registration)
 }
 ; Every compatible provider remains reachable in local registration order.
 %Match = &struct { registration: ptr(%Registration), decl: i64, next: ptr(%Match) }
 %Qualified = &struct { location: %SiteKey, site: %Span, namespace: %Str, key: %Str, matches: ptr(%Match), next: ptr(%Qualified) }
 ; Omitted directives and deferred prototypes leave their surrounding trivia.
 %Omission = &struct { site: %Span, next: ptr(%Omission) }
-%ExportMapping = &struct { physical: %Span, local: %Span, candidate: i64, next: ptr(%ExportMapping) }
+%ExportMapping = &struct { physical: %Span, local: %Span, key: %Str, candidate: i64, next: ptr(%ExportMapping) }
 %ExportMappings = &struct { first: ptr(%ExportMapping), last: ptr(%ExportMapping) }
 %Imports = &struct {
 	deferred: %Module, mappings: %ExportMappings, omitted: ptr(%Omission), end: ptr(%Omission), adding: i1, keep: i1, root_parts: i64,
-	files: %BindingFiles, cache: %Catalogues, invalid: %Span, first: ptr(%Registration), last: ptr(%Registration),
+	files: %BindingFiles, invalid: %Span, first: ptr(%Registration), last: ptr(%Registration),
 	uses: ptr(%Qualified), tail: ptr(%Qualified), query: ptr(%Match)
-}
-
-; Destroy growable tables separately from the invocation-owned records.
-define internal void @catalogue.destroy(&ref %Catalogue ~cat) {
-	@index.destroy(~cat/exports)
-	@module.destroy(~cat/module)
-	ret void
-}
-
-; Release all successful providers before the context releases source bytes.
-define internal void @catalogues.destroy(&ref %Catalogues ~cache) {
-	; Failed loads never join the cache.
-	&while icmp ne ptr ~cache/first, null {
-		@catalogue.destroy(~cache/first[])
-		~cache/first = ~cache/first[]/next
-	}
-	ret void
 }

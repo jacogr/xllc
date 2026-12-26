@@ -913,16 +913,6 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 	&ret true
 }
 
-; Freeze once after collection. All surviving spellings belong to sources,
-; static storage or the arena, including after releasing the shared scratch.
-define internal i1 @module.resolve(&ref %Context ~ctx) {
-	; Multiple consumers may request the same completed interfaces.
-	&if ~ctx/module/resolved { &ret true }
-	%ok = @module.interfaces(~ctx)
-	~ctx/module/resolved = %ok
-	&ret %ok
-}
-
 ; Only ordinary declarations participate unconditionally in the physical index.
 define internal i1 @module.interfaces(&ref %Context ~ctx) {
 	; Type occurrences must be observed before interface resolution erases aliases.
@@ -947,18 +937,10 @@ define internal i1 @module.interfaces(&ref %Context ~ctx) {
 		}
 	}
 	; Preserve source-order diagnostics before giving definitions precedence.
-	&try @module.contracts(~ctx)
-	&ret @candidate.ordinary(~ctx/module, ~ctx/diagnostics)
-}
-
-; Private catalogues validate their contracts without reserving any LLVM names.
-define internal i1 @module.contracts(&ref %Context ~ctx) {
 	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
-	~ok: i1 = @resolve.interfaces(~parser, ~ctx/module, ~ctx/inputs)
-	; Isolated catalogues have no registration binding phase after contracts.
-	&if and i1 ~ok, &(icmp eq ptr ~ctx/module/access/arena, null) {
-		~ok = @impl.resolve(~parser, ~ctx)
-	}
+	%ok = @resolve.interfaces(~parser, ~ctx/module, ~ctx/inputs)
 	@type.destroy(~parser)
-	&ret ~ok
+	; Implementation binding waits for the full import scope.
+	&try %ok
+	&ret @candidate.ordinary(~ctx/module, ~ctx/diagnostics)
 }

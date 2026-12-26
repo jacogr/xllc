@@ -550,7 +550,7 @@ define internal i1 @inspect.imports(&ref %Buffer ~out, &ref %Context ~ctx) {
 		; Summarize the available namespace without printing unused declarations.
 		&try @buffer.append(~out, &s"  available ")
 		; Each catalogue declaration has a unique effective export.
-		&try @buffer.append_decimal(~out, ~row[]/provider[]/module/len)
+		&try @buffer.append_decimal(~out, ~ctx/sources/data[&(zext i32 ~row[]/provider to i64)]/exports/len)
 		~item: ptr(%Selection)
 		; Only first uses contribute rows.
 		&try @inspect.selections(~ctx, ~row[], ~item)

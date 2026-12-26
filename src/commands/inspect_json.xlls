@@ -889,9 +889,9 @@ define private i1 @inspect.json.imports(&ref %Json ~out, &ref %Context ~ctx) {
 			&try @json.field.string(~out, &s"path", ~row[]/name)
 		}
 		; A provider may contribute many physical declaration files.
-		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~row[]/provider[]/root to i64))
-		; Report availability without serializing an entire private catalogue.
-		&try @json.field.unsigned(~out, &s"available_count", ~row[]/provider[]/module/len)
+		&try @json.field.unsigned(~out, &s"provider_source", &(zext i32 ~row[]/provider to i64))
+		; Count distinct public spellings, including aliases and literal members.
+		&try @json.field.unsigned(~out, &s"available_count", ~ctx/sources/data[&(zext i32 ~row[]/provider to i64)]/exports/len)
 		; The compact list lets clients enumerate used names directly.
 		&try @json.field.array(~out, &s"symbols")
 		~item: ptr(%Selection) = ~first

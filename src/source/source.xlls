@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy }
 &import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
 &import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
@@ -9,9 +10,9 @@
 
 ; An empty site denotes an unmarked physical source.
 %BindingIdentity = &struct { ecosystem: %Str, key: %Str, site: %Span }
-; Borrow stable input views and own only line starts. The site records the
+; Borrow stable input views and own line starts and export slots. The site records the
 ; first source inclusion, which can differ from the first input request.
-%Source = &struct { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, pending: i1, binding: %BindingIdentity }
+%Source = &struct { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, pending: i1, binding: %BindingIdentity, imported: i1, exports: %Index }
 ; Each active directive owns a half-open site. Its file is the source ID.
 ; Binding edges record marked includes without granting ordinary visibility.
 &enum SourceEdge { Include, Import, Binding }
@@ -24,7 +25,7 @@
 define internal i1 @sources.edge(&ref %Sources ~files, %Span %site, i32 %target, i32 %kind) {
 	; Direct loader roots have no requesting statement.
 	&if icmp eq i64 %site/end, 0 { &ret true }
-	; A private catalogue walk can replay the same physical include statements.
+	; A repeated include load can replay the same physical include statements.
 	&if icmp eq i32 %kind, &SourceEdge::Include {
 		%parent = zext i32 %site/file to i64
 		; Only a repeat scan of the requester suppresses an occurrence.
@@ -109,6 +110,7 @@ define internal void @sources.destroy(&ref %Sources ~files) {
 	; Only published descriptors own complete line indexes.
 	&while icmp ne i64 ~files/len, 0 {
 		~files/len = sub i64 ~files/len, 1
+		@index.destroy(~files/data[~files/len]/exports)
 		@heap.release(~files/data[~files/len]/starts)
 	}
 	@heap.release(~files/edges/data)

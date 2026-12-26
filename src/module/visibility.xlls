@@ -42,26 +42,6 @@ define internal %Str @visibility.linkage(&ref %Decl ~item) {
 	&ret &s"external"
 }
 
-; Project one authored name through the closed include graph, before selections.
-define private i1 @visibility.project(&ref %Visibility ~view, &ref %Decl ~item, i64 %bit) {
-	%file = zext i32 ~item/full/file to i64
-	; Private declarations stay local, including inside an include cycle.
-	&if @str.equal(@visibility.linkage(~item), &s"private") {
-		&ret @bitrows.set(~view/visible, %file, %bit)
-	}
-	~row: i64 = 0
-	; Internal and public names both follow includes transitively.
-	&while icmp ult i64 ~row, ~view/includes/rows {
-		; Reachability through imports alone never grants a spelling.
-		&if @bitrows.test(~view/includes, ~row, %file) {
-			; Set the original ID independently of other occurrences of its name.
-			&try @bitrows.set(~view/visible, ~row, %bit)
-		}
-		~row = add i64 ~row, 1
-	}
-	&ret true
-}
-
 ; Freeze all dimensions once providers have joined the global candidate index.
 define internal i1 @visibility.init(&ref %Visibility ~out, &ref %Arena ~arena, &ref %Sources ~files, &ref %Module ~module) {
 	~view: %Visibility = zeroinitializer
@@ -77,25 +57,6 @@ define internal i1 @visibility.init(&ref %Visibility ~out, &ref %Arena ~arena, &
 	&try @bitrows.init(~view/visible, ~arena, ~files/len, ~width)
 	; Finish both closures before projecting any names.
 	&try @visibility.graph(~view, ~files)
-	~id: i64 = 0
-	; Candidate IDs include inactive providers and all repeated prototypes.
-	&while icmp ult i64 ~id, ~view/literal_offset {
-		&ref ~item: %Decl = @candidate.origin(~module, ~id)
-		; Literal names have their own bits, and unnamed fragments have none.
-		&if and i1 &(or i1 &(icmp eq ptr ~item/literal, null), &(icmp ne ptr ~item/type_def, null)), &(icmp ne i64 ~item/name/len, 0) {
-			; Only a named ordinary occurrence needs its own candidate bit.
-			&try @visibility.project(~view, ~item, ~id)
-		}
-		~id = add i64 ~id, 1
-	}
-	~id = 0
-	; Each member inherits the declaring source but retains its own identity.
-	&while icmp ult i64 ~id, ~module/symbols/len {
-		%owner = ~module/symbols/data[~id]/decl
-		; The checked total bounds every offset in this loop.
-		&try @visibility.project(~view, @candidate.origin(~module, %owner), &(add i64 ~view/literal_offset, ~id))
-		~id = add i64 ~id, 1
-	}
 	~out = ~view
 	&ret true
 }
