@@ -21,13 +21,13 @@ define private i1 @target.accept(&ref %Context ~ctx, i64 %id) {
 	&ref ~item: %Decl = @candidate.origin(~ctx/module, %id)
 	; Trait contracts share the type namespace for both focused reports.
 	%contract = or i1 &(icmp eq i32 ~item/kind, &Decl::Type), &(icmp ne ptr ~item/trait, null)
-	; Only symbol reports can describe globals and enum owners.
-	&if and i1 &(icmp ne i32 ~item/kind, &Decl::Function), &(xor i1 %contract, true) {
-		; Reference queries keep their original supported domains.
-		&if !~focus/symbol_only { &ret true }
-		; Raw fragments have no standalone interface.
-		&if and i1 &(icmp ne i32 ~item/kind, &Decl::Global), &(icmp ne i32 ~item/kind, &Decl::Enum) { &ret true }
-	}
+	; Both functions and named globals have explicit @ operands.
+	%value = or i1 &(icmp eq i32 ~item/kind, &Decl::Function), &(icmp eq i32 ~item/kind, &Decl::Global)
+	; Enum owners have a symbol report, but only members can appear as operands.
+	%owner = and i1 ~focus/symbol_only, &(icmp eq i32 ~item/kind, &Decl::Enum)
+	%supported = or i1 %owner, &(or i1 %value, %contract)
+	; Skip raw fragments and declarations outside the requested domain.
+	&if !%supported { &ret true }
 	; Repeated registrations of the same declaration do not introduce ambiguity.
 	&if and i1 &(icmp ne i64 ~focus/candidate, -1), &(icmp ne i64 ~focus/candidate, %id) {
 		&ref ~first: %Decl = @candidate.origin(~ctx/module, ~focus/candidate)
@@ -84,8 +84,8 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 	%space = @str.slice(%word, 0, %split)
 	%operand = @str.slice(%word, %start, %word/len)
 	~key: %Str = %operand
-	; Symbol lookups use decoded LLVM keys just like physical declarations.
-	&if ~ctx/module/focus/symbol_only {
+	; Qualified @ operands use the same decoded keys as bare LLVM names.
+	&if or i1 ~ctx/module/focus/symbol_only, &(icmp eq i8 %operand/data[0], '@') {
 		; An invalid escape cannot identify a provider export.
 		&if !@module.key(~ctx/arena, %operand, ~key) { &ret true }
 	}

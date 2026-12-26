@@ -189,7 +189,7 @@ Illustrative usage rows, with declaration and member positions referring to the 
 
 ### Reference queries
 
-Use `inspect --refs` to find uses of a function, type or symbolic literal before editing its declaration. Use the root that selects the relevant files and OS guards.
+Use `inspect --refs` to find uses of a function, global, type, trait or symbolic literal before editing its declaration. Use the root that selects the relevant files and OS guards.
 
 ```sh
 build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --refs @cli.usage
@@ -204,6 +204,7 @@ Keep ordinary inspection shallow and `--usage` grouped by dependency. Choose eit
 Reuse the second pass and scanner replay without invoking LLVM or a linker. Observe uses before the cross-file filter and earliest-use grouping, including receiver resolution. Filter by target before storing sites. Keep the enclosing declaration and original half-open byte range. Deduplicate observations of the same target at the same physical span. Order by source inventory position and byte offset. Exclude declarations of the target, import registrations, comments, strings and generated uses.
 
 - **M17a functions.** Include recursion, repeated calls, same-file uses, qualified and selective calls, receiver and deferred calls, explicit native calls and address uses such as callback initializers. A reference to a function pointer does not establish who calls it indirectly.
+- **Globals.** Replay explicit LLVM operands by resolved declaration identity. Include repeated sites in one initializer and the full namespace prefix on qualified operands. A global target always yields `reference` rows and zero callers.
 - **M17b types.** Include explicitly written resolved names in signatures, fields, nested annotations and generic arguments. Preserve the written alias identity. Skip inferred types and ambiguous native SSA spellings.
 - **M17c literals.** Match a standalone constant or one enum member by resolved identity. Keep a dotted constant distinct from a double-colon member and preserve its member ordinal where applicable.
 

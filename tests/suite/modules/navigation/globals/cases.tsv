@@ -1,0 +1,35 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Two initializer operands, a load and a store. Skip the definition, string and comment.
+local	run	["{xllc}","inspect","{dir}/counter.xlls","--refs","@counter"]
+local	contains	stdout	"counter.xlls:4:1  References to @counter"
+local	contains	stdout	"counter.xlls:6:33  reference in @pair"
+local	contains	stdout	"counter.xlls:6:47  reference in @pair"
+local	contains	stdout	"counter.xlls:11:24  reference in @step"
+local	contains	stdout	"counter.xlls:13:23  reference in @step"
+local	contains	stdout	"4 sites, 0 callers, 1 file"
+
+# Both import routes resolve to the same global. Only the qualified operand includes the prefix.
+imported	run	["{xllc}","inspect","{dir}/client.xlls","--refs","data::@counter","--json"]
+imported	json	stdout	/target	{"name":"@counter","target_source":1,"target_range":[85,93],"declaration":2}
+imported	json	stdout	/declarations/0/name	"@address"
+imported	json	stdout	/declarations/1/name	"@get"
+imported	json	stdout	/declarations/3/name	"@pair"
+imported	json	stdout	/declarations/5/name	"@step"
+imported	json	stdout	/references	[{"source":0,"range":[175,189],"kind":"reference","enclosing":0},{"source":0,"range":[273,281],"kind":"reference","enclosing":1},{"source":1,"range":[171,179],"kind":"reference","enclosing":3},{"source":1,"range":[185,193],"kind":"reference","enclosing":3},{"source":1,"range":[340,348],"kind":"reference","enclosing":5},{"source":1,"range":[396,404],"kind":"reference","enclosing":5}]
+
+# Decode the quoted name before matching the namespace export.
+quoted	run	["{xllc}","inspect","{dir}/client.xlls","--refs","data::@\"counter\"","--json"]
+quoted	json	stdout	/target	{"name":"@counter","target_source":1}
+quoted	json	stdout	/references/0	{"source":0,"range":[175,189],"enclosing":0}
+
+# An unused external declaration still resolves without an emitted inventory row.
+unused	run	["{xllc}","inspect","{dir}/client.xlls","--refs","data::@unused","--json"]
+unused	json	stdout	/target	{"name":"@unused","target_source":1,"target_range":[109,116]}
+unused	json	stdout	/references	[]
+
+# An unterminated quoted query must not discard X and accidentally select @counter.
+unterminated	run	["{xllc}","inspect","{dir}/client.xlls","--refs","data::@\"counterX","--json"]
+unterminated	exit	1
+unterminated	json	stdout	/diagnostics	[{"code":"unknown_reference_target"}]

@@ -20,7 +20,7 @@ XLLC extends textual LLVM IR. Start with an existing module or build a small pro
 ## Reference
 
 - The [command reference](tooling.md#stage-2) covers expansion, verification, builds and inspection. For a failing command, see [diagnostics](tooling.md#diagnostics) and [source ranges](tooling.md#ranges-and-diagnostics).
-- [Inspect a symbol](tooling.md#symbol-inspection), [find references](tooling.md#function-type-and-literal-references) or [review dependencies](tooling.md#cross-file-usage-and-import-suggestions).
+- [Inspect a symbol](tooling.md#symbol-inspection), [find references](tooling.md#finding-references) or [review dependencies](tooling.md#cross-file-usage-and-import-suggestions).
 - [Modules and visibility](language.md#source-inclusion), [host guards and embedded assets](inputs.md) and [installed libc bindings](bindings.md#installed-libc-bindings) explain how source files fit together.
 - [Calling C and working with the ABI](from-llvm.md#calling-c) covers pointer annotations, callbacks and layout. See [output selection and linking](driver.md#output-and-tool-selection) for build flags.
 - [Type queries](language.md#local-type-and-length-queries), [lexical cleanup](language.md#lexical-cleanup) and [native LLVM compatibility](language.md#native-llvm-compatibility) describe the boundaries of expansion.

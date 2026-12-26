@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@counter = global i32 0
+@unused = external global i32
+@pair = constant [2 x ptr] [ptr @counter, ptr @counter]
+@text = private constant [8 x i8] c"@counter"
+
+; Read and update @counter through separate operands.
+define i32 @step() {
+  %old = load i32, ptr @counter
+  %new = add i32 %old, 1
+  store i32 %new, ptr @counter
+  ret i32 %old
+}

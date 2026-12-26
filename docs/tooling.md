@@ -89,7 +89,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect input.xlls --json` | Emit the declaration inventory with source locations |
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report cross-file uses, behaviour dependencies and import suggestions without running LLVM |
 | `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
-| `xllc inspect input.xlls --refs NAME [--json]` | Find function, named type, trait and symbolic literal references and enclosing declarations |
+| `xllc inspect input.xlls --refs NAME [--json]` | Find function, global, named type, trait and symbolic literal references and enclosing declarations |
 
 Use `xllc --help` for options and `xllc --version` for the installed version. Human diagnostics go to stderr. A zero exit status indicates success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -140,7 +140,7 @@ node -e 'const m = new WebAssembly.Module(require("fs").readFileSync("build/answ
 
 Expect `42`. The `driver/wasm` fixtures check object generation and link arguments without requiring a successful Wasm link.
 
-Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#function-type-and-literal-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
+Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#finding-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 
 On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/main.bc --depfile build/main.d`.
 
@@ -368,9 +368,11 @@ Run `build/xllc inspect tests/suite/lifetime/ssa-owners/handles.xlls --symbol @r
 
 Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take`) leaves the caller responsible if a later argument fails. An unconditional transfer commits at `transfer_entry`. A plain whole owner and an explicit `&move` both identify the argument range. For a deferred transfer, the reservation and commitment follow the selected exit in the event stream. Inspect `@run` in [the consuming call trace](../tests/suite/lifetime/consuming/trace.xlls) to see both exits. The parameter mode `&owned &ref` has ABI `ptr`. A conditional transfer commits at `accept_success` and leaves the caller responsible on rejection. Moves, reactivation and changed join states also reference the original ID. Events can describe mutually exclusive paths or repeated loop bodies. They do not predict runtime counts.
 
-### Function, type and literal references
+### Finding references
 
 Run `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+
+Before changing a named LLVM global, run `build/xllc inspect tests/suite/modules/navigation/globals/client.xlls --refs data::@counter --json` on the [example client](../tests/suite/modules/navigation/globals/client.xlls). The six sites include reads, writes and addresses in functions and global initializers. Each has kind `reference`. Use the range and enclosing declaration to read the instruction. Inspection does not classify opcodes or follow a pointer after it leaves the named operand.
 
 For a [shared opaque type](compiler/modules.md#shared-opaque-types), `--refs %FILE` groups explicit sites from all providers under one identity. A qualified query such as `--refs io::%FILE` points to the namespace’s declaration and returns the same sites. The declaration inventory keeps each occurrence. Use `--usage` for the provider visible at each cross-file use and for import suggestions. A provider’s own signature creates no dependency on another copy of the type.
 
@@ -378,7 +380,7 @@ Run `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}
 
 Use `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --refs '&Status.Success'` for a standalone dotted constant or `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --refs '&Token::Word'` for one enum member. Quote the entire operand so the shell passes the ampersand literally. A dotted key cannot select an enum member. For a namespace registered in the root, use a spelling such as `'ns::&Code::Ready'`. The result includes references through other spellings of that symbol. Import registrations and declarations do not count as sites.
 
-Use a unique authored function name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused function succeeds with zero sites.
+Use a unique authored function or global name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused target succeeds with zero sites.
 
 Text starts with the declaration location, lists sites in source inventory and byte order, and counts sites, distinct calling functions and files containing sites. Calls include ordinary receiver operations, deferred calls and direct native calls. An address stored in a global or passed as a callback does not establish an indirect caller. Declarations, registrations, comments, strings and generated uses are excluded.
 
