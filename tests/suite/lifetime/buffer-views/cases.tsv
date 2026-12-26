@@ -85,3 +85,8 @@ mutations	json	mutations.json	/findings/5	{"code":"borrow_invalidated","data":{"
 format	run	["{xllc}","check","{dir}/format.xlls","-I","{bindings}","--report","format.json"]
 format	eq	stderr	""
 format	json	format.json	/findings	[{"code":"borrow_invalidated","data":{"function":"@stale"},"location":{"line":12},"related":{"location":{"line":9}},"secondary":{"location":{"line":11}}}]
+
+# Failed quoting can invalidate the view into the nested buffer.
+json	run	["{xllc}","check","{dir}/json.xlls","-I","{bindings}","--report","json.json"]
+json	eq	stderr	""
+json	json	json.json	/findings	[{"code":"borrow_invalidated","data":{"function":"@stale"},"location":{"line":12},"related":{"location":{"line":9}},"secondary":{"location":{"line":11}}}]

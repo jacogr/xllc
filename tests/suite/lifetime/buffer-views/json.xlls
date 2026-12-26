@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.view }
+&import "../../../../vendor/xllc-lib/lib/encoding/json.xlls" { %Json, @json.string }
+
+; A failure during quoting may occur after a partial append.
+define i64 @stale(&ref %Json ~out) {
+	%view = @buffer.view(~out/buffer)
+	; A failure does not preserve the view.
+	&if !@json.string(~out, &s"a new value") {
+		&ret %view/len
+	}
+	&ret 0
+}
