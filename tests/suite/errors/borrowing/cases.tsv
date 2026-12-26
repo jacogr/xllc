@@ -50,6 +50,11 @@ inferred-pointer	run	["{xllc}","expand","{dir}/inferred-pointer.xlls","--report"
 inferred-pointer	exit	1
 inferred-pointer	eq	stdout	""
 inferred-pointer	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+inferred-pointer	run	["{xllc}","check","{dir}/inferred-pointer.xlls","--json"]
+inferred-pointer	exit	1
+inferred-pointer	json	stdout	/diagnostics	[{"code":"missing_type_arguments","location":{"range":[437,445]},"related":{"location":{"range":[257,258]}},"data":{"variable":"T"}}]
+inferred-pointer	absent	stdout	"first_type"
+inferred-pointer	absent	stdout	"conflicting_type"
 
 receiver	run	["{xllc}","expand","{dir}/receiver.xlls","--report","result.json"]
 receiver	exit	1

@@ -118,6 +118,7 @@ output	contains	stderr	":7:8: note: declared here"
 binders	run	["{xllc}","check","{dir}/binders.xlls","--json"]
 binders	exit	1
 binders	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from K and V","location":{"line":8,"range":[263,265]},"related":{"location":{"line":8,"range":[259,261]}}}]
+binders	json	stdout	/diagnostics/0/data	{"variable":"T","first_type":"K","conflicting_type":"V"}
 
 opaque	run	["{xllc}","check","{dir}/opaque.xlls","--json"]
 opaque	exit	1

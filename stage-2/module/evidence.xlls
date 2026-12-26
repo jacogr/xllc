@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.alloc, @arena.create }
-&import <lib:str> { %Str, @str.equal, @str.find_byte }
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { @buffer.append, @buffer.view }
 &include "../source/scanner.xlls"
@@ -266,12 +266,16 @@ define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgu
 	&try @buffer.append(~work/scratch, %name)
 	; Present the first constraint before the conflicting one.
 	&try @buffer.append(~work/scratch, &s" from ")
+	; Save offsets until both descriptions are complete. Appends can move scratch.
+	%first = ~work/scratch/len
 	; Pointer inference carries its qualifier separately from the child type.
 	&if and i1 ~arg/qualified, &(xor i1 ~arg/typ[]/qualified, true) { &try @buffer.append(~work/scratch, &s"&const ") }
 	; Retain nested source annotations in the first type.
 	&try @call.describe(~work, ~arg/typ[])
+	%end = ~work/scratch/len
 	; Separate the competing candidates.
 	&try @buffer.append(~work/scratch, &s" and ")
+	%second = ~work/scratch/len
 	; Distinguish an access conflict even when both LLVM types coincide.
 	&if and i1 ~arg/other_qualified, &(xor i1 ~arg/conflict[]/qualified, true) { &try @buffer.append(~work/scratch, &s"&const ") }
 	; Show the conflicting source type before erasure.
@@ -283,6 +287,10 @@ define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgu
 	~item/note = &s"first argument establishing this type"
 	~item/message = @buffer.view(~work/scratch)
 	~item/help = &s"pass arguments with matching annotations for this type variable"
+	; These constraints are peers in inference order, including access qualifiers.
+	@diagnostic.string(~item, &"variable", %name)
+	@diagnostic.string(~item, &"first_type", @str.slice(~item/message, %first, %end))
+	@diagnostic.string(~item, &"conflicting_type", @str.slice(~item/message, %second, ~item/message/len))
 	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }
@@ -321,7 +329,10 @@ define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substit
 			&try @buffer.append(~work/scratch, &s"cannot infer type argument ")
 			; Use the callee's name even if a caller reuses the same letter.
 			&try @buffer.append(~work/scratch, ~param/name)
-			&ret @call.error(~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(~work/scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
+			; An unbound parameter supplies no evidence for a concrete type.
+			~item: %Diagnostic = zeroinitializer
+			@diagnostic.string(~item, &"variable", ~param/name)
+			&ret @call.submit(~item, ~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(~work/scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
 		}
 		; An ordinary binder cannot recover writable access by forwarding.
 		&if !~env/scope[]/data[~i]/preserves {
