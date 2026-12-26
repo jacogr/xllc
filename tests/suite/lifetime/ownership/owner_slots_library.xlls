@@ -19,13 +19,13 @@ define internal void @overwrite(ptr(%Resource) %src) {
 ; Fixed direct results must survive mutation during cleanup.
 define internal &owned %Resource @remove(ptr(%Resource) %src) {
 	&defer @overwrite(%src)
-	&ret &extract %src[]
+	&ret &move %src[]
 }
 
 ; A local bound supplies destruction for erased extraction and reinstallation.
 &generic T
 define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
-	~r = &extract %src[]
+	~r = &move %src[]
 	&init %dst[] = &move ~r
 	&ret
 }
@@ -56,9 +56,9 @@ define internal void @poison(ptr(T) %slot) {
 define internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
 	&if !%present { &none }
-	&init ~slots/data[1] = &extract ~slots/data[0]
+	&init ~slots/data[1] = &move ~slots/data[0]
 	&defer @poison(&addr(~slots/data[1]))
-	&ret &extract ~slots/data[1]
+	&ret &move ~slots/data[1]
 }
 
 ; A failure must leave the captured destination bytes unchanged.

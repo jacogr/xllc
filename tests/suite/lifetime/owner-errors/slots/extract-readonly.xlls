@@ -5,6 +5,6 @@
 
 ; Extraction cannot end the lifetime of read-only storage.
 define void @test(ptr(&const %R) %ro) {
-	~a = &extract %ro[]
+	~a = &move %ro[]
 	&ret
 }

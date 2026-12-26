@@ -25,7 +25,7 @@ end state. Update the reference, bootstrap subset, inspection and
 | `&owned` parameter | Accept responsibility on entry, even when the call later reports an error. |
 | `&owned(success)` parameter | Commit on success. Rejection leaves the original owner available to the caller. |
 | `&owned &ref T` parameter | Accept responsibility on entry through a writable reference to the caller's storage. |
-| `&move` | Transfer a whole owner. Use it for binding-to-binding moves and owning returns. |
+| `&move` | Transfer a whole owner. Move a whole binding or a live [external slot](language.md#external-slot-lifetimes). |
 | `&release` | Acknowledge that the implementation has accounted for the resource. |
 | `&defer` | Schedule the authored call at lexical exit. |
 
@@ -114,7 +114,7 @@ ownership. Always apply the access rules too.
 Reuse the origin pointers on storage, values, bindings and SSA definitions.
 When full tracking is off, use a shared immutable marker for a known
 non-owning address. Keep it out of the mutable alias graph. When tracking
-external slots for `&init` and `&extract`, preserve the distinction between
+external slots for `&init` and `&move`, preserve the distinction between
 local addresses and the existing restrictions on independent slot lifetimes.
 An existing origin pointer alone proves neither ownership nor borrowing.
 Avoid a new enum, enabling full tracking everywhere or permanently labelling

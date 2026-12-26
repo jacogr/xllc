@@ -5,6 +5,6 @@
 
 ; An SSA binding cannot own the extracted value.
 define void @test(ptr(%R) %p) {
-	%a = &extract %p[]
+	%a = &move %p[]
 	&ret
 }

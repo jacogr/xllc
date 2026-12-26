@@ -8,6 +8,6 @@ declare void @drop(&owned &ref %R)
 define void @test(&ref %R ~ref) {
 	~a = &addr(~ref)
 	&ref ~b = &addr(~a)
-	~x = &extract ~b[]
+	~x = &move ~b[]
 	&ret
 }

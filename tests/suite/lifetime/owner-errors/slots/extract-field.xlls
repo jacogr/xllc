@@ -7,6 +7,6 @@
 ; An inline field shares the lifetime of its holder.
 define void @test() {
 	&owned ~h: %Holder = zeroinitializer
-	~a = &extract ~h/field
+	~a = &move ~h/field
 	&ret
 }

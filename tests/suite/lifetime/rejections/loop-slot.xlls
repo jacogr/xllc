@@ -10,7 +10,7 @@ define void @test(ptr(%R) %p) {
 	~r = @make()
 	~a = %p
 	&while true {
-		~x = &extract ~a[]
+		~x = &move ~a[]
 		@drop(~x)
 		~a = &addr(~r)
 		&continue

@@ -53,7 +53,7 @@ move-deref	run	["{xllc}","expand","{dir}/move-deref.xlls","--report","report.jso
 move-deref	exit	1
 move-deref	eq	stdout	""
 move-deref	contains	stderr	"help: "
-move-deref	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":11,"column":7,"range":[256,266]}}]
+move-deref	json	report.json	/diagnostics	[{"code":"managed_lifetime","location":{"line":11,"column":13,"range":[262,266]}}]
 
 move-field	run	["{xllc}","expand","{dir}/move-field.xlls","--report","report.json"]
 move-field	exit	1
@@ -65,7 +65,7 @@ move-index	run	["{xllc}","expand","{dir}/move-index.xlls","--report","report.jso
 move-index	exit	1
 move-index	eq	stdout	""
 move-index	contains	stderr	"help: "
-move-index	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":10,"column":7,"range":[227,238]}}]
+move-index	json	report.json	/diagnostics	[{"code":"invalid_index_base","location":{"line":10,"column":15,"range":[235,238]}}]
 
 read-alias	run	["{xllc}","expand","{dir}/read-alias.xlls","--report","report.json"]
 read-alias	exit	1

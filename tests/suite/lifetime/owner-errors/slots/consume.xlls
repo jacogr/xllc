@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+
+declare void @consume(&owned %R)
+
+; Even a consuming parameter requires a whole owner argument.
+define void @test(ptr(%R) %p) {
+	@consume(&move %p[])
+	&ret
+}

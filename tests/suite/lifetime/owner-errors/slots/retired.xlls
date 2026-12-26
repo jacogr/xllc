@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+
+; A formerly valid external transfer must reject the retired spelling.
+define &owned %R @test(ptr(%R) %p) {
+	&ret &extract %p[]
+}

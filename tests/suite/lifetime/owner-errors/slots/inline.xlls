@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+
+; An inline array has no independent external lifetime.
+define void @test() {
+	~items: [2 x %R] = zeroinitializer
+	~a = &move ~items[0]
+	&ret
+}
