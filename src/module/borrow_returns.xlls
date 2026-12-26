@@ -96,11 +96,17 @@ define private i1 @borrow.permitted(&ref %FunctionEmitter ~work, ptr(%BorrowSour
 				&if icmp eq ptr ~path, null { &ret true }
 				~step = ~step[]/next
 			}
-			; Distinguish storage and backing at an exact match. A coarse
-			; dependency cannot disprove a narrower selection.
-			&if icmp eq ptr ~path, %dep/source {
-				&if icmp eq i1 ~source[]/pointed, %dep/backing { &ret true }
-			} &elif @storage_path.covers(%dep/source, ~path) { &ret true }
+			; A physical field includes its own inline storage. An address
+			; of a containing object cannot stand for a narrower selection.
+			&if !%dep/backing {
+				&if and i1 &(xor i1 ~source[]/pointed, true), &(@storage_path.covers(~path, %dep/source)) { &ret true }
+			} &elif icmp eq ptr ~path, %dep/source {
+				; The pointer's slot and its backing have separate lifetimes.
+				&if ~source[]/pointed { &ret true }
+			} &elif @storage_path.covers(%dep/source, ~path) {
+				; A coarse backing dependency cannot disprove a narrower promise.
+				&ret true
+			}
 		}
 		~source = ~source[]/next
 	}

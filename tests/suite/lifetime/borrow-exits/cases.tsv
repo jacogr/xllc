@@ -79,3 +79,19 @@ report	json	stdout	/diagnostics	[]
 report	absent	stdout	"borrow_"
 report	json	check.json	/stats/analysis/findings	23
 report	json	check.json	/findings/3	{"code":"borrow_expired","data":{"function":"@scope","reason":"scope"}}
+
+# A physical promise covers nested slots, never an ancestor or separate backing.
+parent	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@parent","--json"]
+parent	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r/input"},"location":{"line":9}}]
+root	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@root","--json"]
+root	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r","value":"%p"},"location":{"line":15},"related":{"location":{"line":14}}}]
+child-inline	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@childinline","--json"]
+child-inline	absent	stdout	"\"findings\":["
+child-slot	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@child","--json"]
+child-slot	absent	stdout	"\"findings\":["
+child-backing	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@childbacking","--json"]
+child-backing	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r/input/data"}}]
+sibling-slot	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@sibling","--json"]
+sibling-slot	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r/other/data"}}]
+pointed	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@pointed","--json"]
+pointed	absent	stdout	"\"findings\":["

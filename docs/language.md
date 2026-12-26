@@ -890,7 +890,9 @@ declare &borrowed(~r/input/data[]) %View @reader.view(&const %Reader ~r)
 ```
 
 In this [reader example](../tests/suite/lifetime/borrow-projections/reader.xlls),
-`~r/input` names the field's physical storage. Replacing backing storage
+`~r/input` names the field's physical storage, including its inline fields
+and array elements. A pointer field's slot lies inside that storage. The
+bytes behind the pointer require a backing projection. Replacing backing storage
 leaves that address intact. The terminal `[]` selects the storage behind
 `data`. It emits no load and promises no stability across relocation.
 A declared invalidation of `~r/input` affects that backing even if the
