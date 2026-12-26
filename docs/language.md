@@ -138,7 +138,7 @@ result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
             | "&owned" "(" "failure" "=" ("null" | decimal) ")" type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = [ "&owned" [ "(" "success" ")" ] ] type (local | mutable)
-            | ("&ref" | "&init" | "&const" | "&owned" "&ref") type mutable
+            | ("&ref" [ "(" ("out" | "invalidate" [ "=" "success" ]) ")" ] | "&const" | "&owned" "&ref") type mutable
 declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" (mutable | local) [ ":" type ] "=" rhs
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
@@ -798,12 +798,12 @@ A writable `&ref ptr(T) ~data` parameter can also receive the replacement of its
 
 ### Output parameters
 
-Use `&init T ~out` for writable storage that a function promises to initialize on every successful return. Both compilers pass the same pointer as `&ref T ~out`. No copy, zeroing, rollback or ownership transfer occurs. Use `&ref` for an operation that needs the previous value, such as appending to a buffer.
+Use `&ref(out) T ~out` for writable storage that a function promises to initialize on every successful return. Both compilers pass the same pointer as `&ref T ~out`. No copy, zeroing, rollback or ownership transfer occurs. Use `&ref` for an operation that needs the previous value, such as appending to a buffer.
 
 ```llvm
 %Pair = &struct { a: i32, b: i32 }
 
-define i1 @pair.make(&init %Pair ~out, i32 %value) {
+define i1 @pair.make(&ref(out) %Pair ~out, i32 %value) {
     ~out/a = %value
     &if icmp eq i32 %value, 0 { &ret false }
     ~out/b = 1
@@ -814,6 +814,10 @@ define i1 @pair.make(&init %Pair ~out, i32 %value) {
 Normal `void` completion, a true `i1`, fallible success and optional presence establish the output. A successful `!i1` with payload `false` still succeeds. The native compiler rejects other result conventions, overlapping named outputs and writes over a live tracked owner. Separate siblings may be outputs of the same call. Signatures must agree on the output mode.
 
 The callee starts without proof for any output field. A caller may reuse unmanaged storage, but the call discards its previous initialization guarantee. In the example a zero input leaves the write to `a` in place. The caller must establish a new value before relying on either field after failure. The separate hidden result slot of a fallible call still receives its payload only on success.
+
+A completed output call ends backing guarantees on both success and failure. Check overlapping input views before applying that effect. A saved view into the old backing is stale even if the pointer bits happen to be unchanged. The descriptor and its fields retain their physical addresses. Those addresses alone give no proof of initialized contents. Copied scalars, independent sources and unrelated sibling fields keep their evidence. Deferred calls apply these effects when the selected cleanup runs.
+
+The old `&init` parameter is rejected. Use the single selector `out` without any other modifier.
 
 Native analysis follows direct tests, negation, local result handling and `&try`. Saving or ignoring a predicate does not prove success. An ordinary writable escape cannot prove completion. Analysis of reads and successful exits remains [nonfatal](tooling.md) and does not guarantee per-element coverage, arbitrary pointer aliasing or the lifetime of borrowed fields.
 
@@ -1047,7 +1051,7 @@ Assign a moved owner or an owned call result directly to a vacant backing slot. 
 ~removed.destroy()
 ```
 
-Initialization evaluates the destination once before the source and never destroys the previous bytes. An ordinary store such as `%slot[] = zeroinitializer` makes no lifetime assertion. The former `&init` statement is rejected. The `&init T ~out` parameter contract is unchanged. A fallible producer writes to an independent result slot and publishes only on success. An external move of a named object or generic payload can initialize a fresh mutable owner, supply an owning return or relocate directly into another vacant slot. The source bytes stay in place and become logically dead. For a call argument, move the object into a fresh binding first. An existing local binding cannot receive an external move. A return captures the value before running deferred cleanup.
+Initialization evaluates the destination once before the source and never destroys the previous bytes. An ordinary store such as `%slot[] = zeroinitializer` makes no lifetime assertion. The former `&init` statement is rejected. For output parameters use [`&ref(out)`](#output-parameters). A fallible producer writes to an independent result slot and publishes only on success. An external move of a named object or generic payload can initialize a fresh mutable owner, supply an owning return or relocate directly into another vacant slot. The source bytes stay in place and become logically dead. For a call argument, move the object into a fresh binding first. An existing local binding cannot receive an external move. A return captures the value before running deferred cleanup.
 
 The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known local borrows and object types. It follows pointer chains and descriptor fields and rechecks possible borrows across loop backedges. These checks conservatively combine possible targets, including different dynamic indices. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/suite/lifetime/ownership/owner_slots_library.xlls).
 

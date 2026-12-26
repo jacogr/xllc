@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-declare void @pair(&init i32, &init i32)
+declare void @pair(&ref(out) i32, &ref(out) i32)
 define void @different(ptr(i32) %p, ptr(i32) %q) {
 	@pair(%p, %q)
 	&ret

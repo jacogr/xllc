@@ -16,7 +16,7 @@ from typing import NamedTuple, Optional
 # LLVM uses hex escapes for quote bytes, so only a literal matching quote ends text.
 _atom = re.compile(rb""";[^\n]*|\n|(?:[@%]|&[sz]?)?"[^"]*"|'[^']*'|~\w+|[./]\w+|&[A-Z][\w.]*::\w+|[@%&]?[-\w.$]+|\S""")
 _pairs = {b"(": b")", b"[": b"]", b"<": b">", b"{": b"}"}
-_references = (b"&ref", b"&const", b"&init")
+_references = (b"&ref", b"&const")
 
 
 def units(source, start, end):
@@ -417,6 +417,9 @@ def parameter(source, span, ordinal, types, status):
 				provisional = True
 		if not parts or source[parts[0]].startswith((b"(", b"&const", b"&init")):
 			raise ValueError("unsupported owning parameter")
+	if source[parts[0]] == b"&init":
+		# The output contract now belongs to the writable reference.
+		raise ValueError("removed &init parameter: use &ref(out) T ~dest")
 	if source[parts[0]] == b"&unpack":
 		# Keep the ordinary by-value aggregate and select fields at each use.
 		raise ValueError("removed &unpack parameter: use %Type %name and %name/field")
@@ -427,9 +430,12 @@ def parameter(source, span, ordinal, types, status):
 			# Erase backing effects without changing the writable reference ABI.
 			group = parts.pop(0)
 			effect = [source[p] for p in pieces(source, group.start + 1, group.stop - 1)]
-			if owned or mode != b"&ref" or effect not in ([b"invalidate"], [b"invalidate", b"=", b"success"]):
+			if owned or mode != b"&ref" or effect not in ([b"out"], [b"invalidate"], [b"invalidate", b"=", b"success"]):
 				# Read-only and consuming parameters have separate contracts.
 				raise ValueError("invalid reference effect")
+			if parts and source[parts[0]].startswith(b"("):
+				# A second selector must not reach LLVM as the object type.
+				raise ValueError("multiple reference effects")
 			if len(effect) == 3 and not status:
 				# Require a success edge even though no runtime work is emitted.
 				raise ValueError("reference effect requires a success result")

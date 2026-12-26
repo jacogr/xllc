@@ -3,14 +3,14 @@
 
 %Pair = &struct { a: i32, b: i32 }
 
-define i1 @build(&init %Pair ~out, i1 %ok) {
+define i1 @build(&ref(out) %Pair ~out, i1 %ok) {
 	~out/a = 7
 	&if !%ok { &ret false }
 	~out/b = 11
 	&ret true
 }
 
-define void @reset(&init i32 ~n) {
+define void @reset(&ref(out) i32 ~n) {
 	~n = 3
 	&ret
 }

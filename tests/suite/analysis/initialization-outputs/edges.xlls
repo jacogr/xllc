@@ -2,11 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Pair = &struct { a: i32, b: i32 }
-declare void @fill(&init i32)
-declare i1 @test(&init i32)
-declare !i32 @next(&init i32)
-declare ?i32 @lookup(&init i32)
-declare void @two(&init i32, &init i32)
+declare void @fill(&ref(out) i32)
+declare i1 @test(&ref(out) i32)
+declare !i32 @next(&ref(out) i32)
+declare ?i32 @lookup(&ref(out) i32)
+declare void @two(&ref(out) i32, &ref(out) i32)
 declare void @read(i32)
 
 define i32 @reuse() {

@@ -192,14 +192,14 @@ Record unknown writable escapes as gaps. Handle whole-array initializers first.
 Leave constant indices to DI6 and dynamic coverage proofs for later.
 
 ```llvm
-define i1 @point.init(&init %Point ~point, i32 %x, i32 %y) {
+define i1 @point.init(&ref(out) %Point ~point, i32 %x, i32 %y) {
     ~point/x = %x
     ~point/y = %y
     &ret true
 }
 ```
 
-DI4 extends the existing slot operation to parameter position. Pass a writable
+DI4 tracks output parameters marked `&ref(out)`. Pass a writable
 address using ordinary reference lowering in both compilers. The callee starts
 without prior initialization knowledge and must complete every output on every
 successful exit. Existing unmanaged values may be overwritten. Protect live
@@ -210,6 +210,9 @@ Normal void completion, true i1, successful fallible results and present
 optionals establish outputs. Preserve the edge through guards, negation, local
 handling and propagation. Failure may leave partial writes and confers no
 initialization guarantee, even for a previously initialized destination.
+Every completed call invalidates views backed by the selected output. Check
+all captured inputs first. Preserve physical addresses and independent
+siblings. On success discard the replaced descriptor's old dependencies.
 Existing hidden `!T` output publication still leaves its slot untouched on
 failure. Defer arbitrary integer statuses. Evaluate @literal.unsigned as an
 output producer. Keep @file.read_stream as &ref because it appends and preserves
@@ -249,7 +252,7 @@ when implemented. Use small declarative fixtures and existing verification.
 | [DI1](https://github.com/jacogr/xllc/issues/1067) | Report first reads of uninitialized scalar and pointer locals | SP4, SP5 |
 | [DI2](https://github.com/jacogr/xllc/issues/1068) | Intersect definite initialization at branches and loop exits | DI1 |
 | [DI3](https://github.com/jacogr/xllc/issues/1069) | Check partial initialization of named aggregates | DI2 |
-| [DI4](https://github.com/jacogr/xllc/issues/1070) | Extend `&init` to successful output parameters | DI3, BL2 |
+| [DI4](https://github.com/jacogr/xllc/issues/1070) | Track `&ref(out)` initialization on success | DI3, BL2 |
 | [DI5](https://github.com/jacogr/xllc/issues/1071) | Review compiler output contracts and initialization findings | DI4 |
 | [DI6](https://github.com/jacogr/xllc/issues/1072) | Evaluate fixed-array constant-index initialization after review | DI5 |
 

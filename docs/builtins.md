@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **37 named operations**. The first column lists each spelling once. **Both** marks the 33 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 4 additional operations available in the native compiler.
+XLLC has **36 named operations**. The first column lists each spelling once. **Both** marks the 32 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 4 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -33,7 +33,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. Both stages translate `&generic T: &const` for slices. Native checking [enforces element access](language.md#types-fields-and-indexing). |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. Select one explicitly with `%Key::hash(~slot)`. |
 | `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. Named receivers can use a unique reachable method when conventional lookup misses. Explicit overrides may delegate read-only `Self` inputs to a domain’s underlying integer. |
-| `&ref` | Both | `&ref T ~x` borrows writable storage in a parameter. `&ref ~x: T = %p` binds a local reference. [`&ref(invalidate)`](language.md#reference-invalidation) ends backing guarantees on every outcome. `&ref(invalidate = success)` ends them only on success. |
+| `&ref` | Both | `&ref T ~x` borrows writable storage in a parameter. [`&ref(out) T ~out`](language.md#output-parameters) ends backing guarantees on completion and promises initialization on success. `&ref ~x: T = %p` binds a local reference. [`&ref(invalidate)`](language.md#reference-invalidation) ends backing guarantees on every outcome. `&ref(invalidate = success)` ends them only on success. |
 
 See [constants](language.md#compile-time-constants), [types and fields](language.md#types-fields-and-indexing), [borrowing](language.md#annotation-propagation-and-compatibility) and [traits](language.md#traits-and-constrained-calls).
 
@@ -81,7 +81,6 @@ The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports explicitly type
 | `&owned` | Both | `&owned ~r: %Resource = zeroinitializer` creates an obligation to account for the local. Schedule cleanup explicitly with `&defer ~r.destroy()`. Both stages infer ownership from a concrete owning result and support [external failure sentinels](language.md#external-failure-sentinels) such as `declare &owned(failure = null) ptr @allocate(i64)` with a fresh mutable `&try` binding or a guarded `&if %data = @allocate(%size)`. Native [SSA owners](language.md#local-ssa-owners) also support `&owned %fd: i32 = %valid`. Both accept concrete `&owned T` by value and `&owned &ref T` through caller storage. Native value parameters and success bindings can use `%fd`. Both `&owned(success) i32 %fd` and `&owned(success) %Resource ~r` transfer only on success. |
 | `&release` | Both | After manual cleanup or publication, `&release ~r` ends responsibility without generating code. `&release ~r = zeroinitializer` stores first. `&release %fd` accepts no reset. Python supports this for guarded external handles. |
 | `&move` | Both | `~next = &move ~r` transfers a whole owner to a fresh local. Both stages support returning a whole local owner and asserting ownership of a consuming argument. Native also supports mutable reactivation, [conditional replacement](language.md#conditional-replacement) and SSA sources such as `&ret &move %fd`. Native `~r = &move %slot[]` removes a live owner from an [external slot](language.md#external-slot-lifetimes). |
-| `&init` | Both | [`&init T ~out`](language.md#output-parameters) passes writable storage with a success guarantee. |
 
 See [owned bindings](language.md#owned-bindings), [transferring arguments](language.md#transferring-arguments) and [external slots](language.md#external-slot-lifetimes).
 

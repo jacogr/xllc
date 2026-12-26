@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Pair = &struct { a: i32, b: i32 }
-declare void @both(&init %Pair, &init i32)
+declare void @both(&ref(out) %Pair, &ref(out) i32)
 define void @bad() {
 	~p: %Pair
 	@both(~p, ~p/b)

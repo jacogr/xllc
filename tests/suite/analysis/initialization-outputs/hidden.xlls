@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Keep hidden payload publication separate from explicit writes on failure.
-define !i32 @make(&init i32 ~n, i1 %ok) {
+define !i32 @make(&ref(out) i32 ~n, i1 %ok) {
 	~n = 8
 	&if !%ok { &fail }
 	&ret 12

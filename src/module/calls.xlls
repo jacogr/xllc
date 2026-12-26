@@ -286,8 +286,7 @@ define private ptr(%BorrowActual) @call.actuals(&ref %FunctionEmitter ~work, &re
 	~i: i64 = 0
 	; An effect can conflict with any sibling, including an earlier argument.
 	&while icmp ult i64 ~i, ~sig/count {
-		%output = icmp eq i32 ~sig/args[~i]/mode, &Parameter::Output
-		&if or i1 %output, &(or i1 &(icmp ne ptr ~sig/borrowed, null), &(icmp ne i32 ~sig/args[~i]/invalidation, &InvalidateWhen::None)) {
+		&if or i1 &(icmp ne ptr ~sig/borrowed, null), &(icmp ne i32 ~sig/args[~i]/invalidation, &InvalidateWhen::None) {
 			&ret @arena.alloc(~work/arena, ~sig/count)
 		}
 		~i = add i64 ~i, 1
@@ -332,32 +331,39 @@ define private void @call.mutation(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 define private void @call.effects(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, ptr(%BorrowActual) %args, &ref ptr(%BorrowEffect) ~success) {
 	&ref ~sig: %Signature = @call.signature(~call)
 	~i: i64 = 0
-	; Check conflicts against the captured inputs before mutating live paths.
+	; Check all captured inputs before any output discards their evidence.
+	&while icmp ult i64 ~i, ~sig/count {
+		%source = %args[~i]/path
+		; A computed destination has no proven overlap.
+		&if and i1 &(icmp ne i32 ~sig/args[~i]/invalidation, &InvalidateWhen::None), &(icmp ne ptr %source, null) {
+			~j: i64 = 0
+			; A mutating actual cannot conflict with itself.
+			&while icmp ult i64 ~j, ~sig/count {
+				&if icmp ne i64 ~i, ~j { @borrow.conflict(~work, %args[~j], %source, %args[~i]/site) }
+				~j = add i64 ~j, 1
+			}
+		}
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Apply backing and initialization effects independently in argument order.
 	&while icmp ult i64 ~i, ~sig/count {
 		%effect = ~sig/args[~i]/invalidation
-		%source = %args[~i]/path
-		; Every completed output call forgets its previous contents.
-		&if icmp eq i32 ~sig/args[~i]/mode, &Parameter::Output {
+		%path = %args[~i]/path
+		; Output references carry an implicit unconditional invalidation.
+		&if icmp ne i32 %effect, &InvalidateWhen::None {
 			; A computed pointer provides no whole destination proof.
-			&if icmp eq ptr %source, null {
+			&if icmp eq ptr %path, null {
 				@borrow.count(~work, &BorrowAction::Unknown)
 			} &else {
-				@output.change(~work, %source, false)
-				%void = and i1 &(icmp eq i32 ~sig/outcome, &Outcome::Ordinary), &(@str.equal(~sig/result/llvm, &s"void"))
-				%when = select i1 %void, i32 &InvalidateWhen::Always, i32 &InvalidateWhen::Success
-				@call.mutation(~work, ~call, %source, %args[~i]/site, %when, true, ~success)
-			}
-		} &elif icmp ne i32 %effect, &InvalidateWhen::None {
-			&if icmp eq ptr %source, null {
-				@borrow.count(~work, &BorrowAction::Unknown)
-			} &else {
-				~j: i64 = 0
-				; The mutating actual cannot conflict with itself.
-				&while icmp ult i64 ~j, ~sig/count {
-					&if icmp ne i64 ~i, ~j { @borrow.conflict(~work, %args[~j], %source, %args[~i]/site) }
-					~j = add i64 ~j, 1
+				@call.mutation(~work, ~call, %path, %args[~i]/site, %effect, false, ~success)
+				; Partial writes invalidate previous proof on every outcome.
+				&if icmp eq i32 ~sig/args[~i]/mode, &Parameter::Output {
+					@output.change(~work, %path, false)
+					%void = and i1 &(icmp eq i32 ~sig/outcome, &Outcome::Ordinary), &(@str.equal(~sig/result/llvm, &s"void"))
+					%when = select i1 %void, i32 &InvalidateWhen::Always, i32 &InvalidateWhen::Success
+					@call.mutation(~work, ~call, %path, %args[~i]/site, %when, true, ~success)
 				}
-				@call.mutation(~work, ~call, %source, %args[~i]/site, %effect, false, ~success)
 			}
 		}
 		~i = add i64 ~i, 1
@@ -394,7 +400,8 @@ define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32
 	&if icmp ne ptr ~arg/pending, null { ~state = ~arg/pending[]/state }
 	; A writable reference supplies the descriptor at result binding.
 	; Keep this lookup separate from the captured conflict inputs.
-	&if and i1 &(icmp eq i32 %mode, &Parameter::Reference), &(icmp ne ptr ~arg/path, null) {
+	%writable = or i1 &(icmp eq i32 %mode, &Parameter::Reference), &(icmp eq i32 %mode, &Parameter::Output)
+	&if and i1 %writable, &(icmp ne ptr ~arg/path, null) {
 		~state = ~arg/path[]/state
 	}
 	; Plain arguments have no analysis state.

@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-declare void @two(&init i32, &init i32)
+declare void @two(&ref(out) i32, &ref(out) i32)
 define void @bad() {
 	~n: i32
 	%p = &addr(~n)
