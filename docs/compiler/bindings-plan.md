@@ -28,7 +28,7 @@ Keep each intermediate checkout buildable from source. C8 and C10b can start tog
 
 ## One maintained file per header
 
-Map the relative path under `bindings/` to a header key by replacing the final `.xlls` with `.h`. For example, `bindings/sys/wait.xlls` supplies `<sys/wait.h>`. Reject absolute paths, empty components, traversal, invalid keys and collisions. Derive discovery, staging and inventory from the same rule. Avoid a second list of headers.
+Map the relative path under `bindings/` to a header key by removing only the final `.xlls`. For example, `bindings/sys/wait.h.xlls` supplies `<sys/wait.h>`. Reject absolute paths, empty components, traversal, invalid keys and collisions. Derive discovery, staging and inventory from the same rule. Avoid a second list of headers.
 
 Each shipped file stands alone. Keep physical declarations, named types, aliases, enums, usable constants and export mappings together. No includes, imports, embedded assets or helper bodies inside shipped bindings. User catalogues retain their existing module semantics.
 
@@ -103,7 +103,7 @@ The compiler already uses `%Binding` and `%Bindings` for lexical storage. The ge
 
 ```llvm
 @bindings.entries = private constant [1 x %HeaderBinding] [
-  %HeaderBinding { %Str &s"stdlib.h", %Str &embed "bindings/stdlib.xlls" }
+  %HeaderBinding { %Str &s"stdlib.h", %Str &embed "bindings/stdlib.h.xlls" }
 ]
 @bindings.inventory = internal constant &typeof(%HeaderBindings) { ptr @bindings.entries, i64 1 }
 ```
@@ -128,7 +128,7 @@ Use [`inspect --bindings`](../tooling.md#inspect-the-active-bindings) to list or
 
 ## Beyond compiler dependencies
 
-The [libc coverage backlog](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/libc-coverage.md) starts with a C9 audit and stages additional headers after C12 and C14. These batches are independent of compiler adoption and publication.
+The [libc coverage backlog](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/docs/libc-coverage.md) starts with a C9 audit and stages additional headers after C12 and C14. These batches are independent of compiler adoption and publication.
 
 ## Later module work
 
@@ -208,4 +208,4 @@ Deliver in order. Each row depends on the preceding row. Keep the three-generati
 | [UB4](https://github.com/jacogr/xllc/issues/679) | Expose the effective inventory and module origins. | Compare exact selected bytes, text and JSON. Update agent guidance. |
 | [UB5](https://github.com/jacogr/xllc/issues/680) | Publish the user guide and run a relocated consumer with both registration methods. | Review explicit linking, missing exports and untouched embedded headers on all three native hosts. |
 
-The [maintained inventory](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/tools/bindings.py) checks matching paths and keys and rejects case-folded collisions. A file supplied by flag or marked include can have any filename.
+The [maintained inventory](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/tools/bindings.py) checks matching paths and keys and rejects case-folded collisions. A file supplied by flag or marked include can have any filename.

@@ -1,7 +1,10 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-pass	run	["{xllc}","test","-I","{bindings}/unistd.xlls","{dir}/pass.xlls","-I{bindings}/string.xlls","-O2","--stats","--report","result.json"]
+pass	run	["mkdir","posix","strings"]
+pass	run	["cp","{bindings}/unistd.h.xlls","posix/"]
+pass	run	["cp","{bindings}/string.h.xlls","strings/"]
+pass	run	["{xllc}","test","-I","posix","{dir}/pass.xlls","-Istrings","-O2","--stats","--report","result.json"]
 pass	eq	stdout	"A\u0000B"
 pass	contains	stderr	"E\u0000F\n"
 pass	count	stderr	2	"PASS binary"
