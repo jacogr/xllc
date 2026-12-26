@@ -1,0 +1,174 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.create }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/buffer.xlls"
+&include "emitter.xlls"
+&include "section.xlls"
+&include "storage.xlls"
+
+; Both values have already been materialized for the same icmp.
+%TestComparison = &struct { typ: ptr(%Type), actual: %Str, expected: %Str }
+
+; The driver owns test ID and outcome. Word two names the rejecting site.
+; Reserve two equal scalar slots, using one stride throughout the executable.
+define internal i64 @test.record_words(&ref %Module ~module) {
+	%words = select i1 &(icmp eq i64 ~module/test_words, 0), i64 1, i64 ~module/test_words
+	&ret add i64 3, &(mul i64 2, %words)
+}
+
+; A zero ID denotes no rejection. Site IDs restart in each test.
+define internal ptr(%TestSite) @test.site(&ref %Function ~fn, i64 %id) {
+	~row: ptr(%TestSite) = ~fn/sites
+	&while icmp ne ptr ~row, null {
+		&if icmp eq i64 ~row[]/id, %id { &ret ~row }
+		~row = ~row[]/previous
+	}
+	&ret null
+}
+
+; The comparison checker admits only integers and native pointers.
+define private i1 @test.layout(&ref %FunctionEmitter ~work, &ref %TestSite ~row, &ref %Type ~typ) {
+	~row/pointer = or i1 &(icmp eq i32 ~typ/kind, &Type::Pointer), &(@type.native_pointer(~typ))
+	&if ~row/pointer {
+		; Both supported native test hosts have 64-bit pointers.
+		~row/bits = 64
+	} &else {
+		%word = ~typ/llvm
+		&try @type.integer(%word)
+		~i: i64 = 1
+		; LLVM IntegerType::MAX_INT_BITS bounds each width before rounding.
+		&while icmp ult i64 ~i, %word/len {
+			%digit = zext i8 &(sub i8 %word/data[~i], '0') to i64
+			~row/bits = add i64 &(mul i64 ~row/bits, 10), %digit
+			&if icmp ugt i64 ~row/bits, 8388608 {
+				&ret @diagnostics.error(~work/inputs/diagnostics[], ~row/site, &"invalid_test_width", &"integer exceeds LLVM width", &"use a supported integer width")
+			}
+			~i = add i64 ~i, 1
+		}
+	}
+	~row/words = lshr i64 &(add i64 ~row/bits, 63), 6
+	&ref ~module: %Module = &addr(~work/inputs/module[])
+	&if icmp ugt i64 ~row/words, ~module/test_words { ~module/test_words = ~row/words }
+	; A distinct integer comparison carries its own source domain.
+	&if @type.domain(~typ) {
+		~row/domain = ~typ/identity[]/domain
+		&try @diagnostics.copy(~work/inputs/permanent[], ~row/domain)
+	}
+	&ret true
+}
+
+; Address the record in words, independent of the selected scalar alignment.
+define private i1 @test.address(&ref %FunctionEmitter ~work, %Span %site, i64 %index, &ref %Str ~address) {
+	&try @name.temp(~work, ~address)
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, ~address)
+	&try @buffer.append(~work/scratch, &" = getelementptr i64, ptr ")
+	&try @buffer.append(~work/scratch, ~work/fn[]/record)
+	&try @buffer.append(~work/scratch, &", i64 ")
+	&try @buffer.append_decimal(~work/scratch, %index)
+	&try @buffer.append(~work/scratch, &"\0A\09")
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
+}
+
+; Zero-extend the original bit pattern to whole words. Both operands remain
+; available even if a deferred call subsequently changes their source slots.
+define private i1 @test.scalar(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %type, %Str ~value, i64 %index) {
+	~address: %Str
+	&try @test.address(~work, ~row/site, %index, ~address)
+	%bits = mul i64 ~row/words, 64
+	&if or i1 ~row/pointer, &(icmp ne i64 ~row/bits, %bits) {
+		~wide: %Str
+		&try @name.temp(~work, ~wide)
+		~work/scratch/len = 0
+		&try @buffer.append(~work/scratch, ~wide)
+		&try @buffer.append(~work/scratch, &(select i1 ~row/pointer, &typeof(%Str) &" = ptrtoint ", &typeof(%Str) &" = zext "))
+		&try @buffer.append(~work/scratch, %type)
+		&try @buffer.append(~work/scratch, &" ")
+		&try @buffer.append(~work/scratch, ~value)
+		&try @buffer.append(~work/scratch, &" to i")
+		&try @buffer.append_decimal(~work/scratch, %bits)
+		&try @buffer.append(~work/scratch, &"\0A\09")
+		&try @section.generated(~work/body, @buffer.view(~work/scratch), ~row/site)
+		~value = ~wide
+	}
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, &"store i")
+	&try @buffer.append_decimal(~work/scratch, %bits)
+	&try @buffer.append(~work/scratch, &" ")
+	&try @buffer.append(~work/scratch, ~value)
+	&try @buffer.append(~work/scratch, &", ptr ")
+	&try @buffer.append(~work/scratch, ~address)
+	&try @buffer.append(~work/scratch, &", align 8\0A\09")
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), ~row/site)
+}
+
+; A successful call rejected by a negative expectation has no live error.
+; A mismatch already has both values, so it never reloads either output.
+define private i1 @test.observe(&ref %FunctionEmitter ~work, &ref %TestSite ~row, &ref %ResolvedCall ~call, ptr(%TestComparison) %pair, &ref %Storage ~error) {
+	&ref ~sig: %Signature = @call.signature(~call)
+	~row/call = ~call/site
+	~row/name = ~call/name
+	&try @diagnostics.copy(~work/inputs/permanent[], ~row/name)
+	~row/outcome = ~sig/outcome
+	~row/expectation = ~call/expect/kind
+	~row/expected = ~call/expect/value
+	&if icmp ne ptr ~sig/error_type, null {
+		~row/error_domain = @type.owner_name(@type.canonical(~sig/error_type[]))
+		&try @diagnostics.copy(~work/inputs/permanent[], ~row/error_domain)
+	}
+	&if icmp ne ptr %pair, null {
+		~row/kind = &TestFailure::Mismatch
+		&try @test.layout(~work, ~row, %pair[]/typ[])
+		%type = %pair[]/typ[]/llvm
+		&try @test.scalar(~work, ~row, %type, %pair[]/actual, 3)
+		&ret @test.scalar(~work, ~row, %type, %pair[]/expected, &(add i64 3, ~row/words))
+	}
+	&if or i1 &(icmp eq i32 ~row/expectation, &Expect::Failure), &(icmp eq i32 ~row/expectation, &Expect::None) {
+		~row/kind = &TestFailure::UnexpectedSuccess
+		&ret true
+	}
+	&if icmp eq i32 ~sig/outcome, &Outcome::Ordinary { &ret true }
+	&if icmp eq i32 ~sig/outcome, &Outcome::Optional {
+		~row/kind = &TestFailure::Absent
+		&ret true
+	}
+	~row/kind = &TestFailure::Failure
+	&if icmp eq ptr ~sig/error_type, null { &ret true }
+	; A typed failure exclusively publishes its private error slot.
+	~code: %Value
+	&try @storage.finish(~work, ~error, ~row/site, false, zeroinitializer, ~code)
+	&ref ~typ: %Type = @type.canonical(~sig/error_type[])
+	&try @test.layout(~work, ~row, ~typ)
+	&ret @test.scalar(~work, ~row, ~typ/llvm, ~code/value, 3)
+}
+
+; Called on the negative edge before any exit cleanup. Never keep pointers
+; into the function arena in the compiler's permanent site table.
+define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%ResolvedCall) %call, ptr(%TestComparison) %pair, ptr(%Storage) %error) {
+	~entry: ptr(%TestSite) = @arena.create(~work/inputs/permanent[])
+	&try icmp ne ptr ~entry, null
+	&ref ~row: %TestSite = &addr(~entry[])
+	~row = zeroinitializer
+	~row/site = %site
+	~row/previous = ~work/fn[]/sites
+	~row/id = 1
+	&if icmp ne ptr ~row/previous, null { ~row/id = add i64 ~row/previous[]/id, 1 }
+	~row/kind = select i1 &(icmp eq ptr %error, null), i32 &TestFailure::Explicit, i32 &TestFailure::Predicate
+	&if icmp ne ptr %call, null {
+		&try @test.observe(~work, ~row, %call[], %pair, %error[])
+	}
+	~address: %Str
+	&try @test.address(~work, %site, 2, ~address)
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, &"store i64 ")
+	&try @buffer.append_decimal(~work/scratch, ~row/id)
+	&try @buffer.append(~work/scratch, &", ptr ")
+	&try @buffer.append(~work/scratch, ~address)
+	&try @buffer.append(~work/scratch, &"\0A\09")
+	&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
+	~work/fn[]/sites = ~entry
+	&ret true
+}

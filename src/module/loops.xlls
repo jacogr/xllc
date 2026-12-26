@@ -15,6 +15,7 @@
 &include "moves.xlls"
 &include "transfers.xlls"
 &include "cleanup.xlls"
+&include "test_sites.xlls"
 
 ; A loop owns its two transfer targets for the lifetime of the body walk.
 ; Every visit, including continue, begins before the condition prerequisites.
@@ -125,6 +126,8 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 
 ; Reserve the negative target before a guard evaluates any nested arguments.
 define private i1 @control.failure(&ref %FunctionEmitter ~work, &ref %Str ~label) {
+	; A test needs a distinct recording block even without any defers.
+	&if ~work/fn[]/test { &ret @name.label(~work, ~label) }
 	; Cleanup state and typed error slots are specific to this edge.
 	&if or i1 &(icmp ne ptr ~work/cleanup, null), &(icmp ne ptr ~work/fn[]/signature/error_type, null) { &ret @name.label(~work, ~label) }
 	; All remaining failures return just the same status.
@@ -225,6 +228,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	&try @name.label(~work, ~success)
 	; The failure path terminates immediately.
 	&try @control.failure(~work, ~failure)
+	~work/guard_call = null
 	; Materialize exactly once and use the shared negation rule.
 	&try @block.test(~work, ~op, ~parts/span, ~success, ~failure)
 	; Only a complete optional call can signal absence. A plain i1 tests a value.
@@ -239,7 +243,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	%accepts = ~work/accepts
 	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
-	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection, null)
+	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection, null, ~work/guard_call, null)
 	@borrow.apply(~work, ~work/guard_yes)
 	~work/guard_yes = null
 	~work/guard_no = null
@@ -247,7 +251,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 }
 
 ; Value propagation splits after the call and before any result read.
-define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status, &ref %Storage ~error, %Span %code, i1 %reverse, ptr(%Transfer) %accepted) {
+define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %Str %status, &ref %Storage ~error, %Span %code, i1 %reverse, ptr(%Transfer) %accepted, ptr(%ResolvedCall) %call, ptr(%TestComparison) %comparison) {
 	~success: %Str
 	~failure: %Str
 	; Each successful call needs its own continuation for the result read.
@@ -263,16 +267,17 @@ define internal i1 @control.status(&ref %FunctionEmitter ~work, %Span %site, %St
 	} &else {
 		&try @block.branch(~work, %site, %site, %status, ~success, ~failure)
 	}
-	&ret @control.resume(~work, %site, %site, ~failure, ~success, ~error, %code, %accepted)
+	&ret @control.resume(~work, %site, %site, ~failure, ~success, ~error, %code, %accepted, %call, %comparison)
 }
 
 ; Both boolean guards and fallible calls return false on the negative edge.
-define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error, %Span ~rejection, ptr(%Transfer) %accepted) {
+define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Span ~op, %Str ~failure, %Str ~success, &ref %Storage ~error, %Span ~rejection, ptr(%Transfer) %accepted, ptr(%ResolvedCall) %call, ptr(%TestComparison) %comparison) {
 	@flow.split(~work/flow, ~op)
 	; Validate every edge, including those targeting an existing return.
 	&try @transfer.exit(~work, ~op, &s"try_failure", false)
 	; Only cleanup-free, status-only failures can share a return.
-	&if and i1 &(icmp eq ptr ~work/cleanup, null), &(icmp eq ptr ~work/fn[]/signature/error_type, null) {
+	%plain = and i1 &(icmp eq ptr ~work/cleanup, null), &(icmp eq ptr ~work/fn[]/signature/error_type, null)
+	&if and i1 %plain, &(xor i1 ~work/fn[]/test, true) {
 		; A nested argument may already have defined the outer guard's target.
 		&if ~work/failure_defined { &ret @block.label(~work, ~success, ~op) }
 		~work/failure_defined = true
@@ -299,6 +304,10 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		~code: %Value
 		&try @storage.finish(~work, ~error, %site, false, zeroinitializer, ~code)
 		&try @storage.failure(~work, %site, ~code/value)
+	}
+	; Snapshot the rejected edge while all operands still dominate cleanup.
+	&if ~work/fn[]/test {
+		&try @test.record(~work, %site, %call, %comparison, &addr(~error))
 	}
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(~work, null, %site, &s"try_failure", &CleanupWhen::Failure)

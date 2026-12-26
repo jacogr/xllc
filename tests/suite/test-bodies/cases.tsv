@@ -26,3 +26,15 @@ errors	contains	stderr	"error[missing_terminator]"
 errors	run	["./expand","expand","{dir}/helper.xlls"]
 errors	exit	1
 errors	contains	stderr	"error[try_error_mismatch]"
+
+# Preserve static metadata and observe live values at each rejection before cleanup.
+records	run	["{xllc}","build","{dir}/metadata.xlls","-I","{bindings}","-o","metadata"]
+records	run	["./metadata","expand","{dir}/sites.xlls","-o","sites.ll"]
+records	count	sites.ll	9	"define private i1 @.xllc.test."
+records	count	sites.ll	2	"call i16 @wanted()"
+records	absent	sites.ll	"load i1, ptr %xllc."
+records	run	["tee","-a","sites.ll"]
+records	stdin-file	{dir}/records.ll
+records	run	["{lli}","sites.ll"]
+records	run	["{opt}","-O2","sites.ll","-o","optimized.bc"]
+records	run	["{lli}","optimized.bc"]

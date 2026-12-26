@@ -650,7 +650,9 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 	&if ~fn/test {
 		&try @section.generated(~work/header, &"define private i1 ", ~item/header)
 		&try @section.generated(~work/header, ~item/name, ~item/name_span)
-		&try @section.generated(~work/header, &"() ", ~item/header)
+		&try @section.generated(~work/header, &"(ptr ", ~item/header)
+		&try @section.generated(~work/header, ~fn/record, ~item/header)
+		&try @section.generated(~work/header, &") ", ~item/header)
 	} &else {
 		; Scan attributes for symbolic operands even in native signatures.
 		&try @emit.span(~work/inputs, ~work/header, ~item/header, null, &addr(~item))

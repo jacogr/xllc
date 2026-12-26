@@ -1,0 +1,61 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/lib/platform.xlls"
+&include "../../../src/ir_stream.xlls"
+&include "../../../src/cli.xlls"
+&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
+
+; All source and domain metadata must survive worker destruction.
+define private i1 @check(&ref %Context ~ctx) {
+	&try icmp eq i64 &(@test.record_words(~ctx/module)), 7
+	&ref ~nested: %Function = ~ctx/module/data[1]/function[]
+	&try icmp eq ptr &(@test.site(~nested, 0)), null
+	&try icmp eq ptr &(@test.site(~nested, 3)), null
+	%inner = @test.site(~nested, 1)
+	%outer = @test.site(~nested, 2)
+	&try icmp ne ptr %inner, null
+	&try icmp ne ptr %outer, null
+	&try icmp eq i32 %inner[]/kind, &TestFailure::Failure
+	&try icmp eq i64 %inner[]/bits, 16
+	&try @str.equal(%inner[]/name, &"@child")
+	&try @str.equal(%inner[]/domain, &"%E")
+	&try @str.equal(@span.bytes(~ctx/sources, %inner[]/site), &"&try @child()")
+	&try icmp eq i32 %outer[]/kind, &TestFailure::Predicate
+	&try @str.equal(%outer[]/name, &"@accept")
+	&try @str.equal(@span.bytes(~ctx/sources, %outer[]/site), &"&try @accept(&try @child())")
+	%wrong = @test.site(~ctx/module/data[2]/function[], 2)
+	&try icmp ne ptr %wrong, null
+	&try icmp eq i32 %wrong[]/kind, &TestFailure::Mismatch
+	&try icmp eq i32 %wrong[]/expectation, &Expect::Failure
+	&try @str.equal(@span.bytes(~ctx/sources, %wrong[]/expected), &"@wanted()")
+	&try @str.equal(%wrong[]/domain, &"%E")
+	%success = @test.site(~ctx/module/data[3]/function[], 1)
+	&try icmp ne ptr %success, null
+	&try @str.equal(%success[]/error_domain, &"%E")
+	&try icmp eq i32 %success[]/kind, &TestFailure::UnexpectedSuccess
+	%absent = @test.site(~ctx/module/data[4]/function[], 1)
+	&try icmp ne ptr %absent, null
+	&try icmp eq i32 %absent[]/kind, &TestFailure::Absent
+	%explicit = @test.site(~ctx/module/data[5]/function[], 1)
+	&try icmp ne ptr %explicit, null
+	&try icmp eq i32 %explicit[]/kind, &TestFailure::Explicit
+	%wide = @test.site(~ctx/module/data[6]/function[], 1)
+	&try icmp ne ptr %wide, null
+	&try icmp eq i64 %wide[]/bits, 128
+	&try icmp eq i64 %wide[]/words, 2
+	%pointer = @test.site(~ctx/module/data[7]/function[], 1)
+	&try icmp ne ptr %pointer, null
+	&ret %pointer[]/pointer
+}
+
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	~ctx: %Context = zeroinitializer
+	~ctx/testing = true
+	~snapshot: %Snapshot
+	~status = @cli.run(~ctx, %argc, %argv, ~snapshot)
+	&if icmp eq i32 ~status, 0 {
+		&if !@check(~ctx) { ~status = 2 }
+	}
+	&ret @context.finish(~ctx, ~status)
+}

@@ -36,7 +36,7 @@ On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](input
 
 Ordinary builds, checks, expansion and inspection leave `&cfg(test)` inactive. They skip named `&test` bodies and omit their private inputs from depfiles. Bootstrap follows the same selection and never runs tests.
 
-Run `make test TEST=test-bodies` to check [named test lowering](language.md#named-test-bodies) before the test command is available. The fixture selects a root through the compiler context and calls its private definitions in the same LLVM module, both before and after optimization.
+Run `make test TEST=test-bodies` to check [named test lowering](language.md#named-test-bodies) before the test command is available. The fixture selects a root through the compiler context and calls its private definitions in the same LLVM module, both before and after optimization. Run `make test TEST=test-bodies/records` to check [failure records](compiler/inline-tests.md#failure-record), including separate nested and outer rejection sites, wide comparisons and cleanup order.
 
 ```sh
 make build/version.txt

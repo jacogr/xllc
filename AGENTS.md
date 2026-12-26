@@ -108,7 +108,7 @@ If a change affects a command or example in the [XLLC agent skill](skills/xllc/S
 
 ## Testing
 
-Run `make test TEST=test-bodies` for [test fallthrough and rejection](docs/language.md#named-test-bodies). Keep cross-domain rejection and implicit success local to the test definition. Helpers inside test guards follow ordinary function rules.
+Run `make test TEST=test-bodies` for [test fallthrough and rejection](docs/language.md#named-test-bodies). Keep cross-domain rejection and implicit success local to the test definition. Helpers inside test guards follow ordinary function rules. Check `make test TEST=test-bodies/records` after changing [test failure sites](docs/compiler/inline-tests.md#failure-record) or shared rejection blocks.
 
 Run `make test TEST=test-selection` when changing module selection. Keep `&cfg(test)` local to the selected root and skip inactive `&test` bodies before dependency discovery in both stages.
 

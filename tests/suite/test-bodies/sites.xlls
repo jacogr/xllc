@@ -1,0 +1,61 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; These cleanup-free edges would normally share a failure return.
+&test "two edges" {
+	%choose = load i1, ptr @choose
+	&try %choose
+	&try false
+}
+
+&test "nested or outer" {
+	&try @accept(&try @child())
+}
+
+&test "wrong code" {
+	&defer(failure) @cleanup()
+	&try(failure = @wanted()) @zero()
+}
+
+&test "unexpected success" { &try(failure = @wanted()) @ok() }
+&test "missing" { &try @empty() }
+&test "explicit" { &ret(failure) }
+&test "wide" { &try(success = 1) @wide() }
+&test "pointer" { &try(success = null) @address() }
+&test "zero" { &try @zero() }
+
+%E = &enum i16 { Zero, Other }
+@choose = internal global i1 false
+@trace = internal global i32 0
+@observed = internal global [7 x i64] zeroinitializer, align 8
+@source = internal global i16 1
+
+define internal !(%E)i32 @child() {
+	%pass = load i1, ptr @choose
+	&if !%pass { &ret(failure) &E::Other }
+	&ret 5
+}
+define internal i1 @accept(i32 %n) { &ret false }
+define internal !(%E)void @zero() { &ret(failure) &E::Zero }
+define internal !(%E)void @ok() { &ret }
+define internal ?i1 @empty() { &ret(none) }
+define internal i128 @wide() { &ret 18446744073709551616 }
+define internal ptr @address() { &ret @trace }
+
+; Observe one evaluation, then change the source during cleanup.
+define internal %E @wanted() {
+	%old = load i32, ptr @trace
+	store i32 &(add i32 %old, 1), ptr @trace
+	%value = load i16, ptr @source
+	&ret %value
+}
+
+; The record must already hold expected value one during this single cleanup.
+define internal void @cleanup() {
+	%expected = load i64, ptr getelementptr (i64, ptr @observed, i64 4)
+	%delta = trunc i64 %expected to i32
+	%old = load i32, ptr @trace
+	store i32 &(add i32 %old, &(mul i32 %delta, 10)), ptr @trace
+	store i16 42, ptr @source
+	&ret
+}
