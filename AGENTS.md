@@ -73,6 +73,8 @@ For shorthand call errors, read [structured diagnostic data](docs/tooling.md#str
 
 Run `build/xllc check tests/suite/errors/fields/missing-deref.xlls --json` for `missing_dereference`. Compare `data.path` and `data.field` with the pointer annotation at the related location. For `ptr(%N)`, check that `%N` declares the field before inserting `[]`. An opaque `ptr` needs an element annotation first.
 
+For `missing_element_annotation`, follow the highlighted brackets. Run `build/xllc expand tests/suite/errors/opaque_elements/chained-store.xlls` and compare [the annotated paths](tests/suite/errors/opaque_elements/annotated.xlls). The first `[]` needs a pointer layout even though the final store already specifies `i32`.
+
 For `storage_type_mismatch`, compare `data.expected` and `data.actual` at each pointer level. Run `build/xllc expand tests/suite/errors/pointer_operands/nested-readonly.xlls --report build/assignment.json`. Preserve the inner `&const` with `%p = ptr(ptr(&const i8)) %nested`. Run `make test TEST=language/pointer_operands` for the accepted form.
 
 For `incompatible_callback`, run `build/xllc check tests/suite/errors/callback_inference/contract-parameter.xlls --json`. Follow `related` to the required parameter and `secondary` to the supplied one. The index in `data.parameter` belongs to the callback signature.

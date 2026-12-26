@@ -533,6 +533,8 @@ For `conflicting_type_arguments`, `data.variable` names the generic parameter. T
 
 For `check` and `inspect`, an unrecognized flag such as `--jsno` produces `unknown_option`. A missing name after `inspect`’s `--symbol` or `--refs` produces `missing_option_value`. Both diagnostics identify the flag in text and in the JSON string `data.option`. A final `--json` selects the report format even when the name is missing. These usage errors exit with status 2. Passing two input paths still produces `invalid_input_count`.
 
+`missing_element_annotation` points to the brackets that need an element type. In [the chained store](../tests/suite/errors/opaque_elements/chained-store.xlls), `%p[][0] = i32 42` needs the layout of `%p[]` before the compiler can index the next pointer. Changing the parameter to `ptr(ptr(i32)) %p` also supports a chained read. With `ptr(ptr) %p`, the first step is known and the explicit `i32` supplies the final write type. That type applies only to this write. Compare [both valid paths](../tests/suite/errors/opaque_elements/annotated.xlls).
+
 For `storage_type_mismatch`, `expected` describes the destination and `actual` describes the supplied value. Both strings preserve source-level pointer annotations. For example, `build/xllc check tests/suite/errors/fields/deep-assignment.xlls --json` reports `{"expected":"ptr(ptr(i32))","actual":"ptr(ptr(i8))"}`. Use the diagnostic’s `help` for byte literals or conversions between integer domains. LLVM checks raw SSA results whose source types are unknown.
 
 When the destination drops only `&const`, preserve it at the same pointer level. If `%nested` has type `ptr(ptr(&const i8))`, write `%p = ptr(ptr(&const i8)) %nested` to keep the inner pointer read-only.

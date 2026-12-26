@@ -4,7 +4,7 @@
 literal-store	run	["{xllc}","expand","{dir}/literal-store.xlls","--report","result.json"]
 literal-store	exit	1
 literal-store	eq	stdout	""
-literal-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 3, "range": [175, 177]}}
+literal-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 3, "range": [175, 177]}, "help": "use an explicit RHS type for this final write or annotate the pointer as ptr(T)"}
 
 indexed-store	run	["{xllc}","expand","{dir}/indexed-store.xlls","--report","result.json"]
 indexed-store	exit	1
@@ -14,17 +14,28 @@ indexed-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotati
 chained-store	run	["{xllc}","expand","{dir}/chained-store.xlls","--report","result.json"]
 chained-store	exit	1
 chained-store	eq	stdout	""
-chained-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 3, "range": [175, 177]}}
+chained-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 3, "range": [175, 177]}, "help": "annotate the pointer at this intermediate step as ptr(T), for example ptr(ptr(i32)) for two steps to an i32"}
 
 chained-load	run	["{xllc}","expand","{dir}/chained-load.xlls","--report","result.json"]
 chained-load	exit	1
 chained-load	eq	stdout	""
-chained-load	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 13, "range": [185, 188]}}
+chained-load	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 13, "range": [185, 188]}, "help": "annotate the pointer at this intermediate step as ptr(T), for example ptr(ptr(i32)) for two steps to an i32"}
 
 reused-layout	run	["{xllc}","expand","{dir}/reused-layout.xlls","--report","result.json"]
 reused-layout	exit	1
 reused-layout	eq	stdout	""
-reused-layout	json	result.json	/diagnostics/0	{"code": "missing_element_annotation"}
+reused-layout	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "help": "annotate the pointer as ptr(T) to specify the element type"}
+
+final-store	run	["{xllc}","expand","{dir}/final-store.xlls","--report","result.json"]
+final-store	exit	1
+final-store	eq	stdout	""
+final-store	json	result.json	/diagnostics/0	{"code":"missing_element_annotation","location":{"line":6,"column":7,"range":[187,190]},"help":"use an explicit RHS type for this final write or annotate the pointer as ptr(T)"}
+
+annotated	run	["{xllc}","expand","{dir}/annotated.xlls"]
+annotated	count	stdout	3	"getelementptr ptr, ptr %p"
+annotated	count	stdout	3	"getelementptr i32,"
+annotated	count	stdout	2	"store i32 42,"
+annotated	contains	stdout	"%a = load i32,"
 
 scalar-width	run	["{xllc}","expand","{dir}/scalar-width.xlls","--report","result.json"]
 scalar-width	exit	1
