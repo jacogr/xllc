@@ -195,11 +195,11 @@ checks for unrelated live overwrites, conflicting aliases and uses while
 unavailable. Never preserve a pointer into an allocation across successful
 growth on the strength of the owner's continued existence.
 
-[Array growth](../src/lib/array.xlls) borrows a writable pointer slot via
+[Array growth](../vendor/xllc-lib/lib/array.xlls) borrows a writable pointer slot via
 `&ref ptr(T)`. The caller retains responsibility for the containing resource.
 The library must update pointer and capacity together on success and leave
 both untouched on failure. Keep the explicit temporary and status check if
-they make this contract clearer. [Arena growth](../src/lib/arena.xlls) uses
+they make this contract clearer. [Arena growth](../vendor/xllc-lib/lib/memory/arena.xlls) uses
 null input to acquire a fresh block. Neither case warrants field-level
 tracking, a new reference mode or a special compiler rule for allocators.
 

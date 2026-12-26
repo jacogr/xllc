@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../../../../src/lib/array.xlls"
+&import "../../../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
 
 ; A writable slot cannot turn a borrowed integer into a writable one.
 define i1 @test(&ref ptr(ptr(&const i32)) ~slot, &ref i64 ~cap) {

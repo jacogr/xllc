@@ -26,3 +26,8 @@ o1	run	["{lli}","--extra-module=provider.bc","client.bc"]
 o3	run	["{xllc}","build","{dir}/client.xlls","-I","{bindings}","-O3","-o","client.bc"]
 o3	run	["{xllc}","build","{dir}/provider.xlls","-I","{bindings}","-O3","-o","provider.bc"]
 o3	run	["{lli}","--extra-module=provider.bc","client.bc"]
+
+# The provider needs the layout alone and compiles without a libc catalogue.
+layout	run	["{xllc}","expand","{dir}/provider.xlls","-o","provider.ll"]
+layout	absent	provider.ll	"@array.reserve"
+layout	absent	provider.ll	"@realloc"

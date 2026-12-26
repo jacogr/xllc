@@ -1,0 +1,27 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.alloc, @arena.destroy }
+&include "../../../src/snapshot.xlls"
+
+; A padded byte leaves slack in the first block. The second payload fills its block.
+define private i1 @account(&ref %Arena ~arena) {
+	&try icmp ne ptr &(@arena.alloc<i8>(~arena, 1)), null
+	&try icmp ne ptr &(@arena.alloc<i8>(~arena, 4096)), null
+	~stats: %ArenaStats = zeroinitializer
+	@snapshot.arena(~stats, ~arena)
+	; Count both 24-byte headers, the rounded byte and the 4096-byte payload.
+	&try icmp eq i64 ~stats/blocks, 2
+	&try icmp eq i64 ~stats/used, 4152
+	&try icmp eq i64 ~stats/reserved, 8216
+	&try icmp eq i64 ~stats/slack, 4064
+	&ret icmp eq i64 ~stats/largest, 4120
+}
+
+; The numeric snapshot is independent of the lifetime of the block chain.
+define i32 @main() {
+	~arena: %Arena = zeroinitializer
+	%ok = @account(~arena)
+	@arena.destroy(~arena)
+	&ret select i1 %ok, i32 0, i32 1
+}

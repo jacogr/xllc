@@ -13,7 +13,7 @@ This historical report preserves the syntax and measurements from the pilot. See
 
 ## Two tables and three interfaces
 
-The [executable comparison](../tests/suite/library/collections.xlls) imports the actual [binding and definition records](../src/module/bindings.xlls), the [G4 wrapper](https://github.com/jacogr/xllc/blob/a3139ef7e0ebe9bbffe09731d1edc9ac57e1c1ca/tests/suite/library/typed.xlls) and the [raw allocator](../src/lib/array.xlls). Production uses these two headers and five-argument calls.
+The [executable comparison](../tests/suite/library/collections.xlls) imports the actual [binding and definition records](../src/module/bindings.xlls), the [G4 wrapper](https://github.com/jacogr/xllc/blob/a3139ef7e0ebe9bbffe09731d1edc9ac57e1c1ca/tests/suite/library/typed.xlls) and the [raw allocator](../vendor/xllc-lib/lib/array.xlls). Production uses these two headers and five-argument calls.
 
 ```llvm
 %Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }

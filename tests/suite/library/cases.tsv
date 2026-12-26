@@ -88,5 +88,5 @@ arena-record	exit	42
 
 arena-write	run	["{xllc}","check","{dir}/arena_write.xlls","-I","{bindings}"]
 arena-write	exit	1
-arena-write	contains	stderr	"arena_write.xlls:12:2: error[readonly_store]"
+arena-write	contains	stderr	"arena_write.xlls:13:2: error[readonly_store]"
 arena-write	contains	stderr	"~record[]/data[] = 1"

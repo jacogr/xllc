@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
+&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc, @arena.create }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }
 &include "../module/access.xlls"
 &include "../module/implementations.xlls"
