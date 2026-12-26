@@ -140,6 +140,9 @@ def index_module(source):
 					raise ValueError(f"missing body at byte {first.start}")
 				header = slice(first.start, last.start)
 				body = last
+		elif kind == b"&export":
+			# Retired mappings must fail before raw LLVM emission.
+			raise ValueError("removed &export directive: write @local = &alias @physical")
 		elif kind == b"&hook":
 			# Cleanup is always an explicit operation.
 			raise ValueError("removed &hook directive")
@@ -2625,19 +2628,6 @@ def import_file(source, first, last, path, headers):
 		"with -I FILE, -I DIRECTORY or a marked &include")
 
 
-def export_name(source, first, last, path, exports):
-	"""Collect an active physical-to-public mapping without changing its declaration."""
-	parts = [source[part] for part in pieces(source, first.stop, last.stop)]
-	if (len(parts) != 3 or parts[1] != b"as" or not parts[0].startswith(b"@")
-			or not _selection.fullmatch(parts[0]) or not re.fullmatch(rb"@[a-zA-Z_]\w*", parts[2])):
-		# Only the controlled global export syntax is supported.
-		raise ValueError(f"{path}: invalid export at byte {first.start}")
-	physical, _, public = parts
-	if exports.setdefault(public, physical) != physical:
-		# One active public name must have a single physical spelling.
-		raise ValueError(f"{path}: conflicting export for {public!r}")
-
-
 def apply_exports(text, aliases):
 	"""Rewrite whole selected global tokens once, preserving sibling source boundaries."""
 	if not aliases:
@@ -2834,7 +2824,7 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 			# Blank the directive without shifting later byte locations.
 			site = identity[2]
 			source = source[:site.start] + b" " * (site.stop - site.start) + source[site.stop:]
-		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&export" not in source and b"&alias" not in source:
+		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&alias" not in source:
 			# Ordinary modules need no extra scanner pass.
 			output.append((embed_bytes(source, path, dependencies), aliases, path))
 			return exports
@@ -2865,15 +2855,11 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 					output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
 					cursor = last.stop
 					continue
-			if source[first] not in (b"&include", b"&cfg", b"&import", b"&export"):
+			if source[first] not in (b"&include", b"&cfg", b"&import"):
 				# Keep unrelated module text in the gap before the next directive.
 				continue
 			output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
 			cursor = last.stop
-			if source[first] == b"&export":
-				# Consume the directive, leaving the physical declaration unchanged.
-				export_name(source, first, last, path, exports)
-				continue
 			directive = "import" if source[first] == b"&import" else "include"
 			if directive == "import":
 				# Keep selections local even if a sibling visited this header first.
