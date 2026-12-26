@@ -199,7 +199,7 @@ define internal i1 @evidence.collect(&ref %FunctionEmitter ~work, &ref %Resolved
 		; but cannot demote any established evidence, even under a named type.
 		; Incompatible outer shapes cannot supply an alternative interpretation.
 		&if !@type.accept(~param/expected[], ~value/type[], ~env/scope, ~env/args, ~site, false) {
-			&ret @call.argument_error(~work, ~param, ~site, ~param/expected, ~value)
+			&ret @call.argument_error(~work, ~call, &(sub i64 ~i, 1), ~param, ~site, ~param/expected, ~value)
 		}
 		; Leave incompatible defaults to validation against the chosen signature.
 		&if icmp ne ptr ~defaults, null {

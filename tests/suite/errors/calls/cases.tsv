@@ -1,15 +1,35 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
+# Direct diagnostics and the report must expose the same typed facts.
+type-facts	run	["{xllc}","check","{dir}/type-facts.xlls","--json","--report","result.json"]
+type-facts	exit	1
+type-facts	json	stdout	/diagnostics/0	{"code":"argument_type_mismatch","message":"expected i32, got i64","location":{"line":6,"column":8},"related":{"message":"declared here","location":{"line":4,"column":19}},"help":"use a compatible value or an explicit LLVM conversion","data":{"callee":"@foo","parameter":0,"expected":"i32","actual":"i64"}}
+type-facts	json	result.json	/diagnostics/0/data	{"callee":"@foo","parameter":0,"expected":"i32","actual":"i64"}
+
+long-types	run	["{xllc}","check","{dir}/long-types.xlls","--json"]
+long-types	exit	1
+long-types	json	stdout	/diagnostics/0/data	{"callee":"@apply","parameter":1,"expected":"ptr(ptr(i32))","actual":"ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(i16))))))))"}
+
+# The receiver occupies parameter zero but is outside the written list.
+receiver-facts	run	["{xllc}","check","{dir}/receiver-facts.xlls","--json"]
+receiver-facts	exit	1
+receiver-facts	json	stdout	/diagnostics/0/data	{"callee":"@cell.write","parameter":1,"expected":"i32","actual":"i64"}
+
+receiver-count	run	["{xllc}","check","{dir}/receiver-count.xlls","--json","--report","result.json"]
+receiver-count	exit	1
+receiver-count	json	stdout	/diagnostics/0	{"code":"wrong_arity","message":"expected 1 argument, got 2","related":{"location":{"line":5}},"help":"match the declared parameter list","data":{"callee":"@cell.write","expected":1,"actual":2}}
+receiver-count	json	result.json	/diagnostics/0/data	{"callee":"@cell.write","expected":1,"actual":2}
+
 missing-arg	run	["{xllc}","expand","{dir}/missing-arg.xlls","--report","result.json"]
 missing-arg	exit	1
 missing-arg	eq	stdout	""
-missing-arg	json	result.json	/diagnostics/0	{"code": "wrong_arity"}
+missing-arg	json	result.json	/diagnostics/0	{"code":"wrong_arity","data":{"callee":"@take","expected":1,"actual":0}}
 
 excess-before-lookup	run	["{xllc}","expand","{dir}/excess-before-lookup.xlls","--report","result.json"]
 excess-before-lookup	exit	1
 excess-before-lookup	eq	stdout	""
-excess-before-lookup	json	result.json	/diagnostics/0	{"code": "wrong_arity"}
+excess-before-lookup	json	result.json	/diagnostics/0	{"code":"wrong_arity","data":{"callee":"@take","expected":1,"actual":2}}
 
 ref-storage	run	["{xllc}","expand","{dir}/ref-storage.xlls","--report","result.json"]
 ref-storage	exit	1
@@ -19,7 +39,7 @@ ref-storage	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument
 ref-pointer	run	["{xllc}","expand","{dir}/ref-pointer.xlls","--report","result.json"]
 ref-pointer	exit	1
 ref-pointer	eq	stdout	""
-ref-pointer	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
+ref-pointer	json	result.json	/diagnostics/0	{"code":"invalid_reference_argument","data":{"callee":"@take","parameter":0,"expected":"ptr(i32)","actual":"ptr(i8)"}}
 
 ref-literal	run	["{xllc}","expand","{dir}/ref-literal.xlls","--report","result.json"]
 ref-literal	exit	1

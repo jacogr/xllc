@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Formatting the second type can grow the buffer holding the first.
+declare void @apply(i32, ptr(ptr(i32)))
+define void @probe(ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(i16)))))))) %value) {
+	@apply(0, %value)
+	ret void
+}

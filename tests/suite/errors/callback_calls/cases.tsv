@@ -9,7 +9,7 @@ arity	json	result.json	/diagnostics/0	{"code": "wrong_arity", "location": {"line
 width	run	["{xllc}","expand","{dir}/width.xlls","--report","result.json"]
 width	exit	1
 width	eq	stdout	""
-width	json	result.json	/diagnostics/0	{"code": "argument_type_mismatch"}
+width	json	result.json	/diagnostics/0	{"code":"argument_type_mismatch","data":{"callee":"%fn","parameter":0,"expected":"i32","actual":"i64"}}
 
 type-arguments	run	["{xllc}","expand","{dir}/type-arguments.xlls","--report","result.json"]
 type-arguments	exit	1

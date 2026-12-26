@@ -92,7 +92,7 @@ values	contains	stderr	"help: add parentheses after the type arguments"
 
 arguments	run	["{xllc}","expand","{dir}/arguments.xlls"]
 arguments	exit	1
-arguments	contains	stderr	":8:7: error[wrong_arity]: expected 1 arguments, got 0"
+arguments	contains	stderr	":8:7: error[wrong_arity]: expected 1 argument, got 0"
 arguments	contains	stderr	":4:22: note: declared here"
 
 nested	run	["{xllc}","expand","{dir}/nested.xlls"]
@@ -104,8 +104,9 @@ reference	exit	1
 reference	contains	stderr	":8:18: error[invalid_reference_argument]: expected ptr(ptr(i32)), got ptr(ptr(i16))"
 reference	contains	stderr	"help: borrow matching storage or pass its address"
 
-snapshot	run	["{xllc}","expand","{dir}/snapshot.xlls"]
+snapshot	run	["{xllc}","expand","{dir}/snapshot.xlls","--report","result.json"]
 snapshot	exit	1
+snapshot	json	result.json	/diagnostics/0/data	{"callee":"@snapshot","parameter":0,"expected":"i32","actual":"ptr(i16)"}
 snapshot	contains	stderr	":8:22: error[argument_type_mismatch]: expected i32, got ptr(i16)"
 
 output	run	["{xllc}","expand","{dir}/output.xlls"]
@@ -146,7 +147,8 @@ raw	run	["{xllc}","check","{dir}/raw.xlls","--json"]
 raw	exit	1
 raw	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from K and V","location":{"range":[310,312]},"related":{"location":{"range":[306,308]}}}]
 
-empty	run	["{xllc}","expand","{dir}/empty.xlls"]
+empty	run	["{xllc}","expand","{dir}/empty.xlls","--report","result.json"]
 empty	exit	1
-empty	contains	stderr	":8:13: error[wrong_type_arity]: expected 1 type arguments, got 0"
+empty	json	result.json	/diagnostics/0/data	{"callee":"@query","expected":1,"actual":0}
+empty	contains	stderr	":8:13: error[wrong_type_arity]: expected 1 type argument, got 0"
 empty	contains	stderr	":4:8: note: declared here"
