@@ -124,6 +124,26 @@ define internal i1 @value.describe_mismatch(&ref %FunctionEmitter ~work, &ref %D
 	&ret true
 }
 
+; Recommend preserving access only when it fully explains the mismatch.
+define private i1 @value.drops_const(ptr(%Type) ~want, ptr(%Type) ~got) {
+	~dropped: i1 = false
+	&while icmp eq i32 ~want[]/kind, &Type::Pointer {
+		&try icmp eq i32 ~got[]/kind, &Type::Pointer
+		&try icmp eq i64 ~want[]/len, ~got[]/len
+		; A change in the opposite direction can affect writable slots.
+		&if icmp ne i1 ~want[]/readonly, ~got[]/readonly {
+			&try ~got[]/readonly
+			~dropped = true
+		}
+		; Opaque pointers end the chain without a pointee to compare.
+		&if icmp eq i64 ~want[]/len, 0 { &ret ~dropped }
+		~want = ~want[]/children
+		~got = ~got[]/children
+	}
+	&try ~dropped
+	&ret @type.equal(~want[], ~got[])
+}
+
 ; Reject known mismatches without inferring the result type of a raw opcode.
 define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, ptr(%Type) %actual) {
 	; Without an expected type the operand keeps its actual annotation.
@@ -141,6 +161,8 @@ define internal i1 @value.check(&ref %FunctionEmitter ~work, %Span %site, ptr(%T
 	~item/primary = %site
 	&if %domain {
 		~item/help = &s"convert one value at a time through the exact underlying integer type"
+	} &else &if @value.drops_const(&addr(~want), &addr(~got)) {
+		~item/help = &s"preserve &const at the same pointer level in the destination type"
 	} &else {
 		~item/help = @value.hint(~work, %site, %expected[], %actual, &s"use a compatible value or an explicit LLVM conversion")
 	}

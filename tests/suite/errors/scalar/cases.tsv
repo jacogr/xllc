@@ -61,7 +61,7 @@ mixed-store	json	result.json	/diagnostics/0	{"code": "mixed_storage_instructions
 scalar-width	run	["{xllc}","expand","{dir}/scalar-width.xlls","--report","result.json"]
 scalar-width	exit	1
 scalar-width	eq	stdout	""
-scalar-width	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+scalar-width	json	result.json	/diagnostics/0	{"code":"storage_type_mismatch","help":"use a compatible value or an explicit LLVM conversion","data":{"expected":"i64","actual":"i32"}}
 
 pointer-type	run	["{xllc}","expand","{dir}/pointer-type.xlls","--report","result.json"]
 pointer-type	exit	1
