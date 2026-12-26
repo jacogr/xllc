@@ -390,13 +390,15 @@ define private i32 @driver.execute(&ref %Context ~ctx) {
 		&ret &Status.Failure
 	}
 	; Explicit link inputs join the dependency inventory before destination checks.
-	&if !@link.inputs(~ctx) { &ret &Status.Failure }
+	%links = @link.inputs(~ctx)
 	; A test run consumes its staged executable before workspace cleanup.
 	&if ~ctx/testing {
 		; Propagate collection, tool, process and assertion failures alike.
-		&if !@build.tests(~ctx) { &ret &Status.Failure }
+		&if !@build.tests(~ctx, %links) { &ret &Status.Failure }
 		&ret &Status.Success
 	}
+	; Ordinary builds have no selected cases to report on preflight failure.
+	&if !%links { &ret &Status.Failure }
 	; Verification owns all staged outputs through final publication.
 	&if !@verify.module(~ctx, ~run/output) { &ret &Status.Failure }
 	&ret &Status.Success

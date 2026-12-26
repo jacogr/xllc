@@ -83,3 +83,15 @@ conflict	json	stdout	/success	false
 conflict	json	stdout	/cases/0	{"description":"match","status":"not_run"}
 conflict	json	stdout	/cases/1	{"description":"match","status":"passed"}
 conflict	json	stdout	/summary	{"selected":2,"passed":1,"failed":0,"unfinished":1}
+
+# Record resolved inputs up to the missing path without losing selected cases.
+missing-link	run	["{xllc}","test","{dir}/roots/a.xlls","--link-input","{dir}/../pass.xlls","--link-input","missing.o","--json","--report","result.json"]
+missing-link	exit	1
+missing-link	json	stdout	/success	false
+missing-link	json	stdout	/cases/0/status	"not_run"
+missing-link	json	stdout	/cases/1/status	"not_run"
+missing-link	json	stdout	/summary	{"selected":2,"passed":0,"failed":0,"unfinished":2}
+missing-link	json	result.json	/diagnostics/0/code	"unreadable_link_input"
+missing-link	json	result.json	/failed_stage	"link"
+missing-link	json	result.json	/invocations	[]
+missing-link	contains	result.json	"/inline/pass.xlls\"]"

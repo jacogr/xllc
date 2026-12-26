@@ -36,7 +36,6 @@ define internal void @tests.release(&ref %TestRun ~run) {
 
 ; Root selection has already suppressed tests inside dependencies.
 define internal i1 @tests.select(&ref %Context ~ctx, &ref %TestRun ~run) {
-	%main = @module.find(~ctx/module, &"@main")
 	~i: i64 = 0
 	; Keep declaration order even when descriptions repeat.
 	&while icmp ult i64 ~i, ~ctx/module/len {
@@ -55,6 +54,12 @@ define internal i1 @tests.select(&ref %Context ~ctx, &ref %TestRun ~run) {
 		~run/cases[~run/len]/decl = &addr(~item)
 		~run/len = add i64 ~run/len, 1
 	}
+	&ret true
+}
+
+; Validate the entry point only after link input preflight has succeeded.
+define internal i1 @tests.validate(&ref %Context ~ctx, &ref %TestRun ~run) {
+	%main = @module.find(~ctx/module, &"@main")
 	; A selected file and an explicit unfiltered root both reserve @main.
 	&if icmp ne i64 %main, -1 {
 		&ret @diagnostics.error(~ctx/diagnostics, ~ctx/module/data[%main]/name_span, &"test_main_conflict", &"test executable requires its own @main", &"select a library root without @main")
