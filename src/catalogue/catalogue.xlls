@@ -17,8 +17,18 @@ define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, %Str %key) {
 	&ret @index.find(~ctx/sources/data[&(zext i32 %root to i64)]/exports, %key)
 }
 
+; Only nonempty names have stable public spellings. Quoted digits retain
+; their sigil, whereas numbered slots carry the reserved numeric prefix.
+define internal i1 @catalogue.named(%Str %key) {
+	; Check the payload before reading the prefix.
+	&try icmp uge i64 %key/len, 2
+	&ret icmp ne i8 %key/data[0], 1
+}
+
 ; Resolve a physical name from the author's include closure without following aliases.
 define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) {
+	; Aliases cannot turn unnamed LLVM slots into public targets.
+	&if !@catalogue.named(%key) { &ret -1 }
 	&ref ~module: %Module = ~ctx/module
 	~local: i64
 	~local = @index.find(~module/names, %key)

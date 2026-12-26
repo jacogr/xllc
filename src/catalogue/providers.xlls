@@ -103,10 +103,8 @@ define private i1 @providers.project(&ref %Context ~ctx, &ref %Decl ~item, i64 %
 		&if and i1 %literal, &(icmp eq i64 ~key/len, 0) {
 			&try @providers.literal(~ctx, ~item, ~id, ~key)
 		}
-		; The sigil alone has no public spelling.
-		&if icmp ult i64 ~key/len, 2 { &continue }
-		; The reserved prefix identifies a numbered slot.
-		&if icmp eq i8 ~key/data[0], 1 { &continue }
+		; Use the same public name rules as alias validation.
+		&if !@catalogue.named(~key) { &continue }
 		&try @providers.add(~ctx, ~ctx/sources/data[%source]/exports, ~item, ~key, ~id)
 	}
 	&ret true

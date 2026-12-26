@@ -99,3 +99,17 @@ retired	run	["python3","{bootstrap}","build","{dir}/retired.xlls","-o","retired.
 retired	exit	1
 retired	eq	stderr	"removed &export directive: write @local = &alias @physical\n"
 retired	missing	retired.bc
+
+# A local alias cannot give a numbered or empty LLVM slot a public name.
+numbered	run	["{xllc}","inspect","{dir}/numbered.xlls","--json"]
+numbered	exit	1
+numbered	json	stdout	/diagnostics	[{"code":"unknown_export","location":{"range":[116,118]}}]
+
+empty-name	run	["{xllc}","inspect","{dir}/empty-name.xlls","--json"]
+empty-name	exit	1
+empty-name	json	stdout	/diagnostics	[{"code":"unknown_export","location":{"range":[117,120]}}]
+
+# Quoted digits name a real symbol and remain selectable through the alias.
+quoted-number	run	["{xllc}","expand","{dir}/quoted-number.xlls"]
+quoted-number	contains	stdout	"@addr = constant ptr @\"0\""
+quoted-number	count	stdout	1	"declare void @\"0\"()"

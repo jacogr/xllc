@@ -113,7 +113,7 @@ define private i1 @imports.validate_alias(&ref %Context ~ctx, &ref %ExportMappin
 	}
 	&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/local), ~alias/key)
 	; Empty and numbered names have no stable public spelling.
-	&if or i1 &(icmp ult i64 ~alias/key/len, 2), &(icmp eq i8 ~alias/key/data[0], 1) {
+	&if !@catalogue.named(~alias/key) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~alias/local, &s"invalid_function_alias", &s"expected a named function alias", &s"use a nonempty global name")
 	}
 	&ret true
