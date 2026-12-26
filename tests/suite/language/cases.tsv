@@ -160,3 +160,9 @@ skip	run	["{xllc}","build","{dir}/skip.xlls","-I","{bindings}","-o","program.bc"
 skip	run	["{lli}","program.bc"]
 skip	exit	2
 skip	eq	stderr	""
+
+count_names	run	["{xllc}","expand","{dir}/count_names.xlls"]
+count_names	contains	stdout	"define i64 @len("
+count_names	contains	stdout	"i64 %len)"
+count_names	count	stdout	1	"load i64"
+count_names	contains	stdout	"add i64 %\"&len\", 4"

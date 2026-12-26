@@ -4,7 +4,7 @@
 # Binary inputs interleave with sources but do not consume source indices.
 discovery	run	["{xllc}","inspect","{dir}/main.xlls","--json","--report","report.json"]
 discovery	json	report.json	/sources_complete	true
-discovery	json	report.json	/inputs	[{"source":0},{"bytes":0,"embedded":true,"site":{"source":0,"range":[169,187]}},{"source":1,"site":{"source":0,"range":[220,247]}},{"bytes":5,"embedded":true,"site":{"source":1,"range":[149,167]}},{"source":2,"site":{"source":1,"range":[169,189]}}]
+discovery	json	report.json	/inputs	[{"source":0},{"bytes":0,"embedded":true,"site":{"source":0,"range":[173,191]}},{"source":1,"site":{"source":0,"range":[228,255]}},{"bytes":5,"embedded":true,"site":{"source":1,"range":[157,175]}},{"source":2,"site":{"source":1,"range":[177,197]}}]
 discovery	json	stdout	/declarations/1	{"name":"Empty","value":"0"}
 discovery	json	stdout	/declarations/2	{"name":"Size","value":"5"}
 discovery	json	stdout	/declarations/3	{"name":"Tag.Size","value":"4","source":1}
@@ -19,7 +19,7 @@ folding	contains	stdout	"@file = constant i64 5"
 folding	contains	stdout	"%n = add i64 0, 5"
 folding	contains	stdout	"[i64 5, i64 4, i64 0, i64 3, i64 0, i64 2, i64 3, i64 5]"
 folding	absent	stdout	"private unnamed_addr"
-folding	absent	stdout	"&len"
+folding	absent	stdout	"&countof"
 
 extents	run	["{xllc}","build","{dir}/main.xlls","-o","app.bc","--depfile","app.d"]
 extents	count	app.d	2	"/empty.bin"
@@ -35,8 +35,8 @@ missing-file	eq	stdout	""
 missing-file	json	failure.json	/failed_stage	"load"
 missing-file	json	failure.json	/sources_complete	false
 missing-file	json	failure.json	/inputs	[{"source":0},{"embedded":true,"bytes":0},{"source":1}]
-missing-file	json	failure.json	/diagnostics	[{"code":"unreadable_source","location":{"line":5,"column":25,"range":[149,167]}}]
-missing-file	contains	stderr	"part.xlls:5:25: error[unreadable_source]"
+missing-file	json	failure.json	/diagnostics	[{"code":"unreadable_source","location":{"line":5,"column":29,"range":[157,175]}}]
+missing-file	contains	stderr	"part.xlls:5:29: error[unreadable_source]"
 missing-file	missing	app.bc
 missing-file	missing	app.d
 missing-file	run	["mv","away","nested/data.bin"]

@@ -19,11 +19,11 @@ define i64 @names(i32 %value, i16 %Upper.Name, i8 %"quoted value") {
 
 ; All bases may be null. Neither a pointer nor a dynamic index may be read.
 define i64 @bounds(ptr(%lower) %p, &ref ptr(%Matrix) ~base, &ref i32 ~index) {
-	%outer = &len(~base[])
-	%inner = &len(%p[]/rows[i32 ~index])
+	%outer = &countof(~base[])
+	%inner = &countof(%p[]/rows[i32 ~index])
 	%a = add i64 %outer, %inner
-	%b = add i64 &len(%Row), &len([0 x i32])
-	%c = add i64 &len(&typeof(~base[][~index])), &len(%Matrix)
+	%b = add i64 &countof(%Row), &countof([0 x i32])
+	%c = add i64 &countof(&typeof(~base[][~index])), &countof(%Matrix)
 	%d = add i64 %a, %b
 	&ret add i64 %c, %d
 }
@@ -73,8 +73,8 @@ define i64 @matrix(%Row %input) {
 	%ValueType = &alias &typeof(%input)
 	%sizes = add i64 &sizeof(%Row), &sizeof(%input)
 	%alignments = add i64 &alignof(%Row), &alignof(%input)
-	%lengths = add i64 &len(%Row), &len(%input)
-	%copies = add i64 &len(%ArrayType), &len(%ValueType)
+	%lengths = add i64 &countof(%Row), &countof(%input)
+	%copies = add i64 &countof(%ArrayType), &countof(%ValueType)
 	%a = add i64 %sizes, %alignments
 	%b = add i64 %lengths, %copies
 	&ret add i64 %a, %b

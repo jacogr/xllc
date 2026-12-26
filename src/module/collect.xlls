@@ -221,7 +221,7 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	}
 	%value = @span.bytes(~ctx/sources, ~token)
 	%embedded = @str.equal(%value, &s"&embed")
-	%length = @str.equal(%value, &s"&len")
+	%length = @str.equal(%value, &s"&countof")
 	; Embeds and length queries validate the remaining tokens separately.
 	&if and i1 &(icmp ne i64 ~token/end, ~head/full/end), &(xor i1 &(or i1 %embedded, %length), true) {
 		&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_constant", &s"invalid constant", &s"use &const Name = literal")

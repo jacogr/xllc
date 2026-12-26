@@ -81,7 +81,7 @@ define internal i1 @is_pointer(i32 %kind) {
 
 `&Type::Pointer` expands to `2`. `&Exit::Usage` and `&Exit::Data` expand to `64` and `65`. The emitted comparison is `icmp eq i32 %kind, 2`. The directives themselves emit no LLVM declarations, storage or instructions.
 
-- A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Native compilation also accepts decimal floating literals and [named inline strings and embedded files](inputs.md#named-bytes). Use `&const Size = &len(&Asset)` to name the logical byte count of a byte constant. Native code also accepts a literal string or embed request directly inside this query. Other expressions, aliases to constants and layout queries are excluded.
+- A constant holds one decimal integer with optional leading minus, `true`, `false` or a [byte character](#strings-and-characters). Use its byte value for a character. Native compilation also accepts decimal floating literals and [named inline strings and embedded files](inputs.md#named-bytes). Use `&const Size = &countof(&Asset)` to name the logical byte count of a byte constant. Native code also accepts a literal string or embed request directly inside this query. Other expressions, aliases to constants and layout queries are excluded.
 - Use `&Owner::Member` for an enum member. Its internal key `Owner.Member` shares the constant table. Writing `&Owner.Member` for that member is an error. Standalone constants such as `&Buffer.InitialCapacity` keep their dots. Start at zero. An explicit decimal integer resets the current value. The next implicit member takes the preceding value plus one. Allow a trailing comma, multiline member lists and repeated numeric values. Reject duplicate symbolic keys, including collisions between a member and a qualified constant.
 - Resolve includes first. Collect definitions across the entire module before expanding references, including forward uses in other files. Include paths remain literal. Neither enum form creates an LLVM type. With `&enum Type { Pointer }`, the surrounding context supplies the member's type. An unrelated `%Type` can coexist.
 - Native code can declare `%Opcode = &enum i8 { Trap, Load = 10, Store }`. This introduces a distinct integer domain and typed members. Every value must fit the declared width, including implicit successors. Negative values use the signed range and nonnegative values may use every bit. Fitting literals can still supply unnamed values. There is no runtime membership check.
@@ -125,7 +125,7 @@ selector    = "target" "=" quotedTargetName
             | "pointer_width" "=" ( '"32"' | '"64"' )
 constant    = "&const" symbol "=" (decimal | decimalFloat | "true" | "false" | character | bytes | byteLength)
 bytes       = "&" [ "s" | "z" ] quotedString | "&embed" [ "s" | "z" ] quotedRelativePath
-byteLength  = "&len" "(" (bytes | "&" symbol) ")"
+byteLength  = "&countof" "(" (bytes | "&" symbol) ")"
 enumeration = ( "&enum" upperName | "%" upperName "=" "&enum" integerType ) "{" [ member { "," member } [ "," ] ] "}"
 member      = upperName [ "=" decimal ]
 symbol      = upperName { "." upperName }
@@ -144,7 +144,7 @@ arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
 reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
 ssaDef      = local [ ":" type ] "=" (instruction | [ type ] ([ tryMarker ] call | path | address | size | nested))
-size        = ("&sizeof" | "&alignof" | "&len") "(" (type | queryValue) ")"
+size        = ("&sizeof" | "&alignof" | "&countof") "(" (type | queryValue) ")"
 nativeType  = "&typeof" "(" (type | queryValue) ")"
 localAlias  = namedType "=" "&alias" type
 queryValue  = local | path | address | literal | constantUse
@@ -467,7 +467,7 @@ Write explicit widths for variadic arguments and supply attributes between the t
 
 In a function body, `&typeof(value)` supplies the resolved source type of an annotated SSA value, storage path, address or known literal. Use it in local declarations, references, SSA annotations, nested types and explicit type arguments. It preserves generic identity and pointer annotations. A new slot has its own storage and initialization.
 
-In functions, `&typeof`, `&sizeof`, `&alignof` and `&len` resolve a type or discoverable value before applying their own restrictions. A bare `%Name` is ambiguous if both a type and an in-scope SSA value have that name, even when their types agree. Ordinary SSA names participate across the function even when the defining block appears later in the file. Condition bindings participate only inside their successful arm. Rename the SSA value or introduce a distinct alias for the intended type. An unannotated LLVM result needs an explicit type before a query can use it. Ordinary LLVM references keep their usual meaning.
+In functions, `&typeof`, `&sizeof`, `&alignof` and `&countof` resolve a type or discoverable value before applying their own restrictions. A bare `%Name` is ambiguous if both a type and an in-scope SSA value have that name, even when their types agree. Ordinary SSA names participate across the function even when the defining block appears later in the file. Condition bindings participate only inside their successful arm. Rename the SSA value or introduce a distinct alias for the intended type. An unannotated LLVM result needs an explicit type before a query can use it. Ordinary LLVM references keep their usual meaning.
 
 Outside a function, supply a type for type and layout queries. The [known byte length rules](inputs.md#named-bytes) also allow length queries on byte literals and named bytes.
 
@@ -475,12 +475,12 @@ Outside a function, supply a type for type and layout queries. The [known byte l
 ; Query a field and its elements without reading the pointer or the index.
 ~matrix: ptr([3 x [4 x i16]])
 ~index: i32
-~rows = &len(~matrix[])
-~columns = &len(~matrix[][~index])
+~rows = &countof(~matrix[])
+~columns = &countof(~matrix[][~index])
 ~cell: &typeof(~matrix[][~index][0])
 ```
 
-`&len` yields the outer fixed array count as `i64`, here 3 and 4 respectively. Dereference a pointer to an array explicitly with `[]`. Views, pointers, materialized slices and bare generic variables have no fixed count. Read an explicit length field for a slice.
+`&countof` yields the outer fixed array count as `i64`, here 3 and 4 respectively. Dereference a pointer to an array explicitly with `[]`. Views, pointers, materialized slices and bare generic variables have no fixed count. Read an explicit length field for a slice.
 
 Queries check names and index types without reading storage or evaluating the operand. Calls and nested instructions, including those in indices, require a separate binding. Native opcodes supply no inferred annotations.
 

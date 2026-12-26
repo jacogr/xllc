@@ -43,7 +43,7 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 |---|---|---|
 | `&sizeof` | Both | `&sizeof(%Pair)` yields the allocation stride in bytes, including padding. |
 | `&alignof` | Both | `&alignof(%Pair)` yields the ABI alignment in bytes. |
-| `&len` | Native | `&len(~array)` yields a fixed element count. For literal or embedded bytes it excludes the added terminator. |
+| `&countof` | Native | `&countof(~array)` yields a fixed element count. For literal or embedded bytes it excludes the added terminator. |
 | `&typeof` | Both | `&typeof(%Pair)` substitutes a type. Native code also accepts values such as `&typeof(~x)` without reading them. |
 | `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. Native checks preserve [address origins](language.md#address-origins) through managed SSA captures. |
 

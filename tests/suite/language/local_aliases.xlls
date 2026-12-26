@@ -40,11 +40,11 @@ define i64 @branch(i1 %flag) {
 			%Cell = &alias [2 x %Cell]
 			~size = add i64 ~size, &sizeof(%Cell)
 		}
-		~size = add i64 ~size, &len(%Cell)
+		~size = add i64 ~size, &countof(%Cell)
 	} &else {
 		%Cell = &alias [4 x %Cell]
 		%Inner = &alias &typeof(~size)
-		~size = add i64 &len(%Cell), &sizeof(%Inner)
+		~size = add i64 &countof(%Cell), &sizeof(%Inner)
 	}
 	&ret add i64 ~size, &sizeof(%Cell)
 }

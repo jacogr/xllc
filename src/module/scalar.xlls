@@ -306,8 +306,8 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 		; Reject extra operands instead of silently consuming them.
 		&if !~valid {
 			; Length accepts fixed arrays and known bytes.
-			&if @str.equal(%word, &s"&len") {
-				&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_len", &s"expected one length operand", &s"write &len with a fixed array or known bytes")
+			&if @str.equal(%word, &s"&countof") {
+				&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_len", &s"expected one length operand", &s"write &countof with a fixed array or known bytes")
 			}
 			; Identify the requested component in the correction.
 			&if @str.equal(%word, &s"&alignof") {
