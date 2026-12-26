@@ -18,6 +18,12 @@ Use the root passed to the build, even when editing an included file. Repeat its
 - For visibility problems, run `xllc inspect main.xlls --usage --json`. Trace the provider and import path before adding a declaration. Quote shell arguments containing `&`.
 - Treat source ranges as half-open byte offsets into the indicated file. Slice the original bytes before decoding.
 
+## Run library tests
+
+- Use `xllc test path/to/file.xlls` for one library root or `xllc test lib/ --filter "short read" --json` for a recursive selection. Supply the same `-I` providers as a normal build. Only the root activates its own test helpers.
+- Match descriptions by case-sensitive literal substring. For duplicate descriptions, identify the declaration by `location.path` and `location.range`. Reproduce with that file and the matching substring.
+- Parse stdout for `cases`, `summary` and `success`. Keep stderr for diagnostics and program output. Empty selections, incomplete executions and tool failures exit nonzero even with zero failed expectations.
+
 ## Write a small executable
 
 Save as `main.xlls`. This example needs no bindings. It exits with status zero when the sum is 55.

@@ -1,0 +1,97 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# No global flags are compacted here. The literal filter looks like a switch.
+directory	run	["{xllc}","test","{dir}/roots","--filter","--stats","--json","--verbose"]
+directory	json	stdout	/success	true
+directory	json	stdout	/summary	{"selected":3,"passed":3,"failed":0,"unfinished":0}
+directory	json	stdout	/cases/0	{"description":"shared --stats","status":"passed","location":{"line":5,"column":7,"range":[117,133]}}
+directory	json	stdout	/cases/1	{"description":"shared --stats","status":"passed","location":{"line":6,"column":7,"range":[178,194]}}
+directory	json	stdout	/cases/2	{"description":"nested --stats","status":"passed","location":{"line":6}}
+directory	count	stderr	2	"\"stage\":\"compile\""
+directory	count	stderr	2	"\"stage\":\"link\""
+directory	absent	stderr	"xllc stats:"
+
+nomatch	run	["{xllc}","test","--filter","STATS","{dir}/roots","--json","--verbose"]
+nomatch	exit	1
+nomatch	json	stdout	/cases	[]
+nomatch	json	stdout	/summary	{"selected":0,"passed":0,"failed":0,"unfinished":0}
+nomatch	json	stdout	/success	false
+nomatch	contains	stderr	"error[no_tests]"
+nomatch	absent	stderr	"\"stage\":"
+
+literal	run	["{xllc}","test","{dir}/filter.xlls","--filter","[a].*"]
+literal	contains	stderr	"PASS literal [a].*"
+literal	contains	stderr	"1 selected, 1 passed, 0 failed"
+
+binary	run	["{xllc}","test","-I","{bindings}","{dir}/../pass.xlls","--json"]
+binary	json	stdout	/summary	{"selected":2,"passed":2}
+binary	contains	stderr	"A\u0000B"
+binary	contains	stderr	"E\u0000F"
+
+crash	run	["{xllc}","test","{dir}/interrupted","--json"]
+crash	exit	1
+crash	json	stdout	/success	false
+crash	json	stdout	/cases/0/status	"passed"
+crash	json	stdout	/cases/1	{"description":"interrupted","status":"incomplete"}
+crash	json	stdout	/cases/2/status	"not_run"
+crash	json	stdout	/cases/3	{"description":"after signal","status":"passed"}
+crash	json	stdout	/summary	{"selected":4,"passed":2,"failed":0,"unfinished":2}
+crash	contains	stderr	"error[test_signaled]"
+
+wide	run	["{xllc}","test","{dir}/../../test-bodies/sites.xlls","--filter","wide","--json"]
+wide	exit	1
+wide	json	stdout	/cases/0	{"description":"wide","status":"failed","failure":{"location":{"line":23,"column":34},"kind":"expectation","expected":"0x00000000000000000000000000000001","actual":"0x00000000000000010000000000000000"}}
+wide	json	stdout	/summary	{"selected":1,"passed":0,"failed":1,"unfinished":0}
+
+compile	run	["{xllc}","test","{dir}/../compile.xlls","--json"]
+compile	exit	1
+compile	json	stdout	/cases/0/status	"not_run"
+compile	json	stdout	/summary	{"selected":1,"passed":0,"failed":0,"unfinished":1}
+
+sidecar	run	["{xllc}","test","{dir}/roots","--report","result.json"]
+sidecar	exit	2
+sidecar	contains	stderr	"--report requires one test file"
+sidecar	missing	result.json
+
+duplicate	run	["{xllc}","test","{dir}/roots","--filter","a","--filter","b"]
+duplicate	exit	2
+duplicate	contains	stderr	"error[invalid_filter]"
+
+# Two paths to one root run once. A directory cycle never participates.
+aliases	run	["ln","-s","{dir}/roots/a.xlls","first.xlls"]
+aliases	run	["ln","-s","first.xlls","second.xlls"]
+aliases	run	["ln","-s",".","cycle.xlls"]
+aliases	run	["{xllc}","test",".","--verbose","--json"]
+aliases	json	stdout	/summary	{"selected":2,"passed":2}
+aliases	count	stderr	1	"\"stage\":\"compile\""
+aliases	count	stderr	1	"\"stage\":\"link\""
+
+# A file's empty selection must already have failed when the sidecar is rendered.
+empty-report	run	["{xllc}","test","{dir}/roots/a.xlls","--filter","absent","--json","--report","result.json"]
+empty-report	exit	1
+empty-report	json	stdout	/success	false
+empty-report	json	stdout	/summary/selected	0
+empty-report	json	result.json	/success	false
+empty-report	json	result.json	/diagnostics/0/code	"no_tests"
+empty-report	count	stderr	1	"error[no_tests]"
+
+conflict	run	["{xllc}","test","{dir}/conflict","--json"]
+conflict	exit	1
+conflict	contains	stderr	"error[test_main_conflict]"
+conflict	json	stdout	/success	false
+conflict	json	stdout	/cases/0	{"description":"match","status":"not_run"}
+conflict	json	stdout	/cases/1	{"description":"match","status":"passed"}
+conflict	json	stdout	/summary	{"selected":2,"passed":1,"failed":0,"unfinished":1}
+
+# Record resolved inputs up to the missing path without losing selected cases.
+missing-link	run	["{xllc}","test","{dir}/roots/a.xlls","--link-input","{dir}/../pass.xlls","--link-input","missing.o","--json","--report","result.json"]
+missing-link	exit	1
+missing-link	json	stdout	/success	false
+missing-link	json	stdout	/cases/0/status	"not_run"
+missing-link	json	stdout	/cases/1/status	"not_run"
+missing-link	json	stdout	/summary	{"selected":2,"passed":0,"failed":0,"unfinished":2}
+missing-link	json	result.json	/diagnostics/0/code	"unreadable_link_input"
+missing-link	json	result.json	/failed_stage	"link"
+missing-link	json	result.json	/invocations	[]
+missing-link	contains	result.json	"/inline/pass.xlls\"]"

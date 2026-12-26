@@ -17,7 +17,7 @@
 &import <string.h> { @strlen, @strcmp }
 
 ; Borrow a terminated command argument without including its sentinel.
-define internal %Str @machine.string(ptr %arg) {
+define internal %Str @machine.string(ptr(&const i8) %arg) {
 	~value: %Str
 	~value/data = %arg
 	~value/len = @strlen(%arg)

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Inline tests and the xllc test command
 
-This delivery plan describes proposed syntax. See the [language reference](../language.md) and [tooling guide](../tooling.md) for shipped behavior.
+This document describes the native inline test command. See the [language reference](../language.md) and [tooling guide](../tooling.md) for shipped behavior.
 
 Libraries and applications share one native command. Keep compiler rejection cases, IR comparisons and CLI tests in external fixtures. Put executable examples of library behavior beside the implementation.
 
@@ -18,7 +18,7 @@ xllc test lib/ --filter "truncated" --json
 xllc test lib/buffer.xlls -I "$BINDINGS_DIR" -O2
 ```
 
-Select one file or recursively discover physical `.xlls` roots in stable path order. Apply the filter to test descriptions before building. Use file and declaration location as identity so equal descriptions in different files remain distinguishable. Skip roots with no selected tests. Report an empty selection explicitly. Proposed default for CI is a nonzero exit if the entire selection is empty.
+Select one file or recursively discover physical `.xlls` roots in stable path order. Apply the filter to test descriptions before building. Use file and declaration location as identity so equal descriptions in different files remain distinguishable. Skip roots with no selected tests. Report an empty selection explicitly. An entirely empty selection exits nonzero, including with `--json`.
 
 Process one root at a time in discovery order. Reuse the synchronous executable build with separate Clang compile and link steps, existing flags, IR source mapping and stage timings. Time execution separately. Run cases in source order in one executable per root. Finish reporting and release the root's context and workspace before starting the next root.
 

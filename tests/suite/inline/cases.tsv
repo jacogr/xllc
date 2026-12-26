@@ -36,7 +36,7 @@ exit	contains	stderr	"INCOMPLETE stopped"
 exit	absent	stderr	"unreached"
 exit	contains	stderr	"error[test_incomplete]"
 
-signal	run	["{xllc}","test","{dir}/signal.xlls"]
+signal	run	["{xllc}","test","{dir}/selection/interrupted/signal.xlls"]
 signal	exit	1
 signal	contains	stderr	"PASS completed"
 signal	contains	stderr	"INCOMPLETE interrupted"
@@ -76,7 +76,7 @@ private	missing	out
 
 arity	run	["{xllc}","test"]
 arity	exit	2
-arity	contains	stderr	"test expects one input file"
+arity	contains	stderr	"test expects one file or directory"
 
 foreign	run	["{xllc}","test","{dir}/pass.xlls","--target=wasm32-unknown-unknown"]
 foreign	exit	2

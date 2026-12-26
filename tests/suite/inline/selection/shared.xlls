@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Root test mode must never leak across the include edge.
+&cfg(test) &include "missing.xlls"
+&test "shared --stats" { &ret(failure) }
+
+; Shared code is ordinary library input in both executables.
+define i32 @answer() { &ret 42 }

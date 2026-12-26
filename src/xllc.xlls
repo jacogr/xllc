@@ -3,6 +3,8 @@
 
 &import "../vendor/xllc-lib/lib/encoding/json.xlls" { %Json, @json.destroy }
 &import "../vendor/xllc-lib/lib/buffer.xlls" { @buffer.view }
+&import "../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc }
+&import <string.h> { @memcpy, @strcmp }
 &include "lib/platform.xlls"
 &include "ir_stream.xlls"
 &include "cli.xlls"
@@ -33,8 +35,9 @@ define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
 }
 
 ; Borrow the process arguments for the duration of this invocation.
-define i32 @main(i32 %argc, ptr(ptr) %argv) {
+define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %tests) {
 	~ctx: %Context = zeroinitializer
+	~ctx/tests = %tests
 	~snapshot: %Snapshot
 	%status = @cli.run(~ctx, %argc, %argv, ~snapshot)
 	; Stop before human reporting or invocation cleanup.
@@ -61,4 +64,46 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 		&ret &Status.Failure
 	}
 	&ret %result
+}
+
+; One compacted argument vector and one live root at a time.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; All other commands consume the original argv once.
+	&if icmp slt i32 %argc, 2 { &ret @command.root(%argc, %argv, null) }
+	&if icmp ne i32 &(@strcmp(%argv[1], &z"test")), 0 { &ret @command.root(%argc, %argv, null) }
+	~plan: %TestPlan = zeroinitializer
+	&defer @tests.destroy(~plan)
+	%count = zext i32 %argc to i64
+	; Compaction also writes the terminating null when no global flags are present.
+	%args = @arena.alloc<ptr>(~plan/walk/names, &(add i64 %count, 1))
+	; The global flag parser compacts its input in place.
+	&if icmp eq ptr %args, null { &ret &Status.Failure }
+	~result: i32 = &Status.Success
+	; Each root must finish diagnostics, reports and teardown before the next.
+	&while true {
+		%before = ~plan/next
+		@memcpy(%args, %argv, &(mul i64 %count, &sizeof(ptr)))
+		%status = @command.root(%argc, %args, &addr(~plan))
+		; Invalid options apply to the entire selection.
+		&if icmp eq i32 %status, &Status.Usage { &ret %status }
+		; Later successful executions cannot hide a prior error.
+		&if icmp ne i32 %status, &Status.Success { ~result = %status }
+		; Single files, empty directories and discovery errors never advance.
+		&if icmp eq i64 ~plan/next, %before { &break }
+		; The last selected path consumed the final invocation.
+		&if icmp eq i64 ~plan/next, ~plan/roots/items/len { &break }
+	}
+	; Distinguish an empty selection from an earlier tool or load failure.
+	&if and i1 &(icmp eq i32 ~result, &Status.Success), &(icmp eq i64 ~plan/selected, 0) {
+		@file.write_all(2, &"xllc: error[no_tests]: 0 tests selected\0A")
+		~result = &Status.Failure
+	}
+	; Always close a started result document, including a failed selection.
+	&if ~plan/json {
+		&if !@tests.summary(~plan, &(icmp eq i32 ~result, &Status.Success)) { &ret &Status.Failure }
+	} &else &if icmp ne i64 ~plan/selected, 0 {
+		; Diagnostics already explain a zero selection.
+		&if !@tests.totals(~plan) { &ret &Status.Failure }
+	}
+	&ret ~result
 }
