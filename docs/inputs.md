@@ -42,7 +42,15 @@ the host OS and architecture. See [target handling](tooling.md#explicit-targets)
 | Linux | `linux` | `x86_64` or `aarch64` | `64` |
 | Freestanding Wasm | `unknown` | `wasm32` | `32` |
 
-Use one selector per guard with a quoted value. Nest blocks to combine
+The bare predicate `&cfg(test)` selects a block or inline include only in a
+selected test root. Dependencies use the same target profile with `test`
+false, even when an include cycle leads back to the root. Ordinary commands
+and bootstrap always use false. A module-level `&test "description" { … }`
+is also inactive outside a selected root, even without an enclosing guard.
+Both compilers check delimiter balance before skipping inactive bodies.
+Their imports, includes and embedded files never enter the dependency graph.
+
+Use one selector per target guard with a quoted value. Nest blocks to combine
 tests. Invalid selector names and values produce an error. For example,
 `&cfg(arch = "wasm32")` selects Wasm on either host. Both native OS
 branches are inactive for that target.

@@ -1,0 +1,46 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../src/source/include.xlls"
+
+; Select only the root. Both dependencies try to load missing files if
+; they inherit the flag, and the child includes the root again.
+define i32 @main() {
+	~inputs: %Inputs = zeroinitializer
+	&defer @inputs.destroy(~inputs)
+	~files: %Sources = zeroinitializer
+	&defer @sources.destroy(~files)
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~parts: %Fragments = zeroinitializer
+	&defer @fragments.destroy(~parts)
+	~walk: %Inclusion = zeroinitializer
+	~walk/inputs = &addr(~inputs)
+	~walk/files = &addr(~files)
+	~walk/items = &addr(~items)
+	~walk/parts = &addr(~parts)
+	~walk/testing = true
+	~id: i32
+	&if !@include.source(~walk, zeroinitializer, zeroinitializer, &s"root.xlls", &SourceEdge::Include, ~id) { &ret 1 }
+	&if !@include.descend(~walk, ~id) { &ret 2 }
+	&if icmp ne i64 ~files/len, 3 { &ret 3 }
+	&if icmp ne i64 ~items/len, 0 { &ret 4 }
+	; Both test keywords must survive once at their original byte offsets.
+	~nested: i32 = 0
+	~outside: i32 = 0
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~parts/len {
+		%part = ~parts/data[~i]
+		~i = add i64 ~i, 1
+		&if icmp ne i32 %part/file, ~id { &continue }
+		&if and i1 &(icmp ule i64 %part/start, 188), &(icmp uge i64 %part/end, 193) {
+			~nested = add i32 ~nested, 1
+		}
+		&if and i1 &(icmp ule i64 %part/start, 224), &(icmp uge i64 %part/end, 229) {
+			~outside = add i32 ~outside, 1
+		}
+	}
+	&if icmp ne i32 ~nested, 1 { &ret 5 }
+	&if icmp ne i32 ~outside, 1 { &ret 6 }
+	&ret 0
+}

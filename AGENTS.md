@@ -104,6 +104,8 @@ If a change affects a command or example in the [XLLC agent skill](skills/xllc/S
 
 ## Testing
 
+Run `make test TEST=test-selection` when changing module selection. Keep `&cfg(test)` local to the selected root and skip inactive `&test` bodies before dependency discovery in both stages.
+
 - Add [fixtures](docs/tooling.md#add-an-ordinary-case) under `tests/suite`. Put the complete program, support files and expected behavior together. Identify the defect being guarded against. Leave libc behavior to its own suite.
 - A compiler regression should change only fixture data. Reject test code in Python, validator hooks, command strings containing scripts, generated source fragments and case-specific branches in the runner. Keep language syntax, diagnostic codes, schema knowledge and tool selection in the data or Make.
 - For a genuinely missing runner operation, show a second use with an unrelated executable. Keep the runner independent of the checkout. Run `python3 tests/run.py tests/suite/runner --artifacts build/tests` to exercise this boundary.

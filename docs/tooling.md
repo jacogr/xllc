@@ -34,6 +34,8 @@ The [Python bootstrap](bootstrap.md) has **one command**.
 
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
+Ordinary builds, checks, expansion and inspection leave `&cfg(test)` inactive. They skip named `&test` bodies and omit their private inputs from depfiles. Bootstrap follows the same selection and never runs tests.
+
 ```sh
 make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/bootstrap-example.bc

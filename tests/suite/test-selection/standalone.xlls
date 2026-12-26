@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; An inactive body can contain directives and retired syntax.
+&test "ignored } { &test" {
+	&embed "missing.bin"
+	&include "missing.xlls"
+	&import "missing-import.xlls" { @missing }
+	&binding c <ignored.h>
+	&own ~ignored
+	&fail
+	; }
+}
+define i32 @main() { &ret 42 }
+&cfg(test) {
+	&import "absent.xlls" { @absent }
+	&embed "absent.bin"
+	&own ~ignored
+}

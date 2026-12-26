@@ -16,7 +16,7 @@
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &struct { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, findings: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
+%Context = &struct { arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, findings: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, testing: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
 
 ; Count each observation without making a worker depend on its retention.
 define internal void @context.finding(&ref %Context ~ctx, &ref %Diagnostic ~item) {

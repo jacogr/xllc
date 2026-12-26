@@ -63,6 +63,17 @@ define private i1 @include.guarded(%Str %line) {
 	&ret xor i1 &(@scanner.word(%line/data[4])), true
 }
 
+; Require a quoted description and one balanced body on the same statement.
+define private i1 @include.test_header(%Str %line) {
+	~pos: i64 = 5
+	&try @include.take(%line, ~pos, &"\22")
+	%tail = @str.slice(%line, ~pos, %line/len)
+	%end = @str.find_byte(%tail, '"')
+	&try icmp ne i64 %end, -1
+	~pos = add i64 ~pos, &(add i64 %end, 1)
+	&ret @include.take(%line, ~pos, &"{")
+}
+
 ; Match a literal after horizontal whitespace, leaving a mismatch for alternatives.
 define private i1 @include.take(%Str %line, &ref i64 ~pos, %Str %token) {
 	; Never cross a physical line inside a balanced selector.
@@ -97,8 +108,8 @@ define private i1 @include.target_value(%Str %line, &ref i64 ~pos, &ref %Str ~va
 	&ret true
 }
 
-; Parse one known target selector. Unknown values are errors even on a mismatch.
-define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %Str ~directive, &ref i1 ~active, &ref i1 ~unavailable) {
+; Select the test root or one target property, then parse the shared suffix.
+define private i1 @include.guard(%Str %line, i1 %testing, &ref %TargetProfile ~target, &ref %Str ~directive, &ref i1 ~active, &ref i1 ~unavailable) {
 	; A direct loader caller may have no CLI to initialize the native profile.
 	@profile.default(~target)
 	~pos: i64 = 4
@@ -107,6 +118,12 @@ define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %
 	~value: %Str
 	&owned ~normalized: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~normalized)
+	; The bare predicate has no value or target-profile dependency.
+	&if @include.take(%line, ~pos, &"test") {
+		~unavailable = false
+		~active = %testing
+		&ret @include.suffix(%line, ~pos, ~directive)
+	}
 	%exact = @include.take(%line, ~pos, &"target")
 	; Restrict each selector to its own vocabulary.
 	&if %exact {
@@ -153,6 +170,11 @@ define private i1 @include.guard(%Str %line, &ref %TargetProfile ~target, &ref %
 	; opaque profile are unknown, so a comparison cannot decide the branch.
 	~unavailable = and i1 &(xor i1 %exact, true), &(icmp eq i64 ~expected/len, 0)
 	~active = @str.equal(~expected, ~value)
+	&ret @include.suffix(%line, ~pos, ~directive)
+}
+
+; Both target and test guards admit one braced block or one inline include.
+define private i1 @include.suffix(%Str %line, i64 ~pos, &ref %Str ~directive) {
 	; No additional tests or arguments may follow the value.
 	&try @include.take(%line, ~pos, &s")")
 	; A balanced block occupies the remainder of this statement.
@@ -211,7 +233,7 @@ define internal i1 @include.relative(%Str ~path) {
 }
 
 ; Borrow only the stable owners shared across recursive visits.
-%Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1, standalone_end: ptr(i64) }
+%Inclusion = &struct { inputs: ptr(%Inputs), files: ptr(%Sources), items: ptr(%Diagnostics), parts: ptr(%Fragments), visited: ptr(%Index), catalogue: i1, testing: i1, standalone_end: ptr(i64) }
 
 ; Keep the diagnostics owner typed while recording a failed path lookup.
 define internal i1 @include.unreadable(ptr(%Diagnostics) %items, %Span ~site, %Str %path) {
@@ -319,7 +341,11 @@ define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory,
 			&if !%walk/files[]/data[&(zext i32 ~id to i64)]/pending { &ret true }
 		}
 	}
-	&ret @include.descend(%walk, ~id)
+	; Descendants never inherit the selected root's test mode. Cycle checks
+	; above prevent a back edge from reselecting the original source.
+	~child: %Inclusion = %walk
+	~child/testing = false
+	&ret @include.descend(~child, ~id)
 }
 
 ; Expand a registered root using its physical directory for nested paths.
@@ -384,9 +410,11 @@ define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %ba
 }
 
 ; Observe body tokens during the existing statement walk, before later includes.
-define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~binding) {
+define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~binding, &ref i1 ~test) {
 	%first = icmp eq i64 ~scan/pos, 0
 	~binding = false
+	~test = false
+	~scan/structural = false
 	~site/file = ~scan/file
 	~site/start = ~scan/end
 	~site/end = ~scan/end
@@ -401,10 +429,13 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
 		; A second group or an else cannot extend a completed guard block.
 		&if ~closed {
+			&if ~test {
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_test", &s"unexpected text after test", &s"end the statement after the closing brace")
+			}
 			&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"unexpected text after guard", &s"end the statement after the closing brace")
 		}
 		; Ignore inner delimiters and braces inside quoted tokens.
-		&if and i1 ~directive, &(icmp eq i32 ~token/kind, &Token::Close) {
+		&if and i1 &(or i1 ~directive, ~test), &(icmp eq i32 ~token/kind, &Token::Close) {
 			~closed = and i1 &(icmp eq i64 ~scan/depth, 0), &(icmp eq i8 ~scan/data[~token/span/start], '}')
 		}
 		; Quoted text, characters and punctuation are opaque.
@@ -412,7 +443,9 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		; Avoid constructing views for ordinary names.
 		&if icmp ne i8 ~scan/data[~token/span/start], '&' { &continue }
 		%word = @span.bytes(%walk/files, ~token/span)
-		; Check placement even inside inactive guards before skipping their bodies.
+		; The selected branch gets its own scan before any paths are visited.
+		&if ~scan/structural { &continue }
+		; A binding marker must be the first directive in its physical file.
 		&if @str.equal(%word, &s"&binding") {
 			; The scanner skips leading comments and blank lines on its first step.
 			&if or i1 &(xor i1 %first, true), &(icmp ne i64 ~site/start, ~token/span/start) {
@@ -422,7 +455,10 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		}
 		; Validate complete directives before any possible path lookup.
 		&if icmp eq i64 ~site/start, ~token/span/start {
-			~directive = or i1 &(@str.equal(%word, &s"&cfg")), &(@str.equal(%word, &s"&include"))
+			~test = @str.equal(%word, &s"&test")
+			%guard = @str.equal(%word, &s"&cfg")
+			~scan/structural = or i1 %guard, &(and i1 ~test, &(xor i1 %walk/testing, true))
+			~directive = or i1 ~scan/structural, &(@str.equal(%word, &s"&include"))
 			; Imports compose later without splitting fragments. Treat them like
 			; includes when deciding whether to preserve a standalone root header.
 			&if icmp ne ptr %walk/standalone_end, null {
@@ -464,12 +500,24 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
 		~binding: i1
-		&try @include.statement(%walk, ~scan, %base, ~site, ~binding)
+		~test: i1
+		&try @include.statement(%walk, ~scan, %base, ~site, ~binding, ~test)
 		; At EOF retain the entire raw suffix, including a final comment.
 		&if icmp eq i64 ~site/start, ~site/end {
 			&ret @fragments.append(%walk/parts, ~scan/file, ~start, ~scan/end)
 		}
 		%line = @span.bytes(%walk/files, ~site)
+		; Retain the original spans of selected tests for later collection.
+		&if ~test {
+			&if !@include.test_header(%line) {
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_test", &s"expected a named test body", &s"write &test \22description\22 { ... }")
+			}
+			&if !%walk/testing {
+				&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
+				~start = ~site/end
+			}
+			&continue
+		}
 		; Keep the marker out of module fragments without changing source offsets.
 		&if ~binding {
 			%id = zext i32 ~site/file to i64
@@ -484,8 +532,8 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		&if @include.guarded(%line) {
 			~unavailable: i1
 			; The entire original statement anchors the correction.
-			&if !@include.guard(%line, %walk/inputs[]/target, ~directive, ~active, ~unavailable) {
-				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select target, os, arch or pointer_width with &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
+			&if !@include.guard(%line, %walk/testing, %walk/inputs[]/target, ~directive, ~active, ~unavailable) {
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select test, target, os, arch or pointer_width with &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
 			}
 			; Only evaluated guards require a known property. Point at the selector.
 			&if ~unavailable {

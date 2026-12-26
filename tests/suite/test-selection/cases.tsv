@@ -1,0 +1,59 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+root	run	["{xllc}","build","{dir}/root.xlls","-o","app.bc","--depfile","native.d"]
+root	run	["{lli}","app.bc"]
+root	exit	42
+root	run	["python3","{bootstrap}","build","{dir}/root.xlls","-o","app.bc","--depfile","bootstrap.d"]
+root	run	["{lli}","app.bc"]
+root	exit	42
+root	same	native.d	bootstrap.d
+root	contains	native.d	"/child.xlls"
+root	absent	native.d	"helper.xlls"
+root	absent	native.d	"missing"
+
+standalone	run	["{xllc}","build","{dir}/standalone.xlls","-o","app.bc","--depfile","native.d"]
+standalone	run	["{lli}","app.bc"]
+standalone	exit	42
+standalone	run	["python3","{bootstrap}","build","{dir}/standalone.xlls","-o","app.bc","--depfile","bootstrap.d"]
+standalone	run	["{lli}","app.bc"]
+standalone	exit	42
+standalone	same	native.d	bootstrap.d
+standalone	absent	native.d	"missing"
+
+embed	run	["{xllc}","build","{dir}/embed.xlls","-o","app.bc","--depfile","native.d"]
+embed	run	["{lli}","app.bc"]
+embed	exit	42
+embed	run	["python3","{bootstrap}","build","{dir}/embed.xlls","-o","app.bc","--depfile","bootstrap.d"]
+embed	run	["{lli}","app.bc"]
+embed	exit	42
+embed	same	native.d	bootstrap.d
+embed	absent	native.d	"missing"
+
+location	run	["{xllc}","inspect","{dir}/root.xlls","--symbol","@main","--json"]
+location	json	stdout	/symbol	{"source":0,"name_range":[328,333],"name":"@main"}
+
+selected	run	["cp","{dir}/root.xlls","{dir}/child.xlls","{dir}/helper.xlls","."]
+selected	run	["{xllc}","build","{dir}/selected.xlls","-I","{bindings}","-o","selected.bc"]
+selected	run	["{lli}","selected.bc"]
+
+broken	run	["{xllc}","build","{dir}/broken.xlls","-o","app.bc"]
+broken	exit	1
+broken	contains	stderr	"mismatched_closing_delimiter"
+broken	run	["python3","{bootstrap}","build","{dir}/broken.xlls","-o","app.bc"]
+broken	exit	1
+broken	contains	stderr	"unexpected delimiter"
+
+invalid	run	["{xllc}","build","{dir}/invalid.xlls","-o","app.bc"]
+invalid	exit	1
+invalid	contains	stderr	"invalid_include_guard"
+invalid	run	["python3","{bootstrap}","build","{dir}/invalid.xlls","-o","app.bc"]
+invalid	exit	1
+invalid	contains	stderr	"invalid include guard"
+
+unnamed	run	["{xllc}","build","{dir}/unnamed.xlls","-o","app.bc"]
+unnamed	exit	1
+unnamed	contains	stderr	"invalid_test"
+unnamed	run	["python3","{bootstrap}","build","{dir}/unnamed.xlls","-o","app.bc"]
+unnamed	exit	1
+unnamed	contains	stderr	"invalid test"
