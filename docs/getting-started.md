@@ -42,7 +42,7 @@ export LLVM_BIN="$(brew --prefix llvm@22)/bin"
 export SDKROOT="$(xcrun --show-sdk-path)"
 ```
 
-Check the Clang version, then build. To use an external catalogue, export its absolute path as `BINDINGS_DIR` before running these commands. The [Python bootstrap](bootstrap.md) gets you started without a previous copy of xllc.
+Check the Clang version, then build. To use an external catalogue, export its absolute path as `BINDINGS_DIR` before running these commands. The [Python bootstrap](compiler/bootstrap.md) gets you started without a previous copy of xllc.
 
 ```sh
 "$LLVM_BIN/clang" --version

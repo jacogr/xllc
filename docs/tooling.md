@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Commands, diagnostics and build workflow
 
-The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion reports and fixture discovery. The commands below describe the current workflow.
+The [T0–T5 plan](compiler/testing-plan.md) tracks upcoming changes to Make, expansion reports and fixture discovery. The commands below describe the current workflow.
 
 [Native commands](#stage-2) · [Inspection JSON](#inspection-json) · [Diagnostics](#diagnostics) · [Make targets](#keep-make-small)
 
@@ -20,17 +20,17 @@ The [T0–T5 plan](testing-plan.md) tracks upcoming changes to Make, expansion r
 | Run the full test suite | Add matching `lli`, `opt` and `llvm-dis`. The target checks exercise native and WebAssembly support. Darwin uses `xcrun` for SDK selection. |
 | Run `make bench` | Add `lli` for the prerequisite [fixpoint checks](#native-fixpoint). |
 
-Set `CLANG` to a single executable or use `LLVM_BIN` to select a directory containing `clang` and any developer tools. Unset both to use `PATH`. The compiler takes `CLANG` first. The suite also uses `LLVM_BIN` or `PATH` for its independent tools. See the [migration measurements](bench.md#clang-migration) for command counts and costs.
+Set `CLANG` to a single executable or use `LLVM_BIN` to select a directory containing `clang` and any developer tools. Unset both to use `PATH`. The compiler takes `CLANG` first. The suite also uses `LLVM_BIN` or `PATH` for its independent tools. See the [migration measurements](compiler/bench.md#clang-migration) for command counts and costs.
 
 ## Clang IR verification
 
 Run `make test TEST=driver/failures` for compiler diagnostics and publication failures. Run `make test TEST=selfhost` to compare independently compiled IR with stage-2 bitcode.
 
-For the [Clang migration](clang-plan.md), require upstream Clang 21 or later or a verified Apple build. Apple build `clang-2100.4.1.1` passed on Darwin arm64. Qualify Apple builds by their build identifier independently of upstream major versions. Use the `clang -cc1 version` banner from `-Xclang -v` on the actual IR command. Allow preceding SDK warnings and retain the complete diagnostic stream. Reject an unknown or unsupported identity before publishing output. Do not query a separate version, cache a result or retry with another backend.
+For the [Clang migration](compiler/clang-plan.md), require upstream Clang 21 or later or a verified Apple build. Apple build `clang-2100.4.1.1` passed on Darwin arm64. Qualify Apple builds by their build identifier independently of upstream major versions. Use the `clang -cc1 version` banner from `-Xclang -v` on the actual IR command. Allow preceding SDK warnings and retain the complete diagnostic stream. Reject an unknown or unsupported identity before publishing output. Do not query a separate version, cache a result or retry with another backend.
 
 ## Stage 1
 
-The [Python bootstrap](bootstrap.md) has **one command**.
+The [Python bootstrap](compiler/bootstrap.md) has **one command**.
 
 On macOS and Linux with glibc, use `src/xllc.xlls`. Its [guarded includes](inputs.md#host-guards) select the host platform before loading common code.
 
@@ -43,7 +43,7 @@ make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/bootstrap-example.bc
 ```
 
-Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](bootstrap.md#controlled-imports). Both stages reject unregistered keys.
+Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](compiler/bootstrap.md#controlled-imports). Both stages reject unregistered keys.
 
 The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
@@ -341,7 +341,7 @@ Run `build/xllc inspect tests/suite/lifetime/bootstrap/moves.xlls --symbol @visi
 
 Run `build/xllc inspect tests/suite/lifetime/bootstrap/results.xlls --symbol @visit --json` to see which owners are active on each failed guard. Compare with `make test TEST=lifetime/bootstrap/result`, which also checks that producer failure leaves the hidden output untouched.
 
-Run `make test TEST=library/acquisition` to compare [guarded external handles](bootstrap.md#external-failure-sentinels) in both stages. A controlled provider rejects allocation and opens, then fails each close to check error precedence in the compiler's file helpers.
+Run `make test TEST=library/acquisition` to compare [guarded external handles](compiler/bootstrap.md#external-failure-sentinels) in both stages. A controlled provider rejects allocation and opens, then fails each close to check error precedence in the compiler's file helpers.
 
 Run `build/xllc inspect tests/suite/lifetime/ssa-owners/handles.xlls --symbol @run --json` to see an inferred SSA owner. The local has mode `&owned` and name `%fd`. The two exits share the same owner and deferred call IDs. For explicit adoption and a bare release, inspect `@adopt` in the same file. Run `make test TEST=lifetime/ssa-owners` for the unoptimized bitcode and managed-use checks.
 
@@ -351,7 +351,7 @@ Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take
 
 Run `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
 
-For a [shared opaque type](modules.md#shared-opaque-types), `--refs %FILE` groups explicit sites from all providers under one identity. A qualified query such as `--refs io::%FILE` points to the namespace’s declaration and returns the same sites. The declaration inventory keeps each occurrence. Use `--usage` for the provider visible at each cross-file use and for import suggestions. A provider’s own signature creates no dependency on another copy of the type.
+For a [shared opaque type](compiler/modules.md#shared-opaque-types), `--refs %FILE` groups explicit sites from all providers under one identity. A qualified query such as `--refs io::%FILE` points to the namespace’s declaration and returns the same sites. The declaration inventory keeps each occurrence. Use `--usage` for the provider visible at each cross-file use and for import suggestions. A provider’s own signature creates no dependency on another copy of the type.
 
 Run `xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --refs %Buffer` for explicitly written type names in signatures, fields, nested pointers, generic arguments and local annotations. A root namespace such as `--refs api::%Buffer` selects the same authored type and preserves each use’s full written spelling. An alias query follows the written alias identity. Querying the underlying type includes its spelling in the alias declaration. Inferred types, generated lowering and ambiguous native percent tokens are excluded. Resolved provider signatures are included even when an external prototype remains inactive. Those sites can lack an enclosing inventory row. Each type site has kind `reference` and contributes no callers.
 
@@ -414,7 +414,7 @@ A `trait` row contains a `methods` array of source function signatures in slot o
 
 Run `build/xllc inspect tests/suite/generics/views/fixed.xlls --symbol %Read --json` to see the receiver specialization return `ptr(&const i32)`. Bootstrap translation erases access for layout, so use native inspection to confirm the qualification. A binder declared with `T: &const` has `preserves_access` set to true. A protected application argument has `qualified` set to true. Its range selects the element type. A pointer’s own `readonly` flag independently describes access through that pointer.
 
-Generic functions, managed types and aliases add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the attached parameter list. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.
+Generic functions, managed types and aliases add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the attached parameter list. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](compiler/extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.
 
 ### Source types
 
@@ -480,7 +480,7 @@ For `unreleased_owner`, the primary range identifies the uncovered exit and `rel
 
 Store up to eight facts. On duplicate keys or overflow, keep the first values, preserve the original diagnostic and emit `data_truncated: true` alongside `data`. Omit the flag otherwise. A list counts as one fact regardless of length. Native expansion records `unknown_field` with `type`, `field` and `available` in declaration order. Preserve human guidance even when facts are present.
 
-Producers supply typed values. The shared diagnostic renderer for `inspect` and `check` escapes and formats them by value kind without dispatching on diagnostic codes. See [fact storage](architecture.md#diagnostic-facts).
+Producers supply typed values. The shared diagnostic renderer for `inspect` and `check` escapes and formats them by value kind without dispatching on diagnostic codes. See [fact storage](compiler/architecture.md#diagnostic-facts).
 
 ## Keep Make small
 
@@ -494,7 +494,7 @@ Use one Makefile, the Python standard library and the [tools for the selected ta
 | `make test-asan` or `make test-asan-leaks` | Run [local ownership checks](#local-ownership-sanitizers) with AddressSanitizer and optionally LeakSanitizer |
 | `make install` | Stage only `$(DESTDIR)$(PREFIX)/bin/xllc`. |
 | `make package` | Create the [native archive and checksum](distribution.md) with the executable, manifest, README and both licenses |
-| `make bench` | Verify the shipping compiler and [measure repeated workloads](bench.md) |
+| `make bench` | Verify the shipping compiler and [measure repeated workloads](compiler/bench.md) |
 | `make clean` | Remove generated artifacts under `build/` |
 
 One Make recipe owns `build/xllc`. Python emits `build/stage-1/xllc.bc`. Stage 1 emits `build/stage-2/xllc.bc` and the [dependency graph](inputs.md#reports-and-make) `build/xllc.d`. Stage 2 emits `build/xllc.bc`. Clang links each generation before the next runs. Requesting an intermediate directly uses the same recipe, including under parallel Make.
@@ -594,7 +594,7 @@ Commit the pin and archive link together on the compiler branch. Verify that
 commit in a fresh recursive checkout with `make build`, `make verify` and
 `make test`. Use [inspect usage](#cross-file-usage-and-import-suggestions)
 to check which modules supply the imported names. To compare self-host costs,
-run the [benchmark](bench.md) on each revision with the same toolchain and flags.
+run the [benchmark](compiler/bench.md) on each revision with the same toolchain and flags.
 
 ### Compiler string contracts
 
@@ -724,4 +724,4 @@ LLVM 16 ignored the module-wide attribute in a local load probe. The launcher re
 
 ## Native expansion reproduction
 
-See [native fixpoint](#native-fixpoint) and the [benchmark](bench.md) for the corresponding generation and toolchain records.
+See [native fixpoint](#native-fixpoint) and the [benchmark](compiler/bench.md) for the corresponding generation and toolchain records.

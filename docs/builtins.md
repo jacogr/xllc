@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **32 named operations**. The first column lists each spelling once. **Both** marks the 29 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
+XLLC has **32 named operations**. The first column lists each spelling once. **Both** marks the 29 spellings shared with the [Python bootstrap](compiler/bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -28,7 +28,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access and accepts `&const` on arguments to preserving type parameters. |
+| `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](compiler/bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access and accepts `&const` on arguments to preserving type parameters. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. `@go = &alias @physical` adds a local and public name for a function. |
@@ -48,7 +48,7 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 | `&typeof` | Both | `&typeof(%Pair)` substitutes a type. Native code also accepts values such as `&typeof(~x)` without reading them. |
 | `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. Native checks preserve [address origins](language.md#address-origins) through managed SSA captures. |
 
-Python accepts type inputs for layout and closed types for substitution. Native [queries](queries.md) also accept values without executing them. For a bare `%Name`, all four native queries require a unique match across visible types and in-scope SSA values.
+Python accepts type inputs for layout and closed types for substitution. Native [queries](compiler/queries.md) also accept values without executing them. For a bare `%Name`, all four native queries require a unique match across visible types and in-scope SSA values.
 
 In an address, computing the path can evaluate an index. In a typed operand, evaluating the value can also load storage.
 
@@ -57,7 +57,7 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 | Name | Stages | Example and effect |
 |---|---|---|
 | `&scope` | Both | `&scope { … }` executes once in the current block and runs local cleanup on exit. |
-| `&if` | Both | `&if !%valid { … }` branches on a condition. Both stages can bind a present [optional result](bootstrap.md#optional-results). |
+| `&if` | Both | `&if !%valid { … }` branches on a condition. Both stages can bind a present [optional result](compiler/bootstrap.md#optional-results). |
 | `&else &if` | Both | `&else &if %ready { … }` tests another condition in the same chain. |
 | `&else` | Both | `&else { … }` handles the remaining path. Native typed failures require `&else %err { … }`. |
 | `&while` | Both | `&while %more { … }` tests before each iteration. |
@@ -65,13 +65,13 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 | `&continue` | Both | Return to the nearest loop test. |
 | `&ret` | Both | `&ret ~result` returns a value or publishes a successful payload. Use `&ret` alone for void, `&ret(failure)` for failure and `&ret(none)` for absence. Native `!(E)T` requires `&ret(failure) code`. |
 | `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Optional producers can propagate absence. Typed failures propagate within the same error domain. Native `&try(code)` maps absence or a false guard to a [typed failure](language.md#typed-failure). Native [expectations](language.md#native-try-expectations) select success, failure or absence and can compare a scalar payload. |
-| `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome in [both stages](bootstrap.md#conditional-cleanup). |
+| `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome in [both stages](compiler/bootstrap.md#conditional-cleanup). |
 
 See [control flow](language.md#structured-control-flow), [fallible and optional results](language.md#fallible-and-optional-producers) and [lexical cleanup](language.md#lexical-cleanup). In particular, a successful false payload differs from a failed call.
 
 ## Experimental ownership
 
-The [bootstrap subset](bootstrap.md#ms4a-local-cleanup) supports explicitly typed, zero-initialized owning locals that can move into fresh locals or [concrete owning results](bootstrap.md#ms5b-concrete-owning-results). Ordinary lexical cleanup can be used independently.
+The [bootstrap subset](compiler/bootstrap.md#ms4a-local-cleanup) supports explicitly typed, zero-initialized owning locals that can move into fresh locals or [concrete owning results](compiler/bootstrap.md#ms5b-concrete-owning-results). Ordinary lexical cleanup can be used independently.
 
 | Name | Stages | Example and effect |
 |---|---|---|
@@ -87,7 +87,7 @@ See [owned bindings](language.md#owned-bindings), [transferring arguments](langu
 | Form | Meaning |
 |---|---|
 | `&(add i32 %x, 1)`, `&(@read())` | Materialize a nested instruction or call once. There is no keyword between the sigil and the opening parenthesis. |
-| `&"hi"`, `&z"hi"`, `&s"hi"` | Both stages default to a slice. Write `s` for an explicit slice or `z` for a terminated pointer. The [same prefixes](syntax.md#byte-literals-and-files) follow `&embed`, as in `&embed s"file"`. |
+| `&"hi"`, `&z"hi"`, `&s"hi"` | Both stages default to a slice. Write `s` for an explicit slice or `z` for a terminated pointer. The [same prefixes](compiler/syntax.md#byte-literals-and-files) follow `&embed`, as in `&embed s"file"`. |
 | `&Limit`, `&Buffer.InitialCapacity`, `&State::Ready` | User-defined constants and enum members start with an uppercase letter. A namespace can qualify the entire reference, as in `lexer::&Token::Identifier`. |
 
 ## Consistency checks for changes
@@ -95,4 +95,4 @@ See [owned bindings](language.md#owned-bindings), [transferring arguments](langu
 - Keep lowercase words for built-ins and uppercase starts for user substitutions. Check both the declaration and use sites before adding a spelling.
 - Prefer an operand in parentheses for a query or explicit conversion to LLVM text. Keep statements readable as a keyword followed by their arguments. In `&defer(failure) @close(%fd)` the parentheses filter the exit, and the following call supplies the action.
 - Check whether a change needs a new word at all. Locals use `~n: i32 = 0`, assignment uses `~n = 1`, calls use `@f()` and fields use `%pair/left`. None requires a directive.
-- When changing a form, update its row, stage coverage and matching language section. Check the [bootstrap subset](bootstrap.md) and a native example. Keep retired spellings such as `&in`, `&unpack`, `&link` and `&~x` out of the active count.
+- When changing a form, update its row, stage coverage and matching language section. Check the [bootstrap subset](compiler/bootstrap.md) and a native example. Keep retired spellings such as `&in`, `&unpack`, `&link` and `&~x` out of the active count.

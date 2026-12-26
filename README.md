@@ -97,7 +97,7 @@ xllc --version
 
 The example imports `<stdio.h>`. Pass the selected [libc bindings](docs/bindings.md#installation-and-lookup) with `-I "$BINDINGS_DIR"`. The compiler starts with no registered headers. Programs without angle imports need no binding flags.
 
-xllc is [self-hosting](docs/bootstrap.md). Python builds `build/stage-1/xllc`, which compiles the same sources into `build/stage-2/xllc`. That compiler builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
+xllc is [self-hosting](docs/compiler/bootstrap.md). Python builds `build/stage-1/xllc`, which compiles the same sources into `build/stage-2/xllc`. That compiler builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
 
 ## Run the example
 
@@ -137,9 +137,9 @@ Try the last command from the repository root. Add `--stats` to a build for phas
 - [Worked examples](docs/examples.md) pair XLLC programs with their LLVM IR.
 - [Language reference](docs/language.md) covers syntax, types and control flow.
 - [Command reference](docs/tooling.md) covers diagnostics, inspection and build options.
-- [Compiler architecture](docs/architecture.md) explains how source becomes LLVM IR.
+- [Compiler architecture](docs/compiler/architecture.md) explains how source becomes LLVM IR.
 
-The [documentation index](docs/README.md) separates user guides, compiler internals and design history.
+Browse the [user guides](docs/README.md) or the [compiler contributor guide](docs/compiler/README.md).
 
 ## License
 
