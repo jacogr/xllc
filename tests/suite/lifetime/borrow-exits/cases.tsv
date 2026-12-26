@@ -1,0 +1,97 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Failure, continue and break evaluate the selected deferred reads.
+early	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@early","--json"]
+early	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","value":"~v","source":"~b"},"location":{"line":17},"related":{"location":{"line":16}},"secondary":{"location":{"line":18}}}]
+fresh	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@fresh","--json"]
+fresh	absent	stdout	"\"findings\":["
+edges	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@edges","--json"]
+edges	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","value":"~v","source":"~b"},"location":{"line":37},"related":{"location":{"line":36}},"secondary":{"location":{"line":40}}},{"code":"borrow_invalidated","data":{"reason":"mutate","value":"~v","source":"~b"},"location":{"line":37},"related":{"location":{"line":36}},"secondary":{"location":{"line":43}}}]
+
+# Storage ends after the inner defers and before the outer ones.
+scope	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@scope","--json"]
+scope	json	stdout	/symbol/findings	[{"code":"borrow_expired","data":{"reason":"scope","value":"~v","source":"~b"},"location":{"line":58},"related":{"location":{"line":55}},"secondary":{"location":{"line":57}}}]
+outer	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@outer","--json"]
+outer	json	stdout	/symbol/findings	[{"code":"borrow_expired","data":{"reason":"scope","value":"~v","source":"~b"},"location":{"line":65},"related":{"location":{"line":69}},"secondary":{"location":{"line":70}}}]
+sibling	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@sibling","--json"]
+sibling	absent	stdout	"\"findings\":["
+address	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@address","--json"]
+address	json	stdout	/symbol/findings	[{"code":"borrow_expired","data":{"reason":"scope","value":"~p","source":"~b"},"location":{"line":236},"related":{"location":{"line":232}},"secondary":{"location":{"line":235}}}]
+first	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@first","--json"]
+first	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","value":"~v","source":"~b"},"location":{"line":192},"related":{"location":{"line":188}},"secondary":{"location":{"line":189}}}]
+
+# Discharge affects backing, with acceptance and LIFO order preserved.
+released	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@released","--json"]
+released	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"release","value":"%v","source":"~b"},"location":{"line":81},"related":{"location":{"line":77}},"secondary":{"location":{"line":79}}}]
+conditional	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@conditional","--json"]
+conditional	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"%v","source":"~b"},"location":{"line":91},"related":{"location":{"line":88}},"secondary":{"location":{"line":90}}}]
+rejected	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@rejected","--json"]
+rejected	absent	stdout	"\"findings\":["
+taken	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@taken","--json"]
+taken	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"%v","source":"~b"},"location":{"line":103},"related":{"location":{"line":102}},"secondary":{"location":{"line":104}}}]
+last	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@last","--json"]
+last	absent	stdout	"\"findings\":["
+handoff	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@handoff","--json"]
+handoff	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"%v","source":"~b"},"location":{"line":171},"related":{"location":{"line":170}},"secondary":{"location":{"line":172}}}]
+
+# Return operands survive cleanup as independent snapshots.
+publication	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@publication","--json"]
+publication	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","source":"~b"},"location":{"line":134},"related":{"location":{"line":134}},"secondary":{"location":{"line":133}}}]
+payload	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@payload","--json"]
+payload	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","value":"~v","source":"~b"},"location":{"line":179},"related":{"location":{"line":177}},"secondary":{"location":{"line":178}}}]
+drained	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@drained","--json"]
+drained	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"~out/view","source":"~b"},"location":{"line":246},"related":{"location":{"line":244}},"secondary":{"location":{"line":245}}}]
+length	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@length","--json"]
+length	absent	stdout	"\"findings\":["
+escape	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@escape","--json"]
+escape	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","source":"~b"},"location":{"line":120},"related":{"location":{"line":120}},"secondary":{"location":{"line":119}}}]
+field	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@field","--json"]
+field	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~out/view","source":"~b"},"location":{"line":128},"related":{"location":{"line":127}},"secondary":{"location":{"line":125}}}]
+caller	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@caller","--json"]
+caller	absent	stdout	"\"findings\":["
+inline	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@inline","--json"]
+inline	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~b/inline","source":"~b/inline"},"location":{"line":164},"related":{"location":{"line":164}},"secondary":{"location":{"line":163}}}]
+inner	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@inner","--json"]
+inner	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~b/inline","source":"~b/inline"},"location":{"line":253},"related":{"location":{"line":253}},"secondary":{"location":{"line":252}}}]
+copied	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@copied","--json"]
+copied	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~b","source":"~b"},"location":{"line":259},"related":{"location":{"line":259}},"secondary":{"location":{"line":258}}}]
+from-ssa	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@from_ssa","--json"]
+from-ssa	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","source":"%b"},"location":{"line":279},"related":{"location":{"line":279}},"secondary":{"location":{"line":278}}}]
+unknown	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@unknown","--json"]
+unknown	absent	stdout	"\"findings\":["
+
+# Caller-supplied parameters and explicit projection promises.
+contract	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@contract","--json"]
+contract	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","value":"%b","source":"%b"},"location":{"line":148},"related":{"location":{"line":145}},"secondary":{"location":{"line":145}}}]
+wrong	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@wrong","--json"]
+wrong	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~b"},"location":{"line":198},"related":{"location":{"line":198}},"secondary":{"location":{"line":197}}}]
+slot	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@slot","--json"]
+slot	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","value":"~b/data","source":"~b/data"},"location":{"line":153},"related":{"location":{"line":153}},"secondary":{"location":{"line":152}}}]
+allowed	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@allowed","--json"]
+allowed	absent	stdout	"\"findings\":["
+pointer	run	["{xllc}","inspect","{dir}/client.xlls","--symbol","@pointer","--json"]
+pointer	absent	stdout	"\"findings\":["
+
+# Ordinary diagnostics stay quiet even when the report has findings.
+report	run	["{xllc}","check","{dir}/client.xlls","--json","--report","check.json"]
+report	json	stdout	/diagnostics	[]
+report	absent	stdout	"borrow_"
+report	json	check.json	/stats/analysis/findings	23
+report	json	check.json	/findings/3	{"code":"borrow_expired","data":{"function":"@scope","reason":"scope"}}
+
+# A physical promise covers nested slots, never an ancestor or separate backing.
+parent	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@parent","--json"]
+parent	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r/input"},"location":{"line":9}}]
+root	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@root","--json"]
+root	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r","value":"%p"},"location":{"line":15},"related":{"location":{"line":14}}}]
+child-inline	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@childinline","--json"]
+child-inline	absent	stdout	"\"findings\":["
+child-slot	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@child","--json"]
+child-slot	absent	stdout	"\"findings\":["
+child-backing	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@childbacking","--json"]
+child-backing	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r/input/data"}}]
+sibling-slot	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@sibling","--json"]
+sibling-slot	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"contract","source":"~r/other/data"}}]
+pointed	run	["{xllc}","inspect","{dir}/containment.xlls","--symbol","@pointed","--json"]
+pointed	absent	stdout	"\"findings\":["

@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Bytes = &struct { data: ptr(i8), inline: [4 x i8] }
+%Reader = &struct { input: %Bytes, other: %Bytes }
+
+; Neither containing descriptor is the backing behind data.
+define &borrowed(~r/input/data[]) ptr @parent(&ref %Reader ~r) {
+	&ret &addr(~r/input)
+}
+
+; Saving the root address preserves the same physical identity.
+define &borrowed(~r/input/data[]) ptr @root(&ref %Reader ~r) {
+	%p = &addr(~r)
+	&ret %p
+}
+
+; An inline array belongs to the declared physical field.
+define &borrowed(~r/input) ptr @childinline(&ref %Reader ~r) {
+	&ret &addr(~r/input/inline[1])
+}
+
+; The pointer slot itself lies inside input.
+define &borrowed(~r/input) ptr @child(&ref %Reader ~r) {
+	&ret &addr(~r/input/data)
+}
+
+; Loading the pointer instead selects independent backing.
+define &borrowed(~r/input) ptr(i8) @childbacking(&ref %Reader ~r) {
+	&ret ~r/input/data
+}
+
+; An identical field in a sibling has distinct physical storage.
+define &borrowed(~r/input) ptr @sibling(&ref %Reader ~r) {
+	&ret &addr(~r/other/data)
+}
+
+; The explicit backing promise permits the pointed bytes.
+define &borrowed(~r/input/data[]) ptr @pointed(&ref %Reader ~r) {
+	&ret &addr(~r/input/data[0])
+}

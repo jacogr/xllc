@@ -127,7 +127,11 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	owner: ptr(%Owner), transfers: ptr(%Transfer), uses: ptr(%DeferredUse), first: %Section, next: ptr(%Cleanup)
 }
 
+; Each recursive arm owns this frame until all of its exits are lowered.
+%BorrowScope = &struct { bindings: i64, definitions: i64, cleanup: ptr(%Cleanup), outer: ptr(%BorrowScope) }
+
 %FunctionEmitter = &struct {
+	scopes: ptr(%BorrowScope),
 	inspection: ptr(%InspectTarget), inspection_scope: %Span,
 	predicate: %Span, inverted: i1,
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
@@ -318,6 +322,7 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/definitions = zeroinitializer
 	@buffer.reset(~work/scratch)
 	~work/path_changes = null
+	~work/scopes = null
 	~work/path_loop = null
 	~work/path_gaps = 0
 	~work/destinations = null

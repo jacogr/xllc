@@ -1,0 +1,185 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "borrow.xlls"
+
+; Keep each captured value independent of later writes to its binding.
+; Only the destination chain participates in invalidation. The saved
+; path supplies the diagnostic name even after a replacement.
+define internal ptr(%StoragePath) @borrow.snapshot(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(&const %PathState) %state) {
+	%slot = @arena.create<%StoragePath>(~work/arena)
+	; Losing temporary tracking must not block emission.
+	&if icmp eq ptr %slot, null {
+		@borrow.count(~work, &BorrowAction::Unknown)
+		&ret null
+	}
+	%slot[] = zeroinitializer
+	%slot[]/state = %state
+	%slot[]/next = %path
+	%slot[]/destination = ~work/captures
+	~work/captures = %slot
+	&ret %slot
+}
+
+; Match the authored declaration, including shadowing by local names.
+define private i64 @borrow.parameter(&ref %Signature ~sig, ptr(%StoragePath) %root) {
+	~i: i64 = 0
+	; Hidden ABI operands never appear in the source list.
+	&while icmp ult i64 ~i, ~sig/count {
+		&if icmp eq i64 ~sig/args[~i]/name_span/start, %root[]/site/start { &ret ~i }
+		~i = add i64 ~i, 1
+	}
+	&ret ~sig/count
+}
+
+; Named projections share the storage duration of the original root.
+define private ptr(%StoragePath) @borrow.root(ptr(%StoragePath) ~path) {
+	; No projection beyond a dynamic index has a distinct path.
+	&while icmp ne ptr ~path[]/parent, null { ~path = ~path[]/parent }
+	&ret ~path
+}
+
+; Direct pointer parameters can contradict an explicit promise without
+; any intermediate view assignment. Never reconstruct a loaded element.
+define private ptr(&const %PathState) @borrow.direct(&ref %FunctionEmitter ~work, &ref %Value ~value) {
+	&ref ~sig: %Signature = ~work/fn[]/signature
+	%path = ~value/selection/path
+	; An unnamed operand or an unqualified return carries no constraint.
+	&if or i1 &(icmp eq ptr %path, null), &(icmp eq ptr ~sig/borrowed, null) { &ret null }
+	; Physical addresses already supplied their own evidence.
+	&if or i1 ~value/address_of, &(icmp ne i32 ~value/selection/kind, &StorageSelection::Named) { &ret null }
+	&if !@borrow.pointer(~value) { &ret null }
+	%root = @borrow.root(%path)
+	; An unknown local pointer has no proven source.
+	&if icmp eq i64 &(@borrow.parameter(~sig, %root)), ~sig/count { &ret null }
+	&ret @borrow.address(~work, %path, true, %root[]/site)
+}
+
+; Retain the successful operand and fields until the last selected cleanup.
+define internal void @borrow.return_capture(&ref %FunctionEmitter ~work, &ref %Value ~value, %Span %site) {
+	%path = ~value/selection/path
+	~state = @borrow.stored(~work, ~value, %site)
+	; A named parameter can supply evidence directly.
+	&if icmp eq ptr ~state, null { ~state = @borrow.direct(~work, ~value) }
+	; Initialization evidence alone cannot escape.
+	&if icmp ne ptr ~state, null {
+		&if icmp ne i64 ~state[]/len, 0 { %saved = @borrow.snapshot(~work, %path, ~state) }
+	}
+	%record = @borrow.fields(~value)
+	; Avoid walking scalar or untracked returns.
+	&if icmp eq ptr %record, null { &ret }
+	~field: ptr(%BorrowField) = null
+	@borrow.capture_fields(~work, %record, ~field)
+	; Each embedded view can depend on different backing.
+	&while icmp ne ptr ~field, null {
+		%member = @borrow.snapshot(~work, ~field[]/path, ~field[]/state)
+		~field = ~field[]/next
+	}
+	&ret
+}
+
+; A whole source covers projections. Explicit paths distinguish the
+; address of a slot from the storage behind the same pointer.
+define private i1 @borrow.permitted(&ref %FunctionEmitter ~work, ptr(%BorrowSource) ~source, i64 %ordinal, ptr(%StoragePath) %root, %Dependency %dep) {
+	; Any listed alternative can justify this dependency.
+	&while icmp ne ptr ~source, null {
+		&if icmp eq i64 ~source[]/ordinal, %ordinal {
+			; An unprojected source covers the whole argument.
+			&if icmp eq i64 ~source[]/suffix/len, 0 { &ret true }
+			~path = %root
+			~step = ~source[]/fields
+			; Use the same resolved ordinals as the caller.
+			&while icmp ne ptr ~step, null {
+				%field = ~step[]/field
+				~path = @storage_path.child(~work/arena, ~path, %field[]/ordinal, %field[]/name, %field[]/name_span)
+				; Missing analysis storage cannot prove a contradiction.
+				&if icmp eq ptr ~path, null { &ret true }
+				~step = ~step[]/next
+			}
+			; A physical field includes its own inline storage. An address
+			; of a containing object cannot stand for a narrower selection.
+			&if !%dep/backing {
+				&if and i1 &(xor i1 ~source[]/pointed, true), &(@storage_path.covers(~path, %dep/source)) { &ret true }
+			} &elif icmp eq ptr ~path, %dep/source {
+				; The pointer's slot and its backing have separate lifetimes.
+				&if ~source[]/pointed { &ret true }
+			} &elif @storage_path.covers(%dep/source, ~path) {
+				; A coarse backing dependency cannot disprove a narrower promise.
+				&ret true
+			}
+		}
+		~source = ~source[]/next
+	}
+	&ret false
+}
+
+; Unknown pointer backing can outlive a local slot. Named aggregate
+; storage and physical addresses instead carry a lexical lifetime.
+define private i1 @borrow.local(&ref %FunctionEmitter ~work, ptr(%StoragePath) %root, i1 %backing) {
+	%binding = @bindings.find(~work/bindings, %root[]/name)
+	; References name someone else's storage. A different declaration
+	; with the same spelling cannot establish this source's lifetime.
+	&if icmp ne ptr %binding, null {
+		&if or i1 %binding[]/reference, &(icmp ne ptr %binding[]/storage/selection/path, %root) { &ret false }
+		&ret @borrow.lexical(%binding[]/storage/type[], %backing)
+	}
+	%def = @definitions.find(~work/definitions, %root[]/name)
+	; Only a typed SSA definition can establish a local descriptor.
+	&if icmp eq ptr %def, null { &ret false }
+	&if or i1 &(icmp eq ptr %def[]/typ, null), &(icmp ne ptr %def[]/path, %root) { &ret false }
+	&ret @borrow.lexical(%def[]/typ[], %backing)
+}
+
+; Prefer an actual invalidation during cleanup to a potential escape.
+define private void @borrow.return_check(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(&const %PathState) %state, %Span %site, %Span %exit) {
+	&ref ~sig: %Signature = ~work/fn[]/signature
+	~i: i64 = 0
+	~first: %Dependency = zeroinitializer
+	; Check all known dependencies, including partial joins.
+	&while icmp ult i64 ~i, %state[]/len {
+		~dep: %Dependency = %state[]/data[~i]
+		~i = add i64 ~i, 1
+		; Scopes crossed by this return expire as part of publication.
+		%scope = or i1 &(icmp eq i8 ~dep/reason, &Invalidation::Scope), &(icmp eq i8 ~dep/reason, &Invalidation::Slot)
+		&if icmp ne i8 ~dep/reason, &Invalidation::None {
+			; Preserve earlier expiry and selected cleanup effects.
+			&if or i1 &(xor i1 %scope, true), &(icmp ne i64 ~dep/invalidated/start, %exit/start) {
+				@borrow.finding(~work, %path, %site, ~dep, false)
+				&ret
+			}
+		}
+		; Keep the first unsupported origin.
+		&if icmp ne ptr ~first/source, null { &continue }
+		~root = @borrow.root(~dep/source)
+		%ordinal = @borrow.parameter(~sig, ~root)
+		; Copied parameter slots also expire on return, unlike references.
+		&if icmp eq i64 %ordinal, ~sig/count {
+			&if !@borrow.local(~work, ~root, ~dep/backing) { &continue }
+		} &elif or i1 ~dep/backing, &(icmp eq i32 ~sig/args[%ordinal]/passing, &Passing::Reference) {
+			; Unqualified returns make no source promise.
+			&if icmp eq ptr ~sig/borrowed, null { &continue }
+			&if @borrow.permitted(~work, ~sig/borrowed, %ordinal, ~root, ~dep) { &continue }
+			~first = ~dep
+			~first/reason = &Invalidation::Contract
+			~first/invalidated = ~sig/borrowed[]/site
+			&continue
+		}
+		~first = ~dep
+		~first/reason = &Invalidation::Escape
+		~first/invalidated = ~root[]/site
+	}
+	; Do not infer sources from uncovered pointer operations.
+	&if icmp ne ptr ~first/source, null { @borrow.finding(~work, %path, %site, ~first, false) }
+	&ret
+}
+
+; Pop only this operand's snapshots after checking their final states.
+define internal void @borrow.publish(&ref %FunctionEmitter ~work, ptr(%StoragePath) %mark, %Span %site, %Span %exit) {
+	; Nested cleanup calls restore the enclosing capture list.
+	&while icmp ne ptr ~work/captures, %mark {
+		%slot = ~work/captures
+		~work/captures = %slot[]/destination
+		@borrow.return_check(~work, %slot[]/next, %slot[]/state, %site, %exit)
+	}
+	&ret
+}

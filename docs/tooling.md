@@ -147,6 +147,22 @@ the acquisition and first move that ended the guarantee. Compare
 In `@redirect` the owner is a pointer. Its view follows the transfer and
 a later mutation identifies the final owner instead.
 
+The [exit examples](../tests/suite/lifetime/borrow-exits/client.xlls)
+distinguish the following findings. The primary location marks the managed
+use or returned operand. The related location identifies the acquisition.
+
+| Finding | `data.reason` | Secondary location |
+| --- | --- | --- |
+| `borrow_expired` | `scope` | Exit that ended the source's lifetime |
+| `borrow_invalidated` | `release` | Explicit release of the owner |
+| `borrow_transferred` | `move` | Transfer that ended the guarantee, including a consuming call |
+| `borrow_escape` | `local` | Declaration of storage local to the returning function |
+| `borrow_escape` | `contract` | Declared source contradicted by the returned value |
+
+A deferred operation can invalidate a result after the return operand was
+evaluated. In `@publication`, the secondary location identifies the deferred
+mutation. In `@length`, the return already holds an independent scalar.
+
 For statically named fields, borrowed-view findings identify the full
 destination in `data.value` and the original backing owner in `data.source`.
 For example, after a shallow copy, `~copy/item/message` can still depend on

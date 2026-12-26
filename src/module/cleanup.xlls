@@ -144,6 +144,12 @@ define internal i1 @cleanup.conditional(&ref %FunctionEmitter ~work) {
 
 ; Emit only the suffix being exited. Sibling paths still need the same stack.
 define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind, i32 %outcome) {
+	&ret @cleanup.leave(~work, %mark, null, %site, %kind, %outcome)
+}
+
+; Several scopes may share the same cleanup head. Cross each boundary
+; exactly once, including scopes with no authored cleanup of their own.
+define internal i1 @cleanup.leave(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, ptr(%BorrowScope) %keep, %Span %site, %Str %kind, i32 %outcome) {
 	; Observe only the selected definition at a real cleanup boundary.
 	&if icmp ne ptr ~work/inspection, null {
 		; Snapshot before replay can change temporary compiler state.
@@ -158,8 +164,22 @@ define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mar
 	}
 	%paths = ~work/path_changes
 	~entry: ptr(%Cleanup) = ~work/cleanup
+	~frame = ~work/scopes
+	~bindings = ~work/bindings/len
+	~definitions = ~work/definitions/len
 	; The newest registration always runs before the preceding one.
-	&while icmp ne ptr ~entry, %mark {
+	&while true {
+		; A remaining outer defer can observe an inner source's expiry.
+		&while icmp ne ptr ~frame, %keep {
+			; The current scope still has a cleanup to execute.
+			&if icmp ne ptr ~frame[]/cleanup, ~entry { &break }
+			@borrow.expire(~work, ~frame[], ~bindings, ~definitions, %site)
+			~bindings = ~frame[]/bindings
+			~definitions = ~frame[]/definitions
+			~frame = ~frame[]/outer
+		}
+		; The selected suffix is exhausted.
+		&if icmp eq ptr ~entry, %mark { &break }
 		; Leave skipped entries intact for sibling exits with another outcome.
 		&if !@cleanup.selected(~entry[], %outcome) {
 			~entry = ~entry[]/next

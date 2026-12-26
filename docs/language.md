@@ -890,7 +890,9 @@ declare &borrowed(~r/input/data[]) %View @reader.view(&const %Reader ~r)
 ```
 
 In this [reader example](../tests/suite/lifetime/borrow-projections/reader.xlls),
-`~r/input` names the field's physical storage. Replacing backing storage
+`~r/input` names the field's physical storage, including its inline fields
+and array elements. A pointer field's slot lies inside that storage. The
+bytes behind the pointer require a backing projection. Replacing backing storage
 leaves that address intact. The terminal `[]` selects the storage behind
 `data`. It emits no load and promises no stability across relocation.
 A declared invalidation of `~r/input` affects that backing even if the
@@ -918,6 +920,20 @@ The [move examples](../tests/suite/lifetime/borrow-moves/local.xlls)
 show repairs on one or both branches. A stale dependency on any reaching
 branch can produce a non-fatal `borrow_transferred` finding. The compiler
 emits no implicit pointer repair. A shallow copy retains its original sources.
+
+A selected deferred call reads its arguments when cleanup runs. In the
+[exit examples](../tests/suite/lifetime/borrow-exits/client.xlls), `@early`
+reads a saved view on failure before the repair. `@fresh` acquires a new view
+inside the deferred call. A block's own storage remains live through its
+selected cleanups. An enclosing defer can observe that storage after expiry.
+
+An explicit `&release` ends the owner's backing guarantee. A consuming call
+transfers responsibility at entry or, for `&owned(success)`, on acceptance.
+Neither event ends the lexical lifetime of the descriptor slot. A managed
+return captures the value before cleanup, including tracked fields. The
+compiler checks whether its sources survive cleanup and whether known
+parameter sources agree with an explicit `&borrowed` promise. These checks
+are non-fatal and cannot establish the lifetime of an arbitrary raw pointer.
 
 Put the qualifier before the result type or status marker, as in
 `&borrowed(%value) ?ptr`. A fixed external declaration may instead end

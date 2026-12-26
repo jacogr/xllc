@@ -8,7 +8,7 @@
 
 ; A zero reason denotes a live dependency. Keep the two sites together so a
 ; repeated invalidation cannot pair an earlier reason with a later witness.
-&enum Invalidation { None, Release, Move, Replace, Mutate, Scope }
+&enum Invalidation { None, Release, Move, Replace, Mutate, Scope, Slot, Transfer, Escape, Contract }
 %Dependency = &struct {
 	source: ptr(%StoragePath), backing: i1, reason: i8,
 	acquired: %Span, invalidated: %Span

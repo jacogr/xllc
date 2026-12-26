@@ -260,12 +260,13 @@ define internal i1 @move.target(&ref %FunctionEmitter ~work, ptr(%Type) %typ, i1
 }
 
 ; Transfer only after the value is captured and before any exit cleanup.
-define internal i1 @move.commit(&ref %FunctionEmitter ~work) {
+define internal i1 @move.commit(&ref %FunctionEmitter ~work, i1 %local) {
 	~owner: ptr(%Owner) = ~work/moving
 	; Fresh results do not release an existing source.
 	&if icmp eq ptr ~owner, null { &ret true }
-	; A local move publishes a new owner after releasing its source.
+	; Only local relocation has a known destination for pointer redirects.
 	&try @move.release(~work, ~owner, ~work/move_site, &s"move")
+	&if !%local { @borrow.discharge(~work, ~owner[], ~work/move_site) }
 	~work/acquired = true
 	~work/moving = null
 	&ret true
@@ -280,6 +281,8 @@ define internal i1 @move.release(&ref %FunctionEmitter ~work, ptr(%Owner) ~owner
 	}
 	~owner[]/state/site = %site
 	~owner[]/state/released = @str.equal(%kind, &s"release")
+	; Local relocation has its own redirect step after publishing the target.
+	&if !@str.equal(%kind, &s"move") { @borrow.discharge(~work, ~owner[], %site) }
 	&ret true
 }
 
