@@ -56,6 +56,7 @@ build/xllc: Makefile bootstrap/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	test -f vendor/xllc-lib/lib/encoding/decimal.xlls && \
 	test -f vendor/xllc-lib/lib/encoding/hex.xlls && \
 	test -f vendor/xllc-lib/lib/encoding/utf8.xlls && \
+	test -f vendor/xllc-lib/lib/fmt.xlls && \
 	test -f vendor/xllc-lib/lib/hashing/fnv1a.xlls && \
 	test -f vendor/xllc-lib/lib/memory/arena.xlls && \
 	test -f vendor/xllc-lib/lib/memory/heap.xlls && \

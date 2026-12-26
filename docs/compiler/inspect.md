@@ -29,7 +29,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               platform.xlls, file.xlls, fmt.xlls, json.xlls
+  lib/               platform.xlls, file.xlls, json.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -102,7 +102,7 @@ For balanced parameter and field lists, count elements with the shared scanner, 
 
 ## Slice formatting
 
-Introduce `src/lib/fmt.xlls` in I5 and use it in the human diagnostic renderer. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a `ptr(%Str)` to the first argument and an explicit `i64` count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
+The human diagnostic renderer imports `vendor/xllc-lib/lib/fmt.xlls`. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a `ptr(%Str)` to the first argument and an explicit `i64` count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
 
 Replace only exact `{}` pairs, in order. Copy all other bytes unchanged. Insert arguments by length without rescanning them, even when they contain braces or embedded zeroes. Pass a literal `{}` as an argument when needed. A placeholder count mismatch is an internal invariant failure. Convert numbers separately and keep JSON escaping in the JSON renderer.
 

@@ -8,7 +8,6 @@
 &include "../invocation.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/process.xlls"
-&include "../lib/fmt.xlls"
 &include "../lib/json.xlls"
 &import <stdlib.h> { @free, @realpath }
 &import <string.h> { @strlen, @strcmp }
