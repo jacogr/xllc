@@ -66,4 +66,14 @@ U1–U3 run in parallel on the existing verified compiler. Keep every merged com
 | [U7](https://github.com/jacogr/xllc/issues/1163) | Use nightly A to remove markers from [libc](https://github.com/jacogr/xllc-bindings-libc/issues/25) and [web](https://github.com/jacogr/xllc-bindings-web/issues/21), including generators. Refresh both libc pins and check downstream builds. |
 | [U8](https://github.com/jacogr/xllc/issues/1161) | Remove the temporary skip in both stages. Verify a clean build, tests and packages, measure the change, then publish **nightly B** and validate all consumers. |
 
+Nightly A `0.0.261226.1146-a27e60c` verified the marker-free providers from
+[libc #29](https://github.com/jacogr/xllc-bindings-libc/pull/29) and
+[web #23](https://github.com/jacogr/xllc-bindings-web/pull/23).
+[Libc CI](https://github.com/jacogr/xllc-bindings-libc/actions/runs/51944723815)
+passed on all three native hosts and
+[web CI](https://github.com/jacogr/xllc-bindings-web/actions/runs/51944175534)
+passed the Chrome checks at `4cf1d155`.
+The compiler submodule and [library CI](https://github.com/jacogr/xllc-lib/pull/55)
+both select libc `23946a97b9c669dd03e8da684b5883e0f80ddd6b`.
+
 Keep the [stage directory move](https://github.com/jacogr/xllc/issues/1147) last, after this sequence and all other active work including the [storage and testing review](https://github.com/jacogr/xllc/issues/1118).

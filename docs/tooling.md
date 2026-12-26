@@ -560,13 +560,13 @@ Git source archives omit submodule contents. Extract the
 beside the compiler archive. Keep the entire `lib` directory intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
-Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/7088a98910cdb1fb93a407a27e85e119ffcdd250.tar.gz)
+Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/23946a97b9c669dd03e8da684b5883e0f80ddd6b.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
 export LIB_DIR="$PWD/../xllc-lib-3a9d8644a12674a7e27001aa38073939b31da6b3/lib"
-export BINDINGS_DIR="$PWD/../xllc-bindings-libc-7088a98910cdb1fb93a407a27e85e119ffcdd250/bindings"
+export BINDINGS_DIR="$PWD/../xllc-bindings-libc-23946a97b9c669dd03e8da684b5883e0f80ddd6b/bindings"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build
 make verify
@@ -642,7 +642,7 @@ also preserves insertion order for interned strings.
 
 From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script exports both pinned dependencies outside the compiler tree into sibling directories with spaces and pins the build version to the commit. It changes only `LIB_DIR` for a rebuild and checks the updated settings and prerequisites. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations.
 
-For separate commands, export `BINDINGS_DIR` and `LIB_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/7088a98910cdb1fb93a407a27e85e119ffcdd250/docs/migration.md) owns the string audit, measurements and ABI probes.
+For separate commands, export `BINDINGS_DIR` and `LIB_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/23946a97b9c669dd03e8da684b5883e0f80ddd6b/docs/migration.md) owns the string audit, measurements and ABI probes.
 
 ```sh
 export BINDINGS_DIR="$PWD/build/rehearsal/external headers"
