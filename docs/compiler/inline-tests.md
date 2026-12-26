@@ -141,3 +141,29 @@ before running any failure cleanup.
 | [IT7 Library adoption](https://github.com/jacogr/xllc-lib/issues/39) | After that nightly, pilot one core and one libc-backed module. Compare coverage and retain negative compiler fixtures |
 
 The [JAM readiness review](https://github.com/jacogr/xllc/issues/1118) requires storage adoption and this test workflow. Record a maintainer decision before starting codec implementation.
+
+## Library pilot
+
+[Library revision 3a9d8644](https://github.com/jacogr/xllc-lib/pull/52)
+ran on [verified nightly 0.0.261226.0951-b798406](https://github.com/jacogr/xllc/actions/runs/51930724041).
+[Library CI](https://github.com/jacogr/xllc-lib/actions/runs/51931728888)
+passed on macOS arm64, Linux arm64 and Linux x86-64. From the pinned library
+directory, run the following with the compiler on `PATH`.
+
+```sh
+xllc test lib/reader.xlls --json
+xllc test lib/memory -I ../ll-libc/bindings --json
+xllc test lib -I ../ll-libc/bindings -O2 --json
+```
+
+Five Reader cases passed without bindings and two Arena cases passed with
+libc. The optimized directory run passed all seven. The short-read case
+checks optional absence, typed truncation code zero and cursor rollback.
+Temporarily changing the little-endian 16-bit expectation to `0x9280`
+produced one failure at `lib/reader.xlls:146:26`, expected 37504 and actual
+37505. The other four Reader cases passed. Restoring `0x9281` passed.
+
+Bootstrap built both modules and omitted Reader’s test-only string import.
+The library retained all 22 external consumer runs with stdout comparisons
+and eight ordered diagnostic checks. This supplies the testing evidence for
+[the readiness review](https://github.com/jacogr/xllc/issues/1118).
