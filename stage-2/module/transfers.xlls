@@ -61,7 +61,7 @@ define private i1 @transfer.replaces(&ref %FunctionEmitter ~work, &ref %Resolved
 }
 
 ; Prepare an argument using its ordinary ABI without committing the transfer.
-define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
+define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %index, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
 	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
 	~parts: %Type.Parts
 	; Recognize the complete explicit move before loading the source.
@@ -103,13 +103,13 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 	; A generic template always receives its own snapshot address.
 	&if %indirect {
 		; Retain the complete bytes even across later nested calls.
-		&try @call.snapshot(~work, ~param, ~rhs, ~expected, ~value)
+		&try @call.snapshot(~work, ~call, %index, ~param, ~rhs, ~expected, ~value)
 	} &else {
 		; Capture direct arguments exactly once in source order.
 		&try @call.value(~work, ~param, ~rhs, ~expected, ~value)
 		; Direct and erased parameters both require a matching payload.
 		&if !@call.matches(~expected[], ~value) {
-			&ret @call.argument_error(~work, ~param, %site, ~expected, ~value)
+			&ret @call.argument_error(~work, ~call, %index, ~param, %site, ~expected, ~value)
 		}
 	}
 	; A local SSA owner contributes the direct value, never a caller slot.

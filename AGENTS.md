@@ -60,6 +60,8 @@ When a change affects how agents use the compiler, update these instructions and
 
 When inspection cannot answer a relevant question or gives a misleading answer, continue with a fallback. Agents have standing permission to log reproducible `inspect` gaps directly in this repository without asking the user first. Search existing GitHub issues before filing. Add new evidence to a matching issue or open a focused issue with the question, exact command, expected and observed results, fallback and a verification case. When fixing the gap, repeat the original query and check the answer against the source.
 
+For shorthand call errors, read [structured diagnostic data](docs/tooling.md#structured-diagnostic-data) from `check --json` or `--report`. Count the receiver as parameter zero for type mismatches and exclude it from written argument counts. Run `make test TEST=errors/calls` for direct and receiver controls.
+
 ## Language changes
 
 Keep each `} &else &if condition {` on one line. Run `make test TEST=errors/conditionals` for malformed arms and `make test TEST=language/arm-query` for scoped condition bindings.

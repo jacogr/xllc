@@ -42,8 +42,7 @@
 &include "scalar.xlls"
 
 ; Report a use together with the original interface that constrains it.
-define internal i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
+define private i1 @call.submit(&ref %Diagnostic ~item, &ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
 	~item/code = %code
 	~item/primary = %site
 	~item/related = %decl
@@ -54,20 +53,39 @@ define internal i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %
 	&ret false
 }
 
+; Simple errors have no additional facts.
+define internal i1 @call.error(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, %Str %code, %Str %message, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	&ret @call.submit(~item, ~work, %site, %decl, %code, %message, %help)
+}
+
+; A materialized callback may already have replaced its path with an SSA name.
+define private void @call.callee(&ref %Diagnostic ~item, &ref %FunctionEmitter ~work, &ref %ResolvedCall ~call) {
+	~name: %Str = ~call/name
+	&if icmp ne i64 ~call/callback_site/end, 0 {
+		~name = @span.bytes(~work/inputs/sources[], ~call/callback_site)
+	}
+	&if icmp ne i64 ~name/len, 0 { @diagnostic.string(~item, &s"callee", ~name) }
+	ret void
+}
+
 ; Show source pointer annotations even when both LLVM spellings are ptr.
 define internal i1 @call.describe(&ref %FunctionEmitter ~work, &ref %Type ~typ) {
 	&ret @type.describe(~work/scratch, ~work/inputs/sources[], ~typ, false)
 }
 
 ; Keep argument and return mismatch diagnostics consistent across call contexts.
-define private i1 @call.mismatch(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, &ref %Type ~expected, &ref %Value ~actual, %Str %code, %Str %help) {
+define private i1 @call.typed_error(&ref %Diagnostic ~item, &ref %FunctionEmitter ~work, %Span %site, %Span %decl, &ref %Type ~expected, &ref %Value ~actual, %Str %code, %Str %help) {
 	~work/scratch/len = 0
 	; Describe the constraint before the operand that failed it.
 	&try @buffer.append(~work/scratch, &s"expected ")
+	%start = ~work/scratch/len
 	; Use the finalized source descriptor before erasure.
 	&try @call.describe(~work, ~expected)
+	%end = ~work/scratch/len
 	; Identify the actual type or untyped literal independently.
 	&try @buffer.append(~work/scratch, &s", got ")
+	%got = ~work/scratch/len
 	; Literals have no independent type spelling in the source.
 	&if icmp eq ptr ~actual/type, null {
 		; Preserve the offending literal in the message.
@@ -77,11 +95,21 @@ define private i1 @call.mismatch(&ref %FunctionEmitter ~work, %Span %site, %Span
 		&try @call.describe(~work, ~actual/type[])
 	}
 	%hint = @value.hint(~work, %site, ~expected, ~actual/type, %help)
-	&ret @call.error(~work, %site, %decl, %code, @buffer.view(~work/scratch), %hint)
+	; Appends may relocate scratch. Borrow both spellings only after the final write.
+	%message = @buffer.view(~work/scratch)
+	@diagnostic.string(~item, &s"expected", @str.slice(%message, %start, %end))
+	@diagnostic.string(~item, &s"actual", @str.slice(%message, %got, %message/len))
+	&ret @call.submit(~item, ~work, %site, %decl, %code, %message, %hint)
+}
+
+; Result and expectation mismatches have no argument position.
+define private i1 @call.mismatch(&ref %FunctionEmitter ~work, %Span %site, %Span %decl, &ref %Type ~expected, &ref %Value ~actual, %Str %code, %Str %help) {
+	~item: %Diagnostic = zeroinitializer
+	&ret @call.typed_error(~item, ~work, %site, %decl, ~expected, ~actual, %code, %help)
 }
 
 ; Report the two counts before emitting any argument prerequisites.
-define private i1 @call.arity(&ref %FunctionEmitter ~work, %Span %decl, %Span %site, i64 %expected, i64 %count, i1 %types) {
+define private i1 @call.arity(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %decl, %Span %site, i64 %expected, i64 %count, i1 %types) {
 	~work/scratch/len = 0
 	; Show the fixed count even for a parameterless function.
 	&try @buffer.append(~work/scratch, &s"expected ")
@@ -93,14 +121,20 @@ define private i1 @call.arity(&ref %FunctionEmitter ~work, %Span %decl, %Span %s
 		&try @buffer.append(~work/scratch, &s" type")
 	}
 	; Separate the expected count from the caller's count.
-	&try @buffer.append(~work/scratch, &s" arguments, got ")
+	&try @buffer.append(~work/scratch, &s" argument")
+	&if icmp ne i64 %expected, 1 { &try @buffer.append(~work/scratch, &s"s") }
+	&try @buffer.append(~work/scratch, &s", got ")
 	; Ignore a permitted trailing comma when reporting the actual count.
 	&try @buffer.append_decimal(~work/scratch, %count)
+	~item: %Diagnostic = zeroinitializer
+	@call.callee(~item, ~work, ~call)
+	@diagnostic.integer(~item, &s"expected", %expected)
+	@diagnostic.integer(~item, &s"actual", %count)
 	; Point at the attached binder list for type list errors.
 	&if %types {
-		&ret @call.error(~work, %site, %decl, &s"wrong_type_arity", @buffer.view(~work/scratch), &s"supply one type per generic parameter in declaration order")
+		&ret @call.submit(~item, ~work, %site, %decl, &s"wrong_type_arity", @buffer.view(~work/scratch), &s"supply one type per generic parameter in declaration order")
 	}
-	&ret @call.error(~work, %site, %decl, &s"wrong_arity", @buffer.view(~work/scratch), &s"match the declared parameter list")
+	&ret @call.submit(~item, ~work, %site, %decl, &s"wrong_arity", @buffer.view(~work/scratch), &s"match the declared parameter list")
 }
 
 ; Compare known annotations before erasure. An untyped literal cannot supply
@@ -117,13 +151,14 @@ define internal i1 @call.matches(&ref %Type ~expected, &ref %Value ~actual) {
 }
 
 ; Count the whole list before resolving any type or evaluating any argument.
-define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution ~env, &ref %Scanner ~scan) {
+define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan) {
+	&ref ~env: %Substitution = ~call/env
 	~count: i64
 	; Nested wrappers and aggregate members remain single type arguments.
 	&try @type.count_list(~scan, ~count)
 	; A partial list cannot ask inference to complete the remaining positions.
 	&if icmp ne i64 ~count, ~env/scope[]/len {
-		&ret @call.arity(~work, ~env/scope[]/site, ~env/site, ~env/scope[]/len, ~count, true)
+		&ret @call.arity(~work, ~call, ~env/scope[]/site, ~env/site, ~env/scope[]/len, ~count, true)
 	}
 	~i: i64 = 0
 	; Bind against the caller's context before entering the callee template.
@@ -145,12 +180,15 @@ define private i1 @call.explicit(&ref %FunctionEmitter ~work, &ref %Substitution
 }
 
 ; Both discovery and final validation cite the original parameter declaration.
-define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~value) {
+define internal i1 @call.argument_error(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %index, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~value) {
+	~item: %Diagnostic = zeroinitializer
+	@call.callee(~item, ~work, ~call)
+	@diagnostic.integer(~item, &s"parameter", %index)
 	; A borrowed address must preserve the declared object annotation.
 	&if icmp eq i32 ~param/passing, &Passing::Reference {
-		&ret @call.mismatch(~work, %site, ~param/span, %expected, ~value, &s"invalid_reference_argument", &s"borrow matching storage or pass its address, using ~p[] for the pointee of a pointer slot")
+		&ret @call.typed_error(~item, ~work, %site, ~param/span, %expected, ~value, &s"invalid_reference_argument", &s"borrow matching storage or pass its address, using ~p[] for the pointee of a pointer slot")
 	}
-	&ret @call.mismatch(~work, %site, ~param/span, %expected, ~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
+	&ret @call.typed_error(~item, ~work, %site, ~param/span, %expected, ~value, &s"argument_type_mismatch", &s"use a compatible value or an explicit LLVM conversion")
 }
 
 ; Check arity before accessing any parameter, then bind independent evidence.
@@ -164,7 +202,7 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	%implicit = zext i1 &(icmp ne ptr ~call/receiver/actual, null) to i64
 	%expected = sub i64 ~signature/count, %implicit
 	; Report the number of arguments expected inside the parentheses.
-	&if icmp ne i64 ~count, %expected { &ret @call.arity(~work, ~signature/parameters, %site, %expected, ~count, false) }
+	&if icmp ne i64 ~count, %expected { &ret @call.arity(~work, ~call, ~signature/parameters, %site, %expected, ~count, false) }
 	; Ordinary and explicit calls have no choices to discover.
 	&if or i1 ~env/explicit, &(icmp eq ptr ~env/scope, null) { &ret true }
 	&ret @evidence.collect(~work, ~call, ~scan)
@@ -182,7 +220,7 @@ define internal i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~par
 
 ; The declared ABI requires a private copy even when the caller can load T.
 ; Finish that copy before evaluating the next argument, which may mutate it.
-define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~snapshot) {
+define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %index, &ref %Parameter ~param, %Span %site, ptr(%Type) %expected, &ref %Value ~snapshot) {
 	~slot: %Storage
 	; Allocate independently of every result, local and other argument.
 	&try @storage.temporary(~work, %expected, %site, ~slot)
@@ -200,7 +238,7 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %Parameter ~
 		&try @call.value(~work, ~param, %site, %expected, ~value)
 		; An explicit type list must still agree with a known operand.
 		&if !@call.matches(%expected, ~value) {
-			&ret @call.argument_error(~work, ~param, %site, %expected, ~value)
+			&ret @call.argument_error(~work, ~call, %index, ~param, %site, %expected, ~value)
 		}
 		; Use the substituted type for literals and known SSA values alike.
 		&try @storage.store(~work, ~slot, ~value/value, %site)
@@ -534,10 +572,10 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		; Transfer preparation retains caller ownership through later arguments.
 		&if @parameter.transfers(~param/mode) {
 			; Capture a named source or protect a fresh result until entry.
-			&try @transfer.argument(~work, ~call, ~param, ~arg, ~expected, ~value)
+			&try @transfer.argument(~work, ~call, ~i, ~param, ~arg, ~expected, ~value)
 		} &else &if icmp eq i32 ~param/passing, &Passing::Indirect {
 			; Retain the completed copy's address across later argument evaluation.
-			&try @call.snapshot(~work, ~param, ~arg, ~expected, ~value)
+			&try @call.snapshot(~work, ~call, ~i, ~param, ~arg, ~expected, ~value)
 		} &else {
 			; Borrow only a storage receiver selected for a reference formal.
 			&if and i1 %receiver, ~call/receiver/borrow {
@@ -549,7 +587,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			}
 			; Compare against the finalized pointer expectation for a reference.
 			&if !@call.matches(~expected[], ~value) {
-				&ret @call.argument_error(~work, ~param, ~arg, ~expected, ~value)
+				&ret @call.argument_error(~work, ~call, ~i, ~param, ~arg, ~expected, ~value)
 			}
 		}
 		; A read-only reference exposes the contents to the callee. Taking
@@ -996,7 +1034,7 @@ define private i1 @call.children(&ref %FunctionEmitter ~work, &ref %ResolvedCall
 		~value/type = ~child[]/result
 		; Established child results cannot be reinterpreted by the parent.
 		&if !@call.matches(~expected[], ~value) {
-			&ret @call.argument_error(~work, ~param, ~site, ~expected, ~value)
+			&ret @call.argument_error(~work, ~call, &(sub i64 ~i, 1), ~param, ~site, ~expected, ~value)
 		}
 	}
 	&ret true
@@ -1565,7 +1603,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 			~types = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], @type.interior(~env/site))
 			&defer @scanner.destroy(~types)
 			; Resolve the explicit arguments before inferring the others.
-			&try @call.explicit(~work, ~env, ~types)
+			&try @call.explicit(~work, ~call, ~types)
 		}
 	} &else &if %explicit {
 		; Even an empty type list is unexpected on an ordinary function.
