@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_lower }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../context.xlls"
 &include "../invocation.xlls"
@@ -21,15 +22,14 @@ define internal %Str @machine.string(ptr %arg) {
 
 ; Encode the entire unsigned fingerprint, including leading zeroes.
 define private i1 @machine.hash(&ref %Json ~out, %Str %bytes) {
-	~hex: %Str = &s"0123456789abcdef"
 	~digits: [16 x i8]
 	~hash: i64 = @str.hash(%bytes)
 	~i: i64 = 16
-	; Fill from the low nibble backwards without host byte-order assumptions.
+	; Fill pairs backwards to retain all eight bytes, including leading zeroes.
 	&while icmp ne i64 ~i, 0 {
-		~i = sub i64 ~i, 1
-		~digits[~i] = ~hex/data[&(and i64 ~hash, 15)]
-		~hash = lshr i64 ~hash, 4
+		~i = sub i64 ~i, 2
+		@hex.byte_lower(&addr(~digits[~i]), &(trunc i64 ~hash to i8))
+		~hash = lshr i64 ~hash, 8
 	}
 	~text: %Str
 	~text/data = &addr(~digits[0])

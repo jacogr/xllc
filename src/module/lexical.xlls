@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.decode_byte }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../lib/str.xlls"
 &include "../source/scanner.xlls"
@@ -53,17 +54,6 @@ define internal i1 @lexical.storage_name(%Str %name) {
 	&ret true
 }
 
-; Decode an ASCII hex digit or return -1 for a non-digit.
-define private i8 @lexical.hex(i8 %byte) {
-	%digit = sub i8 %byte, '0'
-	; Decimal digits have the same value in both cases.
-	&if icmp ult i8 %digit, 10 { &ret %digit }
-	%letter = sub i8 &(or i8 %byte, 32), 'a'
-	; LLVM accepts both lowercase and uppercase hex letters.
-	&if icmp ult i8 %letter, 6 { &ret add i8 %letter, 10 }
-	&ret -1
-}
-
 ; Consume one raw byte, doubled backslash or hex escape within a spelling.
 define internal i1 @lexical.byte(%Str %text, &ref i64 ~pos, &ref i8 ~byte) {
 	; Do not look past the closing quote or bounded input.
@@ -80,12 +70,9 @@ define internal i1 @lexical.byte(%Str %text, &ref i64 ~pos, &ref i8 ~byte) {
 	&if icmp eq i8 %first, '\5C' { &ret true }
 	; Hex escapes need a second digit.
 	&try icmp ult i64 ~pos, %text/len
-	%high = @lexical.hex(%first)
-	%low = @lexical.hex(%text/data[~pos])
-	; Neither invalid nibble may contribute to a decoded spelling.
-	&try icmp ne i8 &(or i8 %high, %low), -1
+	; Advance past the last digit only after validating both.
+	&try @hex.decode_byte(%first, %text/data[~pos], ~byte)
 	~pos = add i64 ~pos, 1
-	~byte = or i8 &(shl i8 %high, 4), %low
 	&ret true
 }
 

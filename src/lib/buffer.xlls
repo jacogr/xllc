@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/encoding/decimal.xlls" { @decimal.u64 }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "array.xlls"
 &include "heap.xlls"
@@ -38,21 +39,12 @@ define internal i1 @buffer.append(&ref(invalidate = success) %Buffer ~buf, %Str 
 }
 
 ; Emit an unsigned 64-bit value in one append, using at most 20 digits.
-define internal i1 @buffer.append_decimal(&ref %Buffer ~buf, i64 ~value) {
+define internal i1 @buffer.append_decimal(&ref %Buffer ~buf, i64 %value) {
 	~digits: [20 x i8]
-	~start: i64 = 20
-	; Generate least significant digits first, including one digit for zero.
-	&while true {
-		~start = sub i64 ~start, 1
-		%digit = trunc i64 &(urem i64 ~value, 10) to i8
-		~digits[~start] = add i8 %digit, '0'
-		~value = udiv i64 ~value, 10
-		; Stop once the most significant digit has been stored.
-		&if icmp eq i64 ~value, 0 { &break }
-	}
+	%start = @decimal.u64(~digits, %value)
 	~text: %Str
-	~text/data = &addr(~digits[~start])
-	~text/len = sub i64 20, ~start
+	~text/data = &addr(~digits[%start])
+	~text/len = sub i64 20, %start
 	&ret @buffer.append(~buf, ~text)
 }
 

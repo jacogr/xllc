@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_lower }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "buffer.xlls"
 &include "str.xlls"
@@ -52,14 +53,13 @@ define private i1 @json.escape(&ref %Buffer ~out, i8 %byte) {
 		&try @buffer.append_byte(~out, '\5C')
 		&ret @buffer.append_byte(~out, %byte)
 	}
-	~hex: %Str = &s"0123456789abcdef"
-	%high = zext i8 &(lshr i8 %byte, 4) to i64
-	%low = zext i8 &(and i8 %byte, 15) to i64
+	~digits: [2 x i8]
+	@hex.byte_lower(&addr(~digits[0]), %byte)
 	; All control bytes, including NUL, fit the same four-digit escape.
 	&try @buffer.append(~out, &s"\5Cu00")
 	; Emit both nibbles even when the high one is zero.
-	&try @buffer.append_byte(~out, ~hex/data[%high])
-	&ret @buffer.append_byte(~out, ~hex/data[%low])
+	&try @buffer.append_byte(~out, ~digits[0])
+	&ret @buffer.append_byte(~out, ~digits[1])
 }
 
 ; Quote keys and values identically. Copy each unchanged run in a single append.
