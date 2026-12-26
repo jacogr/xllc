@@ -13,7 +13,7 @@ See the [extraction plan](compiler/extraction.md) for the transition to explicit
 
 ## Installed libc bindings
 
-The [pinned catalogue](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/bindings.md) lists the available functions, constants, records and host differences. The [coverage records](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/libc-coverage.md) describe the checks behind those declarations.
+The [pinned catalogue](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/docs/bindings.md) lists the available functions, constants, records and host differences. The [coverage records](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/docs/libc-coverage.md) describe the checks behind those declarations.
 
 ### Installation and lookup
 
@@ -147,9 +147,9 @@ The generated depfile records visited directories, every candidate file includin
 
 ## Maintaining the header inventory
 
-In the libc repository, start every `.xlls` file under `bindings/` with one unconditional binding declaration after the license and any blank lines. For example, `bindings/sys/wait.xlls` declares `&binding c <sys/wait.h>` before any host guards. Each compiler reads the authored file directly.
+In the libc repository, start every `.xlls` file under `bindings/` with one unconditional binding declaration after the license and any blank lines. For example, `bindings/sys/wait.h.xlls` declares `&binding c <sys/wait.h>` before any host guards. Each compiler reads the authored file directly.
 
-For the maintained inventory, match the key to its relative path with `.h` replacing `.xlls`. Update both on rename. The [maintained inventory check](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/tools/bindings.py) rejects duplicate keys and ASCII case collisions. Registration itself uses the declared key independently of the filename.
+For the maintained inventory, derive the key by removing only the final `.xlls` from the relative path. Update both on rename. The [maintained inventory check](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/tools/bindings.py) rejects duplicate keys and ASCII case collisions. Registration itself uses the declared key independently of the filename.
 
 Run `make test TEST=modules/bindings/inventory` for marker ranges and canonical registration.
 

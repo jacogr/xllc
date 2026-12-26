@@ -47,11 +47,11 @@ root = Path(os.environ["BINDINGS_DIR"])
 # Confirm that discovery registers every marked header in the exported tree.
 registry = runpy.run_path("bootstrap/xllc.py")["BindingRegistry"](None)
 registry.discover(str(root))
-expected = {p.relative_to(root).with_suffix(".h").as_posix().encode(): p for p in root.rglob("*.xlls")}
+expected = {p.relative_to(root).with_suffix("").as_posix().encode(): p for p in root.rglob("*.xlls")}
 if registry.headers != expected:
     # A missing marker or mismatched key would invalidate the override rehearsal.
     raise ValueError("external inventory differs from maintained keys")
-path = root / "string.xlls"
+path = root / "string.h.xlls"
 data = path.read_bytes()
 if data.count(b"@strcoll(") != 1:
     # Never accept an unchanged input as evidence of declaration selection.
@@ -64,7 +64,7 @@ make verify
 mv build/xllc.bc "$work/edited.bc"
 cp build/version.txt "$work/version"
 # Restoring the original declaration and missing bitcode requires a fresh translation.
-mv "$work/original" "$BINDINGS_DIR/string.xlls"
+mv "$work/original" "$BINDINGS_DIR/string.h.xlls"
 make build
 make verify
 make -q

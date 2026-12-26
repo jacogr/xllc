@@ -574,7 +574,7 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 `make build` and `make verify` work offline. Make never fetches a dependency.
 
 Git source archives omit submodule contents. Extract the
-[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/a4af98509ea2642889fb812152ca41bd734462d4.tar.gz)
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/3a9d8644a12674a7e27001aa38073939b31da6b3.tar.gz)
 into `vendor/xllc-lib` with `lib/array.xlls`, `lib/array_type.xlls`,
 `lib/buffer.xlls`, `lib/bytes.xlls`, `lib/collections/index.xlls`,
 `lib/collections/string_set.xlls`, `lib/encoding/decimal.xlls`,
@@ -583,12 +583,12 @@ into `vendor/xllc-lib` with `lib/array.xlls`, `lib/array_type.xlls`,
 `lib/str.xlls` intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
-Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/6a65e063660c518b52aed8cfca4fd129b9204686.tar.gz)
+Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/50d79d4234fc86c1686ce09e9bb50f616554ca48.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
-export BINDINGS_DIR="$PWD/../xllc-bindings-libc-6a65e063660c518b52aed8cfca4fd129b9204686/bindings"
+export BINDINGS_DIR="$PWD/../xllc-bindings-libc-50d79d4234fc86c1686ce09e9bb50f616554ca48/bindings"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build
 make verify
@@ -665,7 +665,7 @@ also preserves insertion order for interned strings.
 
 From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script exports the compiler with the pinned xllc-lib sources, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations.
 
-For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/6a65e063660c518b52aed8cfca4fd129b9204686/docs/migration.md) owns the string audit, measurements and ABI probes.
+For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/docs/migration.md) owns the string audit, measurements and ABI probes.
 
 ```sh
 export BINDINGS_DIR="$PWD/build/rehearsal/external headers"
