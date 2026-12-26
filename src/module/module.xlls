@@ -1,12 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.find_byte, @str.slice }
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/heap.xlls"
 &include "../lib/index.xlls"
-&include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "functions.xlls"
 &include "globals.xlls"
@@ -189,7 +189,7 @@ define internal i1 @module.key(&ref %Arena ~arena, %Str ~name, &ref %Str ~key) {
 	%width = sub i64 ~name/len, ~start
 	; Account for the numeric marker and the original sigil.
 	~size: i64
-	&try @array.add(%width, 2, ~size)
+	&try @size.add(%width, 2, ~size)
 	~numeric: ptr(i8) = @arena.alloc(~arena, ~size)
 	; Allocate the full key before writing its prefix.
 	&try icmp ne ptr ~numeric, null

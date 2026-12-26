@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "sidecar.xlls"
 &include "stage.xlls"
@@ -39,7 +40,7 @@ define private ptr(i8) @workspace.name(&ref %Context ~ctx, %Str %leaf) {
 	&ref ~dir: %Buffer = ~ctx/report/workspace/directory
 	~length: i64
 	; Include the sentinel in the checked allocation.
-	&if !@array.add(~dir/len, &(add i64 %leaf/len, 1), ~length) { &ret null }
+	&if !@size.add(~dir/len, &(add i64 %leaf/len, 1), ~length) { &ret null }
 	~path: ptr(i8) = @arena.alloc(~ctx/arena, ~length)
 	; The path must outlive the stream for later diagnostics and cleanup.
 	&if icmp eq ptr ~path, null { &ret null }

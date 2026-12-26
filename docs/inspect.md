@@ -29,7 +29,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               platform.xlls, str.xlls, arena.xlls, array.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls, json.xlls
+  lib/               platform.xlls, arena.xlls, array_type.xlls, array.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls, json.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -85,7 +85,7 @@ The driver owns one `%Context` per invocation. Initialize it in its final storag
 
 ## Collections and stable references
 
-Keep typed collection definitions beside their owners. Use `data: ptr(T)`, `len: i64` and `cap: i64` for a growable array of elements of type `T`. Share checked increment, capacity growth, byte-size multiplication and reallocation in `lib/array.xlls`. Pass the element stride from `&sizeof`. Keep typed indexing and insertion with the caller. Defer generics until actual implementations show which operations repeat.
+Keep typed collection definitions beside their owners. Use `data: ptr(T)`, `len: i64` and `cap: i64` for a growable array of elements of type `T`. Include `lib/array_type.xlls` when only the layout is needed. Include `lib/array.xlls` for capacity growth and reallocation. It imports checked addition and byte sizing from xllc-lib. Pass the element stride from `&sizeof`. Keep typed indexing and insertion with the caller. Defer generics until actual implementations show which operations repeat.
 
 | Lifetime and use | Representation | Reference to retain |
 |---|---|---|

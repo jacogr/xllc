@@ -1,7 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max }
+&import "../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }
 &include "../../../src/lib/string_set.xlls"
 
 ; Fill the descriptor array with borrowed bytes, including an embedded zero.
@@ -37,7 +38,7 @@ define private i1 @test.full(&ref %StringSet ~set, &ref %Arena ~arena, %Str %key
 ; Force the checked index count to fail after descriptor growth, then retry.
 define private i1 @test.failure(&ref %StringSet ~set) {
 	%count = ~set/index/len
-	~set/index/len = &Array.Max
+	~set/index/len = &Size.Max
 	%failed = @string_set.insert(~set, &s"retry")
 	~set/index/len = %count
 	; A failed insert must not consume the next ID.

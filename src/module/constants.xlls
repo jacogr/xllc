@@ -1,12 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/heap.xlls"
-&include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
 &include "emitter.xlls"
@@ -45,7 +45,7 @@ define internal i1 @constant.header(&ref %Buffer ~buf, %Str %name, i64 %len) {
 	~buf/len = 0
 	~size: i64
 	; Include a trailing byte even for an empty payload.
-	&try @array.add(%len, 1, ~size)
+	&try @size.add(%len, 1, ~size)
 	; The name must already be independent of this scratch buffer.
 	&try @buffer.append(~buf, %name)
 	; Backing arrays are private to the expanded module.

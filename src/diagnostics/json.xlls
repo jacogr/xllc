@@ -3,7 +3,6 @@
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../lib/json.xlls"
-&include "../lib/str.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 &include "diagnostic.xlls"

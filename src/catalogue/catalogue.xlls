@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../module/candidates.xlls"
 &include "../module/collect.xlls"
@@ -38,7 +39,7 @@ define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, 
 	~cursor: ptr(%ExportMapping) = ~map
 	; Each mapping contributes at most one additional public spelling.
 	&while icmp ne ptr ~cursor, null {
-		&try @array.add(~capacity, 1, ~capacity)
+		&try @size.add(~capacity, 1, ~capacity)
 		~cursor = ~cursor[]/next
 	}
 	; Empty interfaces need no backing spans.

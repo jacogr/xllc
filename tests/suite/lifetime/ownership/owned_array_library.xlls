@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../../vendor/xllc-lib/lib/size.xlls" { @size.add, @size.bytes }
 &include "owner_relocation.xlls"
-&include "../../../../src/lib/array.xlls"
 &import <stdlib.h> { @realloc, @free }
 
 ; Only [0, len) owns values. Growth invalidates every borrowed element address.
@@ -73,11 +73,11 @@ define internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
 	; Double established capacities within the signed index range.
 	&if icmp ne i64 ~items/cap, 0 {
 		; Reject an unrepresentable capacity before allocation.
-		&try @array.add(~items/cap, ~items/cap, &addr(~next))
+		&try @size.add(~items/cap, ~items/cap, &addr(~next))
 	}
 	~bytes: i64
 	; Bound the entire allocation including spare slots.
-	&try @array.bytes(~next, &sizeof(T), &addr(~bytes))
+	&try @size.bytes(~next, &sizeof(T), &addr(~bytes))
 	%data: ptr(T) = @allocate(~bytes)
 	; The previous allocation and all owners survive rejection.
 	&try icmp ne ptr %data, null

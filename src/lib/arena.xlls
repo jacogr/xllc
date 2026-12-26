@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "array.xlls"
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add, @size.bytes }
 &import <stdlib.h> { @realloc, @free }
 
 ; The header and every payload occupy multiples of eight bytes.
@@ -12,7 +12,7 @@
 define private i1 @arena.grow(&ref %Arena ~arena, i64 %bytes) {
 	~size: i64
 	; The header shares the allocation with the aligned payload.
-	&try @array.add(&sizeof(%Arena.Block), %bytes, ~size)
+	&try @size.add(&sizeof(%Arena.Block), %bytes, ~size)
 	; Amortize small records but allow a single larger contiguous array.
 	&if icmp ult i64 ~size, 4096 { ~size = 4096 }
 	~block: ptr(%Arena.Block) = @realloc(null, ~size)
@@ -32,9 +32,9 @@ define private ptr @arena.raw(&ref %Arena ~arena, i64 %count, i64 %stride) {
 	&if icmp eq i64 %count, 0 { &ret null }
 	~bytes: i64
 	; Reject an unrepresentable payload before computing padding.
-	&if !@array.bytes(%count, %stride, ~bytes) { &ret null }
+	&if !@size.bytes(%count, %stride, ~bytes) { &ret null }
 	; Round up so an odd-sized record cannot misalign the next one.
-	&if !@array.add(~bytes, 7, ~bytes) { &ret null }
+	&if !@size.add(~bytes, 7, ~bytes) { &ret null }
 	~bytes = and i64 ~bytes, -8
 	~available: i64 = 0
 	; A fresh arena has no header to read.

@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&include "../lib/array.xlls"
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &include "../lib/heap.xlls"
 &include "module.xlls"
 
@@ -149,7 +149,7 @@ define internal i1 @pattern.compare(&ref %Type ~self, ptr(%Generics) ~scope, &re
 	&if ~match/overlap {
 		; Concrete prior registrations have no binder list.
 		&if icmp ne ptr ~prior, null {
-			&try @array.add(~count, ~prior[]/len, ~count)
+			&try @size.add(~count, ~prior[]/len, ~count)
 		}
 	}
 	; Two concrete types need no scratch storage.

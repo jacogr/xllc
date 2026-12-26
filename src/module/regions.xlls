@@ -6,7 +6,6 @@
 &include "../lib/arena.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
-&include "../lib/str.xlls"
 &include "../source/span.xlls"
 &include "emitter.xlls"
 &include "module.xlls"

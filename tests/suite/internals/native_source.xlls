@@ -5,7 +5,6 @@
 &include "../../../src/source/span.xlls"
 &include "../../../src/source/source.xlls"
 &include "../../../src/lib/file.xlls"
-&include "../../../src/lib/str.xlls"
 
 ; Compare both coordinates for a zero-width cursor, including EOF.
 define private i1 @test.at(&ref %Sources ~files, i32 %file, i64 %offset, i64 %line, i64 %column) {

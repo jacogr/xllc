@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
+&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal, @str.slice }
 &include "../../../src/module/emit.xlls"
 &include "../../../src/module/prepare.xlls"
 

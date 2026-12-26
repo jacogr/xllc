@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_upper }
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../lib/heap.xlls"
 &include "../source/input.xlls"
@@ -16,7 +17,7 @@ define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files)
 	; Modules without byte definitions or requests need no additional allocation.
 	&if and i1 &(icmp eq i64 ~files/embeds/len, 0), &(icmp eq i64 %inline, 0) { &ret true }
 	; The combined slot count must fit before allocating the backing table.
-	&try @array.add(~files/len, %inline, ~out/asset_count)
+	&try @size.add(~files/len, %inline, ~out/asset_count)
 	&ret @heap.zero(~out/assets, ~out/asset_count)
 }
 

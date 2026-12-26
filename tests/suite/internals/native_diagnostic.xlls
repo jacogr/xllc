@@ -8,7 +8,6 @@
 &include "../../../src/lib/buffer.xlls"
 &include "../../../src/lib/file.xlls"
 &include "../../../src/lib/fmt.xlls"
-&include "../../../src/lib/str.xlls"
 &include "../../../src/source/source.xlls"
 &include "../../../src/source/span.xlls"
 &import <string.h> { @memcpy }

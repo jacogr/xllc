@@ -1,10 +1,10 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
+&import "../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max, @size.add, @size.bytes }
+&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal, @str.slice }
 &include "../../../src/lib/arena.xlls"
 &include "../../../src/lib/buffer.xlls"
-&include "../../../src/lib/str.xlls"
 
 ; Keep two typed pointers live across multiple block additions.
 define private i1 @test.arena(&ref %Arena ~arena) {
@@ -35,9 +35,9 @@ define private i1 @test.arena(&ref %Arena ~arena) {
 		~i = add i64 ~i, 1
 	}
 	; Multiplication overflow must fail before attempting allocation.
-	&try icmp eq ptr &(@arena.alloc<i64>(~arena, &Array.Max)), null
+	&try icmp eq ptr &(@arena.alloc<i64>(~arena, &Size.Max)), null
 	; A representable payload may still overflow when adding padding.
-	&try icmp eq ptr &(@arena.alloc<i8>(~arena, &Array.Max)), null
+	&try icmp eq ptr &(@arena.alloc<i8>(~arena, &Size.Max)), null
 	; Aligned payloads also need room for the block header.
 	&try icmp eq ptr &(@arena.alloc<i64>(~arena, 1152921504606846975)), null
 	; Reuse the original pointers after both growth and failed requests.
@@ -83,19 +83,19 @@ define private i1 @test.buffer(&ref %Buffer ~buf) {
 define private i1 @test.overflow(&ref %Buffer ~buf) {
 	~size: i64 = 42
 	; Exercise the arithmetic directly so allocator refusal cannot mask overflow.
-	&try !@array.add(&Array.Max, 1, &addr(~size))
+	&try !@size.add(&Size.Max, 1, &addr(~size))
 	; A count that wraps the byte product to zero must fail before realloc.
-	&try !@array.bytes(2305843009213693952, 8, &addr(~size))
+	&try !@size.bytes(2305843009213693952, 8, &addr(~size))
 	; A zero stride must fail before division.
-	&try !@array.bytes(1, 0, &addr(~size))
+	&try !@size.bytes(1, 0, &addr(~size))
 	; None of the rejected computations may publish an output.
 	&try icmp eq i64 ~size, 42
 	%base = ~buf/data
 	%cap = ~buf/cap
 	; Length plus extra exceeds the index limit.
-	&try !@array.reserve(~buf/data, ~buf/cap, ~buf/len, &Array.Max)
+	&try !@array.reserve(~buf/data, ~buf/cap, ~buf/len, &Size.Max)
 	; Inject an impossible stride through the generic layout ABI.
-	&try !call i1 @array.reserve(ptr &addr(~buf/data), ptr &addr(~buf/cap), i64 ~buf/len, i64 %cap, i64 &Array.Max, i64 1)
+	&try !call i1 @array.reserve(ptr &addr(~buf/data), ptr &addr(~buf/cap), i64 ~buf/len, i64 %cap, i64 &Size.Max, i64 1)
 	; Use synthetic metadata to exercise doubling without a large allocation.
 	~cap: i64 = 4611686018427387904
 	; Doubling 2^62 exceeds the signed offset limit.

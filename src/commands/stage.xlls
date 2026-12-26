@@ -6,7 +6,6 @@
 &include "inspect_calls.xlls"
 &include "inspect_operations.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/str.xlls"
 &include "../module/candidates.xlls"
 &include "../module/emit.xlls"
 &include "../module/emitter.xlls"

@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../ir_stream.xlls"
 &include "workspace.xlls"
@@ -75,7 +76,7 @@ define internal void @clang.arg(&ref %Invocation ~tool, ptr %arg) {
 define internal ptr(i8) @clang.join(&ref %Context ~ctx, %Str %prefix, %Str %value) {
 	~len: i64
 	; Reserve the final sentinel as well as both byte ranges.
-	&if !@array.add(%prefix/len, &(add i64 %value/len, 1), ~len) { &ret null }
+	&if !@size.add(%prefix/len, &(add i64 %value/len, 1), ~len) { &ret null }
 	~arg: ptr(i8) = @arena.alloc(~ctx/arena, ~len)
 	; A partial argument is never safe to pass to exec.
 	&if icmp eq ptr ~arg, null { &ret null }

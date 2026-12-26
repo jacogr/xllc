@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max }
 &include "record.xlls"
 
 ; Empty or unrepresentable layouts must never produce an owner.
@@ -12,7 +13,7 @@ define private i1 @rejected() {
 	&try !@heap.zero(~items, 0)
 	&try !@heap.zero(~empty, 1)
 	&try !@heap.zero(~wide, 1)
-	&try !@heap.zero(~items, &Array.Max)
+	&try !@heap.zero(~items, &Size.Max)
 	; Failed requests leave the output slots untouched.
 	&try icmp eq ptr ~items, null
 	&try icmp eq ptr ~empty, null

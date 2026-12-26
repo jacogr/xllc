@@ -1,14 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte }
 &include "profile.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
 &include "../lib/file.xlls"
 &include "../lib/heap.xlls"
 &include "../lib/index.xlls"
-&include "../lib/str.xlls"
 &include "../lib/string_set.xlls"
 &import <unistd.h> { @readlink }
 

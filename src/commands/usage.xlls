@@ -4,7 +4,6 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/str.xlls"
 
 &const Status.Success = 0
 &const Status.Failure = 1

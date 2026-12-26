@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max }
 &import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
 &include "../../../src/lib/arena.xlls"
 &include "../../../src/lib/array.xlls"
@@ -61,7 +62,7 @@ define private i1 @pilot.arena(&ref %Arena ~arena) {
 	; Check the over-aligned failure independently of the overflow path.
 	&try @pilot.unchanged(&addr(~arena), &addr(~arg), %old, %head, %used)
 	; Inject the maximum stride through the uniform ABI to overflow arena rounding.
-	%overflow = call ptr @arena.create(ptr &addr(~arena), i64 &Array.Max, i64 1)
+	%overflow = call ptr @arena.create(ptr &addr(~arena), i64 &Size.Max, i64 1)
 	&try icmp eq ptr %overflow, null
 	; The raw null return must not overwrite the old record.
 	&ret @pilot.unchanged(&addr(~arena), &addr(~arg), %old, %head, %used)
@@ -113,15 +114,15 @@ define private i1 @pilot.grow(&ref %Bindings ~bindings) {
 	%old = ~bindings/data
 	%cap = ~bindings/cap
 	; Inject an impossible capacity in bytes despite spare element slots.
-	&try !call i1 @array.reserve(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 1, i64 1, i64 &Array.Max, i64 1)
+	&try !call i1 @array.reserve(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 1, i64 1, i64 &Size.Max, i64 1)
 	; Rejection must preserve the inputs before the next overflow probe.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; The length plus extra exceeds the signed index range.
-	&try !@array.reserve(~bindings/data, ~bindings/cap, 1, &Array.Max)
+	&try !@array.reserve(~bindings/data, ~bindings/cap, 1, &Size.Max)
 	; Check both outputs before trying a representable count with too many bytes.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; The count fits but multiplying it by the binding stride must fail.
-	&try !@array.reserve(~bindings/data, ~bindings/cap, 1, &(sub i64 &Array.Max, 1))
+	&try !@array.reserve(~bindings/data, ~bindings/cap, 1, &(sub i64 &Size.Max, 1))
 	; Arithmetic failure must preserve the allocation and its live prefix.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; The original and newly written records must be distinct and intact.

@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/size.xlls" { @size.bytes }
 &include "array.xlls"
 &import <stdlib.h> { @calloc, @free }
 
@@ -14,7 +15,7 @@ define internal i1 @heap.zero(&ref ptr(T) ~out, i64 %count) {
 	&if icmp ugt i64 &alignof(T), 8 { &ret false }
 	~bytes: i64
 	; Reject zero stride and byte counts outside the signed index range.
-	&try @array.bytes(%count, &sizeof(T), ~bytes)
+	&try @size.bytes(%count, &sizeof(T), ~bytes)
 	; Publish only a successful allocation to the caller's empty base slot.
 	&if %data = @calloc(1, ~bytes) {
 		store ptr %data, ptr &addr(~out)

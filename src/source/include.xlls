@@ -1,7 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../vendor/xllc-lib/lib/encoding/utf8.xlls" { @utf8.valid }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/array.xlls"
 &include "../lib/buffer.xlls"
@@ -9,7 +10,6 @@
 &include "../lib/fmt.xlls"
 &include "../lib/heap.xlls"
 &include "../lib/index.xlls"
-&include "../lib/str.xlls"
 &include "binding.xlls"
 &include "profile.xlls"
 &include "scanner.xlls"
@@ -207,7 +207,7 @@ define internal i1 @include.relative(%Str ~path) {
 	; Never let libc see a truncated spelling.
 	&try icmp eq i64 &(@str.find_byte(~path, 0)), -1
 	; POSIX filesystems may accept invalid UTF-8 even though include paths cannot.
-	&ret @str.utf8(~path)
+	&ret @utf8.valid(~path/data, ~path/len)
 }
 
 ; Borrow only the stable owners shared across recursive visits.

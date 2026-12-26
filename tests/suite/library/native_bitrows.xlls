@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max }
 &include "../../../src/lib/bitrows.xlls"
 
 ; Zero dimensions allocate nothing and failed products preserve the last table.
@@ -13,7 +14,7 @@ define private i1 @test.dimensions(&ref %Arena ~arena) {
 	; Empty membership must not dereference a null base.
 	&try !@bitrows.test(&addr(~bits), 0, 0)
 	; A width can be rounded even when there are no rows.
-	&try @bitrows.init(&addr(~bits), &addr(~arena), 0, &Array.Max)
+	&try @bitrows.init(&addr(~bits), &addr(~arena), 0, &Size.Max)
 	; No row can be addressed.
 	&try !@bitrows.set(&addr(~bits), 0, 0)
 	; Two zero-width rows can still be combined.
@@ -25,9 +26,9 @@ define private i1 @test.dimensions(&ref %Arena ~arena) {
 	; Reject a negative width even for zero rows.
 	&try !@bitrows.init(&addr(~bits), &addr(~arena), 0, -1)
 	; Two words per row overflow the word count.
-	&try !@bitrows.init(&addr(~bits), &addr(~arena), &Array.Max, 65)
+	&try !@bitrows.init(&addr(~bits), &addr(~arena), &Size.Max, 65)
 	; One word per row fits until converted to bytes.
-	&try !@bitrows.init(&addr(~bits), &addr(~arena), &Array.Max, 64)
+	&try !@bitrows.init(&addr(~bits), &addr(~arena), &Size.Max, 64)
 	; No invalid request may consume arena space.
 	&try icmp eq ptr ~arena/head, null
 	&ret and i1 &(icmp eq i64 ~bits/rows, 2), &(icmp eq i64 ~bits/width, 0)

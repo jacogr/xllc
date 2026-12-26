@@ -547,9 +547,10 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 `make build` and `make verify` work offline. Make never fetches a dependency.
 
 Git source archives omit submodule contents. Extract the
-[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/ed4b29633ac09abbb406b49e811e76df7eda8a0e.tar.gz)
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/527391b4914117cd52e88a87ce314a1dba44d86f.tar.gz)
 into `vendor/xllc-lib` with `lib/bytes.xlls`, `lib/encoding/decimal.xlls`,
-`lib/encoding/hex.xlls`, `lib/hashing/fnv1a.xlls`, `lib/slice.xlls` and
+`lib/encoding/hex.xlls`, `lib/encoding/utf8.xlls`, `lib/hashing/fnv1a.xlls`,
+`lib/size.xlls`, `lib/slice.xlls` and
 `lib/str.xlls` intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
@@ -592,9 +593,8 @@ run the [benchmark](bench.md) on each revision with the same toolchain and flags
 
 ### Compiler string contracts
 
-The compiler imports `%Str` and counted `@str.equal` directly from xllc-lib's
-`lib/str.xlls`. The [local helpers](../src/lib/str.xlls) preserve the following
-contracts.
+The compiler imports `%Str`, counted equality and the following string
+operations from xllc-lib's `lib/str.xlls`.
 
 - `@str.slice(text, start, end)` borrows a validated half-open range. Even
   an empty tail points at the requested offset. The library's `@slice.sub`
@@ -602,8 +602,16 @@ contracts.
 - `@str.find_byte` and `@str.hash` pass the view's pointer and length to the
   byte routines. Search returns a slice-relative index or `-1`. `@bytes.hash` calls
   `@fnv1a64` over the exact bytes, including embedded zeroes.
-- `@str.utf8_next` consumes the maximal invalid prefix on failure so scanning
-  can resume at the next possible lead byte. `@str.utf8` checks the whole view.
+
+The [JSON writer](../src/lib/json.xlls) uses `@utf8.next` from
+`lib/encoding/utf8.xlls` to consume one scalar or the maximal invalid prefix.
+It emits one replacement character per invalid prefix. The
+[include parser](../src/source/include.xlls) uses `@utf8.valid` to reject a
+malformed path as a whole.
+
+The [array allocator](../src/lib/array.xlls) chooses the growth policy.
+It checks counts and byte sizes with `@size.add` and `@size.bytes` from
+`lib/size.xlls`. Both leave the output unchanged on failure.
 
 The [compiler index](../src/lib/index.xlls) probes past collisions and keeps
 IDs stable through growth. The library's `@key.lookup` examines a single slot
