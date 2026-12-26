@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **36 named operations**. The first column lists each spelling once. **Both** marks the 32 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 4 additional operations available in the native compiler.
+XLLC has **35 named operations**. The first column lists each spelling once. **Both** marks the 32 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -45,7 +45,6 @@ See [constants](language.md#compile-time-constants), [types and fields](language
 | `&alignof` | Both | `&alignof(%Pair)` yields the ABI alignment in bytes. |
 | `&len` | Native | `&len(~array)` yields a fixed element count. For literal or embedded bytes it excludes the added terminator. |
 | `&typeof` | Both | `&typeof(%Pair)` substitutes a type. Native code also accepts values such as `&typeof(~x)` without reading them. |
-| `&operand` | Native | `&operand(~x)` evaluates once and emits the LLVM type and operand together. |
 | `&addr` | Both | `&addr(~pair/left)` computes a storage address without loading the final field. Native checks preserve [address origins](language.md#address-origins) through managed SSA captures. |
 
 Python accepts type inputs for layout and closed types for substitution. Native [queries](queries.md) also accept values without executing them. For a bare `%Name`, all four native queries require a unique match across visible types and in-scope SSA values.

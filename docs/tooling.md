@@ -72,7 +72,7 @@ Use `xllc --help` for options and `xllc --version` for the installed version. Hu
 
 Use `build/xllc expand src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --function @cli.expand -o build/cli-expand.ll` to examine a single definition. The root and all interfaces must pass the first pass. The command uses the same authored name lookup as `inspect --symbol`, then lowers only the selected body. Errors in unrelated bodies can therefore stay local. An ambiguous name, a missing symbol or a declaration without a body fails before publication. The two option pairs may appear in either order.
 
-Run `build/xllc expand tests/suite/language/materialized_operands.xlls --function @dispatch` to trace `&operand` evaluation. Each index calls `@advance` once. The first argument loads the indexed value, the second takes its address, and the final counter load observes both calls.
+Run `build/xllc expand tests/suite/language/materialized_operands.xlls --function @dispatch` to trace native operand evaluation. Each index calls `@advance` once. The first argument loads the indexed value, the second takes its address, and the final counter load observes both calls.
 
 The fragment contains only the definition, ending at its closing brace. It can refer to globals, types, declarations, literal storage and generated adapters omitted from the output. Generated names may differ from full expansion. Use ordinary `expand` for a complete module. A focused `-o` refuses input paths and replaces the destination by rename after a successful write.
 

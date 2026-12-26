@@ -4,6 +4,6 @@
 &generic T
 define void @probe(&ref T ~item, ptr %fn, i32 %n) {
  %raw = add i32 1, 2
-call void %fn(metadata &operand(%n))
+call void %fn(metadata i32 &(add i32 %n, 1))
 ret void
 }

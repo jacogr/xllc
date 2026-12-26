@@ -64,7 +64,7 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 Write `&"hello"` or `&s"hello"` for a slice and `&z"hello"` for a terminated pointer. A pointer destination cannot convert a slice. Use `&embed z"file"` for a terminated file pointer. Check generated source and the [installed example](docs/getting-started.md) when changing byte syntax.
 
-Use `&operand(value)` to emit a complete LLVM type and value inside a native instruction. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`.
+Write the LLVM type separately from the operand. Use `&typeof` only with an unevaluated type or value. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`.
 
 Use `&scope { … }` in either stage to release local resources before continuing in the same block. Keep values needed later outside the body and check that no borrowed view outlives its owner.
 

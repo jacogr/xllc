@@ -283,13 +283,6 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&continue
 			}
 		}
-		; Global initializers bypass the function statement scan.
-		&if @str.equal(%word, &s"&typed") { &ret @operand.removed(~scan/diagnostics[], ~token/span) }
-		%typed = @str.equal(%word, &s"&operand")
-		; Module constants and interfaces have no instruction to own prerequisites.
-		&if and i1 %typed, &(icmp eq ptr ~edits/staged, null) {
-			&ret @operand.misplaced(~scan/diagnostics[], ~token/span)
-		}
 		; Raw spans may contain several instructions. A new opcode ends
 		; the previous writable context even on the same physical line.
 		&if and i1 &(icmp ne ptr %work, null), &(icmp eq i64 ~scan/depth, 0) {
@@ -311,16 +304,13 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			}
 			; The staged range excludes subsequent statements even after stripping &(...).
 			%indexed = @emit.indexed(~scan, %byte, ~previous, true)
-			%expression = or i1 %typed, &(or i1 ~nested, %indexed)
+			%expression = or i1 ~nested, %indexed
 			; Visit every extension in source order before replaying this instruction.
 			&if or i1 %expression, &(or i1 ~address, &(icmp eq i8 %byte, '~')) {
 				; Reject illegal prerequisites at the operand that requested them.
 				&try @operand.allow(~policy, ~scan/diagnostics[], ~token/span, ~previous, ~address)
 				; Nested instructions may grow the stack while outer edits are live.
-				&if %typed {
-					; The complete pair occupies exactly one original marker span.
-					&try @operand.typed(%work, ~edits, ~scan, ~token/span)
-				} &elif ~nested {
+				&if ~nested {
 					; Replace the wrapper only after all of its children have completed.
 					&try @operand.nested(%work, ~edits, ~scan, ~token/span)
 				} &else {
