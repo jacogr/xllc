@@ -318,6 +318,11 @@ define private i1 @function.borrow_sources(&ref %Type.Parser ~parser, &ref %Sign
 define private i1 @function.result(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span ~name) {
 	~parts: %Type.Parts
 	~header/end = ~name/start
+	; An attached binder forms one balanced prefix unit in place of the keyword.
+	&if icmp ne ptr ~fn/signature/generics, null {
+		%site = ~fn/signature/generics[]/site
+		&if icmp ugt i64 %site/start, ~header/start { ~header/start = %site/start }
+	}
 	; Exclude the parameter group and all body bytes.
 	&try @type.parts(~parser, ~header, ~parts)
 	~fn/linkage = &s"external"

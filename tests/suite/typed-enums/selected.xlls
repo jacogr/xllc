@@ -4,8 +4,7 @@
 &import "codes.xlls" { &Opcode::Store, @opcode.read }
 
 ; A selected member alone supplies the inference width.
-&generic T
-define i64 @width(T ~v) { &ret &sizeof(T) }
+define<T> i64 @width(T ~v) { &ret &sizeof(T) }
 
 ; Neither inference nor a query requires naming the hidden owner.
 define i32 @main() {

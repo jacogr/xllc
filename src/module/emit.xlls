@@ -996,14 +996,16 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 				; Fixed generic records keep one erased LLVM layout.
 				~scope = ~item/type_def[]/generics
 			}
-		; Erase only the binder and keep surrounding comments and newlines.
-		&if icmp ne ptr ~scope, null {
-			~skip: %Span = ~scope[]/site
-				~gap/end = ~skip/start
-				; Leave unrelated native operands in the ordinary token stream.
-				&try @emit.gap(~out, ~gap, ~next)
-				~gap/start = ~skip/end
-				~gap/end = ~item/full/start
+			; Only legacy directives precede their declarations.
+			&if icmp ne ptr ~scope, null {
+				~skip: %Span = ~scope[]/site
+				&if icmp ult i64 ~skip/start, ~item/full/start {
+					~gap/end = ~skip/start
+					; Leave unrelated native operands in the ordinary token stream.
+					&try @emit.gap(~out, ~gap, ~next)
+					~gap/start = ~skip/end
+					~gap/end = ~item/full/start
+				}
 			}
 			; Preserve raw LLVM and trivia before this declaration.
 			&try @emit.gap(~out, ~gap, ~next)

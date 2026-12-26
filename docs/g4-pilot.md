@@ -65,8 +65,7 @@ The following bodies show the complete calls into [arena.alloc](../src/lib/arena
 
 ```llvm
 ; Allocate one object without claiming to know its initial value.
-&generic T
-define internal i1 @arena.create(&ref %Arena ~arena, &ref ptr(T) ~out) {
+define<T> internal i1 @arena.create(&ref %Arena ~arena, &ref ptr(T) ~out) {
 	; Empty objects have no distinct slot.
 	&try icmp ne i64 &sizeof(T), 0
 	; The arena advances in multiples of eight.
@@ -79,8 +78,7 @@ define internal i1 @arena.create(&ref %Arena ~arena, &ref ptr(T) ~out) {
 }
 
 ; Validate the layout before the raw spare-capacity shortcut.
-&generic T
-define internal i1 @array.reserve_typed(&ref ptr(T) ~data, &ref i64 ~cap, i64 %len, i64 %extra) {
+define<T> internal i1 @array.reserve_typed(&ref ptr(T) ~data, &ref i64 ~cap, i64 %len, i64 %extra) {
 	; Use the same conservative ceiling for realloc storage.
 	&try icmp ule i64 &alignof(T), 8
 	~bytes: i64

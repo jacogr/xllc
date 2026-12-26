@@ -4,5 +4,4 @@
 &include "slice.xlls"
 
 ; The inner header may contain a writable pointer to the entire argument.
-&generic T: &const
-%Bad = &struct { slots: %Slice(ptr(T)) }
+%Bad = &struct<T: &const> { slots: %Slice(ptr(T)) }

@@ -3,8 +3,7 @@
 
 ; A destroy witness still requires writable access to its receiver.
 %Drop = &trait { void @destroy(&ref Self) }
-&generic T: %Drop
-define void @test(&const T ~t) {
+define<T: %Drop> void @test(&const T ~t) {
 	~t.destroy()
 	&ret
 }

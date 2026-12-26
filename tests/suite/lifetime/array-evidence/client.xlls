@@ -18,11 +18,9 @@ define internal void @number.retire(&ref %Number ~number) { &ret }
 define internal void @view.retire(&ref %View ~view) { &ret }
 
 %Length = &trait { i64 @length(&const Self) }
-&generic T
-&impl %Length for %Array(T)
+&impl<T> %Length for %Array(T)
 
-&generic T: %Retire
-declare void @provider(&ref %Array(T))
+declare<T: %Retire> void @provider(&ref %Array(T))
 
 ; Identify each allocation by address. All blocks are live before cleanup
 ; begins, and the scenario never allocates again before checking the ledger.
@@ -48,14 +46,12 @@ define internal void @buffer.release(&ref %Buffer ~buffer) {
 }
 
 ; Keep an ordinary method callable alongside destruction.
-&generic T
-define internal i64 @array.length(&const %Array(T) ~items) {
+define<T> internal i64 @array.length(&const %Array(T) ~items) {
 	&ret ~items/len
 }
 
 ; Read through the first table and destroy through the second.
-&generic A: %Length + %Retire
-define internal i64 @mixed(&ref A ~items) {
+define<A: %Length + %Retire> internal i64 @mixed(&ref A ~items) {
 	%n = ~items.length()
 	~items.retire()
 	&ret %n
@@ -80,21 +76,18 @@ define void @nested(&ref %Array(%Array(%Number)) ~items) {
 }
 
 ; An exported generic consumer must also handle unknown callers.
-&generic T: %Retire
-define void @forward(&ref %Array(T) ~items) {
+define<T: %Retire> void @forward(&ref %Array(T) ~items) {
 	~items.retire()
 	&ret
 }
 
 ; Pass an invocation-local array context through the mixed bounds.
-&generic T: %Retire
-define i64 @context(&ref %Array(T) ~items) {
+define<T: %Retire> i64 @context(&ref %Array(T) ~items) {
 	&ret @mixed(&addr(~items))
 }
 
 ; Reserve once and record the actual address before publishing any elements.
-&generic T
-define internal i1 @allocate(&ref %Array(T) ~items) {
+define<T> internal i1 @allocate(&ref %Array(T) ~items) {
 	&try @array.reserve(~items/data, ~items/cap, 0, 3)
 	%id = @ledger.issue(@blocks, ~items/data)
 	&ret icmp ne i64 %id, 0
@@ -133,8 +126,7 @@ define internal i1 @bytes(&ref %Buffer ~buffer, i8 %value) {
 }
 
 ; Forward the same evidence locally, through a separate module or through two slots.
-&generic T: %Retire
-define internal i1 @route(&ref %Array(T) ~items, i32 %mode) {
+define<T: %Retire> internal i1 @route(&ref %Array(T) ~items, i32 %mode) {
 	; The public generic function can receive any matching table.
 	&if icmp eq i32 %mode, 1 {
 		@forward(&addr(~items))

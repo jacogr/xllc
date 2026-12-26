@@ -100,7 +100,7 @@ removed-hook	missing	out.bc
 
 removed-bound	run	["{xllc}","check","{dir}/removed-bound.xlls","--json"]
 removed-bound	exit	1
-removed-bound	json	stdout	/diagnostics	[{"code":"invalid_constraint","location":{"range":[94,110]}}]
+removed-bound	json	stdout	/diagnostics	[{"code":"invalid_constraint","location":{"range":[93,109]}}]
 removed-bound	run	["python3","{bootstrap}","build","{dir}/removed-bound.xlls","-o","out.bc"]
 removed-bound	exit	1
 removed-bound	contains	stderr	"invalid or duplicate generic variable"
@@ -120,7 +120,7 @@ borrowed-method	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":
 
 duplicate-bound	run	["{xllc}","check","{dir}/duplicate-bound.xlls","--json"]
 duplicate-bound	exit	1
-duplicate-bound	json	stdout	/diagnostics	[{"code":"duplicate_constraint","location":{"range":[147,152]},"related":{"location":{"range":[139,144]}}}]
+duplicate-bound	json	stdout	/diagnostics	[{"code":"duplicate_constraint","location":{"range":[146,151]},"related":{"location":{"range":[138,143]}}}]
 
 loop-producer	run	["{xllc}","check","{dir}/loop-producer.xlls","--json"]
 loop-producer	exit	1

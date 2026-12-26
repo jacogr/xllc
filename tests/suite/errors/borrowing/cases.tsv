@@ -9,7 +9,7 @@ pointer-slot	json	result.json	/diagnostics/0	{"code": "invalid_reference_argumen
 explicit-slot	run	["{xllc}","expand","{dir}/explicit-slot.xlls","--report","result.json"]
 explicit-slot	exit	1
 explicit-slot	eq	stdout	""
-explicit-slot	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 459]}}
+explicit-slot	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 12, "column": 6, "range": [442, 451]}}
 
 scalar	run	["{xllc}","expand","{dir}/scalar.xlls","--report","result.json"]
 scalar	exit	1
@@ -19,7 +19,7 @@ scalar	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
 field	run	["{xllc}","expand","{dir}/field.xlls","--report","result.json"]
 field	exit	1
 field	eq	stdout	""
-field	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 457]}}
+field	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 12, "column": 6, "range": [442, 449]}}
 
 readonly	run	["{xllc}","expand","{dir}/readonly.xlls","--report","result.json"]
 readonly	exit	1
@@ -29,22 +29,22 @@ readonly	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument"}
 null	run	["{xllc}","expand","{dir}/null.xlls","--report","result.json"]
 null	exit	1
 null	eq	stdout	""
-null	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 454]}}
+null	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 12, "column": 6, "range": [442, 446]}}
 
 undef	run	["{xllc}","expand","{dir}/undef.xlls","--report","result.json"]
 undef	exit	1
 undef	eq	stdout	""
-undef	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 455]}}
+undef	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 12, "column": 6, "range": [442, 447]}}
 
 poison	run	["{xllc}","expand","{dir}/poison.xlls","--report","result.json"]
 poison	exit	1
 poison	eq	stdout	""
-poison	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 456]}}
+poison	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 12, "column": 6, "range": [442, 448]}}
 
 typed-null	run	["{xllc}","expand","{dir}/typed-null.xlls","--report","result.json"]
 typed-null	exit	1
 typed-null	eq	stdout	""
-typed-null	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 13, "column": 6, "range": [450, 463]}}
+typed-null	json	result.json	/diagnostics/0	{"code": "invalid_reference_argument", "location": {"line": 12, "column": 6, "range": [442, 455]}}
 
 inferred-pointer	run	["{xllc}","expand","{dir}/inferred-pointer.xlls","--report","result.json"]
 inferred-pointer	exit	1
@@ -64,7 +64,7 @@ storage	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
 null-address	run	["{xllc}","expand","{dir}/null-address.xlls","--report","result.json"]
 null-address	exit	1
 null-address	eq	stdout	""
-null-address	json	result.json	/diagnostics/0	{"code": "invalid_reference_address", "location": {"line": 13, "column": 20, "range": [464, 468]}}
+null-address	json	result.json	/diagnostics/0	{"code": "invalid_reference_address", "location": {"line": 12, "column": 20, "range": [456, 460]}}
 
 readonly-alias	run	["{xllc}","expand","{dir}/readonly-alias.xlls","--report","result.json"]
 readonly-alias	exit	1

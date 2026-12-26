@@ -5,8 +5,7 @@
 %Key = &trait { i32 @hash(&const Self) }
 declare i32 @i32.hash(i32)
 &impl %Key for i32
-&generic T: %Key
-declare void @use(&const T)
+declare<T: %Key> void @use(&const T)
 
 ; The scalar's membership cannot satisfy a bound on the domain.
 define void @test(&const %Slot ~slot) {

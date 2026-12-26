@@ -14,7 +14,7 @@ duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_local_alias"}
 quoted-duplicate	run	["{xllc}","expand","{dir}/quoted-duplicate.xlls","--report","result.json"]
 quoted-duplicate	exit	1
 quoted-duplicate	eq	stdout	""
-quoted-duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_local_alias", "location": {"line": 17, "column": 1, "range": [365, 367]}}
+quoted-duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_local_alias", "location": {"line": 14, "column": 1, "range": [341, 343]}}
 
 after-label	run	["{xllc}","expand","{dir}/after-label.xlls","--report","result.json"]
 after-label	exit	1
@@ -54,7 +54,7 @@ forward-reference	json	result.json	/diagnostics/0	{"code": "unknown_named_type"}
 missing-template	run	["{xllc}","expand","{dir}/missing-template.xlls","--report","result.json"]
 missing-template	exit	1
 missing-template	eq	stdout	""
-missing-template	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 16, "column": 17, "range": [363, 371]}}
+missing-template	json	result.json	/diagnostics/0	{"code": "unknown_named_type", "location": {"line": 13, "column": 17, "range": [339, 347]}}
 
 raw-query	run	["{xllc}","expand","{dir}/raw-query.xlls","--report","result.json"]
 raw-query	exit	1
@@ -64,7 +64,7 @@ raw-query	json	result.json	/diagnostics/0	{"code": "unknown_query_value"}
 trailing-token	run	["{xllc}","expand","{dir}/trailing-token.xlls","--report","result.json"]
 trailing-token	exit	1
 trailing-token	eq	stdout	""
-trailing-token	json	result.json	/diagnostics/0	{"code": "invalid_local_alias", "location": {"line": 16, "column": 17, "range": [363, 374]}}
+trailing-token	json	result.json	/diagnostics/0	{"code": "invalid_local_alias", "location": {"line": 13, "column": 17, "range": [339, 350]}}
 
 local-parameter	run	["{xllc}","expand","{dir}/local-parameter.xlls","--report","result.json"]
 local-parameter	exit	1
@@ -79,7 +79,7 @@ generic-binder	json	result.json	/diagnostics/0	{"code": "misplaced_generic"}
 alias-arguments	run	["{xllc}","expand","{dir}/alias-arguments.xlls","--report","result.json"]
 alias-arguments	exit	1
 alias-arguments	eq	stdout	""
-alias-arguments	json	result.json	/diagnostics/0	{"code": "unexpected_type_arguments", "location": {"line": 17, "column": 7, "range": [369, 374]}}
+alias-arguments	json	result.json	/diagnostics/0	{"code": "unexpected_type_arguments", "location": {"line": 14, "column": 7, "range": [345, 350]}}
 
 dynamic-array	run	["{xllc}","expand","{dir}/dynamic-array.xlls","--report","result.json"]
 dynamic-array	exit	1
@@ -104,7 +104,7 @@ old-prefix	json	result.json	/diagnostics/0	{"code": "removed_local_alias_prefix"
 missing-target	run	["{xllc}","expand","{dir}/missing-target.xlls","--report","result.json"]
 missing-target	exit	1
 missing-target	eq	stdout	""
-missing-target	json	result.json	/diagnostics/0	{"code": "invalid_local_alias", "location": {"line": 16, "column": 1, "range": [347, 364]}}
+missing-target	json	result.json	/diagnostics/0	{"code": "invalid_local_alias", "location": {"line": 13, "column": 1, "range": [323, 340]}}
 
 alias-raw	run	["{xllc}","expand","{dir}/alias-raw.xlls","--report","result.json"]
 alias-raw	exit	1

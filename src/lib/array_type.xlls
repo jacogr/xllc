@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Own a growable allocation with an initialized prefix of len elements.
-&generic T
-%Array = &struct { data: ptr(T), len: i64, cap: i64 }
+%Array = &struct<T> { data: ptr(T), len: i64, cap: i64 }

@@ -6,8 +6,7 @@
 declare i32 @i32.hash(i32)
 &impl %Key for %Slot { hash = @i32.hash }
 %Bump = &trait { void @bump(&ref Self) }
-&generic T: %Bump
-declare void @release(&ref T)
+declare<T: %Bump> void @release(&ref T)
 
 ; Delegation supplies no mutation evidence for the nominal type.
 define void @test(&ref %Slot ~slot) {

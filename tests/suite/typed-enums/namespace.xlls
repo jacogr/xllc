@@ -4,8 +4,7 @@
 &import "codes.xlls" as vm
 
 ; A contextual literal cannot displace the other argument's known domain.
-&generic T
-define i64 @width(T ~a, T ~b) { &ret &sizeof(T) }
+define<T> i64 @width(T ~a, T ~b) { &ret &sizeof(T) }
 
 ; Use-site qualification supplies the receiver provider.
 define i32 @main() {

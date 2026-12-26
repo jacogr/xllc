@@ -2,16 +2,13 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Resolve the forward header and keep its two applications independent.
-&generic K, V
-%Map = &struct { keys: %Array(K), values: %Array(V), hashes: %Array(i64) }
+%Map = &struct<K, V> { keys: %Array(K), values: %Array(V), hashes: %Array(i64) }
 
 ; Every instantiation shares this fixed header.
-&generic T
-%Array = &struct { data: ptr(T), len: i64 }
+%Array = &struct<T> { data: ptr(T), len: i64 }
 
 ; Infer both strides from the header even before the first insertion.
-&generic K, V
-define i64 @sizes(&ref %Map(K, V) ~map) {
+define<K, V> i64 @sizes(&ref %Map(K, V) ~map) {
 	&ret add i64 &(mul i64 &sizeof(K), 10), &sizeof(V)
 }
 
@@ -29,8 +26,7 @@ define void @reset(ptr(%Map) %map) {
 }
 
 ; Rebuild the applied result from a by-value argument.
-&generic T
-define %Array(T) @identity(%Array(T) %items) {
+define<T> %Array(T) @identity(%Array(T) %items) {
 	&ret %items
 }
 

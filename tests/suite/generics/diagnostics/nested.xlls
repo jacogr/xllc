@@ -1,10 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&generic T
-declare i32 @query(ptr(T))
-&generic W
-declare ptr(W) @forward(ptr(W))
+declare<T> i32 @query(ptr(T))
+declare<W> ptr(W) @forward(ptr(W))
 
 ; Substitution must preserve the nested result annotation after pointer erasure.
 define i32 @test(ptr(i16) %p) {

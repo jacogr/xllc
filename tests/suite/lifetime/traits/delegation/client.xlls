@@ -4,8 +4,7 @@
 &include "keys.xlls"
 
 ; Every call checks the trait contract and dispatches through the supplied table.
-&generic K: %Key
-define internal i1 @check(&const K ~a, &const K ~b, &const K ~other, i32 %tag) {
+define<K: %Key> internal i1 @check(&const K ~a, &const K ~b, &const K ~other, i32 %tag) {
 	&try ~a.equal(~b)
 	&try !~a.equal(~other)
 	&try icmp eq i32 &(~a.hash()), 42

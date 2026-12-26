@@ -92,15 +92,13 @@ define internal void @scope(&ref i32 ~trace, i1 %enter) {
 }
 
 ; Replace the source only after the erased return bytes have been copied.
-&generic T
-define internal void @replace(&ref T ~source, &const T ~other) {
+define<T> internal void @replace(&ref T ~source, &const T ~other) {
 	~source = ~other
 	&ret
 }
 
 ; Reuse the caller's layout evidence for the deferred generic call.
-&generic T
-define internal T @snapshot(&ref T ~source, &const T ~other) {
+define<T> internal T @snapshot(&ref T ~source, &const T ~other) {
 	&defer @replace(&addr(~source), &addr(~other))
 	&ret ~source
 }

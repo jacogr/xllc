@@ -5,9 +5,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **32 named operations**. The first column lists each spelling once. **Both** marks the 29 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
+XLLC has **31 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
+
+Generic parameters attach to `define`, `declare`, `&struct`, `&alias` or `&impl`. Both stages translate `<T: &const>` for slices. Native checking [enforces element access](language.md#types-fields-and-indexing) and supports trait bounds.
 
 ## Files and interfaces
 
@@ -29,7 +31,6 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
 | `&alias` | Both | `%Word = &alias i32` names a type at module scope in both stages and at function scope in the native compiler. `%Slot = &alias(distinct) i32` introduces a module-level integer domain in native code. Bootstrap erases it. `@go = &alias @physical` adds a local and public name for a function. |
-| `&generic` | Both | `&generic T, U` introduces type parameters for the following declaration. Native bounds can name traits. Both stages translate `&generic T: &const` for slices. Native checking [enforces element access](language.md#types-fields-and-indexing). |
 | `&trait` | Native | `%Key = &trait { … }` declares required operations. Select one explicitly with `%Key::hash(~slot)`. |
 | `&impl` | Native | `&impl %Key for i64 { hash = @custom }` provides a trait implementation. Named receivers can use a unique reachable method when conventional lookup misses. Explicit overrides may delegate read-only `Self` inputs to a domain’s underlying integer. |
 | `&ref` | Both | `&ref T ~x` borrows writable storage in a parameter. [`&ref(out) T ~out`](language.md#output-parameters) ends backing guarantees on completion and promises initialization on success. `&ref ~x: T = %p` binds a local reference. [`&ref(invalidate)`](language.md#reference-invalidation) ends backing guarantees on every outcome. `&ref(invalidate = success)` ends them only on success. |

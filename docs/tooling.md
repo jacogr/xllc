@@ -410,7 +410,7 @@ A `trait` row contains a `methods` array of source function signatures in slot o
 
 Run `build/xllc inspect tests/suite/generics/views/fixed.xlls --symbol %Read --json` to see the receiver specialization return `ptr(&const i32)`. Bootstrap translation erases access for layout, so use native inspection to confirm the qualification. A binder declared with `T: &const` has `preserves_access` set to true. A protected application argument has `qualified` set to true. Its range selects the element type. A pointer’s own `readonly` flag independently describes access through that pointer.
 
-Generic functions, managed types and aliases add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the preceding `&generic` directive. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.
+Generic functions, managed types and aliases add an ordered `generics` array. Each entry has a `name` and a `range` selecting the binder in the attached parameter list. The declaration range still starts at the declaration itself. Inspection compares corresponding binders by position. The inventory keeps the declared result and source parameters. Expansion adds the [hidden ABI operands](extensions.md#uniform-calling-convention). Native [direct calls](language.md#functions-and-direct-calls) supply these operands from explicit type lists or known argument annotations.
 
 ### Source types
 

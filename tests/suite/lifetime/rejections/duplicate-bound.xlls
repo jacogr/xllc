@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Read = &trait { i32 @read(&const Self) }
-&generic T: %Read + %Read
-declare void @test(&ref T)
+declare<T: %Read + %Read> void @test(&ref T)

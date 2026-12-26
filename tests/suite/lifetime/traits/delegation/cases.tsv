@@ -23,11 +23,11 @@ convention	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","locati
 
 destroy	run	["{xllc}","check","{dir}/destroy.xlls","--json"]
 destroy	exit	1
-destroy	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[427,432]},"related":{"location":{"range":[277,282]}}}]
+destroy	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[419,424]},"related":{"location":{"range":[276,281]}}}]
 
 membership	run	["{xllc}","check","{dir}/membership.xlls","--json"]
 membership	exit	1
-membership	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[357,362]},"related":{"location":{"range":[213,217]}}}]
+membership	json	stdout	/diagnostics	[{"code":"missing_implementation","location":{"range":[349,354]},"related":{"location":{"range":[212,216]}}}]
 
 missing	run	["{xllc}","check","{dir}/missing.xlls","--json"]
 missing	exit	1
@@ -39,7 +39,7 @@ permission	json	stdout	/diagnostics	[{"code":"incompatible_trait_method","locati
 
 public	run	["{xllc}","check","{dir}/public.xlls","--json"]
 public	exit	1
-public	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[270,275]},"related":{"location":{"range":[241,252]}}}]
+public	json	stdout	/diagnostics	[{"code":"invalid_reference_argument","location":{"range":[262,267]},"related":{"location":{"range":[241,252]}}}]
 
 result	run	["{xllc}","check","{dir}/result.xlls","--json"]
 result	exit	1

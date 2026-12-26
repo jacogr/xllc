@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Value = &alias i32
+declare<T>!i32 @failure(ptr(T))
+declare<T>?i32 @optional(ptr(T))
+declare<T>%Value @alias(ptr(T))

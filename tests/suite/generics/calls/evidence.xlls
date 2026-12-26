@@ -2,45 +2,38 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Keep each stride in its own decimal place so switching arguments is observable.
-&generic K, V
-define i64 @sizes(ptr(K) %a, ptr(V) %b) {
+define<K, V> i64 @sizes(ptr(K) %a, ptr(V) %b) {
 	&ret add i64 &(mul i64 &sizeof(K), 10), &sizeof(V)
 }
 
 ; Swapping same-spelled binders must forward the original layout pairs once.
-&generic K, V
-define i64 @flip(ptr(K) %a, ptr(V) %b) {
+define<K, V> i64 @flip(ptr(K) %a, ptr(V) %b) {
 	&ret @sizes(%b, %a)
 }
 
 ; Fixed pointer layout is independent of the runtime object it points to.
-&generic T
-define i64 @mixed(ptr(T) %p) {
+define<T> i64 @mixed(ptr(T) %p) {
 	~slot: ptr(T) = %p
 	&ret @sizes<T, ptr(T)>(%p, &addr(~slot))
 }
 
 ; An opaque hint cannot obscure the evidence supplied by an output slot.
-&generic T
-define i64 @query(ptr(T) %hint, &ref ptr(T) ~out) {
+define<T> i64 @query(ptr(T) %hint, &ref ptr(T) ~out) {
 	&ret &sizeof(T)
 }
 
 ; A pointer result retains its caller's type inside several erased wrappers.
-&generic T
-define ptr(<{ i8, <2 x ptr(T)> }>) @wrap(ptr(T) %value) {
+define<T> ptr(<{ i8, <2 x ptr(T)> }>) @wrap(ptr(T) %value) {
 	&ret null
 }
 
 ; Recover the original annotation after binding the previous call result.
-&generic U
-define i64 @measure(ptr(<{ i8, <2 x ptr(U)> }>) %p) {
+define<U> i64 @measure(ptr(<{ i8, <2 x ptr(U)> }>) %p) {
 	&ret &sizeof(U)
 }
 
 ; The caller's T differs from the binder declared on wrap.
-&generic T
-define i64 @shadow(ptr(T) %p, ptr(i32) %arg) {
+define<T> i64 @shadow(ptr(T) %p, ptr(i32) %arg) {
 	%wrapped = @wrap(%arg)
 	&ret @measure(%wrapped)
 }

@@ -83,4 +83,4 @@ unconstrained	run	["{xllc}","expand","{dir}/unconstrained.xlls","--report","repo
 unconstrained	exit	1
 unconstrained	eq	stdout	""
 unconstrained	contains	stderr	"help: "
-unconstrained	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[211,215]},"related":{"location":{"range":[200,202]}}}]
+unconstrained	json	report.json	/diagnostics	[{"code":"unreleased_owner","location":{"range":[203,207]},"related":{"location":{"range":[192,194]}}}]

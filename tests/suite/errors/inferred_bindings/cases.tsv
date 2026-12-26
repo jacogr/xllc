@@ -14,47 +14,47 @@ self-address	json	result.json	/diagnostics/0	{"code": "unknown_binding"}
 missing-field-root	run	["{xllc}","expand","{dir}/missing-field-root.xlls","--report","result.json"]
 missing-field-root	exit	1
 missing-field-root	eq	stdout	""
-missing-field-root	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 21, "column": 1, "range": [508, 510]}}
+missing-field-root	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 15, "column": 1, "range": [460, 462]}}
 
 missing-index-root	run	["{xllc}","expand","{dir}/missing-index-root.xlls","--report","result.json"]
 missing-index-root	exit	1
 missing-index-root	eq	stdout	""
-missing-index-root	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 21, "column": 1, "range": [508, 510]}}
+missing-index-root	json	result.json	/diagnostics/0	{"code": "unknown_binding", "location": {"line": 15, "column": 1, "range": [460, 462]}}
 
 unknown-symbol	run	["{xllc}","expand","{dir}/unknown-symbol.xlls","--report","result.json"]
 unknown-symbol	exit	1
 unknown-symbol	eq	stdout	""
-unknown-symbol	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 21, "column": 10, "range": [517, 531]}}
+unknown-symbol	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 15, "column": 10, "range": [469, 483]}}
 
 typed-unknown	run	["{xllc}","expand","{dir}/typed-unknown.xlls","--report","result.json"]
 typed-unknown	exit	1
 typed-unknown	eq	stdout	""
-typed-unknown	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 21, "column": 15, "range": [522, 536]}}
+typed-unknown	json	result.json	/diagnostics/0	{"code": "unknown_symbolic_literal", "location": {"line": 15, "column": 15, "range": [474, 488]}}
 
 null	run	["{xllc}","expand","{dir}/null.xlls","--report","result.json"]
 null	exit	1
 null	eq	stdout	""
-null	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 517]}}
+null	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 15, "column": 6, "range": [465, 469]}}
 
 undef	run	["{xllc}","expand","{dir}/undef.xlls","--report","result.json"]
 undef	exit	1
 undef	eq	stdout	""
-undef	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 518]}}
+undef	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 15, "column": 6, "range": [465, 470]}}
 
 poison	run	["{xllc}","expand","{dir}/poison.xlls","--report","result.json"]
 poison	exit	1
 poison	eq	stdout	""
-poison	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 519]}}
+poison	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 15, "column": 6, "range": [465, 471]}}
 
 zero	run	["{xllc}","expand","{dir}/zero.xlls","--report","result.json"]
 zero	exit	1
 zero	eq	stdout	""
-zero	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 528]}}
+zero	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 15, "column": 6, "range": [465, 480]}}
 
 aggregate	run	["{xllc}","expand","{dir}/aggregate.xlls","--report","result.json"]
 aggregate	exit	1
 aggregate	eq	stdout	""
-aggregate	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 21, "column": 6, "range": [513, 522]}}
+aggregate	json	result.json	/diagnostics/0	{"code": "missing_initializer_type", "location": {"line": 15, "column": 6, "range": [465, 474]}}
 
 instruction	run	["{xllc}","expand","{dir}/instruction.xlls","--report","result.json"]
 instruction	exit	1
@@ -84,7 +84,7 @@ opaque-reference	json	result.json	/diagnostics/0	{"code": "missing_reference_typ
 reassignment	run	["{xllc}","expand","{dir}/reassignment.xlls","--report","result.json"]
 reassignment	exit	1
 reassignment	eq	stdout	""
-reassignment	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 22, "column": 6, "range": [523, 529]}}
+reassignment	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 16, "column": 6, "range": [475, 481]}}
 
 duplicate	run	["{xllc}","expand","{dir}/duplicate.xlls","--report","result.json"]
 duplicate	exit	1
@@ -94,7 +94,7 @@ duplicate	json	result.json	/diagnostics/0	{"code": "duplicate_binding"}
 pair-storage	run	["{xllc}","expand","{dir}/pair-storage.xlls","--report","result.json"]
 pair-storage	exit	1
 pair-storage	eq	stdout	""
-pair-storage	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 21, "column": 23, "range": [530, 543]}}
+pair-storage	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 23, "range": [482, 495]}}
 
 repeated-binder	run	["{xllc}","expand","{dir}/repeated-binder.xlls","--report","result.json"]
 repeated-binder	exit	1
@@ -104,7 +104,7 @@ repeated-binder	json	result.json	/diagnostics/0	{"code": "incompatible_result_ty
 pointer-result	run	["{xllc}","expand","{dir}/pointer-result.xlls","--report","result.json"]
 pointer-result	exit	1
 pointer-result	eq	stdout	""
-pointer-result	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 21, "column": 16, "range": [523, 534]}}
+pointer-result	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 16, "range": [475, 486]}}
 
 conflicting-arguments	run	["{xllc}","expand","{dir}/conflicting-arguments.xlls","--report","result.json"]
 conflicting-arguments	exit	1
@@ -114,4 +114,4 @@ conflicting-arguments	json	result.json	/diagnostics/0	{"code": "conflicting_type
 explicit-result	run	["{xllc}","expand","{dir}/explicit-result.xlls","--report","result.json"]
 explicit-result	exit	1
 explicit-result	eq	stdout	""
-explicit-result	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 21, "column": 11, "range": [518, 534]}}
+explicit-result	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 15, "column": 11, "range": [470, 486]}}

@@ -4,5 +4,4 @@
 &include "mapped.xlls"
 
 ; Neither box can establish destruction for V.
-&generic V
-declare &owned %Box(%Box(V)) @make()
+declare<V> &owned %Box(%Box(V)) @make()

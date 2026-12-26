@@ -1,8 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&generic T
-declare ptr(T) @pick(ptr(T))
+declare<T> ptr(T) @pick(ptr(T))
 
 ; Eight rows of eight nested calls plus one exceed the expression limit.
 define void @test(ptr(i32) %p) {

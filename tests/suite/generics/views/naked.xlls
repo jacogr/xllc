@@ -4,5 +4,4 @@
 &include "slice.xlls"
 
 ; The element alone has no place to preserve access on expansion.
-&generic T: &const
-%Bad = &alias T
+%Bad = &alias<T: &const> T

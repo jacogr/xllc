@@ -275,6 +275,31 @@ define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~s
 
 ; A comma immediately before the managed list closer can have comments after it.
 define internal i1 @edits.interface(&ref %Edits ~edits, %Span ~site, i8 %byte) {
+	; Erase the exact binder span without touching adjacent vector or packed types.
+	&if icmp eq i8 %byte, '<' {
+		~scope: ptr(%Generics) = null
+		; A record and a function expose their scopes through different interfaces.
+		&if icmp ne ptr ~edits/layout, null {
+			~scope = ~edits/layout[]/generics
+		} &else {
+			; The remaining interface is a function header.
+			~scope = ~edits/function[]/signature/generics
+		}
+		; Native angle groups have no matching binder site.
+		&if icmp ne ptr ~scope, null {
+			; A generic function can itself return a native vector.
+			&if icmp eq i64 ~scope[]/site/start, ~site/start {
+				%file = zext i32 ~site/file to i64
+				%bytes = ~edits/files[]/data[%file]/bytes
+				; A compact result such as !i32 or %Value may lower to a bare word.
+				&if icmp ult i64 ~scope[]/site/end, ~edits/pending/end {
+					; Preserve existing trivia and separate all adjacent result tokens.
+					&if icmp eq i64 &(@str.find_byte(&s" \09\0A\0B\0C\0D\00;", %bytes/data[~scope[]/site/end])), -1 { &ret @edits.replace(~edits, ~scope[]/site, &s" ") }
+				}
+				&ret @edits.replace(~edits, ~scope[]/site, zeroinitializer)
+			}
+		}
+	}
 	; Drop only the final separator, leaving inner lists and variadics alone.
 	&if icmp eq i64 ~site/end, ~edits/list_end {
 		; No pending comma means the original list ended normally.

@@ -2,25 +2,20 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; One fixed representation suffices even with a dependent annotation.
-&generic T
-%Header = &struct { data: ptr(T), count: i64 }
+%Header = &struct<T> { data: ptr(T), count: i64 }
 
 ; The output address precedes ordinary inputs, including a direct integer.
-&generic T, Spare
-declare T @external(i32, T, &ref T, ptr(T),)
+declare<T, S> T @external(i32, T, &ref T, ptr(T),)
 
 ; Insert every layout scalar before a native variadic tail.
-&generic T
-declare void @varargs(i32, ...)
+declare<T> void @varargs(i32, ...)
 
 ; Preserve a hidden output even when the body cannot return.
-&generic T
-define T @never() { unreachable }
+define<T> T @never() { unreachable }
 
 ; Exercise a user spelling that would collide with the first generated size.
 ; The unused middle pair must not displace either component of V.
-&generic K, Unused, V
-define i64 @probe(K ~copy, &ref V ~ref, ptr(K) %xllc.size.0, i64 ~count,) {
+define<K, U, V> i64 @probe(K ~copy, &ref V ~ref, ptr(K) %xllc.size.0, i64 ~count,) {
 	%key = &sizeof(K)
 	%align = &alignof(V)
 	%address = &addr(~copy)
@@ -38,12 +33,10 @@ define i64 @probe(K ~copy, &ref V ~ref, ptr(K) %xllc.size.0, i64 ~count,) {
 }
 
 ; An otherwise nullary function still receives the complete pair.
-&generic T
-define i64 @alignment() { &ret &alignof(T) }
+define<T> i64 @alignment() { &ret &alignof(T) }
 
 ; Pointer parameters and results stay direct even with a dependent pointee.
-&generic T
-define ptr(T) @forward(ptr(T) %p) { &ret %p }
+define<T> ptr(T) @forward(ptr(T) %p) { &ret %p }
 
 ; Use native calls so the caller supplies the exact ABI independently.
 define i32 @main() {

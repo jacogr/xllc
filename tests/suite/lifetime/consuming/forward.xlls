@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; A consuming generic reference keeps one address layer during inference.
-&generic T
-define internal void @drop(&owned &ref T ~item) {
+define<T> internal void @drop(&owned &ref T ~item) {
 	&disown ~item
 	&ret
 }

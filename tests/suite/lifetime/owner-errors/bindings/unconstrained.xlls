@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; An unconstrained type variable can carry an ownership obligation.
-&generic T
-define void @test(T ~arg) {
+define<T> void @test(T ~arg) {
 	&owned ~x = ~arg
 	&ret
 }

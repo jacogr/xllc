@@ -5,8 +5,7 @@
 %Box = &struct { key: %Key, array: [2 x %Slot] }
 
 ; Inference must carry the domain back out through an erased pointer.
-&generic T
-define ptr(T) @keep(ptr(T) %p) { &ret %p }
+define<T> ptr(T) @keep(ptr(T) %p) { &ret %p }
 
 ; Explicit construction accepts the exact representation.
 define %Slot @new(i32 %word) { &ret %Slot %word }

@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; These tight returns are ordinary LLVM, including the commented vector.
+define<4 x i32> @vec() { ret <4 x i32> zeroinitializer }
+declare<vscale x 4 x i32> @scalable()
+define<{ i32, i8 }> @packed() { ret <{ i32, i8 }> zeroinitializer }
+declare <4 x i32> @spaced()
+declare< ; T is trivia here.
+ 4 x i32> @commented()

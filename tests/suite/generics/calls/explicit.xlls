@@ -16,8 +16,7 @@ define ptr(i32) @fixed(ptr(i32) %p) {
 }
 
 ; The hint can be opaque. The middle argument must preserve both snapshots.
-&generic T
-define ptr(T) @choose(i32 %before, ptr(T) %hint, ptr(T) %item, i32 %after) {
+define<T> ptr(T) @choose(i32 %before, ptr(T) %hint, ptr(T) %item, i32 %after) {
 	; Return a detectable failure if an index ran during discovery.
 	&if icmp ne i32 %before, 0 { &ret null }
 	; The trailing argument must observe exactly one effect.
@@ -26,8 +25,7 @@ define ptr(T) @choose(i32 %before, ptr(T) %hint, ptr(T) %item, i32 %after) {
 }
 
 ; Propagate the complete nested annotation through a second decision.
-&generic T
-define ptr(T) @keep(ptr(T) %p) {
+define<T> ptr(T) @keep(ptr(T) %p) {
 	&ret %p
 }
 

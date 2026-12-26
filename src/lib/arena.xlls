@@ -52,16 +52,14 @@ define private ptr @arena.raw(&ref %Arena ~arena, i64 %count, i64 %stride) {
 }
 
 ; Return uninitialized elements owned by the arena until destruction.
-&generic T
-define internal ptr(T) @arena.alloc(&ref %Arena ~arena, i64 %count) {
+define<T> internal ptr(T) @arena.alloc(&ref %Arena ~arena, i64 %count) {
 	; Block starts and padded offsets guarantee only eight-byte alignment.
 	&if icmp ugt i64 &alignof(T), 8 { &ret null }
 	&ret @arena.raw(~arena, %count, &sizeof(T))
 }
 
 ; A single record uses the same layout checks as a counted allocation.
-&generic T
-define internal ptr(T) @arena.create(&ref %Arena ~arena) {
+define<T> internal ptr(T) @arena.create(&ref %Arena ~arena) {
 	&ret @arena.alloc<T>(~arena, 1)
 }
 

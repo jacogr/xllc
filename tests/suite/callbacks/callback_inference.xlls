@@ -1,39 +1,32 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&generic T
-%Compare = &alias ptr(i32 (&const T, &const T))
-&generic T
-%Factory = &alias ptr(ptr(&const T) ())
-&generic T
-%Higher = &alias ptr(i32 (%Compare(T), ptr(ptr(T))))
+%Compare = &alias<T> ptr(i32 (&const T, &const T))
+%Factory = &alias<T> ptr(ptr(&const T) ())
+%Higher = &alias<T> ptr(i32 (%Compare(T), ptr(ptr(T))))
 %Words = &alias %Compare(i32)
 %Bytes = &alias %Compare(i8)
 @word = global i32 40
 
 ; A pointer to code is itself a valid borrowed object.
 %Code = &alias i32 (i32)
-&generic T
-%Read = &alias ptr(i32 (&const T))
+%Read = &alias<T> ptr(i32 (&const T))
 define internal i32 @readCode(%Read(ptr(%Code)) %cb, &const ptr(%Code) ~code) {
 	&ret %cb(~code)
 }
 
 ; The function owns layout arguments. Its callback only receives two addresses.
-&generic T
-define internal i32 @invoke(&const T ~a, &const T ~b, %Compare(T) %cmp) {
+define<T> internal i32 @invoke(&const T ~a, &const T ~b, %Compare(T) %cmp) {
 	&ret %cmp(~a, ~b)
 }
 
 ; The caller's variable must survive substitution into a different scope.
-&generic U
-define internal i32 @forward(&const U ~a, &const U ~b, %Compare(U) %cmp) {
+define<U> internal i32 @forward(&const U ~a, &const U ~b, %Compare(U) %cmp) {
 	&ret @invoke(~a, ~b, %cmp)
 }
 
 ; A generic implementation needs a concrete adapter before its address can escape.
-&generic T
-define internal i32 @implementation(&const T ~a, &const T ~b) {
+define<T> internal i32 @implementation(&const T ~a, &const T ~b) {
 	&ret trunc i64 &sizeof(T) to i32
 }
 
@@ -48,24 +41,20 @@ define internal i32 @diff(ptr(&const i32) %a, ptr(&const i32) %b) {
 }
 
 ; Only the callback supplies evidence for the layout pair.
-&generic T
-define internal i32 @width(%Compare(T) %cmp) {
+define<T> internal i32 @width(%Compare(T) %cmp) {
 	&ret trunc i64 &sizeof(T) to i32
 }
 
 ; Repeated headers can rename the outer binders without changing the slots.
-&generic A, B
-declare i32 @second(%Compare(A), %Compare(B))
+declare<A, B> i32 @second(%Compare(A), %Compare(B))
 
 ; Distinct variables use distinct ordinals even with identical callback ABIs.
-&generic X, Y
-define i32 @second(%Compare(X) %first, %Compare(Y) %second) {
+define<X, Y> i32 @second(%Compare(X) %first, %Compare(Y) %second) {
 	&ret trunc i64 &sizeof(Y) to i32
 }
 
 ; Deliberately swap the caller's layout pairs during callback forwarding.
-&generic A, B
-define internal i32 @flip(%Compare(A) %a, %Compare(B) %b) {
+define<A, B> internal i32 @flip(%Compare(A) %a, %Compare(B) %b) {
 	&ret @second(%b, %a)
 }
 
@@ -75,8 +64,7 @@ define internal ptr(i32) @provide() {
 }
 
 ; Use a fully substituted callback result inside the generic body.
-&generic T
-define internal i32 @measure(%Factory(T) %make) {
+define<T> internal i32 @measure(%Factory(T) %make) {
 	%address = %make()
 	&ret trunc i64 &sizeof(T) to i32
 }
@@ -87,20 +75,17 @@ define internal i32 @nested(%Words %compare, ptr(ptr(i32)) %base) {
 }
 
 ; Only the incoming callback constrains the alias argument.
-&generic T
-define internal i32 @higher(%Higher(T) %fn) {
+define<T> internal i32 @higher(%Higher(T) %fn) {
 	&ret trunc i64 &sizeof(T) to i32
 }
 
 ; A consumer can complete a missing result binder without invoking a null target.
-&generic T
-define internal %Compare(T) @empty() {
+define<T> internal %Compare(T) @empty() {
 	&ret null
 }
 
 ; An ordinary argument completes a nested result projection.
-&generic T
-define internal i32 @base(ptr(T) %base, %Compare(T) %fn) {
+define<T> internal i32 @base(ptr(T) %base, %Compare(T) %fn) {
 	&ret trunc i64 &sizeof(T) to i32
 }
 

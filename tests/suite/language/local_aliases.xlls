@@ -2,20 +2,16 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Word = &alias i32
-&generic A
-%Link = &alias ptr(A)
-&generic E
-%Box = &struct { item: ptr(E) }
+%Link = &alias<A> ptr(A)
+%Box = &struct<E> { item: ptr(E) }
 
 ; A generic alias argument forwards its incoming layout by binder identity.
-&generic U
-define i64 @width() {
+define<U> i64 @width() {
 	&ret &sizeof(U)
 }
 
 ; The local %T differs from T, the second binder in the enclosing function.
-&generic First, T
-define i64 @measure(&ref %Box(T) ~box) {
+define<F, T> i64 @measure(&ref %Box(T) ~box) {
 	%T = &alias i8
 	%Element = &alias &typeof(~box/item[])
 	%Address = &alias %Link(%Element)

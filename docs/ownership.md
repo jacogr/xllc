@@ -48,11 +48,9 @@ Use `ptr(&const)` for a read-only opaque address. A top-level opaque pointer alo
 %Buffer = &struct { data: ptr(i8), len: i64, cap: i64 }
 %Str = &struct { data: ptr(&const i8), len: i64 }
 
-&generic T
-%Slice = &struct { data: ptr(&const T), len: i64 }
+%Slice = &struct<T> { data: ptr(&const T), len: i64 }
 
-&generic T
-%SliceMut = &struct { data: ptr(T), len: i64 }
+%SliceMut = &struct<T> { data: ptr(T), len: i64 }
 ```
 
 Keep `%Str` named for its own operations. String backing globals grant read-only byte access, including zero-terminated and byte literals. Slice literals retain the structural pointer and length representation with protected bytes. For bootstrap compatibility, a direct literal may still initialize a legacy unqualified pointer or slice destination, including `ptr`, `ptr(i8)` and the existing `%Str`. These direct conversions remain unchecked until R6 audits and migrates consumers. Never write into literal backing bytes. This exception does not apply to a protected value after binding or inference, a writable borrow or a generic forwarding argument. An unrelated `&const` declaration does not change conversions elsewhere in a module. Read-only data still requires valid backing storage.
@@ -191,8 +189,7 @@ These are independent examples. Resolve the destination before the source and ea
 
 ```llvm
 ; Publish the new element only after reserve succeeds.
-&generic T
-define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(success) T ~value) {
+define<T> internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(success) T ~value) {
     ; Complete all fallible work before accepting the provisional resource.
     &try ~items.reserve(1)
     ~items/data[~items/len] = &move ~value
@@ -201,8 +198,7 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(succ
 }
 
 ; Transfer the last live element to the caller.
-&generic T
-define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
+define<T> internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
     ; An empty collection transfers nothing.
     &if icmp eq i64 ~items/len, 0 {
         &ret(none)
@@ -235,8 +231,7 @@ Skip empty tails. Use an ordinary library `@memory.relocate` with checked or pro
 }
 
 ; Reserve once and publish only completed clones.
-&generic T: %Clone + %Record
-define internal &owned !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~source) {
+define<T: %Clone + %Record> internal &owned !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~source) {
     &owned ~result: %OwnedArray(T) = zeroinitializer
     &defer(failure) ~result.destroy()
     &try ~result.reserve(~source/len)

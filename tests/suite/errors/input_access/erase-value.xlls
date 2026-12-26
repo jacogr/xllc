@@ -7,11 +7,9 @@
 %Alias = &alias %Text
 %Text = &struct { data: ptr(&const i8), len: i64 }
 %Legacy = &struct { data: ptr(i8), len: i64 }
-&generic T
-%Array = &struct { data: ptr(T) }
+%Array = &struct<T> { data: ptr(T) }
 ; Forward the captured subtree through the erased value ABI.
-&generic T
-define T @identity(T ~value) {
+define<T> T @identity(T ~value) {
   &ret ~value
 }
 declare void @legacy(ptr)

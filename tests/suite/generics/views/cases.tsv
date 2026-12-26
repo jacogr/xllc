@@ -46,15 +46,15 @@ shallow	exit	42
 # Repeated evidence includes access even when both LLVM types are identical.
 conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
 conflict	exit	1
-conflict	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from i32 and &const i32","location":{"range":[295,297]},"related":{"location":{"range":[291,293]}}}]
+conflict	json	stdout	/diagnostics	[{"code":"conflicting_type_arguments","message":"conflicting types for T from i32 and &const i32","location":{"range":[287,289]},"related":{"location":{"range":[283,285]}}}]
 
 alias-write	run	["{xllc}","check","{dir}/alias-write.xlls","--json"]
 alias-write	exit	1
-alias-write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[308,312]}}]
+alias-write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[300,304]}}]
 
 array	run	["{xllc}","check","{dir}/array.xlls","--json"]
 array	exit	1
-array	json	stdout	/diagnostics	[{"code":"invalid_qualified_argument","location":{"range":[249,252]}}]
+array	json	stdout	/diagnostics	[{"code":"invalid_qualified_argument","location":{"range":[241,244]}}]
 
 bare	run	["{xllc}","check","{dir}/bare.xlls","--json"]
 bare	exit	1
@@ -62,7 +62,7 @@ bare	json	stdout	/diagnostics	[{"code":"argument_type_mismatch","location":{"ran
 
 borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
 borrow	exit	1
-borrow	json	stdout	/diagnostics	[{"code":"readonly_reference","location":{"range":[242,244]}}]
+borrow	json	stdout	/diagnostics	[{"code":"readonly_reference","location":{"range":[234,236]}}]
 
 descriptor	run	["{xllc}","check","{dir}/descriptor.xlls","--json"]
 descriptor	exit	1
@@ -78,11 +78,11 @@ indirect	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"
 
 invariant	run	["{xllc}","check","{dir}/invariant.xlls","--json"]
 invariant	exit	1
-invariant	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"range":[306,308]}}]
+invariant	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"range":[298,300]}}]
 
 naked	run	["{xllc}","check","{dir}/naked.xlls","--json"]
 naked	exit	1
-naked	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[207,208]}}]
+naked	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[199,200]}}]
 
 nested	run	["{xllc}","check","{dir}/nested.xlls","--json"]
 nested	exit	1
@@ -90,7 +90,7 @@ nested	json	stdout	/diagnostics	[{"code":"storage_type_mismatch","location":{"ra
 
 outer	run	["{xllc}","check","{dir}/outer.xlls","--json"]
 outer	exit	1
-outer	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[236,237]}}]
+outer	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[228,229]}}]
 
 readonly-slot	run	["{xllc}","check","{dir}/readonly-slot.xlls","--json"]
 readonly-slot	exit	1
@@ -106,12 +106,12 @@ strengthen	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range
 
 unsafe	run	["{xllc}","check","{dir}/unsafe.xlls","--json"]
 unsafe	exit	1
-unsafe	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[214,215]}}]
+unsafe	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[206,207]}}]
 
 unsound-alias	run	["{xllc}","check","{dir}/unsound-alias.xlls","--json"]
 unsound-alias	exit	1
-unsound-alias	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[210,211]}}]
+unsound-alias	json	stdout	/diagnostics	[{"code":"unsafe_view","location":{"range":[202,203]}}]
 
 write	run	["{xllc}","check","{dir}/write.xlls","--json"]
 write	exit	1
-write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[233,242]}}]
+write	json	stdout	/diagnostics	[{"code":"readonly_store","location":{"range":[225,234]}}]

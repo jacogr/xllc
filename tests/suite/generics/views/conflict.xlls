@@ -3,8 +3,7 @@
 
 &include "slice.xlls"
 
-&generic T: &const
-declare void @pair(ptr(T), ptr(T))
+declare<T: &const> void @pair(ptr(T), ptr(T))
 
 ; Repeated variables must agree on element access as well as layout.
 define void @bad(ptr(i32) %a, ptr(&const i32) %b) {

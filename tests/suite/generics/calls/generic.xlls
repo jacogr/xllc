@@ -11,8 +11,7 @@ define i32 @main() {
 }
 
 ; Reference and pointer arguments precede both layout pairs.
-&generic T, U
-define internal i32 @check(&ref T ~item, ptr(U) %word,) {
+define<T, U> internal i32 @check(&ref T ~item, ptr(U) %word,) {
 	%stride = &sizeof(T)
 	; Tail padding contributes to the stride of the struct.
 	&if icmp ne i64 %stride, 24 { &ret 1 }
@@ -31,7 +30,6 @@ define internal i32 @check(&ref T ~item, ptr(U) %word,) {
 }
 
 ; Keep both hidden parameters even when the body reads neither.
-&generic Element
-define i32 @unused() {
+define<E> i32 @unused() {
 	&ret 42
 }

@@ -489,7 +489,7 @@ def failure_sentinel(parts, llvm):
 def collect_signature(source, item, types, fields):
 	"""Record a fixed direct interface and rewrite only managed header fragments."""
 	header = item["header"]
-	parts = pieces(source, header.start, header.stop)
+	parts = item["parts"]
 	for i, part in enumerate(parts):
 		# Return annotations may themselves contain parentheses before the name.
 		if source[part].startswith(b"@"):
@@ -574,7 +574,12 @@ def collect_signature(source, item, types, fields):
 	if outcome and (not eligible or result.llvm is None or any(result.variables(inline=True))):
 		# Only concrete payload storage and plain managed signatures are supported.
 		raise ValueError("unsupported result signature")
-	output = [source[header.start:start], b"i1" if outcome else result.llvm]
+	prefix = source[header.start:start]
+	if binder := item["binder"]:
+		# A result starting with punctuation may lower to a bare LLVM word.
+		gap = b" " if parts[1].start == binder.stop else b""
+		prefix = source[header.start:binder.start] + gap + source[binder.stop:start]
+	output = [prefix, b"i1" if outcome else result.llvm]
 	cursor = parts[i - 1].stop
 	payload = outcome and result.llvm != b"void"
 	if payload:
@@ -671,6 +676,48 @@ def collect_signature(source, item, types, fields):
 		eligible=eligible, outcome=outcome, sentinel=sentinel, owned=owned, lowered=b"".join(output))
 
 
+def generic_layouts(source, start, end):
+	"""Give each binder an ordered size and alignment pair."""
+	layouts = {}
+	for span in spans(source, start, end, b","):
+		# Bootstrap supports access preservation but does not build trait tables.
+		name = source[span]
+		parts = pieces(name, 0, len(name))
+		if [name[p] for p in parts[1:]] == [b":", b"&const"]:
+			# The access marker leaves the hidden ABI unchanged.
+			name = name[parts[0]]
+		if not re.fullmatch(rb"[A-Z]", name) or name in layouts:
+			# Keep variable spelling separate from ordinary LLVM names.
+			raise ValueError(f"invalid or duplicate generic variable {name!r}: use one ASCII capital letter A-Z")
+		layouts[name] = (b"%xllc.size." + name, b"%xllc.align." + name)
+	if not layouts:
+		# A missing binder cannot silently turn a template into a plain declaration.
+		raise ValueError("missing generic parameter")
+	return layouts
+
+
+def binder_group(source, group):
+	"""Exclude native vectors and packed types even when tight against a keyword."""
+	if source[group.start:group.start + 1] != b"<":
+		# Only angle groups can bind variables.
+		return False
+	words = pieces(source, group.start + 1, group.stop - 1)
+	return not words or not re.match(rb"(?:[0-9{]|vscale$)", source[words[0]])
+
+
+def attached_binder(source, item, parts):
+	"""Remove the single binder from the header units used for type lookup."""
+	slot = 1 if item["kind"] in (b"declare", b"define") else 3
+	if len(parts) <= slot or parts[slot - 1].stop != parts[slot].start or not binder_group(source, parts[slot]):
+		# Ordinary declarations have no attached angle group.
+		return None
+	group = parts.pop(slot)
+	if len(parts) > slot and binder_group(source, parts[slot]):
+		# The result can be another angle group only when it is a native type.
+		raise ValueError("duplicate generic binder")
+	return group
+
+
 def collect(source, types):
 	"""Complete the module tables before any function can request a later interface."""
 	items = index_module(source)
@@ -682,26 +729,25 @@ def collect(source, types):
 			# The directive supplies ordered variables for the following declaration.
 			header = item["header"]
 			item["lowered"] = b""
-			for span in spans(source, header.start + len(b"&generic"), header.stop, b","):
-				# Recognize only the access marker, leaving other bounds unsupported.
-				name = source[span]
-				parts = pieces(name, 0, len(name))
-				if [name[p] for p in parts[1:]] == [b":", b"&const"]:
-					# Access preservation uses the ordinary size and alignment pair.
-					name = name[parts[0]]
-				if not re.fullmatch(rb"[A-Z]\w*", name) or name in layouts:
-					# Type variables have a declaration-local uppercase namespace.
-					raise ValueError(f"invalid or duplicate generic variable {name!r}")
-				layouts[name] = (b"%xllc.size." + name, b"%xllc.align." + name)
+			layouts = generic_layouts(source, header.start + len(b"&generic"), header.stop)
 		elif item["kind"] in (b"&struct", b"&alias", b"declare", b"define"):
 			# Register all constructors before parsing any forward applications.
-			item["layouts"] = layouts
+			header = item["header"]
+			parts = pieces(source, header.start, header.stop)
+			binder = attached_binder(source, item, parts)
+			if binder:
+				# Do not replace a transitional standalone scope.
+				if layouts:
+					raise ValueError("duplicate generic binder")
+				layouts = generic_layouts(source, binder.start + 1, binder.stop - 1)
+			item.update(layouts=layouts, parts=parts, binder=binder)
 			if item["kind"] == b"&alias":
-				# Keep the original target bytes until every constructor is visible.
-				header = item["header"]
-				parts = pieces(source, header.start, header.stop)
 				# Controlled bootstrap inputs need only the integer representation.
-				start = 4 if source[parts[3]] == b"(distinct)" else 3
+				start = 4 if len(parts) > 3 and source[parts[3]] == b"(distinct)" else 3
+				if len(parts) <= start:
+					# A binder alone cannot supply the target of an alias.
+					raise ValueError("missing alias target")
+				# Keep the original target bytes until every constructor is visible.
 				item.update(target=source[parts[start].start:header.stop], lowered=b"")
 				types.aliases[item["name"]] = item
 			if item["kind"] == b"&alias" or (item["kind"] == b"&struct" and layouts):

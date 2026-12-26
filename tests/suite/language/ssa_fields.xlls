@@ -5,8 +5,7 @@
 %Span = &struct { file: i32, start: i32 }
 %Token = &struct { span: %Span, kind: i32 }
 %Alias = &alias %Token
-&generic T
-%View = &struct { data: ptr(T) }
+%View = &struct<T> { data: ptr(T) }
 %Parser = &struct { count: i32, rows: %View(%Token) }
 
 ; Slash selection alone must prevent raw body copying on both incoming paths.
@@ -43,8 +42,7 @@ define internal i64 @once(&ref i32 ~calls) {
 }
 
 ; Discover the generic element from the address after crossing the pointer.
-&generic T
-define internal ptr(T) @keep(ptr(T) %field) {
+define<T> internal ptr(T) @keep(ptr(T) %field) {
 	&ret %field
 }
 

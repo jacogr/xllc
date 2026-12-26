@@ -27,8 +27,7 @@ define i1 @later(ptr(i32) %p, &ref i32 ~calls, i1 %ok) {
 }
 
 ; A pointer slot supplies a complete pointer as the generic object.
-&generic T
-define i64 @width(&ref T ~object) {
+define<T> i64 @width(&ref T ~object) {
 	&ret &sizeof(T)
 }
 

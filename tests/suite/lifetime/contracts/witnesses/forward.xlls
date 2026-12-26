@@ -4,8 +4,7 @@
 &include "key.xlls"
 
 ; Forward the incoming evidence without any provider in the graph.
-&generic U: %Key
-define void @pass(&const U ~b) {
+define<U: %Key> void @pass(&const U ~b) {
 	@use(&addr(~b))
 	@use(&addr(~b))
 	&ret

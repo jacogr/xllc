@@ -4,7 +4,7 @@
 retired	run	["{xllc}","expand","{dir}/retired.xlls","--report","result.json"]
 retired	exit	1
 retired	eq	stdout	""
-retired	json	result.json	/diagnostics/0	{"code":"removed_typed_operand","location":{"line":7,"column":15,"range":[183,189]},"help":"write the LLVM type and value separately or use &typeof for the type"}
+retired	json	result.json	/diagnostics/0	{"code":"removed_typed_operand","location":{"line":6,"column":15,"range":[175,181]},"help":"write the LLVM type and value separately or use &typeof for the type"}
 
 retired-global	run	["{xllc}","expand","{dir}/retired-global.xlls","--report","result.json"]
 retired-global	exit	1
@@ -24,49 +24,49 @@ global	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"li
 nested-type	run	["{xllc}","expand","{dir}/nested-type.xlls","--report","result.json"]
 nested-type	exit	1
 nested-type	eq	stdout	""
-nested-type	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"line":7,"column":25,"range":[193,201]}}
+nested-type	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"line":6,"column":25,"range":[185,193]}}
 
 erased-item	run	["{xllc}","expand","{dir}/erased-item.xlls","--report","result.json"]
 erased-item	exit	1
 erased-item	eq	stdout	""
-erased-item	json	result.json	/diagnostics/0	{"code":"erased_value","location":{"line":7,"column":19,"range":[187,192]}}
+erased-item	json	result.json	/diagnostics/0	{"code":"erased_value","location":{"line":6,"column":19,"range":[179,184]}}
 
 instruction	run	["{xllc}","expand","{dir}/instruction.xlls","--report","result.json"]
 instruction	exit	1
 instruction	eq	stdout	""
-instruction	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"line":7,"column":15,"range":[183,191]},"help":"write the LLVM type and value separately or use &typeof for the type"}
+instruction	json	result.json	/diagnostics/0	{"code":"removed_operand","location":{"line":6,"column":15,"range":[175,183]},"help":"write the LLVM type and value separately or use &typeof for the type"}
 
 phi	run	["{xllc}","expand","{dir}/phi.xlls","--report","result.json"]
 phi	exit	1
 phi	eq	stdout	""
-phi	json	result.json	/diagnostics/0	{"code":"direct_operand_required","location":{"line":7,"column":16,"range":[184,185]}}
+phi	json	result.json	/diagnostics/0	{"code":"direct_operand_required","location":{"line":6,"column":16,"range":[176,177]}}
 
 alignment	run	["{xllc}","expand","{dir}/alignment.xlls","--report","result.json"]
 alignment	exit	1
 alignment	eq	stdout	""
-alignment	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":25,"range":[193,194]}}
+alignment	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":6,"column":25,"range":[185,186]}}
 
 metadata	run	["{xllc}","expand","{dir}/metadata.xlls","--report","result.json"]
 metadata	exit	1
 metadata	eq	stdout	""
-metadata	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":28,"range":[196,197]}}
+metadata	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":6,"column":28,"range":[188,189]}}
 
 constant-cast	run	["{xllc}","expand","{dir}/constant-cast.xlls","--report","result.json"]
 constant-cast	exit	1
 constant-cast	eq	stdout	""
-constant-cast	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":33,"range":[201,202]}}
+constant-cast	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":6,"column":33,"range":[193,194]}}
 
 switch	run	["{xllc}","expand","{dir}/switch.xlls","--report","result.json"]
 switch	exit	1
 switch	eq	stdout	""
-switch	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":33,"range":[201,202]}}
+switch	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":6,"column":33,"range":[193,194]}}
 
 invoke	run	["{xllc}","expand","{dir}/invoke.xlls","--report","result.json"]
 invoke	exit	1
 invoke	eq	stdout	""
-invoke	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":7,"column":21,"range":[189,190]}}
+invoke	json	result.json	/diagnostics/0	{"code":"constant_operand_required","location":{"line":6,"column":21,"range":[181,182]}}
 
 musttail	run	["{xllc}","expand","{dir}/musttail.xlls","--report","result.json"]
 musttail	exit	1
 musttail	eq	stdout	""
-musttail	json	result.json	/diagnostics/0	{"code":"musttail_adjacency","location":{"line":8,"column":1,"range":[198,222]}}
+musttail	json	result.json	/diagnostics/0	{"code":"musttail_adjacency","location":{"line":7,"column":1,"range":[190,214]}}

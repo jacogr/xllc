@@ -7,8 +7,7 @@
 %Row = &alias [&Columns x i16]
 %Matrix = &alias [3 x %Row]
 %lower = &struct { rows: %Matrix }
-&generic T
-%Box = &struct { data: ptr(T) }
+%Box = &struct<T> { data: ptr(T) }
 
 ; Resolve a named record and decode quoted and dotted SSA keys.
 define i64 @names(i32 %value, i16 %Upper.Name, i8 %"quoted value") {
@@ -52,14 +51,12 @@ define i64 @literals() {
 }
 
 ; The explicit type argument must forward the original caller's layout.
-&generic U
-define i64 @width() {
+define<U> i64 @width() {
 	&ret &sizeof(U)
 }
 
 ; Select T from a substituted field and use its incoming layout without a load.
-&generic T
-define i64 @generic(&ref %Box(T) ~box) {
+define<T> i64 @generic(&ref %Box(T) ~box) {
 	%a = add i64 &sizeof(~box/data[]), &alignof(&typeof(~box/data[]))
 	%w = @width<&typeof(~box/data[])>()
 	; A type input must preserve the same incoming erased layout.

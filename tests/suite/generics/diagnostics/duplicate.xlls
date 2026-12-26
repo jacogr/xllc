@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Repeated binders would give one name two layout ordinals.
-&generic T, T
-declare i32 @query(ptr(T))
+declare<T, T> i32 @query(ptr(T))

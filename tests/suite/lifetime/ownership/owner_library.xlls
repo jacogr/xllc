@@ -5,8 +5,7 @@
 
 %Resource = &struct { digit: i32, id: i32 }
 %Alias = &alias %Resource
-&generic T
-%Box = &struct { p: ptr(T) }
+%Box = &struct<T> { p: ptr(T) }
 @trace = internal global i32 0
 
 ; Decimal digits record the exact interleaving of ordinary defers and explicit releases.
@@ -46,16 +45,14 @@ define internal void @resource.destroy(&owned &ref %Resource ~object) {
 }
 
 ; A generic consumer uses the authored operation before ending ownership.
-&generic T: %Record
-define internal void @finish(&owned &ref T ~item) {
+define<T: %Record> internal void @finish(&owned &ref T ~item) {
 	~item.close()
 	&disown ~item
 	&ret
 }
 
 ; A concrete application requires its inferred layout at destruction time.
-&generic T
-define internal void @box.destroy(&owned &ref %Box(T) ~box) {
+define<T> internal void @box.destroy(&owned &ref %Box(T) ~box) {
 	@record(&(trunc i64 &sizeof(T) to i32))
 	&disown ~box
 	&ret

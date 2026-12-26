@@ -4,9 +4,7 @@
 %Key = &trait { i64 @hash(&const Self) }
 %Cell = &struct { n: i64 }
 %Alias = &alias %Cell
-&generic T
-%Box = &struct { value: ptr(T) }
+%Box = &struct<T> { value: ptr(T) }
 
 ; Request a witness without naming either implementation.
-&generic T: %Key
-declare void @use(&const T)
+declare<T: %Key> void @use(&const T)

@@ -12,15 +12,13 @@ These design examples mix shipped features with proposed syntax and illustrative
 Start with allocator and collection routines. Keep the LLVM type and calling convention fixed across instantiations. A single body can use the size and alignment of an unknown element without knowing how to load it into a register.
 
 ```llvm
-&generic T
-%Array = &struct {
+%Array = &struct<T> {
 	data: ptr(T),
 	len: i64,
 	cap: i64
 }
 
-&generic K, V
-%Map = &struct {
+%Map = &struct<K, V> {
 	keys: ptr(K),
 	values: ptr(V),
 	hashes: ptr(i64),
@@ -31,14 +29,13 @@ Start with allocator and collection routines. Keep the LLVM type and calling con
 %DeclPtr = &alias ptr(%Declaration)
 %Declarations = &alias %Array(%DeclPtr)
 
-&generic V
-%StringMap = &alias %Map(%Str, V)
+%StringMap = &alias<V> %Map(%Str, V)
 %Symbols = &alias %StringMap(%DeclPtr)
 ```
 
 These declarations emit one LLVM `%Array` and one `%Map`. The latter illustrates type matching only. A real open-addressed map also needs a vacancy representation. Neither header stores element layouts. Type arguments and aliases emit no symbols. A pointer to an application erases to `ptr`. A by-value application erases to its named base. An inline field of type `T` or `[16 x T]` would change the struct layout and is unsupported. Fields such as `ptr(T)`, `[16 x ptr(T)]` and `%Array(T)` have fixed layouts.
 
-Use `&generic K, V` immediately before a managed function, named struct or alias. Variables are local to that declaration, unique, and match `[A-Z][A-Za-z0-9_]*`. Reserve bare uppercase identifiers in managed type positions for declared variables. `T` and `%T` are distinct. Leave LLVM instructions, quoted tokens and unfamiliar native type spellings alone. Interpret a named application only for a registered constructor in a managed type position.
+Attach `<K, V>` directly to `define`, `declare`, `&struct`, `&alias` or `&impl`. Each variable is one ASCII capital letter, unique within the declaration. LLVM returns such as `define<4 x i32>`, `declare<vscale x 4 x i32>` and `define<{ i32, i8 }>` keep their native meaning. The first significant token inside the group distinguishes these types from binders. Reserve bare uppercase identifiers in managed type positions for declared variables. `T` and `%T` are distinct. Leave LLVM instructions, quoted tokens and unfamiliar native type spellings alone. Interpret a named application only for a registered constructor in a managed type position.
 
 ### Aliases and erased bases
 
@@ -136,8 +133,7 @@ Represent an ordinary value, an existing typed address and a fresh independent r
 
 ```llvm
 ; Swap two addressable objects with one snapshot.
-&generic T
-define internal void @swap(&ref T ~a, &ref T ~b) {
+define<T> internal void @swap(&ref T ~a, &ref T ~b) {
 	~tmp: T = ~a
 	~a = ~b
 	~b = ~tmp
@@ -215,8 +211,7 @@ Later, standalone `&receiver %Buffer.append_hex = @hex.encode` may register a co
 
 ```llvm
 ; A missing element is an ordinary lookup outcome.
-&generic T
-define internal ?T @array.get(&const %Array(T) ~items, i64 %index) {
+define<T> internal ?T @array.get(&const %Array(T) ~items, i64 %index) {
 	; Never read beyond the sequence.
 	&if icmp uge i64 %index, ~items/len { &ret(none) }
 	&ret ~items/data[%index]
@@ -260,7 +255,7 @@ Keep behaviour separate from layout. The current index's borrowed immutable keys
 
 Require explicit implementation membership for ordinary traits. Match missing operations in declaration order by the receiver convention, including `@i64.equal` for the example. No fallback on invalid overrides. Require a single coherent implementation for a canonical type and trait in the compilation. Resolve after collecting interfaces, with both origins on conflicts. Reject missing methods, wrong arity, mismatched source types, return conventions and unsupported ABIs. Start with concrete functions and address-based Self. Allow ordered constraints such as `T: %Clone + %Key`. Reject duplicates and ambiguous method selection. Defer inheritance, associated types, blanket implementations, escaping trait objects and overloads.
 
-A constrained `&generic K: %Key, V` receives one pointer to an ordered immutable function table after both layout pairs. `~key.hash()` loads the matching slot and calls it with the key address. A caller with concrete K supplies the selected table. An erased caller forwards its own constraint or diagnoses the missing bound. Never infer constraints by scanning bodies. Generic reserve can omit the bound if it redistributes cached hashes without comparing keys.
+A constrained `define<K: %Key, V>` receives one pointer to an ordered immutable function table after both layout pairs. `~key.hash()` loads the matching slot and calls it with the key address. A caller with concrete K supplies the selected table. An erased caller forwards its own constraint or diagnoses the missing bound. Never infer constraints by scanning bodies. Generic reserve can omit the bound if it redistributes cached hashes without comparing keys.
 
 Prefer direct calls where the implementation is statically known. For a table slot use the contextual ABI below. Load each value argument once and pass it to the ordinary function. Mutable copies and SSA parameters have the ordinary value ABI. The callee handles its prologue. A mixed signature may pass an exact input address directly and load the other argument. Never discard writes by adapting a writable reference to a copy, or grant mutable access to a read-only input. Reuse each generated adapter per implementation slot. No implicit casts or fallibility changes.
 

@@ -4,22 +4,22 @@
 literal-store	run	["{xllc}","expand","{dir}/literal-store.xlls","--report","result.json"]
 literal-store	exit	1
 literal-store	eq	stdout	""
-literal-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 6, "column": 3, "range": [183, 185]}}
+literal-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 3, "range": [175, 177]}}
 
 indexed-store	run	["{xllc}","expand","{dir}/indexed-store.xlls","--report","result.json"]
 indexed-store	exit	1
 indexed-store	eq	stdout	""
-indexed-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 6, "column": 3, "range": [183, 186]}}
+indexed-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 3, "range": [175, 178]}}
 
 chained-store	run	["{xllc}","expand","{dir}/chained-store.xlls","--report","result.json"]
 chained-store	exit	1
 chained-store	eq	stdout	""
-chained-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 6, "column": 3, "range": [183, 185]}}
+chained-store	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 3, "range": [175, 177]}}
 
 chained-load	run	["{xllc}","expand","{dir}/chained-load.xlls","--report","result.json"]
 chained-load	exit	1
 chained-load	eq	stdout	""
-chained-load	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 6, "column": 13, "range": [193, 196]}}
+chained-load	json	result.json	/diagnostics/0	{"code": "missing_element_annotation", "location": {"line": 5, "column": 13, "range": [185, 188]}}
 
 reused-layout	run	["{xllc}","expand","{dir}/reused-layout.xlls","--report","result.json"]
 reused-layout	exit	1
@@ -34,29 +34,29 @@ scalar-width	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
 typed-store	run	["{xllc}","expand","{dir}/typed-store.xlls","--report","result.json"]
 typed-store	exit	1
 typed-store	eq	stdout	""
-typed-store	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 6, "column": 13, "range": [193, 199]}}
+typed-store	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 5, "column": 13, "range": [185, 191]}}
 
 typed-load	run	["{xllc}","expand","{dir}/typed-load.xlls","--report","result.json"]
 typed-load	exit	1
 typed-load	eq	stdout	""
-typed-load	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 6, "column": 10, "range": [190, 199]}}
+typed-load	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch", "location": {"line": 5, "column": 10, "range": [182, 191]}}
 
 readonly-store	run	["{xllc}","expand","{dir}/readonly-store.xlls","--report","result.json"]
 readonly-store	exit	1
 readonly-store	eq	stdout	""
-readonly-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 6, "column": 1, "range": [181, 186]}}
+readonly-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 5, "column": 1, "range": [173, 178]}}
 
 erased-copy	run	["{xllc}","expand","{dir}/erased-copy.xlls","--report","result.json"]
 erased-copy	exit	1
 erased-copy	eq	stdout	""
-erased-copy	json	result.json	/diagnostics/0	{"code": "incompatible_erased_copy", "location": {"line": 6, "column": 8, "range": [188, 196]}}
+erased-copy	json	result.json	/diagnostics/0	{"code": "incompatible_erased_copy", "location": {"line": 5, "column": 8, "range": [180, 188]}}
 
 erased-literal	run	["{xllc}","expand","{dir}/erased-literal.xlls","--report","result.json"]
 erased-literal	exit	1
 erased-literal	eq	stdout	""
-erased-literal	json	result.json	/diagnostics/0	{"code": "erased_value", "location": {"line": 6, "column": 10, "range": [190, 192]}}
+erased-literal	json	result.json	/diagnostics/0	{"code": "erased_value", "location": {"line": 5, "column": 10, "range": [182, 184]}}
 
 erased-zero	run	["{xllc}","expand","{dir}/erased-zero.xlls","--report","result.json"]
 erased-zero	exit	1
 erased-zero	eq	stdout	""
-erased-zero	json	result.json	/diagnostics/0	{"code": "erased_value", "location": {"line": 6, "column": 10, "range": [190, 205]}}
+erased-zero	json	result.json	/diagnostics/0	{"code": "erased_value", "location": {"line": 5, "column": 10, "range": [182, 197]}}

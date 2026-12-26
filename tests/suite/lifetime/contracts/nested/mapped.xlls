@@ -4,7 +4,5 @@
 &include "../../traits/contracts.xlls"
 
 ; Keep the explicit consumer bound separate from producer signatures.
-&generic U
-%Wrapped = &alias %Box(U)
-&generic A: %Read
-declare void @drop(&owned &ref %Wrapped(A))
+%Wrapped = &alias<U> %Box(U)
+declare<A: %Read> void @drop(&owned &ref %Wrapped(A))

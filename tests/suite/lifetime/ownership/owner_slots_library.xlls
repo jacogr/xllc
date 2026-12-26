@@ -23,20 +23,17 @@ define internal &owned %Resource @remove(ptr(%Resource) %src) {
 }
 
 ; A local bound supplies destruction for erased extraction and reinstallation.
-&generic T
-define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
+define<T> internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 	~r = &move %src[]
 	%dst[] = &move ~r
 	&ret
 }
 
 ; A backing pointer inside a borrowed descriptor selects external elements.
-&generic T
-%Slots = &struct { data: ptr(T) }
+%Slots = &struct<T> { data: ptr(T) }
 
 ; Provisional acceptance is irreversible only after installing the value.
-&generic T
-define internal !void @slots.install(&ref %Slots(T) ~slots, &owned(success) T ~r, i1 %ready) {
+define<T> internal !void @slots.install(&ref %Slots(T) ~slots, &owned(success) T ~r, i1 %ready) {
 	; The rejected caller keeps the original value.
 	&try %ready
 	~slots/data[0] = &move ~r
@@ -44,16 +41,14 @@ define internal !void @slots.install(&ref %Slots(T) ~slots, &owned(success) T ~r
 }
 
 ; Poison the stale source only after the erased return has been preserved.
-&generic T
-define internal void @poison(ptr(T) %slot) {
+define<T> internal void @poison(ptr(T) %slot) {
 	store i8 0, ptr %slot
 	@record(8)
 	&ret
 }
 
 ; An erased relocation needs no owner or destructor on abandoned storage.
-&generic T
-define internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
+define<T> internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
 	&if !%present { &ret(none) }
 	~slots/data[1] = &move ~slots/data[0]

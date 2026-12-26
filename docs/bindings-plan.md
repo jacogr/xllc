@@ -80,8 +80,7 @@ Extend Python's existing terminated embed support with default and explicit slic
 ## Static inventory
 
 ```llvm
-&generic T
-%Slice = &struct { data: ptr(T), len: i64 }
+%Slice = &struct<T> { data: ptr(T), len: i64 }
 %Binding = &struct { key: %Str, source: %Str }
 %Bindings = &alias %Slice(%Binding)
 ```

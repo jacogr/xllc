@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; A forwarder never needs an operation on the erased payload.
-&generic T
-define &owned T @forward(&owned T ~item) {
+define<T> &owned T @forward(&owned T ~item) {
 	&ret &move ~item
 }
 

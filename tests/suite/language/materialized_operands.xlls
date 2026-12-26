@@ -32,8 +32,7 @@ define ptr addrspace(1) @explicit(ptr addrspace(1) %p) {
 }
 
 ; A pointer to an erased object is still a direct operand.
-&generic T
-define ptr @address(&ref T ~item) {
+define<T> ptr @address(&ref T ~item) {
 	ret ptr &addr(~item)
 }
 

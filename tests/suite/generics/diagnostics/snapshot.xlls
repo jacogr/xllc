@@ -1,8 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&generic Y
-declare i32 @snapshot(Y)
+declare<Y> i32 @snapshot(Y)
 
 ; An incoming pointer cannot be copied into an integer slot.
 define i32 @test(ptr(i16) %p) {

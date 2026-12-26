@@ -54,4 +54,4 @@ reference	contains	stderr	":5:35: error[invalid_owner]"
 
 erased	run	["{xllc}","expand","{dir}/erased.xlls"]
 erased	exit	1
-erased	contains	stderr	":6:19: error[erased_ssa_parameter]"
+erased	contains	stderr	":5:22: error[erased_ssa_parameter]"

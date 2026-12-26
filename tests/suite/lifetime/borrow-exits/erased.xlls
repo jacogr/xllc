@@ -5,8 +5,7 @@ declare void @change(&ref(invalidate) ptr ~p)
 declare void @read(ptr %p)
 
 ; Neither erased operand can be validated against the declared source.
-&generic T
-define internal &borrowed(~a) T @choose(T ~a, T ~b, i1 %first) {
+define<T> internal &borrowed(~a) T @choose(T ~a, T ~b, i1 %first) {
 	; Each authored return contributes one gap, even for the intended source.
 	&if %first { &ret ~a }
 	&ret ~b
@@ -18,22 +17,19 @@ define internal &borrowed(~a) ptr @fixed(ptr ~a, ptr ~b) {
 }
 
 ; No declared source needs validation.
-&generic T
-define internal T @plain(T ~value) {
+define<T> internal T @plain(T ~value) {
 	&ret ~value
 }
 
 ; Only the successful path copies an erased payload.
-&generic T
-define internal &borrowed(~value) ?T @maybe(T ~value, i1 %present) {
+define<T> internal &borrowed(~value) ?T @maybe(T ~value, i1 %present) {
 	; Absence has no source to check.
 	&if !%present { &ret(none) }
 	&ret ~value
 }
 
 ; A failing return also supplies no payload.
-&generic T
-define internal &borrowed(~value) !T @reject(T ~value) {
+define<T> internal &borrowed(~value) !T @reject(T ~value) {
 	&ret(failure)
 }
 

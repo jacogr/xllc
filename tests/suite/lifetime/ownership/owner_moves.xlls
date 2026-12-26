@@ -100,8 +100,7 @@ define internal void @loop() {
 }
 
 ; Forward erased owners without a witness.
-&generic T
-define internal &owned T @generic(T ~object) {
+define<T> internal &owned T @generic(T ~object) {
 	&owned ~a = ~object
 	~b = &move ~a
 	&ret &move ~b

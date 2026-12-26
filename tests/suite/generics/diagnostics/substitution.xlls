@@ -1,8 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&generic T
-declare i32 @deep(ptr(
+declare<T> i32 @deep(ptr(
 	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
 	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(
 	ptr(ptr(ptr(ptr(ptr(ptr(ptr(ptr(

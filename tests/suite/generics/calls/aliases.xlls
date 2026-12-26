@@ -6,19 +6,14 @@
 %Record = &alias %Node
 %Word = &alias i32
 
-&generic U
-%Pointers = &alias %List(%Link(U))
-&generic T
-%Link = &alias ptr(T)
-&generic T
-%List = &alias %Array(T)
-&generic T
-%Identity = &alias T
+%Pointers = &alias<U> %List(%Link(U))
+%Link = &alias<T> ptr(T)
+%List = &alias<T> %Array(T)
+%Identity = &alias<T> T
 
 ; A recursive field ends at the named record without expanding its fields.
 %Node = &struct { next: %Link(%Record), value: %Word }
-&generic T
-%Array = &struct { data: ptr(T) }
+%Array = &struct<T> { data: ptr(T) }
 
 ; Use the same alias spelling for an unrelated native SSA value.
 define %Word @increment(%Word %Word) {
@@ -27,14 +22,12 @@ define %Word @increment(%Word %Word) {
 }
 
 ; Match the resolved constructor and return the actual pointer annotation.
-&generic T
-define %Identity(%List(T)) @copy(%List(T) %items) {
+define<T> %Identity(%List(T)) @copy(%List(T) %items) {
 	&ret %items
 }
 
 ; Explicit aliases must also work in layout arguments.
-&generic T
-define i64 @stride() {
+define<T> i64 @stride() {
 	&ret &sizeof(T)
 }
 

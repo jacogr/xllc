@@ -2,8 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Return the independent snapshot through the hidden output.
-&generic T
-define internal T @identity(T ~value) {
+define<T> internal T @identity(T ~value) {
 	&ret ~value
 }
 
@@ -15,36 +14,31 @@ define internal i32 @change(&ref i32 ~value) {
 }
 
 ; Return the first argument after the second has been evaluated.
-&generic T
-define internal T @first(T ~value, i32 %ignored) {
+define<T> internal T @first(T ~value, i32 %ignored) {
 	&ret ~value
 }
 
 ; Mutate the callee's private snapshot without changing the caller's object.
-&generic T
-define internal T @replace(T ~value, &ref T ~other) {
+define<T> internal T @replace(T ~value, &ref T ~other) {
 	~value = ~other
 	&ret ~value
 }
 
 ; Keep intermediate storage separate even when every type is still erased.
-&generic T
-define internal T @relay(&ref T ~source) {
+define<T> internal T @relay(&ref T ~source) {
 	~tmp: T = @identity(~source)
 	~tmp = &(@identity(~tmp))
 	&ret @identity(@identity(~tmp))
 }
 
 ; Change the earlier source through a borrowed address at the second argument.
-&generic U
-define internal i32 @overwrite(&ref U ~source, &ref U ~other) {
+define<U> internal i32 @overwrite(&ref U ~source, &ref U ~other) {
 	~source = ~other
 	&ret 0
 }
 
 ; An erased caller must also capture the value before the mutating sibling.
-&generic U
-define internal U @capture(&ref U ~source, &ref U ~other) {
+define<U> internal U @capture(&ref U ~source, &ref U ~other) {
 	&ret @first(~source, @overwrite(&addr(~source), &addr(~other)))
 }
 
@@ -52,8 +46,7 @@ define internal U @capture(&ref U ~source, &ref U ~other) {
 %Empty = &struct { bytes: [0 x i64] }
 
 ; Both private copies need distinct addresses with the declared alignment.
-&generic T
-define internal i1 @separate(T ~a, T ~b) {
+define<T> internal i1 @separate(T ~a, T ~b) {
 	%a = &addr(~a)
 	%b = &addr(~b)
 	; Two zero-size typed allocas can otherwise compare equal after optimization.

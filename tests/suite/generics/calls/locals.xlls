@@ -2,12 +2,10 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Result = &struct { out: ptr(i32), word: i32 }
-&generic T
-%Box = &struct { data: ptr(T) }
+%Box = &struct<T> { data: ptr(T) }
 
 ; Only the destination knows the result layout. Record that stride as a digit.
-&generic T
-define ptr(T) @obtain(ptr %raw, &ref i64 ~trace) {
+define<T> ptr(T) @obtain(ptr %raw, &ref i64 ~trace) {
 	~trace = add i64 &(mul i64 ~trace, 10), &sizeof(T)
 	&ret %raw
 }
@@ -18,14 +16,12 @@ define ptr(i16) @small(ptr %raw, &ref i64 ~trace) {
 }
 
 ; A pointer result and argument share one binding.
-&generic T
-define ptr(T) @identity(ptr(T) %p) {
+define<T> ptr(T) @identity(ptr(T) %p) {
 	&ret %p
 }
 
 ; A later informative argument supplies the missing type of the earlier call.
-&generic T
-define ptr(T) @first(ptr(T) %p, ptr(T) %hint) {
+define<T> ptr(T) @first(ptr(T) %p, ptr(T) %hint) {
 	&ret %p
 }
 
@@ -36,21 +32,18 @@ define ptr(i32) @later(ptr(i32) %p, &ref i64 ~trace) {
 }
 
 ; Resolve the result through a generic receiver and forward the caller layout.
-&generic T
-define ptr(T) @box.front(&ref %Box(T) ~box) {
+define<T> ptr(T) @box.front(&ref %Box(T) ~box) {
 	&ret @identity(~box/data)
 }
 
 ; A pointer output field supplies evidence for the nested input producer.
-&generic T
-define void @publish(ptr(T) %p, &ref ptr(T) ~out) {
+define<T> void @publish(ptr(T) %p, &ref ptr(T) ~out) {
 	~out = %p
 	&ret
 }
 
 ; Expose the chosen layout without reading the provisional literal address.
-&generic T
-define ptr(T) @hint(ptr(T) %literal, &ref i64 ~size) {
+define<T> ptr(T) @hint(ptr(T) %literal, &ref i64 ~size) {
 	~size = &sizeof(T)
 	&ret null
 }
@@ -62,18 +55,15 @@ define i64 @index(&ref i64 ~trace) {
 }
 
 ; A nested result has independent evidence for each type argument.
-&generic A, B
-%Pair = &struct { left: ptr(A), right: ptr(B) }
+%Pair = &struct<A, B> { left: ptr(A), right: ptr(B) }
 
 ; The first pointer can be known while the second waits for context.
-&generic A, B
-define %Pair(A, B) @pair(ptr(A) %a, ptr(B) %b) {
+define<A, B> %Pair(A, B) @pair(ptr(A) %a, ptr(B) %b) {
 	&ret zeroinitializer
 }
 
 ; The first argument defaults to bytes unless the pair supplies a stronger type.
-&generic T, U
-define i64 @width(ptr(T) %hint, %Pair(T, U) %pair, ptr(U) %other) {
+define<T, U> i64 @width(ptr(T) %hint, %Pair(T, U) %pair, ptr(U) %other) {
 	&ret &sizeof(T)
 }
 

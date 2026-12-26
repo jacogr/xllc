@@ -44,7 +44,7 @@ direct-code	json	result.json	/diagnostics/0	{"code": "unsized_type"}
 alias-code	run	["{xllc}","expand","{dir}/alias-code.xlls","--report","result.json"]
 alias-code	exit	1
 alias-code	eq	stdout	""
-alias-code	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 7, "column": 18, "range": [173, 185]}}
+alias-code	json	result.json	/diagnostics/0	{"code": "unsized_type", "location": {"line": 6, "column": 18, "range": [165, 177]}}
 
 direct-void	run	["{xllc}","expand","{dir}/direct-void.xlls","--report","result.json"]
 direct-void	exit	1
@@ -54,4 +54,4 @@ direct-void	json	result.json	/diagnostics/0	{"code": "invalid_callback_parameter
 alias-void	run	["{xllc}","expand","{dir}/alias-void.xlls","--report","result.json"]
 alias-void	exit	1
 alias-void	eq	stdout	""
-alias-void	json	result.json	/diagnostics/0	{"code": "invalid_callback_parameter", "location": {"line": 6, "column": 19, "range": [149, 160]}}
+alias-void	json	result.json	/diagnostics/0	{"code": "invalid_callback_parameter", "location": {"line": 5, "column": 19, "range": [141, 152]}}

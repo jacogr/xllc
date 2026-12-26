@@ -54,7 +54,7 @@ record-field	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
 conflicting-evidence	run	["{xllc}","expand","{dir}/conflicting-evidence.xlls","--report","result.json"]
 conflicting-evidence	exit	1
 conflicting-evidence	eq	stdout	""
-conflicting-evidence	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments", "location": {"line": 12, "column": 28, "range": [441, 447]}}
+conflicting-evidence	json	result.json	/diagnostics/0	{"code": "conflicting_type_arguments", "location": {"line": 9, "column": 28, "range": [417, 423]}}
 
 explicit-type	run	["{xllc}","expand","{dir}/explicit-type.xlls","--report","result.json"]
 explicit-type	exit	1

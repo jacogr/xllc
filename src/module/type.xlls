@@ -225,6 +225,31 @@ define internal %Span @type.interior(%Span ~group) {
 	&ret ~group
 }
 
+; Distinguish a binder from a tight vector or packed LLVM type. The enclosing
+; scanner has already matched the angle group, including nested delimiters.
+define internal i1 @type.binder(&ref %Sources ~files, &ref %Diagnostics ~items, %Span %group) {
+	%bytes = @span.bytes(~files, %group)
+	; Non-angle units are ordinary header operands.
+	&if icmp ne i8 %bytes/data[0], '<' { &ret false }
+	~scan = @scanner.init(~files, ~items, @type.interior(%group))
+	&defer @scanner.destroy(~scan)
+	~token: %Token
+	; Ignore line breaks and comments before the first significant token.
+	&while true {
+		&try @scanner.next(~scan, ~token)
+		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
+		; The next physical line may supply the first type token.
+		&if icmp ne i32 ~token/kind, &Token::Newline { &break }
+	}
+	; The binder parser diagnoses an empty list.
+	&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+	%word = @span.bytes(~files, ~token/span)
+	%digit = icmp ule i8 &(sub i8 %word/data[0], '0'), 9
+	; Native types start with a count, a packed body or vscale.
+	&if or i1 %digit, &(icmp eq i8 %word/data[0], '{') { &ret false }
+	&ret xor i1 &(@str.equal(%word, &s"vscale")), true
+}
+
 ; Count a managed list before allocating final storage. Rewind the same scanner
 ; for the fill pass while retaining its reusable delimiter allocation.
 define internal i1 @type.count_list(&ref %Scanner ~scan, &ref i64 ~count) {
@@ -650,7 +675,7 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 			~out/variable = @generic.find(~parser/generics, %first)
 			; Never resolve a variable against a previous declaration.
 			&if icmp eq ptr ~out/variable, null {
-				&ret @diagnostics.error(~parser/diagnostics[], ~out/span, &s"unknown_type_variable", &s"undeclared type variable", &s"declare the variable with &generic or use %Name for a named type")
+				&ret @diagnostics.error(~parser/diagnostics[], ~out/span, &s"unknown_type_variable", &s"undeclared type variable", &s"attach <T> to the declaration keyword or use %Name for a named type")
 			}
 			~out/kind = &Type::Variable
 			~out/has_variables = true

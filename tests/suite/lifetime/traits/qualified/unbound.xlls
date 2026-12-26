@@ -4,5 +4,4 @@
 &include "keys.xlls"
 
 ; A bound with a matching method cannot supply a different trait.
-&generic T: %Other
-define internal i32 @test(&const T ~a) { &ret %Key::hash(~a) }
+define<T: %Other> internal i32 @test(&const T ~a) { &ret %Key::hash(~a) }

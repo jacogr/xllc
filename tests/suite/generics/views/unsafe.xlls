@@ -2,5 +2,4 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Weakening would let a caller install a protected pointer in mutable storage.
-&generic T: &const
-%Bad = &struct { slot: ptr(ptr(T)) }
+%Bad = &struct<T: &const> { slot: ptr(ptr(T)) }

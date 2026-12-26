@@ -6,8 +6,7 @@
 &import <stdlib.h> { @realloc, @free }
 
 ; Only [0, len) owns values. Growth invalidates every borrowed element address.
-&generic T
-%OwnedArray = &struct { data: ptr(T), len: i64, cap: i64, block: i64 }
+%OwnedArray = &struct<T> { data: ptr(T), len: i64, cap: i64, block: i64 }
 
 @reject_growth = internal global i1 false
 @allocations = internal global i32 0
@@ -63,8 +62,7 @@ define internal void @release(ptr %data, i64 %block) {
 }
 
 ; Reserve one slot without changing the descriptor on failure.
-&generic T
-define internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
+define<T> internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
 	; Spare capacity needs no allocator call.
 	&if icmp ult i64 ~items/len, ~items/cap { &ret true }
 	; Limit this pilot to natural alignment supported by the host allocator.
@@ -94,8 +92,7 @@ define internal i1 @ownedarray.reserve(&ref %OwnedArray(T) ~items) {
 }
 
 ; Accept a separate caller-owned value only after all fallible work.
-&generic T
-define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(success) T ~value) {
+define<T> internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(success) T ~value) {
 	; A rejected append leaves the caller responsible for the original owner.
 	&try ~items.reserve()
 	~items/data[~items/len] = &move ~value
@@ -104,8 +101,7 @@ define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(succ
 }
 
 ; Transfer the final element without shrinking backing storage.
-&generic T
-define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
+define<T> internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
 	; An empty prefix has no owner to transfer.
 	&if icmp eq i64 ~items/len, 0 { &ret(none) }
 	~items/len = sub i64 ~items/len, 1
@@ -113,8 +109,7 @@ define internal &owned ?T @ownedarray.pop(&ref %OwnedArray(T) ~items) {
 }
 
 ; Close the hole before any cleanup can observe the shortened prefix.
-&generic T
-define internal &owned ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %index) {
+define<T> internal &owned ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %index) {
 	; Reject invalid indices before extracting anything.
 	&if icmp uge i64 %index, ~items/len { &ret(none) }
 	%last = sub i64 ~items/len, 1
@@ -130,12 +125,10 @@ define internal &owned ?T @ownedarray.remove(&ref %OwnedArray(T) ~items, i64 %in
 }
 
 ; Forward nested element operations using an ordinary implementation.
-&generic T: %Record
-&impl %Record for %OwnedArray(T)
+&impl<T: %Record> %Record for %OwnedArray(T)
 
 ; Retire each remaining owner before releasing its backing storage.
-&generic T: %Record
-define internal void @ownedarray.close(&ref %OwnedArray(T) ~items) {
+define<T: %Record> internal void @ownedarray.close(&ref %OwnedArray(T) ~items) {
 	; Each iteration destroys one extracted owner in descending index order.
 	&while icmp ne i64 ~items/len, 0 {
 		~items/len = sub i64 ~items/len, 1
@@ -147,8 +140,7 @@ define internal void @ownedarray.close(&ref %OwnedArray(T) ~items) {
 }
 
 ; Account for the descriptor only after the backing has been freed.
-&generic T: %Record
-define internal void @ownedarray.destroy(&owned &ref %OwnedArray(T) ~items) {
+define<T: %Record> internal void @ownedarray.destroy(&owned &ref %OwnedArray(T) ~items) {
 	@ownedarray.close(~items)
 	&disown ~items
 	&ret

@@ -16,5 +16,4 @@ define void @use(&owned %Buffer ~b) {
 }
 
 ; A generic boundary requires no evidence.
-&generic V
-declare &owned V @create()
+declare<V> &owned V @create()

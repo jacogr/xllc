@@ -239,15 +239,13 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 
 A `&struct` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
 
-Declare a fixed generic header with `&generic T` before a named `&struct`. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
+Attach a list of type parameters directly to `define`, `declare`, `&struct`, `&alias` or `&impl`. Each name is a single ASCII capital letter from `A` to `Z`, unique within the declaration. For example, `%Array = &struct<T> { data: ptr(T) }` declares a fixed generic header. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
 
-Native XLLC preserves element access on a marked generic header, alias or function. The [bootstrap subset](bootstrap.md#read-only-inputs) translates slice uses without checking access. Mark each participating binder with `&generic T: &const`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
+Native XLLC preserves element access on a marked generic header, alias or function. The [bootstrap subset](bootstrap.md#read-only-inputs) translates slice uses without checking access. Mark each participating binder with `<T: &const>`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
 
 ```llvm
-&generic T: &const
-%Slice = &struct { data: ptr(T), len: i64 }
-&generic T: &const
-%View = &alias %Slice(T)
+%Slice = &struct<T: &const> { data: ptr(T), len: i64 }
+%View = &alias<T: &const> %Slice(T)
 ```
 
 A `%Slice(i32)` has a `ptr(i32)` field. A `%Slice(&const i32)` has a `ptr(&const i32)` field. The LLVM layout stays the same. A call such as `@view(%p)` infers the access of the incoming pointer. Repeated arguments must agree. Use `@view<&const i32>(%p)` to request a protected view of writable elements. Forward the marked binder through aliases, nested headers and receiver calls. A generic body may read an element or forward its address with the same access. It cannot write through a potentially protected pointer or bind the element as a writable reference.
@@ -256,12 +254,11 @@ Copying a descriptor by value can weaken access from `%Slice(T)` to `%Slice(&con
 
 Here `globalName` denotes a named LLVM global identifier. At module scope, `@go = &alias @physical` adds a name for a public function in the same source or its includes. Both names work locally and through [imports](modules.md#mixed-sources-and-external-declarations). They share the original signature, address and LLVM symbol. This form replaces `&export @physical as @go`, which hid the physical spelling from importers.
 
-A module-level `%Word = &alias i32` gives a type another spelling. Place `&generic` before an alias to declare a template. Supply all template arguments, even when the target is a header that supports bare use.
+A module-level `%Word = &alias i32` gives a type another spelling. Use `&alias<T>` to declare a template. Supply all template arguments, even when the target is a header that supports bare use.
 
 ```llvm
 %Links = &alias %Array(%Link(%Node))
-&generic T
-%Link = &alias ptr(T)
+%Link = &alias<T> ptr(T)
 %Node = &struct { next: %Link(%Node), value: i32 }
 ```
 
@@ -353,12 +350,10 @@ Scalar and aggregate results can precede a parameter group directly. An annotate
 An alias can use its own type parameters in a callback. Keep the callback ABI fixed during forwarding by using explicit borrows, pointers or fixed-layout wrappers. A bare variable passed or returned by value reports `generic_callback`. Use a concrete signature for that case.
 
 ```llvm
-&generic T
-%Compare = &alias ptr(i32 (&const T, &const T))
+%Compare = &alias<T> ptr(i32 (&const T, &const T))
 
 ; Only the enclosing function needs the size and alignment of T.
-&generic T
-define i32 @compare(&const T ~a, &const T ~b, %Compare(T) %cmp) {
+define<T> i32 @compare(&const T ~a, &const T ~b, %Compare(T) %cmp) {
     &ret %cmp(~a, ~b)
 }
 ```
@@ -612,8 +607,7 @@ declare i64 @custom(i64)
 declare i1 @i64.equal(&const i64, i64)
 
 ; Both references borrow their original objects.
-&generic K: %Key
-define i1 @same(&const K ~a, &const K ~b) {
+define<K: %Key> i1 @same(&const K ~a, &const K ~b) {
     &ret ~a.equal(~b)
 }
 ```
@@ -639,19 +633,17 @@ Callers still pass the original domain for every `Self` argument. A writable `&r
 
 Resolve overrides and omitted slots in the file containing the implementation. Look up omitted slots under the lowercase owner name. A private target in that file remains callable through the registration. Each concrete caller must reach the implementation through includes or imports, including the implementations needed by nested arguments. Use an empty import such as `&import "str-key.xlls" {}` to bring in behaviour without adding names. Forwarding a received bound requires no new lookup. Reject invalid overrides, duplicate associations, mismatched signatures and ambiguous operations. An adapter may load a read-only argument once for a value parameter, including a mutable copy or a by-value aggregate. A writable reference must reach the original object. Calls to physical functions keep their ordinary ABI.
 
-Write bounds in source order. For `&generic T: %Bump + %Key, V` the hidden arguments are size and alignment for T, size and alignment for V, then the tables for `%Bump` and `%Key`. The [dispatch fixture](../tests/suite/lifetime/traits/traits.xlls) exercises both slots and forwards only `%Key` to a helper.
+Write bounds in source order. For `define<T: %Bump + %Key, V>` the hidden arguments are size and alignment for T, size and alignment for V, then the tables for `%Bump` and `%Key`. The [dispatch fixture](../tests/suite/lifetime/traits/traits.xlls) exercises both slots and forwards only `%Key` to a helper.
 
 #### Generic implementations
 
-Place the binder list immediately before the implementation. For example, the [shared-library client](../tests/suite/lifetime/traits/client.xlls) uses these declarations with its [contracts](../tests/suite/lifetime/traits/contracts.xlls).
+Attach the binder list to `&impl`. For example, the [shared-library client](../tests/suite/lifetime/traits/client.xlls) uses these declarations with its [contracts](../tests/suite/lifetime/traits/contracts.xlls).
 
 ```llvm
-&generic T: %Read
-&impl %Read for %Box(T) { read = @read_box }
+&impl<T: %Read> %Read for %Box(T) { read = @read_box }
 
 ; The target can rename the implementation binder.
-&generic V: %Read
-define internal !i64 @read_box(&const %Box(V) ~box, i1 %ready) {
+define<V: %Read> internal !i64 @read_box(&const %Box(V) ~box, i1 %ready) {
     &ret &try ~box/child[].read(%ready)
 }
 ```

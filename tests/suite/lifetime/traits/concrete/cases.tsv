@@ -29,7 +29,7 @@ client	exit	42
 shadow	run	["{xllc}","inspect","{dir}/shadow.xlls","--symbol","@main","--json"]
 shadow	json	stdout	/symbol/calls	[{"kind":"receiver","target":{"name":"@box.hash"}},{"kind":"direct","target":{"name":"@bound"}}]
 shadow	run	["{xllc}","inspect","{dir}/shadow.xlls","--refs","%Key","--json"]
-shadow	json	stdout	/references	[{"source":0,"range":[174,178],"enclosing":9},{"source":0,"range":[235,239],"enclosing":9},{"source":1,"range":[248,252]}]
+shadow	json	stdout	/references	[{"source":0,"range":[172,176],"enclosing":9},{"source":0,"range":[227,231],"enclosing":9},{"source":1,"range":[248,252]}]
 shadow	run	["{xllc}","build","{dir}/shadow.xlls","-o","shadow.bc"]
 shadow	run	["{lli}","shadow.bc"]
 shadow	exit	42
@@ -65,7 +65,7 @@ sibling	json	stdout	/diagnostics	[{"code":"private_access","location":{"range":[
 
 unbound	run	["{xllc}","check","{dir}/unbound.xlls","--json"]
 unbound	exit	1
-unbound	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"range":[235,239]}}]
+unbound	json	stdout	/diagnostics	[{"code":"missing_constraint","location":{"range":[227,231]}}]
 
 wrong	run	["{xllc}","check","{dir}/wrong.xlls","--json"]
 wrong	exit	1

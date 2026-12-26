@@ -2,27 +2,23 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Encode the ordered pair of strides in separate decimal positions.
-&generic K, V
-define i64 @sizes(ptr(K) %a, ptr(V) %b) {
+define<K, V> i64 @sizes(ptr(K) %a, ptr(V) %b) {
 	&ret add i64 &(mul i64 &sizeof(K), 10), &sizeof(V)
 }
 
 ; Swapping identically named variables requires simultaneous substitution.
-&generic K, V
-define i64 @flip(ptr(K) %a, ptr(V) %b) {
+define<K, V> i64 @flip(ptr(K) %a, ptr(V) %b) {
 	&ret @sizes(%b, %a)
 }
 
 ; Forward T's incoming layout alongside the concrete layout of ptr(T).
-&generic T
-define i64 @mixed(ptr(T) %p) {
+define<T> i64 @mixed(ptr(T) %p) {
 	~slot: ptr(T) = %p
 	&ret @sizes<T, ptr(T)>(%p, &addr(~slot))
 }
 
 ; Only the output slot provides the pointee type when the hint is null.
-&generic T
-define i1 @publish(ptr(T) %hint, &ref ptr(T) ~out, ptr %value) {
+define<T> i1 @publish(ptr(T) %hint, &ref ptr(T) ~out, ptr %value) {
 	~out = %value
 	&ret icmp eq i64 &sizeof(T), 4
 }
@@ -34,15 +30,13 @@ define i32 @index(&ref i32 ~calls) {
 }
 
 ; The first argument must be captured before the index increments the counter.
-&generic T
-define ptr(T) @select(i32 %before, ptr(T) %item, &ref i32 ~seen) {
+define<T> ptr(T) @select(i32 %before, ptr(T) %item, &ref i32 ~seen) {
 	~seen = %before
 	&ret %item
 }
 
 ; Preserve the full annotation through a nested generic call.
-&generic T
-define ptr(T) @identity(ptr(T) %item) {
+define<T> ptr(T) @identity(ptr(T) %item) {
 	&ret %item
 }
 
