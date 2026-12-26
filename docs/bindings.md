@@ -11,7 +11,7 @@ Use [module roots](#logical-binding-keys) to locate interfaces and [application 
 
 ## Installed libc bindings
 
-The [pinned catalogue](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/docs/bindings.md) lists the available functions, constants, records and host differences. The [coverage records](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/docs/libc-coverage.md) describe the checks behind those declarations.
+The [pinned catalogue](https://github.com/jacogr/xllc-bindings-libc/blob/7088a98910cdb1fb93a407a27e85e119ffcdd250/docs/bindings.md) lists the available functions, constants, records and host differences. The [coverage records](https://github.com/jacogr/xllc-bindings-libc/blob/7088a98910cdb1fb93a407a27e85e119ffcdd250/docs/libc-coverage.md) describe the checks behind those declarations.
 
 ### Installation and lookup
 
