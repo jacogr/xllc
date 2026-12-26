@@ -110,6 +110,12 @@ define internal i1 @path_state.record(&ref %FunctionEmitter ~work, ptr(%StorageP
 ; Invalidate one destination's matching dependencies. Only the first loss
 ; of a particular guarantee supplies evidence. The destination was not written.
 define internal i1 @path_state.invalidate(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(%StoragePath) %source, i1 %backing, %Span %site, i8 %reason) {
+	&ret @path_state.transition(~work, %path, %source, %backing, %site, %reason, null)
+}
+
+; A local move can preserve a direct pointer's backing while ending
+; physical storage at the same site. Never redirect an earlier stale edge.
+define internal i1 @path_state.transition(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(%StoragePath) %source, i1 %backing, %Span %site, i8 %reason, ptr(%StoragePath) %redirect) {
 	; None is not an invalidation, even for an otherwise matching source.
 	&if icmp eq i8 %reason, &Invalidation::None { &ret true }
 	; Unknown coverage alone supplies no witness.
@@ -119,10 +125,13 @@ define internal i1 @path_state.invalidate(&ref %FunctionEmitter ~work, ptr(%Stor
 	&if icmp eq ptr %state, null { &ret true }
 	~items: ptr(%Dependency) = null
 	~i: i64 = 0
+	~lost: i1 = false
+	~redirected: i1 = false
 	; The same source can contribute both a slot and its backing.
 	&while icmp ult i64 ~i, %state[]/len {
 		%dep = %state[]/data[~i]
-		%match = and i1 &(@storage_path.covers(%source, %dep/source)), &(icmp eq i1 %dep/backing, %backing)
+		%kind = or i1 &(icmp eq i8 %reason, &Invalidation::Move), &(icmp eq i1 %dep/backing, %backing)
+		%match = and i1 %kind, &(@storage_path.covers(%source, %dep/source))
 		; Stale evidence always retains its original reason and both sites.
 		&if and i1 %match, &(icmp eq i8 %dep/reason, &Invalidation::None) {
 			; Do not allocate for unrelated or already stale slices.
@@ -130,8 +139,17 @@ define internal i1 @path_state.invalidate(&ref %FunctionEmitter ~work, ptr(%Stor
 				~items = @path_state.clone(~work/arena, %state[]/data, %state[]/len)
 				&try icmp ne ptr ~items, null
 			}
-			~items[~i]/reason = %reason
-			~items[~i]/invalidated = %site
+			; The pointer value is unchanged. No such proof covers fields,
+			; physical slot addresses or an aggregate's unknown backing.
+			%direct = and i1 %dep/backing, &(icmp eq ptr %dep/source, %source)
+			&if and i1 %direct, &(icmp ne ptr %redirect, null) {
+				~items[~i]/source = %redirect
+				~redirected = true
+			} &else {
+				~items[~i]/reason = %reason
+				~items[~i]/invalidated = %site
+				~lost = true
+			}
 		}
 		~i = add i64 ~i, 1
 	}
@@ -139,7 +157,11 @@ define internal i1 @path_state.invalidate(&ref %FunctionEmitter ~work, ptr(%Stor
 	&if icmp eq ptr ~items, null { &ret true }
 	%after = @path_state.freeze(~work/arena, ~items, %state[]/len, %state[]/initialization, %state[]/known)
 	&try icmp ne ptr %after, null
-	&ret @path_state.record(~work, %path, %after, false)
+	&try @path_state.record(~work, %path, %after, false)
+	; Count only committed transitions. One destination can have both kinds.
+	&if ~lost { ~work/scans/invalidations = add i64 ~work/scans/invalidations, 1 }
+	&if ~redirected { ~work/scans/redirects = add i64 ~work/scans/redirects, 1 }
+	&ret true
 }
 
 ; Detach only entries newer than this live ancestor mark. Reverse that

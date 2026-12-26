@@ -1,0 +1,257 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Buffer = &struct { data: ptr(i8), inline: [4 x i8], len: i64 }
+declare &owned ptr(i8) @supplier()
+declare &borrowed(~b/data[]) ptr(i8) @slice(&const %Buffer ~b)
+declare &borrowed(~p[]) ptr(i8) @view(&const ptr(i8) ~p)
+declare void @change(&ref(invalidate) ptr(i8) ~p)
+declare void @publish(&const %Buffer ~b)
+declare void @inspect(ptr)
+
+; A local pointer transfer preserves an established pointee dependency.
+define i8 @stable() {
+	~p = @acquire()
+	%v = @view(~p)
+	~q = &move ~p
+	%byte = %v[0]
+	&release ~q
+	&ret %byte
+}
+
+; The second owner is now responsible for the original backing.
+define i8 @redirect() {
+	~p = @acquire()
+	%v = @view(~p)
+	~q = &move ~p
+	~last = &move ~q
+	@change(~last)
+	%byte = %v[0]
+	&release ~last
+	&ret %byte
+}
+
+; A pointer to the old slot is distinct from its contents.
+define void @slot() {
+	~p = @acquire()
+	%addr = &addr(~p)
+	~q = &move ~p
+	@inspect(%addr)
+	&release ~q
+	&ret
+}
+
+; An embedded pointer still refers to bytes in the original slot.
+define i8 @self() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	%byte = ~other/data[0]
+	&release ~other
+	&ret %byte
+}
+
+; Only the use after the second transfer observes the first move.
+define void @twice() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	~last = &move ~other
+	~last/data[0] = 9
+	&release ~last
+	&ret
+}
+
+; A mutation before transfer is still the earliest loss of evidence.
+define i8 @stale() {
+	~p = @acquire()
+	%v = @view(~p)
+	@change(~p)
+	~q = &move ~p
+	%byte = %v[0]
+	&release ~q
+	&ret %byte
+}
+
+; An arbitrary aggregate's pointer field supplies no relocation proof.
+define i8 @uncertain(&owned %Buffer ~b) {
+	%v = @slice(~b)
+	~other = &move ~b
+	%byte = %v[0]
+	&release ~other
+	&ret %byte
+}
+
+; A pointer into independent storage keeps the original external owner.
+define i8 @external() {
+	~p = @acquire()
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = @view(~p)
+	~other = &move ~b
+	%a = ~other/data[0]
+	@change(~p)
+	%c = ~other/data[0]
+	&release ~other
+	&release ~p
+	&ret add i8 %a, %c
+}
+
+; One self-reference is enough to make this a possible stale use.
+define void @hybrid(i1 %local) {
+	~p = @acquire()
+	&owned ~b: %Buffer = zeroinitializer
+	; Only one arm points inside the owner being moved.
+	&if %local {
+		~b/data = &addr(~b/inline[0])
+	} &else {
+		~b/data = @view(~p)
+	}
+	~other = &move ~b
+	@publish(~other)
+	&release ~other
+	&release ~p
+	&ret
+}
+
+; Repairing the owner cannot repair an earlier snapshot of the field.
+define i8 @copy() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	%p = ~b/data
+	~other = &move ~b
+	~other/data = &addr(~other/inline[0])
+	%byte = %p[0]
+	&release ~other
+	&ret %byte
+}
+
+; Reaching the slot and an unrelated field does not load the pointer.
+define i64 @address() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	%slot = &addr(~other/data)
+	%n = ~other/len
+	&release ~other
+	&ret %n
+}
+
+; A direct assignment repairs the transferred field before publication.
+define void @repair() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	~other/data = &addr(~other/inline[0])
+	@publish(~other)
+	&release ~other
+	&ret
+}
+
+; An unrepaired arm can still reach the whole-record use.
+define void @one(i1 %fix) {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	; The other arm retains its stale dependency.
+	&if %fix { ~other/data = &addr(~other/inline[0]) }
+	@publish(~other)
+	&release ~other
+	&ret
+}
+
+; Distinct repairs on all arms remove the stale dependency.
+define void @both(i1 %first) {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	; Each arm writes the field directly.
+	&if %first {
+		~other/data = &addr(~other/inline[0])
+	} &else {
+		~other/data = &addr(~other/inline[1])
+	}
+	@publish(~other)
+	&release ~other
+	&ret
+}
+
+; Transferring a stale self-reference again still allows explicit repair.
+define void @repair_twice() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	~last = &move ~other
+	~last/data = &addr(~last/inline[0])
+	@publish(~last)
+	&release ~last
+	&ret
+}
+
+; Returning an unrepaired object exposes its internal pointer.
+define &owned %Buffer @escape() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	&ret &move ~other
+}
+
+; A plain record copy never redirects the original self-reference.
+define i8 @shallow() {
+	~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = ~b
+	&ret ~other/data[0]
+}
+
+; A previously moved slot may receive the original pointer value again.
+define i8 @restore() {
+	~p = @acquire()
+	%v = @view(~p)
+	~q = &move ~p
+	~p = &move ~q
+	@change(~p)
+	%byte = %v[0]
+	&release ~p
+	&ret %byte
+}
+
+; An owned SSA pointer is another possible local source.
+define i8 @ssa() {
+	&owned %p = @acquire()
+	%v = @peek(%p)
+	~q = &move %p
+	@change(~q)
+	%byte = %v[0]
+	&release ~q
+	&ret %byte
+}
+
+declare &borrowed(%p[]) ptr(i8) @peek(ptr(i8) %p)
+
+; The producer is ordinary user code with no special allocation knowledge.
+define &owned ptr(i8) @acquire() {
+	&ret @supplier()
+}
+
+; Reading the stale pointer itself exposes it without indexing.
+define void @pointer_read() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	@inspect(~other/data)
+	&release ~other
+	&ret
+}
+
+; Moving another owner into a vacated slot replaces the old field evidence.
+define void @replace() {
+	&owned ~b: %Buffer = zeroinitializer
+	~b/data = &addr(~b/inline[0])
+	~other = &move ~b
+	&owned ~clean: %Buffer = zeroinitializer
+	~b = &move ~clean
+	@publish(~b)
+	&release ~b
+	&release ~other
+	&ret
+}

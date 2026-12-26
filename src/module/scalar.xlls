@@ -908,6 +908,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	}
 	; An existing ordinary destination cannot adopt an implicit transfer.
 	&try @move.target(~work, ~target/type, &(or i1 ~stmt/initialize, &(or i1 ~declare, &(icmp ne ptr ~restore, null))))
+	~from: ptr(%StoragePath) = null
 	~fields: ptr(%StoragePath) = null
 	~evidence: ptr(&const %PathState) = null
 	~handled: i1 = false
@@ -943,8 +944,14 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				; The success continuation goes straight to the ordinary checked store.
 				&try @scalar.replace(~work, ~stmt, %name, ~target, ~restore, ~value)
 			} &else {
-				; Ordinary assignments still use the destination as their context.
+				; Only a local transfer carries embedded pointers without
+				; exposing them. Return and argument moves remain reads.
+				%local = or i1 ~declare, &(icmp ne ptr ~restore, null)
+				~work/relocating = and i1 %local, &(icmp ne ptr ~work/moving, null)
 				&try @value.materialize(~work, ~stmt/rhs, ~target/type, zeroinitializer, ~value)
+				; The selected root survives binding table growth.
+				&if ~work/relocating { ~from = ~value/selection/path }
+				~work/relocating = false
 			}
 			; Apply the same rule as each element of a list initializer.
 			&try @scalar.copyable(~work, ~stmt/rhs, ~value)
@@ -961,6 +968,11 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			; The final write remains at the original execution point.
 			&try @storage.store(~work, ~target, ~value/value, ~stmt/span)
 		}
+	}
+	; A reactivated slot may have gained its root after owner registration.
+	&if icmp ne ptr ~restore, null {
+		%slot = @bindings.find(~work/bindings, %name)
+		~target/selection = %slot[]/storage/selection
 	}
 	; A completed write repairs only its own destination.
 	&if and i1 &(xor i1 ~declare, true), &(icmp eq i32 ~target/selection/kind, &StorageSelection::Named) {
@@ -998,6 +1010,11 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	} &else {
 		; A store through an alias updates the same cell as a direct store.
 		&ret @origin.store(~work, ~target/origin, ~origin, &(icmp eq i32 ~target/type[]/kind, &Type::Pointer))
+	}
+	; Both the copied fields and earlier views now see the same transfer.
+	&if and i1 &(icmp ne ptr ~from, null), &(icmp ne ptr ~work/destinations, null) {
+		@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)
+		@borrow.move(~work, ~from, ~binding[]/storage/selection/path, ~target/type[], ~work/move_site)
 	}
 	; Retain the incoming descriptor's pointer origins before activating cleanup.
 	&try @origin.store(~work, ~binding[]/origin, ~origin, &(icmp eq i32 ~target/type[]/kind, &Type::Pointer))

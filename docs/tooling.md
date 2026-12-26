@@ -139,6 +139,14 @@ backing bytes. A reborrow keeps the original acquisition and invalidation
 locations. When a loop changes backing sources, the single-pass analysis
 counts a gap in `unknowns` if an incoming read may depend on the new source.
 
+A [local ownership move](../tests/suite/lifetime/borrow-moves/local.xlls)
+can lead to `borrow_transferred` with `data.reason` equal to `move`. The
+primary location is the first managed use. The related locations retain
+the acquisition and first move that ended the guarantee. Compare
+`@twice` with `@repair_twice` to see the effect of a direct field write.
+In `@redirect` the owner is a pointer. Its view follows the transfer and
+a later mutation identifies the final owner instead.
+
 For statically named fields, borrowed-view findings identify the full
 destination in `data.value` and the original backing owner in `data.source`.
 For example, after a shallow copy, `~copy/item/message` can still depend on

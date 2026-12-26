@@ -712,6 +712,7 @@ define private void @emit.analysis(&ref %AnalysisStats ~stats, &ref %FunctionEmi
 	~stats/unknowns = add i64 ~stats/unknowns, ~work/path_gaps
 	~stats/paths/acquisitions = add i64 ~stats/paths/acquisitions, ~work/scans/acquisitions
 	~stats/paths/invalidations = add i64 ~stats/paths/invalidations, ~work/scans/invalidations
+	~stats/paths/redirects = add i64 ~stats/paths/redirects, ~work/scans/redirects
 	~stats/paths/scans = add i64 ~stats/paths/scans, ~work/scans/scans
 	~stats/paths/visits = add i64 ~stats/paths/visits, ~work/scans/visits
 	@snapshot.maximum(~stats/paths/peak_visits, ~work/scans/peak_visits)

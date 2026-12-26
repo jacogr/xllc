@@ -330,6 +330,9 @@ define private void @managed.consume(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	} &elif icmp eq i32 %kind, &BorrowAction::Read {
 		@initialization.read(~work, ~path, %site)
 	}
+	; A local move transports the current evidence, even when stale.
+	; Checking it here would prevent a later direct repair.
+	&if ~work/relocating { &ret }
 	; Registration is independent of evidence on the first iteration.
 	&if icmp ne ptr ~work/path_loop, null { @path_loop.read(~work, ~path, %site) }
 	; Most functions have no tracked destinations.
@@ -356,10 +359,26 @@ define internal void @borrow.mutate(&ref %FunctionEmitter ~work, ptr(%StoragePat
 		@borrow.stage(~work, &BorrowAction::Mutate, %source, %site, null)
 		&ret
 	}
+	@borrow.transition(~work, %source, %site, &Invalidation::Mutate, null)
+	&ret
+}
+
+; The caller has committed a direct transfer into another local owner.
+; Only the pointee of an owned pointer can keep its identity on that proof.
+define internal void @borrow.move(&ref %FunctionEmitter ~work, ptr(%StoragePath) %source, ptr(%StoragePath) %dest, &ref %Type ~written, %Span %site) {
+	%type = @type.canonical(~written)
+	%pointer = or i1 &(icmp eq i32 %type[]/kind, &Type::Pointer), &(@type.native_pointer(%type[]))
+	%redirect = select i1 %pointer, ptr %dest, ptr null
+	@borrow.transition(~work, %source, %site, &Invalidation::Move, %redirect)
+	&ret
+}
+
+; Count work identically for backing changes and local owner transitions.
+define private void @borrow.transition(&ref %FunctionEmitter ~work, ptr(%StoragePath) %source, %Span %site, i8 %reason, ptr(%StoragePath) %redirect) {
 	~work/scans/scans = add i64 ~work/scans/scans, 1
 	; Captured operands remain live only through later argument evaluation.
-	%named = @borrow.scan(~work, ~work/destinations, %source, %site)
-	%pending = @borrow.scan(~work, ~work/captures, %source, %site)
+	%named = @borrow.scan(~work, ~work/destinations, %source, %site, %reason, %redirect)
+	%pending = @borrow.scan(~work, ~work/captures, %source, %site, %reason, %redirect)
 	%count = add i64 %named, %pending
 	~work/scans/visits = add i64 ~work/scans/visits, %count
 	; Keep the largest single query separate from total work.
@@ -368,18 +387,15 @@ define internal void @borrow.mutate(&ref %FunctionEmitter ~work, ptr(%StoragePat
 }
 
 ; Named and temporary destinations share the reversible invalidation log.
-define private i64 @borrow.scan(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~path, ptr(%StoragePath) %source, %Span %site) {
+define private i64 @borrow.scan(&ref %FunctionEmitter ~work, ptr(%StoragePath) ~path, ptr(%StoragePath) %source, %Span %site, i8 %reason, ptr(%StoragePath) %redirect) {
 	~count: i64 = 0
 	; A sibling rewind may reactivate a currently empty destination.
 	&while icmp ne ptr ~path, null {
 		~count = add i64 ~count, 1
-		%before = ~path[]/state
 		; Lost evidence is a coverage gap, never an emission failure.
-		&if !@path_state.invalidate(~work, ~path, %source, true, %site, &Invalidation::Mutate) {
+		&if !@path_state.transition(~work, ~path, %source, true, %site, %reason, %redirect) {
 			~work/path_gaps = add i64 ~work/path_gaps, 1
 		}
-		; Repeated invalidations keep their original witness.
-		&if icmp ne ptr %before, ~path[]/state { ~work/scans/invalidations = add i64 ~work/scans/invalidations, 1 }
 		~path = ~path[]/destination
 	}
 	&ret ~count

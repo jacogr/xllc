@@ -902,6 +902,23 @@ Reading a length through a stale whole view consumes the view. A length
 or byte copied beforehand remains usable independently. A saved data
 pointer still depends on the backing.
 
+A direct local move of an owned pointer preserves existing dependencies
+on its pointee. An address of the pointer slot still names the old slot.
+For a moved record, the compiler makes no general assumption that backing
+storage moves with it. A pointer into its own inline array retains the old
+address. Repair it explicitly before using the field or exposing the record.
+
+```llvm
+~b/data = &addr(~b/inline[0])
+~other = &move ~b
+~other/data = &addr(~other/inline[0])
+```
+
+The [move examples](../tests/suite/lifetime/borrow-moves/local.xlls)
+show repairs on one or both branches. A stale dependency on any reaching
+branch can produce a non-fatal `borrow_transferred` finding. The compiler
+emits no implicit pointer repair. A shallow copy retains its original sources.
+
 Put the qualifier before the result type or status marker, as in
 `&borrowed(%value) ?ptr`. A fixed external declaration may instead end
 its source list with a [failure sentinel](#external-failure-sentinels).

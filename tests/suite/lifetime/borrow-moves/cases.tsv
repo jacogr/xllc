@@ -1,0 +1,59 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only a direct owning pointer transfer preserves established backing.
+stable	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@stable","--json"]
+stable	absent	stdout	"\"findings\":["
+redirect	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@redirect","--json"]
+redirect	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","value":"%v","source":"~last"},"location":{"line":29},"related":{"location":{"line":25}},"secondary":{"location":{"line":28}}}]
+restore	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@restore","--json"]
+restore	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","source":"~p"},"related":{"location":{"line":209}},"secondary":{"location":{"line":212}}}]
+ssa	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@ssa","--json"]
+ssa	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","source":"~q"},"related":{"location":{"line":221}},"secondary":{"location":{"line":223}}}]
+stale	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@stale","--json"]
+stale	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","source":"~p"},"related":{"location":{"line":68}},"secondary":{"location":{"line":69}}}]
+slot	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@slot","--json"]
+slot	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"%addr","source":"~p"},"related":{"location":{"line":37}},"secondary":{"location":{"line":38}}}]
+
+# Track the original assignment and first move until a managed use.
+self	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@self","--json"]
+self	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"~other/data","source":"~b/inline"},"location":{"line":49},"related":{"location":{"line":47}},"secondary":{"location":{"line":48}}}]
+twice	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@twice","--json"]
+twice	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"~last/data","source":"~b/inline"},"location":{"line":60},"related":{"location":{"line":57}},"secondary":{"location":{"line":58}}}]
+pointer-read	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@pointer_read","--json"]
+pointer-read	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"~other/data"},"location":{"line":241}}]
+escape	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@escape","--json"]
+escape	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"~other/data"},"location":{"line":195}}]
+address	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@address","--json"]
+address	absent	stdout	"\"findings\":["
+
+# An external dependency and an uncertain projection have different evidence.
+uncertain	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@uncertain","--json"]
+uncertain	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","source":"~b/data"},"secondary":{"location":{"line":79}}}]
+external	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@external","--json"]
+external	json	stdout	/symbol/findings	[{"code":"borrow_invalidated","data":{"reason":"mutate","source":"~p","value":"~other/data"},"location":{"line":93},"related":{"location":{"line":89}},"secondary":{"location":{"line":92}}}]
+hybrid	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@hybrid","--json"]
+hybrid	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","source":"~b/inline"},"location":{"line":110},"related":{"location":{"line":105}},"secondary":{"location":{"line":109}}}]
+shallow	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@shallow","--json"]
+shallow	absent	stdout	"\"findings\":["
+copy	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@copy","--json"]
+copy	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"%p","source":"~b/inline"},"location":{"line":123},"related":{"location":{"line":119}},"secondary":{"location":{"line":121}}}]
+
+# A complete write repairs its own destination on reaching arms only.
+one	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@one","--json"]
+one	json	stdout	/symbol/findings	[{"code":"borrow_transferred","data":{"reason":"move","value":"~other/data"},"location":{"line":157},"secondary":{"location":{"line":154}}}]
+both	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@both","--json"]
+both	absent	stdout	"\"findings\":["
+repair	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@repair","--json"]
+repair	absent	stdout	"\"findings\":["
+repair-twice	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@repair_twice","--json"]
+repair-twice	absent	stdout	"\"findings\":["
+replace	run	["{xllc}","inspect","{dir}/local.xlls","--symbol","@replace","--json"]
+replace	absent	stdout	"\"findings\":["
+
+# Findings remain report-only and successful redirects have separate accounting.
+report	run	["{xllc}","check","{dir}/local.xlls","--json","--report","check.json"]
+report	json	stdout	/diagnostics	[]
+report	absent	stdout	"borrow_transferred"
+report	json	check.json	/stats/analysis/paths/redirects	6
+report	json	check.json	/findings/1	{"code":"borrow_transferred","secondary":{"message":"source moved here"},"data":{"function":"@slot","reason":"move"}}

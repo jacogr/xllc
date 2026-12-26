@@ -218,6 +218,7 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 		&try @json.field.object(~out, &s"paths")
 		&try @json.field.unsigned(~out, &s"acquisitions", ~analysis/paths/acquisitions)
 		&try @json.field.unsigned(~out, &s"invalidations", ~analysis/paths/invalidations)
+		&try @json.field.unsigned(~out, &s"redirects", ~analysis/paths/redirects)
 		&try @json.field.unsigned(~out, &s"scans", ~analysis/paths/scans)
 		&try @json.field.unsigned(~out, &s"visits", ~analysis/paths/visits)
 		&try @json.field.unsigned(~out, &s"peak_visits", ~analysis/paths/peak_visits)
