@@ -24,7 +24,7 @@ extra-input	contains	stderr	"error[invalid_input_count]"
 
 unknown-option	run	["{xllc}","build","{dir}/../answer.v1.xlls","--json"]
 unknown-option	exit	2
-unknown-option	contains	stderr	"error[unknown_option]"
+unknown-option	contains	stderr	"error[unknown_option]: unknown build option --json"
 
 # Reject an ambiguous plan before opening the source or publishing sidecars.
 duplicate-level	run	["{xllc}","build","missing.xlls","-O2","-Oz","-o","out.bc","--report","result.json"]
@@ -65,3 +65,48 @@ link-output	exit	2
 link-output	contains	stderr	"error[invalid_link_arg]"
 link-output	missing	redirect
 link-output	missing	app
+
+# Diagnose the option before counting positional arguments or opening the root.
+check-typo	run	["{xllc}","check","{dir}/../answer.v1.xlls","--jsno","--json"]
+check-typo	exit	2
+check-typo	json	stdout	/diagnostics	[{"code":"unknown_option","data":{"option":"--jsno"}}]
+check-typo	eq	stderr	""
+
+inspect-typo	run	["{xllc}","inspect","--symbl","missing.xlls"]
+inspect-typo	exit	2
+inspect-typo	contains	stderr	"error[unknown_option]: unknown inspect option --symbl"
+inspect-typo	eq	stdout	""
+
+missing-symbol	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--symbol"]
+missing-symbol	exit	2
+missing-symbol	contains	stderr	"error[missing_option_value]: expected a name after --symbol"
+missing-symbol	eq	stdout	""
+
+missing-refs	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","--json"]
+missing-refs	exit	2
+missing-refs	json	stdout	/diagnostics	[{"code":"missing_option_value","data":{"option":"--refs"}}]
+missing-refs	eq	stderr	""
+
+next-switch	run	["{xllc}","inspect","missing.xlls","--symbol","--usage","--json"]
+next-switch	exit	2
+next-switch	json	stdout	/diagnostics	[{"code":"missing_option_value","data":{"option":"--symbol"}}]
+
+extra-inspect	run	["{xllc}","inspect","one.xlls","two.xlls","--refs","@main","--json"]
+extra-inspect	exit	2
+extra-inspect	json	stdout	/diagnostics	[{"code":"invalid_input_count"}]
+
+# A real query consumes its name. Common options can surround the input.
+report-controls	run	["{xllc}","check","-I","{dir}","{dir}/../answer.v1.xlls","--json"]
+report-controls	json	stdout	/success	true
+report-controls	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--symbol","@increment","--json"]
+report-controls	json	stdout	/symbol/name	"@increment"
+report-controls	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","@increment","--json","-I","{dir}"]
+report-controls	json	stdout	/target/name	"@increment"
+
+expand-typo	run	["{xllc}","expand","missing.xlls","--functoin","@main"]
+expand-typo	exit	2
+expand-typo	contains	stderr	"error[unknown_option]: unknown expand option --functoin"
+
+after-query	run	["{xllc}","inspect","missing.xlls","--refs","@main","--oops","--json"]
+after-query	exit	2
+after-query	json	stdout	/diagnostics	[{"code":"unknown_option","data":{"option":"--oops"}}]

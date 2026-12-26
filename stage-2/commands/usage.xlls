@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
+&import <lib:fmt> { &Fmt::Ok, @fmt.write2 }
 &import <lib:str> { %Str }
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
@@ -11,11 +13,26 @@
 
 ; Explain invalid invocations without mixing diagnostics into piped output.
 define internal i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
+	&ret @cli.option(~ctx, %code, %reason, zeroinitializer)
+}
+
+; Retain the original argv spelling for both text and machine diagnostics.
+define internal i32 @cli.option(&ref %Context ~ctx, %Str %code, %Str %reason, %Str %option) {
 	~item: %Diagnostic = zeroinitializer
 	~item/unlocated = true
 	~item/code = %code
 	~item/message = %reason
 	~item/help = &s"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept --stats and --report PATH)"
+	~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; General usage errors have no single offending option.
+	&if icmp ne i64 %option/len, 0 {
+		@diagnostic.string(~item, &"option", %option)
+		; Retain the static reason if formatting fails.
+		&if icmp eq i32 &(@fmt.write2(~message, &"{} {}", %reason, %option)), &Fmt::Ok {
+			~item/message = @buffer.view(~message)
+		}
+	}
 	@diagnostics.add(~ctx/diagnostics, ~item)
 	&ret &Status.Usage
 }
