@@ -383,7 +383,12 @@ define private i32 @driver.execute(&ref %Context ~ctx) {
 	; Never expand a partially collected module.
 	&if !%ready { &ret &Status.Failure }
 	; A skipped root never requires link inputs or workspace preparation.
-	&if ~ctx/skip_tests { &ret &Status.Success }
+	&if ~ctx/skip_tests {
+		; Directory emptiness depends on later roots. A single file is final now.
+		&if ~ctx/tests[]/directory { &ret &Status.Success }
+		@stage.error(~ctx/diagnostics, &"no_tests", &"0 tests selected", &"select a root with active &test declarations")
+		&ret &Status.Failure
+	}
 	; Explicit link inputs join the dependency inventory before destination checks.
 	&if !@link.inputs(~ctx) { &ret &Status.Failure }
 	; A test run consumes its staged executable before workspace cleanup.

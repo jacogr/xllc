@@ -66,3 +66,20 @@ aliases	run	["{xllc}","test",".","--verbose","--json"]
 aliases	json	stdout	/summary	{"selected":2,"passed":2}
 aliases	count	stderr	1	"\"stage\":\"compile\""
 aliases	count	stderr	1	"\"stage\":\"link\""
+
+# A file's empty selection must already have failed when the sidecar is rendered.
+empty-report	run	["{xllc}","test","{dir}/roots/a.xlls","--filter","absent","--json","--report","result.json"]
+empty-report	exit	1
+empty-report	json	stdout	/success	false
+empty-report	json	stdout	/summary/selected	0
+empty-report	json	result.json	/success	false
+empty-report	json	result.json	/diagnostics/0/code	"no_tests"
+empty-report	count	stderr	1	"error[no_tests]"
+
+conflict	run	["{xllc}","test","{dir}/conflict","--json"]
+conflict	exit	1
+conflict	contains	stderr	"error[test_main_conflict]"
+conflict	json	stdout	/success	false
+conflict	json	stdout	/cases/0	{"description":"match","status":"not_run"}
+conflict	json	stdout	/cases/1	{"description":"match","status":"passed"}
+conflict	json	stdout	/summary	{"selected":2,"passed":1,"failed":0,"unfinished":1}
