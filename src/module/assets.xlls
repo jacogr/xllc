@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../vendor/xllc-lib/lib/encoding/hex.xlls" { @hex.byte_upper }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../lib/heap.xlls"
 &include "../source/input.xlls"
@@ -62,7 +63,7 @@ define internal i1 @asset.reference(&ref %FunctionEmitter ~work, %Span %site, i6
 
 ; Preserve printable bytes and hex-escape everything LLVM could reinterpret.
 define private i1 @asset.payload(&ref %Buffer ~buf, %Str %bytes) {
-	~hex: %Str = &s"0123456789ABCDEF"
+	~digits: [2 x i8]
 	~i: i64 = 0
 	; The snapshot length includes embedded zeroes and arbitrary non-UTF-8 bytes.
 	&while icmp ult i64 ~i, %bytes/len {
@@ -76,10 +77,10 @@ define private i1 @asset.payload(&ref %Buffer ~buf, %Str %bytes) {
 		} &else {
 			; Each escape consumes exactly two hexadecimal digits.
 			&try @buffer.append_byte(~buf, '\5C')
-			; Emit the high four bits first.
-			&try @buffer.append_byte(~buf, ~hex/data[&(zext i8 &(lshr i8 %byte, 4) to i64)])
-			; Mask the low bits before indexing the alphabet.
-			&try @buffer.append_byte(~buf, ~hex/data[&(zext i8 &(and i8 %byte, 15) to i64)])
+			@hex.byte_upper(&addr(~digits[0]), %byte)
+			; Keep both uppercase digits in the LLVM escape.
+			&try @buffer.append_byte(~buf, ~digits[0])
+			&try @buffer.append_byte(~buf, ~digits[1])
 		}
 		~i = add i64 ~i, 1
 	}
