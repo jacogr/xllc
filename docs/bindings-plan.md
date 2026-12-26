@@ -35,15 +35,15 @@ Each shipped file stands alone. Keep physical declarations, named types, aliases
 ```llvm
 &cfg(os = "darwin") {
   declare ptr(i32) @__error()
-  &export @__error as @errno_location
+  @errno_location = &alias @__error
 }
 &cfg(os = "linux") {
   declare ptr(i32) @__errno_location()
-  &export @__errno_location as @errno_location
+  @errno_location = &alias @__errno_location
 }
 ```
 
-The same pattern exposes glibc's `@__isoc99_sscanf` as `@sscanf`. Darwin already uses that public spelling. Preserve the native variadic signature. An export changes only the name used for lookup.
+The same pattern exposes glibc's `@__isoc99_sscanf` as `@sscanf`. Darwin already uses that public spelling. Preserve the native variadic signature. An alias also leaves the physical name available for lookup.
 
 ```llvm
 &import <errno.h> { @errno_location, &EINTR }
@@ -73,7 +73,7 @@ Both stages retain the [inline guarded include](inputs.md#host-guards). A module
 
 Check structural balance even in inactive text. Skip semantic processing there, including nested predicates, symbol registration, path resolution, visited sets, input edges and dependencies. Select before opening includes, imports or embeds. Keep the two OS values and omit function-local guards, architecture selectors and else branches.
 
-Python resolves explicit brace imports against the checkout. Collect active export mappings before translating uses. Rewrite selected tokens only in the importing file, including forward references, native calls, globals and function addresses. Leave strings, comments, longer names and sibling sources intact. Reuse include-once processing. Full namespace lookup, visibility validation and declaration activation stay native.
+Python resolves explicit brace imports against the checkout. Collect active function aliases before translating uses. Rewrite alias tokens in the defining source, its includers and files selecting the alias, including forward references, native calls, globals and function addresses. Leave strings, comments, longer names and sibling sources intact. Reuse include-once processing. Full namespace lookup, visibility validation and declaration activation stay native.
 
 Extend Python's existing terminated embed support with default and explicit slice forms through byte literal lowering. Handle marked closed types in aggregate initializers. Preserve bare LLVM function type syntax. Verify both stages with nested aggregates, empty assets, embedded zero bytes and dependency tracking.
 
@@ -182,7 +182,7 @@ The binding describes an interface. The application still supplies the implement
 1. A registered file starts with exactly one unconditional `&binding c <name.h>` line after comments and blank lines. Use the existing header-key grammar, including nested keys such as `<sys/socket.h>`. The required ecosystem token and key form the identity. Angle imports imply `c`, the only supported ecosystem initially. Diagnose unsupported ecosystems and misplaced or repeated metadata at the source. Never emit the marker into LLVM.
 2. Collect explicit files and marked targets encountered through the root's active ordinary include graph before resolving angle imports. Resolve includes relative to the including file. Respect host guards and existing cycle handling. The registry applies to the whole compilation, including uses earlier in source order. Names still require a local import. Loading a catalogue on demand cannot change registrations retroactively.
 3. Read identity metadata during registration. Defer declaration parsing until import. An explicit file must be readable and marked even when unused. Coalesce repeated CLI paths and active includes of the same canonical source. Reject two different providers for one user identity and report both registration sites. Order never decides a winner.
-4. Use the registered file for the entire identity. Otherwise use the existing base provider, either embedded or the complete disk replacement selected by `XLLC_BINDINGS_DIR`. Preserve validation of the override. No merging, extension or retry against the base on error. Keep existing namespace activation, explicit selections, `&export` names and LLVM symbols.
+4. Use the registered file for the entire identity. Otherwise use the existing base provider, either embedded or the complete disk replacement selected by `XLLC_BINDINGS_DIR`. Preserve validation of the override. No merging, extension or retry against the base on error. Keep existing namespace activation, explicit selections, function aliases and LLVM symbols.
 5. For example, a user `<stdio.h>` declaring only `@printf` makes `@puts` unavailable. A missing-export diagnostic should name the requested key, missing name, selected file and replacement of the base header. An unrelated `<stdlib.h>` still comes from the base.
 
 ### Inspection and dependencies

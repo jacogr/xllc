@@ -76,7 +76,7 @@ define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn)
 	triple_site: %Span, layout_site: %Span, preserve_target: i1,
 	access: %Access,
 	focus: %InspectTarget, usage: %Usage, candidates: %Candidates, physical: %Index,
-	data: ptr(%Decl), len: i64, cap: i64, names: %Index,
+	data: ptr(%Decl), len: i64, cap: i64, names: %Index, aliases: %Index,
 	implementations: ptr(%Impl), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1
 }
 
@@ -356,6 +356,7 @@ define internal void @module.destroy(&ref %Module ~module) {
 	@index.destroy(~module/requests)
 	@index.destroy(~module/physical)
 	@heap.release(~module/candidates/data)
+	@index.destroy(~module/aliases)
 	@index.destroy(~module/names)
 	@index.destroy(~module/symbols/keys)
 	@heap.release(~module/data)

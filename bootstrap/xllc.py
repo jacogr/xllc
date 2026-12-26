@@ -2613,7 +2613,7 @@ def import_file(source, first, last, path, headers):
 		if os.path.isabs(child):
 			# Joining an absolute child would discard the containing directory.
 			raise ValueError(f"{path}: expected relative import path: {child}")
-		return os.path.join(path.parent, child), ()
+		return os.path.join(path.parent, child), names
 	key = match[2]
 	if key in headers:
 		# Only registered identities can supply angle imports.
@@ -2834,7 +2834,7 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 			# Blank the directive without shifting later byte locations.
 			site = identity[2]
 			source = source[:site.start] + b" " * (site.stop - site.start) + source[site.stop:]
-		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&export" not in source:
+		if b"&include" not in source and b"&cfg" not in source and b"&import" not in source and b"&export" not in source and b"&alias" not in source:
 			# Ordinary modules need no extra scanner pass.
 			output.append((embed_bytes(source, path, dependencies), aliases, path))
 			return exports
@@ -2849,6 +2849,22 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 		cursor = start
 		for first, last in boundaries(source, start, end, b"\n"):
 			# Balanced function bodies, comments and quoted text stay opaque.
+			if source[first].startswith(b"@") and b"&alias" in source[first.stop:last.stop]:
+				# LLVM aliases and initializer strings retain their ordinary meaning.
+				parts = [source[p] for p in pieces(source, first.stop, last.stop)]
+				# Only the managed assignment consumes this whole statement.
+				if parts[:2] == [b"=", b"&alias"]:
+					# Keep both names available in the defining source and to importers.
+					public = source[first]
+					if len(parts) != 3 or not parts[2].startswith(b"@") or not _selection.fullmatch(parts[2]):
+						# Controlled aliases have exactly one global target.
+						raise ValueError(f"{path}: invalid function alias at byte {first.start}")
+					if exports.setdefault(public, parts[2]) != parts[2] or aliases.setdefault(public, parts[2]) != parts[2]:
+						# An additional spelling cannot redirect an earlier binding.
+						raise ValueError(f"{path}: conflicting function alias for {public!r}")
+					output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
+					cursor = last.stop
+					continue
 			if source[first] not in (b"&include", b"&cfg", b"&import", b"&export"):
 				# Keep unrelated module text in the gap before the next directive.
 				continue
@@ -2874,6 +2890,14 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 			except OSError as error:
 				# Attribute the first unreadable dependency to its parent directive.
 				raise ValueError(f"{path}: {directive} at byte {first.start}: {error}") from error
+			if directive == "include":
+				# Included aliases are public, while selected imports stay file-local.
+				for name, physical in provider.items():
+					# Never silently override an alias from a previous include.
+					if exports.setdefault(name, physical) != physical:
+						# Two included sources must agree on every common alias.
+						raise ValueError(f"{path}: conflicting function alias for {name!r}")
+				names = provider
 			for name in names:
 				# Unmapped selections already use their physical spelling.
 				physical = provider.get(name, name)

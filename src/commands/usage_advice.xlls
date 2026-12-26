@@ -76,23 +76,6 @@ define private i1 @advice.public(&ref %Context ~ctx, &ref %UsageRow ~row, &ref %
 		}
 		~id = ~ctx/module/candidates/data[~id]/next
 	}
-	~map: ptr(%ExportMapping) = ~ctx/imports/mappings/first
-	; A physical name hidden by an export override is not a legal selection.
-	&while icmp ne ptr ~map, null {
-		&ref ~mapping: %ExportMapping = &addr(~map[])
-		~map = ~map[]/next
-		; Overrides in unrelated providers do not change this leaf's interface.
-		&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 ~item/full/file to i64), &(zext i32 ~mapping/physical/file to i64)) { &continue }
-		%physical = @span.bytes(~ctx/sources, ~mapping/physical)
-		; Resolve quoted names through the same key index as ordinary calls.
-		&if icmp ne i64 &(@module.lookup(~ctx/module/names, %physical)), &(@index.find(~ctx/module/names, ~item/key)) { &continue }
-		~row/binding/exposed = @span.bytes(~ctx/sources, ~mapping/local)
-		; A rename also needs a source change. Avoid suggesting a partial edit.
-		&if !@str.equal(~row/binding/exposed, ~item/key) {
-			~row/guidance = &s"renamed_export"
-			&ret false
-		}
-	}
 	&ret true
 }
 

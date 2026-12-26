@@ -75,7 +75,7 @@ Select `wasm32-unknown-unknown` with `--target` or the initial root triple. Use 
 
 Install a matching `wasm-ld` on Clang's search path. The second Clang invocation uses the same triple with `-nostdlib -Wl,--no-entry -Wl,--export-memory`. It exports linear memory without startup files, libc or a required `main`.
 
-- Use [LLVM Wasm attributes](tooling.md) for individual host imports and named function exports. A misspelled unresolved call fails the link. Ordinary XLLC `&export` changes the public source name only.
+- Use [LLVM Wasm attributes](tooling.md) for individual host imports and named function exports. A misspelled unresolved call fails the link. An XLLC function alias adds a source name without changing the Wasm export.
 - Pass `--link-arg=-Wl,--export=start` for a required physical symbol or `--link-arg=-Wl,--export-if-defined=web_complete` to retain an optional definition. Repeat the entire option per export. Additional comma fields, blanket imports and other linker flags are rejected.
 - Pass `--link-input PATH` for Wasm `.o` files and `.a` archives. The driver preserves their order alongside export flags and tracks explicit paths in the report and Make rule.
 

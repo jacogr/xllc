@@ -6,7 +6,7 @@
 missing-export	run	["{xllc}","expand","{dir}/missing-export.xlls","--report","result.json"]
 missing-export	exit	1
 missing-export	eq	stdout	""
-missing-export	json	result.json	/diagnostics	[{"code":"unknown_export","location":{"line":5,"column":9,"range":[115,123]}}]
+missing-export	json	result.json	/diagnostics	[{"code":"unknown_export","location":{"line":5,"column":16,"range":[122,130]}}]
 missing-export	json	result.json	/inputs	[{"source":0},{"source":1,"site":{"source":0}},{"source":2,"site":{"source":1}},{"source":3,"site":{"source":1}}]
 
 duplicate-global	run	["{xllc}","expand","{dir}/duplicate-global.xlls","--report","result.json"]

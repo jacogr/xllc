@@ -91,7 +91,9 @@ A different name such as `%DIR` remains a distinct type. Repeating the declarati
 
 ## Mixed sources and external declarations
 
-Sources can contain declarations, definitions, types and behaviours together. Definitions always participate. There is no call graph pruning. `&export @foo_create as @create` changes the public spelling only. Preserve the local physical name, signature and ABI. Reject unknown, inaccessible, contradictory or colliding exports. Unmapped public names remain exposed. Only explicit mapped uses and namespace references need substitution. Preserve source origins for native callbacks, address uses and calls.
+Sources can contain declarations, definitions, types and behaviours together. Definitions always participate. There is no call graph pruning. Use `@create = &alias @foo_create` to add a name for a public function. Both names work before or after the alias, in local calls and addresses, in explicit selections and through namespaces. Several aliases can target one physical function. Repeating the same mapping keeps its first site. The target must be an actual function declared in the author's source or include closure. Reject alias chains, imported targets, private or internal functions, storage and name collisions.
+
+Each provider exposes both spellings while sharing one physical declaration and ABI. Selecting a name grants that spelling alone. The alias itself never activates a prototype. Inspection records the exposed name and its source site separately from the canonical function. Native LLVM `alias` remains a separate storage definition.
 
 Activate an external declaration when any of these applies.
 

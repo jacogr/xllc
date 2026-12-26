@@ -35,10 +35,12 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 		; Only a contributor exporting this operation can explain the receiver.
 		&while icmp ne ptr ~match, null {
 			&ref ~reg: %Registration = &addr(~match[]/registration[])
+			~binding/projection = ~match[]/decl
 			~match = ~match[]/next
 			; Direct references already carry the selected local declaration.
 			&if %receiver {
 				%local = @catalogue.find(~reg/provider[], %operation)
+				~binding/projection = %local
 				; The operation may be supplied by another namespace contributor.
 				&if icmp eq i64 %local, -1 { &continue }
 				; Distinguish providers sharing an LLVM output slot.
@@ -81,6 +83,25 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 				~binding/provider = ~current/provider[]/root
 				&ret true
 			}
+		}
+	}
+	; A spelling inherited through inclusion has no selective import entry.
+	~map: ptr(%ExportMapping) = ~ctx/imports/mappings/first
+	&while icmp ne ptr ~map, null {
+		&ref ~alias: %ExportMapping = &addr(~map[])
+		~map = ~map[]/next
+		; Exclude unrelated providers of the same physical function.
+		&if icmp ne i64 ~alias/candidate, %candidate { &continue }
+		; Only the requester's include closure contributes local aliases.
+		&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 %use/file to i64), &(zext i32 ~alias/local/file to i64)) { &continue }
+		~alias_key: %Str
+		&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/local), ~alias_key)
+		; Retain the actual forwarding source for include provenance.
+		&if @str.equal(~alias_key, ~requested) {
+			~binding/site = ~alias/local
+			~binding/provider = ~alias/local/file
+			~binding/included = true
+			&break
 		}
 	}
 	&ret true

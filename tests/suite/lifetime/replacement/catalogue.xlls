@@ -5,5 +5,5 @@
 &binding c <stdlib.h>
 declare ptr @probe(ptr, i64)
 declare void @drop(ptr)
-&export @probe as @realloc
-&export @drop as @free
+@realloc = &alias @probe
+@free = &alias @drop

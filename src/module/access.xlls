@@ -210,7 +210,13 @@ define internal i64 @access.lookup(&ref %Module ~module, i32 %source, %Str %word
 ; Resolve an unqualified physical name, retaining the best declaration for errors.
 define internal i1 @access.ordinary(&ref %Module ~module, &ref %Diagnostics ~items, %Span %site, %Str %word, &ref i64 ~id) {
 	~id = @access.lookup(~module, %site/file, %word)
-	; Unknown native names remain available for the caller to handle.
-	&if icmp eq i64 ~id, -1 { &ret true }
+	; A known alias without a local binding cannot pass through as raw LLVM.
+	&if icmp eq i64 ~id, -1 {
+		%target = @module.lookup(~module/aliases, %word)
+		; Unknown native names remain available for the caller to handle.
+		&if icmp eq i64 %target, -1 { &ret true }
+		&ref ~decl: %Decl = @candidate.origin(~module, %target)
+		&ret @access.denied(~items, %site, ~decl/name_span, ~decl)
+	}
 	&ret @access.require(~module, ~items, %site, ~id, -1)
 }

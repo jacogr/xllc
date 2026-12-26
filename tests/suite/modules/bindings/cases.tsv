@@ -25,7 +25,7 @@ explicit	absent	stdout	"@idle"
 
 forward	run	["{xllc}","inspect","{dir}/forward.xlls","--json"]
 forward	json	stdout	/edges	[{"kind":"include","source":0,"provider_source":1},{"kind":"import","source":0,"provider_source":1}]
-forward	json	stdout	/imports	[{"header":"web/dom","provider_source":1,"available_count":1}]
+forward	json	stdout	/imports	[{"header":"web/dom","provider_source":1,"available_count":2}]
 forward	run	["{xllc}","expand","{dir}/forward.xlls","-I","{dir}/tree"]
 forward	count	stdout	1	"declare i32 @physical()"
 forward	absent	stdout	"&binding"

@@ -2,6 +2,5 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &include "leaf.xlls"
-&export @memory.allocate as @go
-&export @counter as @value
+@go = &alias @memory.allocate
 &import "other.xlls" {}
