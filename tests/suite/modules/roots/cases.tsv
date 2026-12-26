@@ -1,0 +1,126 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Retain the first alias even after an equivalent mapping. Keep all edges on a cache hit.
+mixed	run	["ln","-s","{dir}/lib","local lib"]
+mixed	run	["{xllc}","inspect","{dir}/main.xlls","-I","Lib_1-a=local lib","-I","{dir}/lib","-ILib_1-a={dir}/lib","--json","--report","result.json"]
+mixed	json	result.json	/stats/sources	{"files":5,"module_roots":2,"module_requests":4,"module_resolutions":3,"module_hits":1}
+mixed	json	stdout	/edges	[{"kind":"include","source":0,"provider_source":1},{"kind":"include","source":0,"provider_source":2},{"kind":"import","source":0,"provider_source":3,"range":[122,160]},{"kind":"include","source":3,"provider_source":2},{"kind":"import","source":0,"provider_source":3},{"kind":"import","source":0,"provider_source":4}]
+mixed	json	stdout	/imports/0	{"header":"Lib_1-a:sub/value","provider_source":3,"range":[122,160]}
+mixed	run	["{xllc}","build","{dir}/main.xlls","-I","Lib_1-a=local lib","-I","{dir}/lib","-ILib_1-a={dir}/lib","--depfile","native.d","-o","native.bc"]
+mixed	count	native.d	2	"local\\ lib/sub/value.xlls"
+mixed	count	native.d	2	"local\\ lib/../sibling.xlls"
+mixed	count	native.d	2	"/lib/shared.xlls"
+mixed	run	["{lli}","native.bc"]
+mixed	exit	42
+mixed	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","Lib_1-a=local lib","-I","{dir}/lib","-ILib_1-a={dir}/lib","--depfile","bootstrap.d","-o","bootstrap.bc"]
+mixed	count	bootstrap.d	2	"local\\ lib/sub/value.xlls"
+mixed	count	bootstrap.d	2	"local\\ lib/../sibling.xlls"
+mixed	count	bootstrap.d	2	"/lib/shared.xlls"
+mixed	run	["{lli}","bootstrap.bc"]
+mixed	exit	42
+
+equals	run	["ln","-s","{dir}/lib","a=b"]
+equals	run	["{xllc}","check","{dir}/main.xlls","-ILib_1-a=a=b","-I","./a=b"]
+equals	run	["python3","{bootstrap}","build","{dir}/main.xlls","-ILib_1-a=a=b","-I","./a=b","-o","out.bc"]
+
+namespace	run	["{xllc}","inspect","{dir}/namespace.xlls","-Ilib={dir}/lib","--usage","--json"]
+namespace	json	stdout	/imports/0	{"header":"lib:sub/value","namespace":"lib","provider_source":1}
+namespace	run	["{xllc}","build","{dir}/namespace.xlls","-Ilib={dir}/lib","-o","app.bc"]
+namespace	run	["{lli}","app.bc"]
+namespace	exit	21
+
+unselected	run	["{xllc}","expand","{dir}/unselected.xlls","-Ilib={dir}/lib"]
+unselected	exit	1
+unselected	contains	stderr	"missing_import"
+unselected	contains	stderr	"/lib/sub/value.xlls"
+
+inline	run	["{xllc}","test","{dir}/test.xlls","-Ilib={dir}/lib"]
+inline	contains	stderr	"PASS imported helper"
+
+cycle	run	["{xllc}","expand","{dir}/cycle.xlls","-I{dir}"]
+cycle	count	stdout	1	"@once = constant i32 1"
+cycle	run	["python3","{bootstrap}","build","{dir}/cycle.xlls","-I{dir}","-o","cycle.bc"]
+
+# Only the absence of a colon selects the unnamed roots.
+unnamed	run	["cp","{dir}/lib/shared.xlls","array.xlls"]
+unnamed	run	["{xllc}","expand","{dir}/unnamed.xlls","-I."]
+unnamed	contains	stdout	"define i32 @shared()"
+unnamed	run	["python3","{bootstrap}","build","{dir}/unnamed.xlls","-I.","-o","out.bc"]
+unnamed	run	["{xllc}","expand","{dir}/colon.xlls","-I."]
+unnamed	exit	1
+unnamed	contains	stderr	"invalid_include_path"
+unnamed	run	["python3","{bootstrap}","build","{dir}/colon.xlls","-I.","-o","out.bc"]
+unnamed	exit	1
+unnamed	contains	stderr	"expected a relative module path"
+
+unknown	run	["{xllc}","build","{dir}/main.xlls","-Ilib_1-a={dir}/lib","-I{dir}/lib","-o","out.bc"]
+unknown	exit	1
+unknown	contains	stderr	"-I Lib_1-a=directory"
+unknown	run	["python3","{bootstrap}","build","{dir}/main.xlls","-Ilib_1-a={dir}/lib","-I{dir}/lib","-o","out.bc"]
+unknown	exit	1
+unknown	contains	stderr	"-I Lib_1-a=directory"
+
+conflict	run	["{xllc}","build","{dir}/main.xlls","-Ilib={dir}","-I","lib={dir}/lib","-o","out.bc"]
+conflict	exit	1
+conflict	contains	stderr	"conflicting source root lib"
+conflict	contains	stderr	"/roots/lib"
+conflict	run	["python3","{bootstrap}","build","{dir}/main.xlls","-Ilib={dir}","-I","lib={dir}/lib","-o","out.bc"]
+conflict	exit	1
+conflict	contains	stderr	"conflicting source root lib"
+conflict	contains	stderr	"/roots/lib"
+
+missing-root	run	["{xllc}","build","{dir}/main.xlls","-Ilib=absent-dir","-o","out.bc"]
+missing-root	exit	1
+missing-root	contains	stderr	"absent-dir"
+missing-root	run	["python3","{bootstrap}","build","{dir}/main.xlls","-Ilib=absent-dir","-o","out.bc"]
+missing-root	exit	1
+missing-root	contains	stderr	"absent-dir"
+
+file	run	["{xllc}","build","{dir}/main.xlls","-I{dir}/main.xlls","-o","out.bc"]
+file	exit	1
+file	contains	stderr	"expected directory"
+file	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I{dir}/main.xlls","-o","out.bc"]
+file	exit	1
+file	contains	stderr	"expected directory"
+
+empty-root	run	["{xllc}","build","{dir}/main.xlls","-Ilib=","-o","out.bc"]
+empty-root	exit	1
+empty-root	contains	stderr	"expected directory"
+empty-root	run	["python3","{bootstrap}","build","{dir}/main.xlls","-Ilib=","-o","out.bc"]
+empty-root	exit	1
+empty-root	contains	stderr	"expected directory"
+
+suffix	run	["{xllc}","build","{dir}/missing.xlls","-Ilib={dir}/lib","-o","out.bc"]
+suffix	exit	1
+suffix	contains	stderr	"<lib:shared.xlls>"
+suffix	contains	stderr	"/lib/shared.xlls.xlls"
+suffix	run	["python3","{bootstrap}","build","{dir}/missing.xlls","-Ilib={dir}/lib","-o","out.bc"]
+suffix	exit	1
+suffix	contains	stderr	"<lib:shared.xlls>"
+suffix	contains	stderr	"/lib/shared.xlls.xlls"
+
+missing-import	run	["{xllc}","build","{dir}/missing-import.xlls","-ILib_1-a={dir}","-o","out.bc"]
+missing-import	exit	1
+missing-import	contains	stderr	"<Lib_1-a:sub/value>"
+missing-import	contains	stderr	"/roots/sub/value.xlls"
+missing-import	run	["python3","{bootstrap}","build","{dir}/missing-import.xlls","-ILib_1-a={dir}","-o","out.bc"]
+missing-import	exit	1
+missing-import	contains	stderr	"<Lib_1-a:sub/value>"
+missing-import	contains	stderr	"/roots/sub/value.xlls"
+
+absolute	run	["{xllc}","build","{dir}/absolute.xlls","-Ilib={dir}/lib","-o","out.bc"]
+absolute	exit	1
+absolute	contains	stderr	"<lib:/shared.xlls>"
+absolute	contains	stderr	"invalid_include_path"
+absolute	run	["python3","{bootstrap}","build","{dir}/absolute.xlls","-Ilib={dir}/lib","-o","out.bc"]
+absolute	exit	1
+absolute	contains	stderr	"expected a relative module path"
+
+empty	run	["{xllc}","build","{dir}/empty.xlls","-Ilib={dir}/lib","-o","out.bc"]
+empty	exit	1
+empty	contains	stderr	"<lib:>"
+empty	contains	stderr	"invalid_module"
+empty	run	["python3","{bootstrap}","build","{dir}/empty.xlls","-Ilib={dir}/lib","-o","out.bc"]
+empty	exit	1
+empty	contains	stderr	"expected a relative module path"

@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:sub/value> as lib
+
+; Qualified access selects the imported source without leaking its local names.
+define i32 @main() {
+  %n = lib::@value()
+  ret i32 %n
+}

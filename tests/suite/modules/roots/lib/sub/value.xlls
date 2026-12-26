@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../shared.xlls"
+
+; A quoted dependency stays relative to this file.
+define i32 @value() {
+  %n = @shared()
+  ret i32 %n
+}

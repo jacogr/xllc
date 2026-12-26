@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Check exact placement even on hosts where the C ABI ignores upper bits.
-native	run	["{xllc}","expand","{dir}/main.xlls","-I","{dir}/api.xlls"]
+native	run	["{xllc}","expand","{dir}/main.xlls","-I","{dir}/api"]
 native	count	stdout	1	"declare zeroext i16 @probe(i16 zeroext, i8 signext)"
 native	contains	stdout	"define signext i8 @delta(i8 signext %x)"
 native	contains	stdout	"define zeroext i1 @enabled(i1 zeroext %x)"
@@ -13,7 +13,7 @@ native	count	stdout	1	"call signext i8 @delta(i8 signext -7)"
 native	count	stdout	1	"call zeroext i16 @probe(i16 zeroext 65535, i8 signext %step)"
 native	absent	stdout	"@adjust"
 
-bootstrap	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","{dir}/api.xlls","-o","out.bc"]
+bootstrap	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","{dir}/api","-o","out.bc"]
 bootstrap	run	["{dis}","out.bc","-o","-"]
 bootstrap	count	stdout	1	"declare zeroext i16 @probe(i16 zeroext, i8 signext)"
 bootstrap	contains	stdout	"define signext i8 @delta(i8 signext %x)"
@@ -27,22 +27,22 @@ bootstrap	absent	stdout	"@adjust"
 
 # Compile C independently and run both callers against that same host object.
 object	run	["{clang}","-std=c11","-O2","-c","{dir}/probe.c","-o","probe.o"]
-object	run	["{xllc}","build","{dir}/main.xlls","-I","{dir}/host.xlls","-o","native.bc"]
+object	run	["{xllc}","build","{dir}/main.xlls","-I","{dir}/host","-o","native.bc"]
 object	run	["{lli}","--extra-object=probe.o","native.bc"]
-object	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","{dir}/host.xlls","-o","bootstrap.bc"]
+object	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","{dir}/host","-o","bootstrap.bc"]
 object	run	["{lli}","--extra-object=probe.o","bootstrap.bc"]
 
-result	run	["{xllc}","expand","{dir}/result.xlls","-I","{dir}/api.xlls"]
+result	run	["{xllc}","expand","{dir}/result.xlls","-I","{dir}/api"]
 result	exit	1
 result	contains	stderr	"error[conflicting_import]"
-result	run	["python3","{bootstrap}","build","{dir}/result.xlls","-I","{dir}/api.xlls","-o","out.bc"]
+result	run	["python3","{bootstrap}","build","{dir}/result.xlls","-I","{dir}/api","-o","out.bc"]
 result	exit	1
 result	contains	stderr	"conflicting extension attributes"
 
-operand	run	["{xllc}","expand","{dir}/operand.xlls","-I","{dir}/api.xlls"]
+operand	run	["{xllc}","expand","{dir}/operand.xlls","-I","{dir}/api"]
 operand	exit	1
 operand	contains	stderr	"error[conflicting_import]"
-operand	run	["python3","{bootstrap}","build","{dir}/operand.xlls","-I","{dir}/api.xlls","-o","out.bc"]
+operand	run	["python3","{bootstrap}","build","{dir}/operand.xlls","-I","{dir}/api","-o","out.bc"]
 operand	exit	1
 operand	contains	stderr	"conflicting extension attributes"
 
