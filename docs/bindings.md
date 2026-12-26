@@ -101,10 +101,11 @@ app: main.xlls liblocal.a Makefile
 
 The [depfile](inputs.md#reports-and-make) records selected sources and directories where a competing module could appear.
 
-### Resolve registration errors
+### Resolve module errors
 
 - For `unknown_module_root`, pass an unnamed directory or the suggested named mapping.
 - For `missing_module`, check the exact attempted paths, including the final `.xlls`.
+- For `unreadable_source`, check that each candidate resolves to a readable regular file. Repair dangling symlinks even when another directory supplies the module.
 - For `ambiguous_module`, inspect both paths and choose a named root or remove the extra mapping.
 - For `missing_import_export`, check the selected file. In this example `<stdio.h>` exports only `@finish`.
 

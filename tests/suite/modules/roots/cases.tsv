@@ -147,3 +147,36 @@ dangling-directory	contains	stderr	"dangling module symlink in <Lib_1-a:sub/valu
 dangling-directory	run	["python3","{bootstrap}","build","{dir}/missing-import.xlls","-ILib_1-a=.","-o","out.bc"]
 dangling-directory	exit	1
 dangling-directory	contains	stderr	"dangling module symlink at ./sub"
+
+# Exact module lookup only needs search permission on each directory.
+search-only	run	["mkdir","sub"]
+search-only	run	["cp","{dir}/lib/shared.xlls","shared.xlls"]
+search-only	run	["cp","{dir}/lib/shared.xlls","sub/array.xlls"]
+search-only	run	["cp","{dir}/lib/sub/value.xlls","sub/value.xlls"]
+search-only	run	["chmod","0111","sub"]
+search-only	run	["{xllc}","build","{dir}/missing-import.xlls","-ILib_1-a=.","-o","native.bc","--depfile","native.d"]
+search-only	contains	native.d	"/sub/value.xlls"
+search-only	run	["python3","{bootstrap}","build","{dir}/missing-import.xlls","-ILib_1-a=.","-o","python.bc","--depfile","python.d"]
+search-only	contains	python.d	"/sub/value.xlls"
+search-only	run	["{xllc}","build","{dir}/unnamed.xlls","-Isub","-o","native.bc","--depfile","native.d"]
+search-only	contains	native.d	"/sub/array.xlls"
+search-only	run	["python3","{bootstrap}","build","{dir}/unnamed.xlls","-Isub","-o","python.bc","--depfile","python.d"]
+search-only	contains	python.d	"/sub/array.xlls"
+search-only	run	["chmod","0755","sub"]
+
+# Reject non-regular candidates before attempting to open a blocking stream.
+fifo	run	["mkfifo","array.xlls"]
+fifo	run	["{xllc}","check","{dir}/unnamed.xlls","-I."]
+fifo	exit	1
+fifo	contains	stderr	"expected regular file"
+fifo	run	["python3","{bootstrap}","build","{dir}/unnamed.xlls","-I.","-o","out.bc"]
+fifo	exit	1
+fifo	contains	stderr	"expected regular file"
+
+device	run	["ln","-s","/dev/null","array.xlls"]
+device	run	["{xllc}","check","{dir}/unnamed.xlls","-I."]
+device	exit	1
+device	contains	stderr	"expected regular file"
+device	run	["python3","{bootstrap}","build","{dir}/unnamed.xlls","-I.","-o","out.bc"]
+device	exit	1
+device	contains	stderr	"expected regular file"

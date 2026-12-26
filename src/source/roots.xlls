@@ -11,10 +11,10 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../lib/platform.xlls"
 &include "input.xlls"
-&import <dirent.h> { @opendir, @closedir, &DT_REG }
 &import <errno.h> { &ENOENT }
 &import <stdlib.h> { @free, @realpath }
 &import <string.h> { @strlen }
+&import <sys/stat.h> { %Stat, @stat, &S_IFMT, &S_IFDIR, &S_IFREG }
 &import <unistd.h> { @readlink }
 
 ; Catalogue requests and quoted include operands share the same path grammar.
@@ -90,6 +90,26 @@ define private i1 @roots.error(&ref %Diagnostics ~items, %Span %site, %Str %code
 	&ret false
 }
 
+&cfg(os = "darwin") {
+	; Widen Darwin's unsigned mode_t before applying the common mask.
+	define private i32 @roots.mode(&ref %Stat ~info) {
+		&ret zext i16 ~info/mode to i32
+	}
+}
+&cfg(os = "linux") {
+	; Linux already supplies a 32-bit mode_t.
+	define private i32 @roots.mode(&ref %Stat ~info) {
+		&ret ~info/mode
+	}
+}
+
+; Exact lookups need search permission, even when directory listing is forbidden.
+define private i1 @roots.kind(ptr(i8) %path, i32 %kind) {
+	~info: %Stat
+	&try icmp eq i32 &(@stat(%path, &addr(~info))), 0
+	&ret icmp eq i32 &(and i32 &(@roots.mode(~info)), &S_IFMT), %kind
+}
+
 ; Each directory borrows the first terminated argv spelling for alias dependencies.
 define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Str %arg) {
 	~root: %ImportRoot = zeroinitializer
@@ -109,9 +129,7 @@ define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %S
 	}
 	&defer @free(%resolved)
 	; Validate the directory itself without enumerating its contents.
-	&if %dir = @opendir(%resolved) {
-		@closedir(%dir)
-	} &else {
+	&if !@roots.kind(%resolved, &S_IFDIR) {
 		&ret @roots.error(~items, zeroinitializer, &"invalid_import_root", &"expected directory for -I {}", %arg, &"", &"")
 	}
 	~root/canonical/data = %resolved
@@ -199,7 +217,7 @@ define private i1 @roots.probe(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %
 	~path/data = %resolved
 	~path/len = @strlen(%resolved)
 	; Do not open a FIFO or device as a source.
-	&if icmp ne i8 &(@directory.kind(~path)), &DT_REG {
+	&if !@roots.kind(%resolved, &S_IFREG) {
 		&ret @roots.error(~items, %site, &"unreadable_source", &"expected regular file for <{}> at {}", %key, %requested, &"")
 	}
 	&if icmp ne i64 ~found, -1 {
