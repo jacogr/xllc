@@ -2552,19 +2552,23 @@ class ModuleRoots:
 				raise ValueError(f"conflicting source root {name}: {next(iter(group))} and {path}")
 			group.setdefault(path, directory)
 
-	def miss(self, requested):
-		"""Track the nearest existing parent of an absent competitor."""
-		parent = os.path.dirname(requested)
-		while parent:
-			# Creating the next component will change this directory's mtime.
+	def miss(self, requested, site):
+		"""Only ordinary missing components can be tracked by watching their parent."""
+		current = requested
+		while True:
+			# A dangling target can appear without changing the link's directory.
+			if os.path.islink(current):
+				raise ValueError(f"{site}: dangling module symlink at {current}")
+			current = os.path.dirname(current)
 			try:
-				path = canonical_path(parent)
+				path = canonical_path(current)
 			except FileNotFoundError:
-				# An intermediate directory is also absent.
-				parent = os.path.dirname(parent)
+				# Check the next missing component before moving further up.
 				continue
-			remember(self.dependencies, parent, str(path), False)
-			break
+			if self.dependencies is not None:
+				# Creating the next component will change this directory's mtime.
+				remember(self.dependencies, current, str(path), False)
+			return
 
 	def resolve(self, key, path, offset, active=True):
 		"""Probe every eligible directory and cache only a unique physical result."""
@@ -2598,8 +2602,7 @@ class ModuleRoots:
 				candidate = canonical_path(requested)
 			except FileNotFoundError:
 				# Only absence allows another root to satisfy this request.
-				if self.dependencies is not None:
-					self.miss(requested)
+				self.miss(requested, site)
 				continue
 			except OSError as error:
 				# Report inaccessible paths separately from missing modules.

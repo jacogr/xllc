@@ -157,6 +157,8 @@ Native builds record the main root first. In `stats.sources`, `module_roots` cou
 
 Both compilers record the nearest existing parent directory of each missing competitor. For example, when `a/sys/stat.h.xlls` exists and `b/sys` is absent, `-Ia -Ib` tracks `b`. Creating `b/sys` triggers a rebuild and changes the prerequisite to `b/sys`. Adding `stat.h.xlls` there now triggers an ambiguity diagnostic. Unrelated directory edits may also cause a rebuild. Unused roots and unrelated files are never enumerated as prerequisites.
 
+Both compilers reject a dangling symlink anywhere in an active module candidate, even if another root matches and even without a depfile. The target could appear elsewhere without changing the watched directory. Repair or remove the link before building.
+
 All prerequisites except the first have empty fallback rules, including a former root link target. Make can then rerun the recipe when an obsolete include disappears. Timestamp checks alone cannot detect every symlink retarget or timestamp-preserving edit.
 
 GNU Make words escape spaces and hashes with a backslash and double dollar signs. Percent signs are quoted on the target side. GNU Make 3.81 does not reliably match tabbed targets or preserve final prerequisite spaces. The writer rejects trailing spaces, ASCII control bytes below 32 (including tabs and newlines), backslashes, leading tildes, trailing ampersands and operators that could change rule interpretation, including colons, semicolons, pipes, equals signs, wildcards, brackets and parentheses. The depfile destination itself never enters the rule. Use a separate path from the primary output, inputs and any JSON report.

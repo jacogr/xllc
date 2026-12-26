@@ -15,6 +15,7 @@
 &import <errno.h> { &ENOENT }
 &import <stdlib.h> { @free, @realpath }
 &import <string.h> { @strlen }
+&import <unistd.h> { @readlink }
 
 ; Catalogue requests and quoted include operands share the same path grammar.
 define internal i1 @include.relative(%Str ~path) {
@@ -135,12 +136,21 @@ define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %S
 }
 
 ; Shorten a private terminated candidate until Make can watch its nearest existing parent.
-define private i1 @roots.parent(&ref %Requests ~paths, &ref %Buffer ~file) {
+define private i1 @roots.parent(&ref %Requests ~paths, &ref %Buffer ~file, &ref %Diagnostics ~items, %Span %site, %Str %key) {
+	~byte: i8
 	~end: i64 = sub i64 ~file/len, 1
 	; Every candidate includes a validated directory and a slash.
 	&while icmp ne i64 ~end, 0 {
-		~end = sub i64 ~end, 1
-		&if icmp ne i8 ~file/data[~end], '/' { &continue }
+		; An external target can appear without changing the link's parent.
+		&if icmp sgt i64 &(@readlink(~file/data, &addr(~byte), 1)), 0 {
+			%link = @str.slice(@buffer.view(~file), 0, ~end)
+			&ret @roots.error(~items, %site, &"unreadable_source", &"dangling module symlink in <{}> at {}", %key, %link, &"")
+		}
+		; Remove only the final component so an intermediate link is checked too.
+		&while icmp ne i64 ~end, 0 {
+			~end = sub i64 ~end, 1
+			&if icmp eq i8 ~file/data[~end], '/' { &break }
+		}
 		; Keep the leading slash for the filesystem root.
 		%stop = select i1 &(icmp eq i64 ~end, 0), i64 1, i64 ~end
 		~file/data[%stop] = 0
@@ -151,6 +161,8 @@ define private i1 @roots.parent(&ref %Requests ~paths, &ref %Buffer ~file) {
 			&continue
 		}
 		&defer @free(%resolved)
+		; Only dependency output needs to retain the resolved parent.
+		&if icmp eq ptr ~paths/depfile, null { &ret true }
 		~parent: %Str
 		~parent/data = %resolved
 		~parent/len = @strlen(%resolved)
@@ -180,9 +192,7 @@ define private i1 @roots.probe(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %
 		}
 		&if icmp ne i64 ~missing/len, 0 { &try ~missing.append(&", ") }
 		&try ~missing.append(%requested)
-		; Parent watching is needed only for a dependency rule.
-		&if icmp eq ptr ~inputs/requests/depfile, null { &ret true }
-		&ret @roots.parent(~inputs/requests, ~file)
+		&ret @roots.parent(~inputs/requests, ~file, ~items, %site, %key)
 	}
 	&defer @free(%resolved)
 	~path: %Str

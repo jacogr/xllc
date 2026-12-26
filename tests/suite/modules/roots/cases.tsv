@@ -124,3 +124,26 @@ empty	contains	stderr	"invalid_module"
 empty	run	["python3","{bootstrap}","build","{dir}/empty.xlls","-Ilib={dir}/lib","-o","out.bc"]
 empty	exit	1
 empty	contains	stderr	"expected a relative module path"
+
+# A missing external target could appear without touching the watched root.
+dangling	run	["mkdir","a","b","elsewhere"]
+dangling	run	["cp","{dir}/lib/shared.xlls","a/array.xlls"]
+dangling	run	["ln","-s","../elsewhere/array.xlls","b/array.xlls"]
+dangling	run	["{xllc}","build","{dir}/unnamed.xlls","-Ia","-Ib","-o","native.bc","--depfile","native.d"]
+dangling	exit	1
+dangling	contains	stderr	"unreadable_source"
+dangling	contains	stderr	"dangling module symlink in <array> at b/array.xlls"
+dangling	missing	native.d
+dangling	run	["python3","{bootstrap}","build","{dir}/unnamed.xlls","-Ia","-Ib","-o","python.bc","--depfile","python.d"]
+dangling	exit	1
+dangling	contains	stderr	"dangling module symlink at b/array.xlls"
+dangling	missing	python.d
+
+# Diagnose dangling intermediate links even without dependency output.
+dangling-directory	run	["ln","-s","missing","sub"]
+dangling-directory	run	["{xllc}","check","{dir}/missing-import.xlls","-ILib_1-a=."]
+dangling-directory	exit	1
+dangling-directory	contains	stderr	"dangling module symlink in <Lib_1-a:sub/value> at ./sub"
+dangling-directory	run	["python3","{bootstrap}","build","{dir}/missing-import.xlls","-ILib_1-a=.","-o","out.bc"]
+dangling-directory	exit	1
+dangling-directory	contains	stderr	"dangling module symlink at ./sub"
