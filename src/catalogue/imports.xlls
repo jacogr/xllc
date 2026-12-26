@@ -13,30 +13,6 @@
 &include "../lib/file.xlls"
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
 
-; Direct inventory queries have no importing source in which to locate a failure.
-define internal i1 @imports.header_error(&ref %Context ~ctx, %Span %site, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = icmp eq i64 %site/end, 0
-	~item/primary = %site
-	~item/code = %code
-	~item/message = %message
-	~item/help = %help
-	@diagnostics.add(~ctx/diagnostics, ~item)
-	&ret false
-}
-
-; Report an absent key at the import, or without a location for a standalone query.
-define internal i1 @imports.header(&ref %Context ~ctx, %Span %site, %Str %key, &ref ptr(%BindingFile) ~binding) {
-	~binding = @registry.find(~ctx/imports/files, %key)
-	; Registrations from marked includes and command line paths share this index.
-	&if icmp ne ptr ~binding, null { &ret true }
-	~message: %Buffer = zeroinitializer
-	&defer @buffer.destroy(~message)
-	; Include the requested spelling even for standalone queries.
-	&try icmp eq i32 &(@fmt.write1(~message, &s"unknown header <{}>", %key)), &Fmt::Ok
-	&ret @imports.header_error(~ctx, %site, &s"unknown_header", @buffer.view(~message), &s"register the header with -I FILE, -I DIRECTORY or a marked &include")
-}
-
 ; Attach actionable context to a qualified reference without relocating it.
 define private i1 @imports.error(&ref %Diagnostics ~items, %Span %site, %Span %related, %Str %code, %Str %message, %Str %note, %Str %help) {
 	~item: %Diagnostic = zeroinitializer
@@ -190,7 +166,7 @@ define private i1 @imports.aliases(&ref %Context ~ctx) {
 }
 
 ; Bind one entry in the requesting file without leaking through its include edges.
-define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%BindingFile) %binding, &ref %ImportEntry ~entry) {
+define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, &ref %ImportEntry ~entry) {
 	&ref ~module: %Module = ~ctx/module
 	%requester = ~entry/site/file
 	%word = @span.bytes(~ctx/sources, ~entry/site)
@@ -202,8 +178,6 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%BindingFi
 	&if icmp eq i64 ~entry/id, -1 {
 		; Distinguish a known hidden name from an unknown public spelling.
 		&try @imports.absent(~ctx, %root, ~entry/site, ~key)
-		; Identify the selected physical provider on export failure.
-		&if icmp ne ptr %binding, null { &ret @registry.missing(~ctx, %binding[], ~entry/site, ~key) }
 		&ret @diagnostics.error(~ctx/diagnostics, ~entry/site, &s"missing_import_export", &s"selection is not a public export", &s"select an exposed name from the provider or its includes")
 	}
 	; A source index records only its own explicit spellings.
@@ -242,40 +216,22 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%BindingFi
 	&ret @visibility.select_candidate(~ctx/visibility, ~module, %requester, %root, ~entry/id)
 }
 
-; Report registered contributors once each, independently of namespace import order.
+; Report matching imports in source order without a separate provider registry.
 define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~use, %Span %first) {
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
-	~index: i64 = 0
-	; Only a failed lookup needs to enumerate the binding paths.
-	&while icmp ult i64 ~index, ~ctx/imports/files/entries/len {
-		%file = ~ctx/imports/files/entries/data[~index]/file
-		~row: ptr(%Registration) = ~ctx/imports/first
-		; Restrict contributors to this source and namespace, just as in lookup.
-		&while icmp ne ptr ~row, null {
-			%current = ~row
-			~row = ~row[]/next
-			; Quoted imports have no binding identity.
-			&if icmp ne ptr %current[]/binding, %file { &continue }
-			; A sibling may use the same local namespace.
-			&if icmp ne i32 %current[]/site/file, ~use/site/file { &continue }
-			; Another namespace in the same file is independent.
-			&if !@str.equal(%current[]/namespace, ~use/namespace) { &continue }
-			; Introduce the missing spelling only for the first contributor.
-			&if icmp eq i64 ~message/len, 0 {
-				&try icmp eq i32 &(@fmt.write2(~message, &s"namespace '{}' does not export '{}'. Registered bindings:", ~use/namespace, ~use/key)), &Fmt::Ok
-			}
-			%path = %file[]/path
-			&try icmp eq i32 &(@fmt.write2(~message, &s" <{}> from '{}'", %file[]/identity/key, %path)), &Fmt::Ok
-			&break
-		}
-		~index = add i64 ~index, 1
+	&try icmp eq i32 &(@fmt.write2(~message, &"namespace '{}' does not export '{}'. Providers:", ~use/namespace, ~use/key)), &Fmt::Ok
+	~row: ptr(%Registration) = ~ctx/imports/first
+	; A sibling file can use the same local namespace independently.
+	&while icmp ne ptr ~row, null {
+		%current = ~row
+		~row = ~row[]/next
+		&if icmp ne i32 %current[]/site/file, ~use/site/file { &continue }
+		&if !@str.equal(%current[]/namespace, ~use/namespace) { &continue }
+		%path = ~ctx/sources/data[&(zext i32 %current[]/provider to i64)]/path
+		&try icmp eq i32 &(@fmt.write1(~message, &" '{}'", %path)), &Fmt::Ok
 	}
-	; Keep the original error for namespaces composed entirely of quoted imports.
-	&if icmp eq i64 ~message/len, 0 {
-		&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &s"missing_import_export", &s"unknown exported name", &s"namespace imported here", &s"check the exposed name or import another catalogue into this namespace")
-	}
-	&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &s"missing_import_export", @buffer.view(~message), &s"namespace imported here", &s"select a name exported by the registered files in this namespace")
+	&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &"missing_import_export", @buffer.view(~message), &"namespace imported here", &"select a name exported by a provider in this namespace")
 }
 
 ; Retain all compatible contributors in local order without activating symbols.
@@ -531,17 +487,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	~row: ptr(%Registration) = ~ctx/imports/first
 	; Resolve all requested providers, including namespaces with no selected names.
 	&while icmp ne ptr ~row, null {
-		; Resolve every angle key before opening its physical source.
-		&if ~row[]/angle {
-			&try @imports.header(~ctx, ~row[]/site, ~row[]/name, ~row[]/binding)
-		}
-		%before = ~ctx/diagnostics/len
-		; Preserve the physical diagnostic and identify a failed binding.
-		&if !@catalogues.discover(~ctx, ~row[]) {
-			; Quoted providers already describe their own errors.
-			&if icmp eq ptr ~row[]/binding, null { &ret false }
-			&ret @registry.failure(~ctx, ~row[]/binding[], %before)
-		}
+		&try @catalogues.discover(~ctx, ~row[])
 		~row = ~row[]/next
 	}
 	; A later lookup or link failure cannot invalidate the completed source walk.
@@ -579,7 +525,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; Empty braces contribute only the already discovered reachability edge.
 		&while icmp ne ptr ~entry, null {
 			; Retain each authored entry even when earlier spellings agree.
-			&try @imports.select(~ctx, ~row[]/provider, ~row[]/binding, ~entry[])
+			&try @imports.select(~ctx, ~row[]/provider, ~entry[])
 			~entry = ~entry[]/next
 		}
 		~row = ~row[]/next

@@ -53,7 +53,7 @@
 %Snapshot = &struct {
 	analysis: %AnalysisStats,
 	files: i64, bytes: i64, lines: i64, fragments: i64, diagnostics: i64,
-	candidates: i64, registrations: i64, loads: i64,
+	roots: i64, requests: i64, resolutions: i64, hits: i64,
 	declarations: i64, kinds: [&Decl::Count x i64], definitions: i64, parameters: i64, symbols: i64,
 	entries: i64, slots: i64, permanent: %ArenaStats, messages: %ArenaStats, emission: %EmissionStats
 }

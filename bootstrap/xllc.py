@@ -2,7 +2,6 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-import heapq
 import os
 from pathlib import Path
 import re
@@ -2522,139 +2521,110 @@ def embed_bytes(source, parent, dependencies):
 _selection = re.compile(rb'[@%](?:"[^"]*"|[-a-zA-Z_.$][-\w.$]*|[0-9]+)|&[A-Z]\w*(?:::[A-Z]\w*|(?:\.[A-Z]\w*)*)')
 
 
-# A header key is a portable relative path, independent of the host filesystem.
-_stem = rb'(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+'
-_header = re.compile(_stem + rb'\.h')
-_web_key = re.compile(_stem + rb'(?:\.h)?')
-_binding = re.compile(rb'&binding[ \t]+([-\w.$]+)[ \t]+<([^>\r\n]+)>(?=[ \t\r]*(?:;|\n|$))')
+_root_name = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
 
 
-def parse_binding(line, path, start, offset=0):
-	"""Validate the same marker grammar for a prefix probe and full source validation."""
-	match = _binding.match(line, start)
-	if not match or not (_web_key if match[1] == b"web" else _header).fullmatch(match[2]):
-		# Include the original byte offset even when reading just one line.
-		raise ValueError(f"{path}: invalid_binding at byte {offset + start}: use &binding c <name.h> or &binding web <web/dom>")
-	if match[1] not in (b"c", b"web"):
-		# An unknown ecosystem cannot silently select C.
-		raise ValueError(f"{path}: unsupported_binding_ecosystem at byte {offset + start}: use c or web")
-	return match[1], match[2], slice(offset + start, offset + match.end())
+class ModuleRoots:
+	"""Separate named and unnamed directories from the successful request cache."""
 
-
-def probe_binding(path):
-	"""Read through the first meaningful line without scanning unused declarations."""
-	offset = 0
-	with path.open("rb") as stream:
-		for line in stream:
-			# Comments and blank lines can span an arbitrarily long licence.
-			token = _atom.search(line)
-			if not token or token[0] == b"\n" or token[0].startswith(b";"):
-				offset += len(line)
-				continue
-			if token[0] == b"&binding":
-				# A malformed leading marker is an error even in an unused candidate.
-				return parse_binding(line, path, token.start(), offset)
-			break
-	return None
-
-
-class BindingRegistry:
-	"""Index explicit and included providers by physical file and declared C key."""
-
-	def __init__(self, dependencies):
-		"""Keep unmarked candidates separate from registered keys."""
+	def __init__(self, arguments, dependencies):
+		"""Keep the first spelling of each canonical mapping for Make."""
 		self.dependencies = dependencies
-		self.directories = set()
-		self.files = {}
-		self.headers = {}
-
-	def register(self, path, required=False):
-		"""Probe a canonical path once, enforcing stricter explicit file requests on reuse."""
-		if path not in self.files:
-			# A hard link with another path is still a distinct provider.
-			self.files[path] = probe_binding(path)
-		identity = self.files[path]
-		if not identity:
-			# Explicit files cannot silently become ordinary helper files.
-			if required:
-				raise ValueError(f"{path}: missing_binding: start the file with &binding c <name.h> or &binding web <web/dom>")
-			return False
-		_, key, site = identity
-		prior = self.headers.setdefault(key, path)
-		if prior != path:
-			# Report both original marker locations independently of CLI order.
-			first = self.files[prior][2]
-			raise ValueError(f"{path}: duplicate_binding at byte {site.start}: <{key.decode()}> "
-				f"first registered in {prior} at byte {first.start}; supply one file per key")
-		return True
-
-	def discover(self, root):
-		"""Process one argument in full relative byte order, before resolving aliases."""
-		pending = [(b"", root)]
-		while pending:
-			# A sibling such as a.xlls sorts between directory a and its child a/z.xlls.
-			relative, requested = heapq.heappop(pending)
-			path = canonical_path(requested)
-			mode = path.stat().st_mode
-			directory = stat.S_ISDIR(mode)
-			if directory and relative and os.path.islink(requested):
-				# Only an explicitly named directory link may introduce a subtree.
-				continue
-			if not directory and not stat.S_ISREG(mode):
-				# Never open streams or devices during discovery.
-				if relative:
-					continue
-				raise ValueError(f"unreadable_source: expected a regular file or directory: {requested}")
-			if self.dependencies is not None:
-				# Even an already visited target may add a new symlink spelling.
-				remember(self.dependencies, requested, str(path), False)
+		self.cache = {}
+		self.roots = {}
+		for item in arguments:
+			# Only a simple ASCII prefix reserves '=' for a mapping.
+			item = os.fspath(item)
+			name, separator, directory = item.partition("=")
+			if not separator or not _root_name.fullmatch(name):
+				# Explicit paths such as ./a=b are ordinary unnamed directories.
+				name, directory = "", item
 			if not directory:
-				# Only explicit files must declare a key.
-				self.register(path, required=not relative)
+				# Do not implicitly select the working directory.
+				raise ValueError(f"expected directory for -I {item}")
+			path = canonical_path(directory)
+			if not path.is_dir():
+				# Single-file registrations no longer exist.
+				raise ValueError(f"expected directory for -I {item}")
+			group = self.roots.setdefault(name, {})
+			if name and group and path not in group:
+				# Named requests must have exactly one base.
+				raise ValueError(f"conflicting source root {name}: {next(iter(group))} and {path}")
+			group.setdefault(path, directory)
+
+	def miss(self, requested, site):
+		"""Only ordinary missing components can be tracked by watching their parent."""
+		current = requested
+		while True:
+			# A dangling target can appear without changing the link's directory.
+			if os.path.islink(current):
+				raise ValueError(f"{site}: dangling module symlink at {current}")
+			current = os.path.dirname(current)
+			try:
+				path = canonical_path(current)
+			except FileNotFoundError:
+				# Check the next missing component before moving further up.
 				continue
-			if path in self.directories:
-				# Overlapping trees contribute no second walk.
+			if self.dependencies is not None:
+				# Creating the next component will change this directory's mtime.
+				remember(self.dependencies, current, str(path), False)
+			return
+
+	def resolve(self, key, path, offset, active=True):
+		"""Probe every eligible directory and cache only a unique physical result."""
+		if key in self.cache:
+			# Validated names borrow the first successful snapshot.
+			return self.cache[key] if active else None
+		word = key.decode("utf-8")
+		name, separator, child = word.partition(":")
+		if not separator:
+			# Only an absent colon selects the unnamed roots.
+			name, child = "", word
+		site = f"{path} at byte {offset}: <{word}>"
+		if ((separator and not _root_name.fullmatch(name)) or not child
+				or os.path.isabs(child) or any(c in child for c in '\x00\r\n"')):
+			# An absolute suffix would discard the requested base.
+			raise ValueError(f"{site}: expected a relative module path")
+		if not active:
+			# Inactive inline includes check syntax without requiring a root.
+			return None
+		if name not in self.roots:
+			# A named request never falls back to unnamed paths.
+			option = f"{name}=" if name else ""
+			raise ValueError(f"{site}: unknown module root: use -I {option}directory")
+		found = None
+		attempts = []
+		for directory in self.roots[name].values():
+			# Append exactly once even when the authored name already has a suffix.
+			requested = os.path.join(directory, child + ".xlls")
+			attempts.append(requested)
+			try:
+				candidate = canonical_path(requested)
+			except FileNotFoundError:
+				# Only absence allows another root to satisfy this request.
+				self.miss(requested, site)
 				continue
-			self.directories.add(path)
-			with os.scandir(path) as entries:
-				for child in entries:
-					# Ignore hidden subtrees and unrelated links without resolving their targets.
-					if child.name.startswith("."):
-						continue
-					if child.is_dir(follow_symlinks=False) or child.name.endswith(".xlls"):
-						# Order on the directory entry name, never on a symlink target.
-						name = os.path.join(relative, os.fsencode(child.name))
-						heapq.heappush(pending, (name, child.path))
+			except OSError as error:
+				# Report inaccessible paths separately from missing modules.
+				raise ValueError(f"{site}: cannot access {requested}: {error}") from error
+			if not stat.S_ISREG(candidate.stat().st_mode):
+				# Never open a device, stream or directory as a module.
+				raise ValueError(f"{site}: expected regular file: {requested}")
+			if found is not None and found != candidate:
+				# Distinct symlink spellings of one provider agree.
+				raise ValueError(f"{site}: ambiguous module: {found} and {candidate}")
+			found = candidate
+			if self.dependencies is not None:
+				# Keep aliases before suppressing repeated physical inputs.
+				remember(self.dependencies, requested, str(candidate), False)
+		if found is None:
+			# Preserve the original expression and all attempted paths.
+			raise ValueError(f"{site}: missing module: {', '.join(attempts)}")
+		self.cache[key] = found
+		return found
 
 
-def binding_identity(source, path, host):
-	"""Return (ecosystem, key, directive slice) or None for an unmarked file."""
-	if b"&binding" not in source:
-		# Ordinary modules need no metadata scan.
-		return None
-	first = True
-	identity = None
-	# Only selected bytes can introduce metadata. A guard or test still
-	# prevents a following marker from being first in the physical file.
-	ranges = module_ranges(source, path, host)
-	for start, end in ranges:
-		if start:
-			first = False
-		for token in _atom.finditer(source, start, end):
-			# Ignore trivia and keep quoted tokens opaque.
-			if token[0] == b"\n" or token[0].startswith(b";"):
-				continue
-			# Match the exact directive, leaving longer words alone.
-			if token[0] == b"&binding":
-				# Only the first token of the physical file can introduce metadata.
-				if not first:
-					raise ValueError(f"{path}: misplaced_binding: misplaced or repeated &binding at byte {token.start()}")
-				identity = parse_binding(source, path, token.start())
-			first = False
-	return identity
-
-
-def import_file(source, first, last, path, headers):
+def import_file(source, first, last, path, roots):
 	"""Resolve a brace import and retain selected globals for header substitution."""
 	match = re.fullmatch(rb'&import[ \t]+(?:"([^"\r\n\x00]+)"|<([^>]+)>)[ \t]+', source[first.start:last.start])
 	if not match or source[last.start:last.start + 1] != b"{":
@@ -2678,15 +2648,7 @@ def import_file(source, first, last, path, headers):
 			# Joining an absolute child would discard the containing directory.
 			raise ValueError(f"{path}: expected relative import path: {child}")
 		return os.path.join(path.parent, child), names
-	key = match[2]
-	if key in headers:
-		# Only registered identities can supply angle imports.
-		return str(headers[key]), names
-	if not (_header.fullmatch(key) or _web_key.fullmatch(key)):
-		# Preserve the syntax diagnostic for malformed requests.
-		raise ValueError(f"{path}: invalid header key at byte {first.start}")
-	raise ValueError(f"{path}: unknown_header at byte {first.start}: register <{key.decode()}> "
-		"with -I FILE, -I DIRECTORY or a marked &include")
+	return roots.resolve(match[2], path, first.start), names
 
 
 def apply_exports(text, aliases):
@@ -2723,7 +2685,7 @@ def guard_active(match, host):
 
 
 def module_ranges(source, path, host):
-	"""Use the same selection for registration, composition and binding checks."""
+	"""Select active statements before resolving any source requests."""
 	if b"&cfg" in source or b"&test" in source:
 		return selected_ranges(source, path, host)
 	return [(0, len(source))]
@@ -2822,7 +2784,7 @@ def share_opaque(source, path, providers):
 	return b"".join(output) + source[cursor:]
 
 
-def include_file(source, first, last, path, host):
+def include_file(source, first, last, path, host, roots):
 	"""Validate a physical include line and return only active relative requests."""
 	line = source[first.start:last.stop]
 	active = True
@@ -2831,10 +2793,13 @@ def include_file(source, first, last, path, host):
 		guard = _guard.match(line)
 		active = guard_active(guard, host)
 		line = line[guard.end():]
-	match = re.fullmatch(rb'&include[ \t]*"([^"\r\n\x00]+)"', line)
+	match = re.fullmatch(rb'&include[ \t]*(?:"([^"\r\n\x00]+)"|<([^>\r\n]+)>)', line)
 	if not match:
 		# Reject trailing text instead of silently consuming it.
 		raise ValueError(f"{path}: invalid include at byte {first.start}")
+	if match[2] is not None:
+		# The same module cache serves imports and includes.
+		return roots.resolve(match[2], path, first.start, active)
 	child = match[1].decode("utf-8")
 	if os.path.isabs(child):
 		# Includes remain relative to the containing file.
@@ -2842,67 +2807,28 @@ def include_file(source, first, last, path, host):
 	return os.path.join(path.parent, child) if active else None
 
 
-def read_module(root, dependencies=None, *, host=sys.platform, registrations=()):
+def read_module(root, dependencies=None, *, host=sys.platform, directories=()):
 	"""Compose each file once and defer local substitutions until all imports are known."""
 	seen = {}
 	output = []
 
-	registry = BindingRegistry(dependencies)
-	sources = {}
+	roots = ModuleRoots(directories, dependencies)
 
-	def discover(path):
-		"""Freeze registrations from the ordinary include graph before any angle lookup."""
-		if path in sources:
-			# A cycle reuses the same immutable ordinary source.
-			return
-		source = sources[path] = path.read_bytes()
-		if b"&include" not in source:
-			# Quoted imports and selected catalogue bodies cannot extend this graph.
-			return
-		ranges = module_ranges(source, path, host)
-		for start, end in ranges:
-			# Only active module-level directives introduce dependencies.
-			for first, last in boundaries(source, start, end, b"\n"):
-				if source[first] not in (b"&include", b"&cfg"):
-					continue
-				requested = include_file(source, first, last, path, host)
-				if requested is None:
-					# Inactive paths never reach the filesystem.
-					continue
-				try:
-					child = canonical_path(requested)
-					if child not in sources and not registry.register(child):
-						# Unmarked children can themselves include marked files.
-						discover(child)
-				except OSError as error:
-					# Attribute the first unreadable dependency to its parent directive.
-					raise ValueError(f"{path}: include at byte {first.start}: {error}") from error
-
-	def visit(requested, include=False):
-		"""Emit a file once at its first depth-first encounter, including the root."""
-		path = canonical_path(requested)
-		if dependencies is not None:
-			# Collect alias requests before canonical include-once suppression.
-			remember(dependencies, requested, str(path), False)
-		if include and registry.files.get(path):
-			# The selected header is emitted only through an import.
-			return {}
+	def visit(requested):
+		"""Compose a resolved module or an ordinary physical request once."""
+		path = requested
+		if not isinstance(requested, Path):
+			# Angle lookup already recorded every matching and missing spelling.
+			path = canonical_path(requested)
+			if dependencies is not None:
+				remember(dependencies, requested, str(path), False)
 		if path in seen:
 			# Marking before descent makes cycles equivalent to duplicate imports.
 			return seen[path]
 		exports = seen[path] = {}
 		aliases = {}
-		source = sources[path] if path in sources else path.read_bytes()
-		identity = binding_identity(source, path, host)
-		expected = registry.files.get(path)
-		if expected and (not identity or expected[:2] != identity[:2]):
-			# Never silently switch identities between discovery and the first load.
-			raise ValueError(f"{path}: changed_binding: binding identity changed during build")
-		if identity:
-			# Blank the directive without shifting later byte locations.
-			site = identity[2]
-			source = source[:site.start] + b" " * (site.stop - site.start) + source[site.stop:]
-		if b"&include" not in source and b"&cfg" not in source and b"&test" not in source and b"&import" not in source and b"&alias" not in source:
+		source = path.read_bytes()
+		if not any(token in source for token in (b"&include", b"&cfg", b"&test", b"&import", b"&alias", b"&binding")):
 			# Ordinary modules need no extra scanner pass.
 			output.append((embed_bytes(source, path, dependencies), aliases, path))
 			return exports
@@ -2933,6 +2859,11 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 					output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
 					cursor = last.stop
 					continue
+			if source[first] == b"&binding":
+				# Transitional U5 compatibility. Discard only the marker statement.
+				output.append((embed_bytes(source[cursor:first.start], path, dependencies), aliases, path))
+				cursor = last.stop
+				continue
 			if source[first] not in (b"&include", b"&cfg", b"&import"):
 				# Keep unrelated module text in the gap before the next directive.
 				continue
@@ -2941,16 +2872,16 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 			directive = "import" if source[first] == b"&import" else "include"
 			if directive == "import":
 				# Keep selections local even if a sibling visited this header first.
-				requested, names = import_file(source, first, last, path, registry.headers)
+				requested, names = import_file(source, first, last, path, roots)
 			else:
-				# A marked include registers the key without composing the declarations.
-				requested = include_file(source, first, last, path, host)
+				# An inactive inline include contributes no path.
+				requested = include_file(source, first, last, path, host, roots)
 				if requested is None:
 					continue
 				names = ()
 			# Compose the selected source once across repeated requests.
 			try:
-				provider = visit(requested, directive == "include")
+				provider = visit(requested)
 			except OSError as error:
 				# Attribute the first unreadable dependency to its parent directive.
 				raise ValueError(f"{path}: {directive} at byte {first.start}: {error}") from error
@@ -2974,15 +2905,8 @@ def read_module(root, dependencies=None, *, host=sys.platform, registrations=())
 	requested = os.fspath(root)
 	path = canonical_path(requested)
 	if dependencies is not None:
-		# The root remains mandatory before the ordered registration prerequisites.
+		# The root remains mandatory before the ordered source dependencies.
 		remember(dependencies, requested, str(path), True)
-	for item in registrations:
-		# An unreadable provider must fail even when unused.
-		try:
-			registry.discover(os.fspath(item))
-		except OSError as error:
-			raise ValueError(f"unreadable_source: {error}") from error
-	discover(path)
 	visit(requested)
 	providers = {}
 	result = []
@@ -3180,9 +3104,9 @@ def publish_pair(pending, bitcode, deps, rule):
 
 def main(args):
 	"""Compile one native module, leaving IR verification and diagnostics to Clang."""
-	usage = "usage: xllc.py build input.xlls [-I PATH]... -o output.bc [--depfile PATH]"
+	usage = "usage: xllc.py build input.xlls [-I [name=]directory]... -o output.bc [--depfile PATH]"
 	depfile = None
-	registrations = []
+	roots = []
 	arguments = []
 	i = 0
 	while i < len(args):
@@ -3199,7 +3123,7 @@ def main(args):
 				if i == len(args) or not args[i]:
 					sys.exit(usage)
 				path = args[i]
-			registrations.append(path)
+			roots.append(path)
 			i += 1
 		elif args[i] == "--depfile" and i:
 			# Accept exactly one sidecar path anywhere after the command.
@@ -3218,9 +3142,9 @@ def main(args):
 		sys.exit(usage)
 
 	try:
-		# Include-only providers need output protection even without flags or a depfile.
+		# Protect every resolved source even without a depfile.
 		paths = {}
-		source = expand(read_module(args[1], paths, registrations=registrations))
+		source = expand(read_module(args[1], paths, directories=roots))
 		return publish(source, args[3], depfile, paths)
 	except KeyError as error:
 		# A missing field or SSA annotation prevents storage expansion.

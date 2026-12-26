@@ -10,7 +10,6 @@
 &include "../source/include.xlls"
 
 &include "records.xlls"
-&include "registry.xlls"
 
 ; The sigil selects the ID space. Only literal exports carry symbol IDs.
 define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, %Str %key) {
@@ -45,7 +44,6 @@ define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) 
 define internal i1 @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row) {
 	%site = ~row/site
 	%name = ~row/name
-	%binding = ~row/binding
 	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~ctx/inputs)
 	~walk/files = &addr(~ctx/sources)
@@ -53,13 +51,9 @@ define internal i1 @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~
 	~walk/parts = &addr(~ctx/fragments)
 	~walk/catalogue = true
 	~root: i32
-	; All requests for a registration share its first loaded snapshot.
-	&if icmp ne ptr %binding, null {
-		; Materialize this identity before using its span as a source ID.
-		&try @registry.resolve(~ctx, %binding[])
-		~root = %binding[]/identity/site/file
-		; Record each import even when the provider is already cached.
-		&try @sources.edge(~ctx/sources, %site, ~root, &SourceEdge::Import)
+	; Register the import edge even when a previous spelling loaded this source.
+	&if ~row/angle {
+		&try @include.module(~walk, %site, %name, &SourceEdge::Import, ~root)
 	} &else {
 		; Resolve every quoted path against its physical requester.
 		%base = @file.directory(~ctx/sources/data[&(zext i32 %site/file to i64)]/path)

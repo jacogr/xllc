@@ -15,10 +15,7 @@ define private i1 @visibility.graph(&ref %Visibility ~view, &ref %Sources ~files
 		&ref ~edge: %SourceEdge = ~files/edges/data[~i]
 		%source = zext i32 ~edge/site/file to i64
 		%target = zext i32 ~edge/target to i64
-		; Marked includes track inputs without granting access to trait implementations.
-		&if icmp ne i32 ~edge/kind, &SourceEdge::Binding {
-			&try @bitrows.set(~view/reachable, %source, %target)
-		}
+		&try @bitrows.set(~view/reachable, %source, %target)
 		; Only ordinary includes can contribute names to another source's interface.
 		&if icmp eq i32 ~edge/kind, &SourceEdge::Include {
 			; The directive contributes a direct inclusion before transitive closure.

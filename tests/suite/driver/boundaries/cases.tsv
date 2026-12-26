@@ -121,7 +121,7 @@ bootstrap-include	missing	out.d
 
 bootstrap-binding	run	["python3","{bootstrap}","build","{dir}/../../modules/bindings/main.xlls","-o","out.bc"]
 bootstrap-binding	exit	1
-bootstrap-binding	contains	stderr	"unknown_header at byte 85: register <web/dom>"
+bootstrap-binding	contains	stderr	"at byte 85: <web/dom>: unknown module root"
 bootstrap-binding	missing	out.bc
 
 bootstrap-cycle	run	["python3","{bootstrap}","build","{dir}/../../errors/aliases/self-cycle.xlls","-o","out.bc"]

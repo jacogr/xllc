@@ -43,7 +43,7 @@ make build/version.txt
 python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -o build/bootstrap-example.bc
 ```
 
-Repeat `-I PATH` or `-IPATH` on Python `build` to [register a file or directory](compiler/bootstrap.md#controlled-imports). Both stages reject unregistered keys.
+Repeat `-I DIR` or `-I name=DIR` on Python `build` to supply [module roots](compiler/bootstrap.md#controlled-imports). Both stages require existing directories.
 
 The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
@@ -83,8 +83,6 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
 | `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
 | `xllc expand input.xlls --function @name` | Lower one definition to stdout or `-o FILE` |
-| `xllc inspect --bindings [KEY \| --key=KEY] [-I PATH] [--stats] [--json]` | List registered keys, paths, ecosystems and marker ranges without loading a module |
-| `xllc inspect --bindings (KEY \| --key=KEY) [-I PATH] [--stats] --source` | Write the exact selected header bytes to stdout |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
 | `xllc inspect input.xlls --target=wasm32-unknown-unknown --json` | Select the freestanding Wasm source graph without invoking LLVM |
@@ -262,7 +260,7 @@ A whole parameter has empty `fields` and `pointed: false`. In the
 `@wrapper` lists positions `[1,1,0]`. Its first projection selects fields
 `[1,0]` and has `pointed: true`.
 
-For [external failure sentinels](language.md#external-failure-sentinels), `outcome` is `optional`, `owned` distinguishes owning from borrowed results and `failure_sentinel` is a string preserving the literal, including `"null"` and wide decimal integers. The ABI returns the payload directly. Run `xllc inspect tests/suite/lifetime/sentinels/client.xlls -I tests/suite/lifetime/sentinels/catalogue.xlls --symbol @replace --json` to see the provisional input and direct result together.
+For [external failure sentinels](language.md#external-failure-sentinels), `outcome` is `optional`, `owned` distinguishes owning from borrowed results and `failure_sentinel` is a string preserving the literal, including `"null"` and wide decimal integers. The ABI returns the payload directly. Run `xllc inspect tests/suite/lifetime/sentinels/client.xlls -I tests/suite/lifetime/sentinels --symbol @replace --json` to see the provisional input and direct result together.
 
 For [typed failure](language.md#typed-failure), `outcome` remains `fallible`. `error_domain` names the canonical domain and `error_type` describes the source occurrence, including the authored alias and LLVM integer width. Try `xllc inspect tests/suite/typed-failure/sentinel.xlls --symbol @forward --json` to see `%Alias` resolve to `%Error` with width `i8`. Hidden output pointers do not appear in `parameters`.
 
@@ -393,7 +391,7 @@ JSON retains the ordinary inspection inventories and adds two fields.
 
 Each active directive contributes one row to `edges`, including repeats and requests for an already loaded source. Ordinary includes appear in depth-first discovery order, followed by imports in registration order with each newly discovered provider’s includes. A standalone file has an empty array.
 
-Each row has a `kind` of `include` or `import`. A marked include keeps its `include` row and source range even when another directive already registered the file. The zero-based `source` and `provider_source` indices identify the requester and direct target in `sources`. The half-open byte `range` belongs to the requester and includes an active guard but excludes indentation and trailing comments.
+Each row has a `kind` of `include` or `import`. The zero-based `source` and `provider_source` indices identify the requester and direct target in `sources`. The half-open byte `range` belongs to the requester and includes an active guard but excludes indentation and trailing comments.
 
 Text inspection lists these rows before declarations. For example, `/work/main.xlls:2:1  edge include source 0 provider 1 range [17, 46)  /work/inspect-child.xlls` points to the directive and names its canonical target.
 
@@ -526,7 +524,7 @@ Make tracks active inputs outside `src/` as well as the compiler sources. Unrela
 
 Make passes `-I "$BINDINGS_DIR"` to Python and both native translations. The default is `vendor/ll-libc/bindings`. To select another tree, run `make build BINDINGS_DIR="vendor/compiler headers"`. Use the same setting with `make test` and `make bench`. Changing the path invalidates the settings record even if all files are older than the compiler. The native depfile tracks directories and candidate files under the selected root.
 
-Only explicit registrations supply headers. Run `make verify` to compare the two native translations without rebuilding.
+Run `make verify` to compare the two native translations without rebuilding.
 
 Each manifest names its tools. `COMPILER=/absolute/path/to/xllc` overrides the native driver in rows using `{xllc}`. Bootstrap commands and the three build products used for reproduction remain independent.
 
@@ -534,31 +532,15 @@ Run `make -q` to check freshness without writing files. A missing intermediate, 
 
 ### Inspect the active bindings
 
-A native module can register a file by including it from the root or an ordinary included source. If `vendor/api.xlls` starts with `&binding c <funky.h>`, an active `&include "vendor/api.xlls"` registers that header throughout the module. Each requester still needs its own `&import <funky.h> { @funky }`. The import can precede the include. A marked include grants access to neither declarations nor trait implementations. Use an empty import such as `&import <cell.h> {}` for implementation access alone.
+Supply existing directories with `-I DIR` or `-I name=DIR` on `inspect`, `expand`, `check`, `build` and `test`. Both joined and separate forms work. See [lookup rules](bindings.md#logical-binding-keys) and [Make dependencies](inputs.md#reports-and-make).
 
-Use `-I PATH` or `-IPATH` with native module `inspect`, `expand`, `check` and `build`. Repeat it for files and directories in argument order. Each path is absolute or relative to the invocation directory. A file starts with one unconditional `&binding c <name.h>` after comments and blank lines. Its filename can differ from the key. Repeated flags and aliases for one canonical file coalesce. Distinct files claiming one key are errors.
-
-A directory contributes regular `*.xlls` files in full relative path byte order. Discovery skips hidden entries, unmarked helpers, sockets, FIFOs and nested directory symlinks. An explicit directory symlink and symlinks to regular files are followed. Explicit files require a marker even if discovered earlier as helpers. The native walker uses directory entry types. It needs readable parent directories for explicit paths and symlink targets and diagnoses an unknown entry type before opening a possible stream.
-
-Each key has one provider. Missing exports fail against that file. Quoted imports remain relative to their requester. Build depfiles track explicit files, every visited directory and every candidate, including helpers that could gain a marker. Only fully loaded providers have source IDs and content hashes in reports. Supply the implementation separately when linking. The [installed consumer guide](bindings.md#registering-application-headers) shows how to link an archive and track registration changes with Make. Standalone `inspect --bindings` sees registrations from explicit files and trees. Use module inspection for registrations from active includes.
-
-To check module selection with a known file, run `build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --symbol @cli.run --json`.
-
-Use a header key such as `stdio.h` or `sys/wait.h` without angle brackets. The command needs neither an input module nor LLVM. It does not parse declarations. Use these commands from the checkout.
+Use module inspection in place of the retired `inspect --bindings` inventory. Look up an import’s `provider_source` in `sources` to find the canonical file. To inspect the compiler’s active imports from the checkout, run
 
 ```sh
-build/xllc inspect --bindings --json
-build/xllc inspect --bindings -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --stats --json
-build/xllc inspect --bindings stdio.h -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --source
+build/xllc inspect src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --json
 ```
 
-With no registrations the command prints zero text bytes or `{"success":true,"diagnostics":[],"bindings":[]}`. Repeat `-I` for files or directories. Results are ordered by key in byte order. Filtering by one registered key keeps the same format. Distinct files claiming one key fail before output. With the [web interface example](bindings.md#logical-binding-keys), run `build/xllc inspect --bindings web/dom -I interface.xlls --json` and expect ecosystem `web`.
-
-Use `--key=KEY` to select a literal name that looks like an option. For a file named `api` declaring `&binding web <--stats>`, run `build/xllc inspect --bindings -I api --key=--stats --json` for one row or replace `--json` with `--source` for the exact bytes. A separate `--stats` still writes counters to stderr. Supply one nonempty key, either positionally or with `--key=`.
-
-Each JSON row has `key`, `origin` (canonical path), `ecosystem` and `range` (half-open marker byte offsets). Text uses five tab-separated columns in that order, with separate start and end offsets. Readers of older listings should drop the provider heading and the fields `provider`, `bytes`, `registration` and `shadows_base`.
-
-Use `--source` with one key and omit `--json`. Apply diagnostic offsets to the exact stdout bytes before decoding. Repeat the same registration flags as the module command. The inventory form accepts `--stats` and excludes module queries and `--report`. Counters on stderr distinguish candidate paths, registrations and loads. Listing scans prefixes without loading providers. Retrieving one source loads that file alone.
+The `header` field retains the authored angle spelling without delimiters, including a named prefix when present. The `range` covers the original directive. Read the file listed in `sources` to apply byte offsets before decoding.
 
 ### Compiler version
 
@@ -583,12 +565,12 @@ into `vendor/xllc-lib` with `lib/array.xlls`, `lib/array_type.xlls`,
 `lib/str.xlls` intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
-Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/50d79d4234fc86c1686ce09e9bb50f616554ca48.tar.gz)
+Extract the [libc catalogue archive](https://github.com/jacogr/xllc-bindings-libc/archive/7088a98910cdb1fb93a407a27e85e119ffcdd250.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
-export BINDINGS_DIR="$PWD/../xllc-bindings-libc-50d79d4234fc86c1686ce09e9bb50f616554ca48/bindings"
+export BINDINGS_DIR="$PWD/../xllc-bindings-libc-7088a98910cdb1fb93a407a27e85e119ffcdd250/bindings"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build
 make verify
@@ -596,7 +578,7 @@ make test
 ```
 
 The same override replaces only the libc submodule. The helper sources are still required at build time.
-Point it at the directory containing the marked headers. The installed executable
+Point it at the directory containing the `*.h.xlls` files. The installed executable
 and nightly packages ship without a catalogue.
 
 Run `make build LLVM_BIN=/path/to/llvm/bin` from the repository root, followed by `make verify`. A clean checkout needs only Python and the host toolchain to start the [three-generation build](#keep-make-small). No prebuilt XLLC executable is required.
@@ -665,7 +647,7 @@ also preserves insertion order for interned strings.
 
 From a clean checkout, run `sh tools/rehearse-bindings.sh build/rehearsal 3` to test the current commit with three workers. Choose a new destination each time. The script exports the compiler with the pinned xllc-lib sources, exports the pinned headers in a sibling directory with spaces and pins the build version to the commit. It compares compiler bitcode across two translations with different names for an unused declaration in `string.h`. Only the private copy changes. The full suite runs once with the original declarations.
 
-For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/docs/migration.md) owns the string audit, measurements and ABI probes.
+For separate commands, export `BINDINGS_DIR` before changing directories. The [library suite](https://github.com/jacogr/xllc-bindings-libc/blob/7088a98910cdb1fb93a407a27e85e119ffcdd250/docs/migration.md) owns the string audit, measurements and ABI probes.
 
 ```sh
 export BINDINGS_DIR="$PWD/build/rehearsal/external headers"

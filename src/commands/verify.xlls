@@ -186,15 +186,13 @@ define internal i1 @build.destination(&ref %Context ~ctx, ptr %path) {
 		&if icmp eq i32 &(@system.errno()), &ENOENT { &ret true }
 		&ret @stage.error(~ctx/diagnostics, &s"output_open_failed", &s"cannot resolve build destination", &s"check the destination directory and permissions")
 	}
-	; The three lookups borrow the same spelling until the last index read.
+	; Both lookups borrow the same spelling until the last index read.
 	%canonical = @machine.string(%resolved)
 	%id = @index.find(~ctx/inputs/paths, %canonical)
-	; A prefix-only registration is protected even without an input snapshot.
-	%candidate = @index.find(~ctx/imports/files/candidates/index, %canonical)
 	%linked = @index.find(~ctx/report/plan/files/index, %canonical)
 	@free(%resolved)
 	; Protect front-end snapshots and path-only link inputs equally.
-	&if or i1 &(icmp ne i64 %candidate, -1), &(or i1 &(icmp ne i64 %id, -1), &(icmp ne i64 %linked, -1)) {
+	&if or i1 &(icmp ne i64 %id, -1), &(icmp ne i64 %linked, -1) {
 		&ret @stage.error(~ctx/diagnostics, &s"output_is_source", &s"build destination is an input file", &s"choose a separate output path")
 	}
 	&ret true

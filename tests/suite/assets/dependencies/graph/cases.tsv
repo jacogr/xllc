@@ -42,35 +42,63 @@ removed-link	exists	nested/data #$% file
 removed-link	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
 removed-link	exit	1
 
-# Normalize the initial directory and target times. A new entry changes only the tracked directory.
-added-provider	run	["mkdir","catalog"]
-added-provider	run	["cp","{dir}/nested/before.xlls","root.xlls"]
-added-provider	run	["touch","-t","200001010000","root.xlls","catalog"]
-added-provider	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
-added-provider	run	["touch","-t","200101010000","result #$% file.bc"]
-added-provider	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
-added-provider	run	["cp","{dir}/provider.xlls","catalog/extra.xlls"]
-added-provider	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
-added-provider	exit	1
-added-provider	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
-added-provider	json	scan.json	/stats/sources	{"binding_candidates":1,"binding_registrations":1,"binding_loads":0}
-added-provider	json	scan.json	/inputs	[{"source":0}]
-added-provider	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-B","-f","{dir}/rules.mk","result #$% file.bc"]
-added-provider	eq	stdout	"root.xlls catalog catalog/extra.xlls\n"
+# A missing competitor watches the closest existing parent, then its new subdirectory.
+native-roots	run	["mkdir","-p","catalog/sys","other"]
+native-roots	run	["cp","{dir}/consumer.xlls","root.xlls"]
+native-roots	run	["cp","{dir}/provider.xlls","catalog/sys/extra.h.xlls"]
+native-roots	run	["touch","-t","200001010000","root.xlls","catalog/sys/extra.h.xlls","other"]
+native-roots	run	["{xllc}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+native-roots	contains	graph.d	"/other:\n"
+native-roots	absent	graph.d	"/other/sys"
+native-roots	run	["touch","-t","200101010000","result #$% file.bc"]
+native-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+native-roots	run	["mkdir","other/sys"]
+native-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+native-roots	exit	1
+native-roots	run	["touch","-t","200001010000","other/sys"]
+native-roots	run	["{xllc}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+native-roots	contains	graph.d	"/other/sys:\n"
+native-roots	run	["touch","-t","200101010000","result #$% file.bc"]
+native-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+native-roots	run	["cp","{dir}/provider.xlls","other/sys/extra.h.xlls"]
+native-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+native-roots	exit	1
+native-roots	run	["{xllc}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+native-roots	exit	1
+native-roots	contains	stderr	"ambiguous module"
+native-roots	run	["mv","other/sys/extra.h.xlls","unused.xlls"]
+native-roots	run	["{xllc}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+native-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+native-roots	run	["mv","catalog/sys/extra.h.xlls","removed.xlls"]
+native-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+native-roots	exit	1
 
-# A previously unmarked helper can gain a binding without any directory timestamp change.
-new-marker	run	["mkdir","catalog"]
-new-marker	run	["cp","{dir}/nested/before.xlls","root.xlls"]
-new-marker	run	["cp","{dir}/nested/after.xlls","catalog/helper.xlls"]
-new-marker	run	["touch","-t","200001010000","root.xlls","catalog","catalog/helper.xlls"]
-new-marker	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
-new-marker	json	scan.json	/stats/sources	{"binding_candidates":1,"binding_registrations":0,"binding_loads":0}
-new-marker	run	["touch","-t","200101010000","result #$% file.bc"]
-new-marker	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
-new-marker	run	["cp","{dir}/provider.xlls","catalog/helper.xlls"]
-new-marker	run	["touch","-t","200001010000","catalog"]
-new-marker	run	["touch","-t","200201010000","catalog/helper.xlls"]
-new-marker	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
-new-marker	exit	1
-new-marker	run	["{xllc}","build","root.xlls","-I","catalog","-o","result #$% file.bc","--depfile","graph.d","--report","scan.json"]
-new-marker	json	scan.json	/stats/sources	{"binding_candidates":1,"binding_registrations":1,"binding_loads":0}
+bootstrap-roots	run	["mkdir","-p","catalog/sys","other"]
+bootstrap-roots	run	["cp","{dir}/consumer.xlls","root.xlls"]
+bootstrap-roots	run	["cp","{dir}/provider.xlls","catalog/sys/extra.h.xlls"]
+bootstrap-roots	run	["touch","-t","200001010000","root.xlls","catalog/sys/extra.h.xlls","other"]
+bootstrap-roots	run	["python3","{bootstrap}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+bootstrap-roots	contains	graph.d	"/other:\n"
+bootstrap-roots	absent	graph.d	"/other/sys"
+bootstrap-roots	run	["touch","-t","200101010000","result #$% file.bc"]
+bootstrap-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+bootstrap-roots	run	["mkdir","other/sys"]
+bootstrap-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+bootstrap-roots	exit	1
+bootstrap-roots	run	["touch","-t","200001010000","other/sys"]
+bootstrap-roots	run	["python3","{bootstrap}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+bootstrap-roots	contains	graph.d	"/other/sys:\n"
+bootstrap-roots	run	["touch","-t","200101010000","result #$% file.bc"]
+bootstrap-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+bootstrap-roots	run	["cp","{dir}/provider.xlls","other/sys/extra.h.xlls"]
+bootstrap-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+bootstrap-roots	exit	1
+bootstrap-roots	run	["python3","{bootstrap}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+bootstrap-roots	exit	1
+bootstrap-roots	contains	stderr	"ambiguous module"
+bootstrap-roots	run	["mv","other/sys/extra.h.xlls","unused.xlls"]
+bootstrap-roots	run	["python3","{bootstrap}","build","root.xlls","-I","catalog","-Iother","-o","result #$% file.bc","--depfile","graph.d"]
+bootstrap-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+bootstrap-roots	run	["mv","catalog/sys/extra.h.xlls","removed.xlls"]
+bootstrap-roots	run	["env","MAKEFLAGS=","MFLAGS=","GNUMAKEFLAGS=","MAKEFILES=","make","-s","-q","-f","{dir}/rules.mk","result #$% file.bc"]
+bootstrap-roots	exit	1

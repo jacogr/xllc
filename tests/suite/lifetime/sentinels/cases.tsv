@@ -3,7 +3,7 @@
 
 # A separate provider exposes the unannotated ABI and traces each operation.
 trace	run	["{xllc}","build","{dir}/provider.xlls","-O0","-o","provider.bc"]
-trace	run	["{xllc}","build","{dir}/client.xlls","-I","{dir}/catalogue.xlls","-O0","-o","client.bc"]
+trace	run	["{xllc}","build","{dir}/client.xlls","-I","{dir}","-O0","-o","client.bc"]
 trace	run	["{lli}","--extra-module=provider.bc","client.bc"]
 trace	eq	stdout	"AA0AA1A0AR2R3AFA5AA4PFP*"
 trace	run	["{dis}","client.bc","-o","-"]
@@ -15,7 +15,7 @@ trace	count	stdout	1	"icmp ne ptr %p, null"
 trace	absent	stdout	"alloca ptr"
 
 # The SSA arm names the physical result and never spills it.
-abi	run	["{xllc}","expand","{dir}/client.xlls","-I","{dir}/catalogue.xlls","--function","@status"]
+abi	run	["{xllc}","expand","{dir}/client.xlls","-I","{dir}","--function","@status"]
 abi	count	stdout	1	"call i32 @acquire(i32 %n)"
 abi	count	stdout	1	"icmp ne i32 %fd, -1"
 abi	count	stdout	1	"call i32 @finish(i32 %fd)"
@@ -23,16 +23,16 @@ abi	absent	stdout	"alloca"
 abi	absent	stdout	"load "
 abi	absent	stdout	"store "
 
-inspect	run	["{xllc}","inspect","{dir}/client.xlls","-I","{dir}/catalogue.xlls","--symbol","@replace","--json"]
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","-I","{dir}","--symbol","@replace","--json"]
 inspect	json	stdout	/symbol	{"owned":true,"outcome":"optional","failure_sentinel":"-1","return":{"spelling":"i32"},"parameters":[{"mode":"&owned(success)"},{"mode":"ordinary"}]}
-inspect	run	["{xllc}","inspect","{dir}/client.xlls","-I","{dir}/catalogue.xlls","--symbol","@allocate","--json"]
+inspect	run	["{xllc}","inspect","{dir}/client.xlls","-I","{dir}","--symbol","@allocate","--json"]
 inspect	json	stdout	/symbol	{"owned":true,"failure_sentinel":"null","return":{"llvm":"ptr"}}
 
 bootstrap	run	["{xllc}","build","{dir}/provider.xlls","-o","provider.bc"]
-bootstrap	run	["python3","{bootstrap}","build","{dir}/bootstrap.xlls","-I","{dir}/catalogue.xlls","-o","bootstrap.bc"]
+bootstrap	run	["python3","{bootstrap}","build","{dir}/bootstrap.xlls","-I","{dir}","-o","bootstrap.bc"]
 bootstrap	run	["{lli}","--extra-module=provider.bc","bootstrap.bc"]
 bootstrap	eq	stdout	"AFA0PP*"
-bootstrap	run	["{xllc}","build","{dir}/bootstrap.xlls","-I","{dir}/catalogue.xlls","-o","native.bc"]
+bootstrap	run	["{xllc}","build","{dir}/bootstrap.xlls","-I","{dir}","-o","native.bc"]
 bootstrap	run	["{lli}","--extra-module=provider.bc","native.bc"]
 bootstrap	eq	stdout	"AFA0PP*"
 

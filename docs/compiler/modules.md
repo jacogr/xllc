@@ -5,11 +5,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # M · Module composition and visibility
 
-The [language reference](../language.md#source-inclusion) describes current source composition. This note explains visibility and resolution. See [binding lookup](../bindings.md) for registered headers and the [module delivery plan](module-plan.md) for adoption history.
+The [language reference](../language.md#source-inclusion) describes current source composition. This note explains visibility and resolution. See [binding lookup](../bindings.md) for module roots and the [module delivery plan](module-plan.md) for adoption history.
 
 ## One compilation, explicit dependencies
 
-Compose one textual LLVM module. Resolve paths relative to their containing physical source. Use canonical paths and dense source IDs for identity within this compilation, irrespective of suffix. A registered header key selects a target-aware binding source. After that selection the same rules apply to both kinds of source. Keep every active dependency edge, including repeated directives, back edges and different aliases of one physical source. Process that source once. Keep source inventory distinct from binary assets. Apply OS guards before discovery.
+Compose one textual LLVM module. Resolve quoted paths relative to their containing physical source. Use canonical paths and dense source IDs for identity within this compilation, irrespective of suffix. An angled request selects a source through an explicit directory root. After that selection the same rules apply to both kinds of source. Keep every active dependency edge, including repeated directives, back edges and different aliases of one physical source. Process that source once. Keep source inventory distinct from binary assets. Apply OS guards before discovery.
 
 ```llvm
 &include "parser/state.xlls"

@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
+&import "../../vendor/xllc-lib/lib/array.xlls" { %Array, @array.reserve }
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.destroy }
 &import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte }
@@ -77,8 +77,12 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 ; Uses survive descriptor growth and preserve the original expression for pass 2.
 %EmbedUse = &struct { site: %Span, input: i64, terminated: i1 }
 %Embeds = &struct { data: ptr(%EmbedUse), len: i64, cap: i64 }
-; The path index borrows owned keys and records first-request order.
-%Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index }
+; Borrow terminated argv suffixes and keep canonical directories in the request arena.
+%ImportRoot = &struct { name: %Str, directory: %Str, canonical: %Str }
+; Physical paths borrow input allocations. Module keys borrow immutable source bytes.
+%Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index,
+	roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
+}
 
 ; Record every use independently of the first request and first inclusion.
 define internal i1 @inputs.embed(&ref %Inputs ~inputs, i64 %input, %Span %site, i1 %terminated) {
@@ -157,6 +161,8 @@ define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, 
 ; Drop borrowed keys before their backing allocations, after all source users.
 define internal void @inputs.destroy(&ref %Inputs ~inputs) {
 	@heap.release(~inputs/embeds/data)
+	@index.destroy(~inputs/modules)
+	@heap.release(~inputs/roots/data)
 	@requests.destroy(~inputs/requests)
 	@index.destroy(~inputs/paths)
 	; Only the published prefix owns storage.

@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native xllc archives
 
-Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. The archive registers no headers. For angle imports, pass `-I FILE` or `-I DIRECTORY` or use a marked `&include`. For the libc examples, initialize the matching source revision’s submodule and use `-I /path/to/xllc/vendor/ll-libc/bindings`. Verify the selected keys with `bin/xllc inspect --bindings -I /path/to/xllc/vendor/ll-libc/bindings`.
+Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. Supply existing [module directories](bindings.md#logical-binding-keys) with `-I DIR` or `-I name=DIR`. For the libc examples, initialize the matching source revision’s submodule and pass `-I /path/to/xllc/vendor/ll-libc/bindings`. Check the selected paths in `bin/xllc inspect main.xlls -I /path/to/xllc/vendor/ll-libc/bindings --json`.
 
 ## Nightly downloads
 
@@ -60,7 +60,7 @@ The top-level directory matches the archive name without `.tar.gz`. It contains 
 
 ## Verify a master build
 
-On master, `Build / Verify` compares stage-2 and final bitcode. Each `Build / Release` job packages the final compiler built with `-O3`, checks the archive against the build outputs and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. The source tree’s `tools/verify_package.py` selects `clang` from `LLVM_BIN` or `PATH` for the C object. It checks the version and creates an application outside the extracted tree. It passes a local `answer.xlls` with `-I`, checks that the import of `<package_probe.h>` resolves to that file and supplies a separate C object with `--link-input`. The program must exit with status 42 and no output. The archive contains neither the test provider nor the object.
+On master, `Build / Verify` compares stage-2 and final bitcode. Each `Build / Release` job packages the final compiler built with `-O3`, checks the archive against the build outputs and extracts it outside the checkout. The job copies only `bin/xllc` to a separate directory and clears binding overrides. The source tree’s `tools/verify_package.py` selects `clang` from `LLVM_BIN` or `PATH` for the C object. It checks the version and creates an application outside the extracted tree. It passes the directory containing `package_probe.h.xlls` with `-I`, checks that the import of `<package_probe.h>` resolves to that file and supplies a separate C object with `--link-input`. The program must exit with status 42 and no output. The archive contains neither the test provider nor the object.
 
 Each native job repeats the check with `--downloaded` on the verified pair before uploading the archive and checksum for three days. This exercises the same consumer as the pinned nightly. During publication, the nightly checks the anonymous downloads against CI digests before running that mode.
 

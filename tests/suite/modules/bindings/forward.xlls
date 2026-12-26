@@ -2,5 +2,5 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <web/dom> { @dom_text }
-&include "tree/nested/provider.xlls"
+&include "tree/web/dom.xlls"
 @address = constant ptr @dom_text

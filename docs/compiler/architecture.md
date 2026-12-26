@@ -282,7 +282,7 @@ The [input inventory](../inputs.md) introduces shared source and binary ownershi
 
 All commands and bootstrap generations use `src/xllc.xlls`. The [OS guards](../inputs.md#host-guards) in [platform.xlls](../../src/lib/platform.xlls) select `System.IsDarwin` for the native loader. Python selects the platform with `sys.platform`.
 
-Each caller imports the libc declarations and constants it uses with explicit braces. The shared `@system.errno()` wrapper reads the slot returned by `@errno_location()` from [errno.h](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/bindings/errno.h.xlls). Darwin exports `@__error` under that name and glibc exports `@__errno_location`. Capture the error immediately after failure. Stream pointers remain opaque and stream helpers live in `lib/file.xlls`.
+Each caller imports the libc declarations and constants it uses with explicit braces. The shared `@system.errno()` wrapper reads the slot returned by `@errno_location()` from [errno.h](https://github.com/jacogr/xllc-bindings-libc/blob/7088a98910cdb1fb93a407a27e85e119ffcdd250/bindings/errno.h.xlls). Darwin exports `@__error` under that name and glibc exports `@__errno_location`. Capture the error immediately after failure. Stream pointers remain opaque and stream helpers live in `lib/file.xlls`.
 
 ### V1 process execution
 

@@ -8,14 +8,11 @@
 &include "../lib/file.xlls"
 &include "input.xlls"
 
-; An empty site denotes an unmarked physical source.
-%BindingIdentity = &struct { ecosystem: %Str, key: %Str, site: %Span }
 ; Borrow stable input views and own line starts and export slots. The site records the
 ; first source inclusion, which can differ from the first input request.
-%Source = &struct { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, pending: i1, binding: %BindingIdentity, imported: i1, exports: %Index }
+%Source = &struct { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, imported: i1, exports: %Index }
 ; Each active directive owns a half-open site. Its file is the source ID.
-; Binding edges record marked includes without granting ordinary visibility.
-&enum SourceEdge { Include, Import, Binding }
+&enum SourceEdge { Include, Import }
 %SourceEdge = &struct { site: %Span, target: i32, kind: i32 }
 %SourceEdges = &struct { data: ptr(%SourceEdge), len: i64, cap: i64 }
 ; File IDs are zero-based unsigned i32 indices independent of input order.

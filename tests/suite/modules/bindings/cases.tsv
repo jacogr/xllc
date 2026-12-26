@@ -1,19 +1,10 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# A repeated physical file coalesces. Keys follow the markers, not the paths.
-inventory	run	["{xllc}","inspect","--bindings","-I","{dir}/tree","-I","{dir}/tree/nested/provider.xlls","--json"]
-inventory	json	stdout	/bindings	[{"key":"web/dom","ecosystem":"web","range":[85,107]},{"key":"web/dom.h","ecosystem":"c","range":[85,107]}]
-inventory	contains	stdout	"/tree/nested/provider.xlls"
-
-literal-key	run	["{xllc}","inspect","--bindings","--key=--json","-I","{dir}/option.xlls","--source"]
-literal-key	same	stdout	{dir}/option.xlls
-literal-key	eq	stderr	""
-
 explicit	run	["{xllc}","inspect","{dir}/main.xlls","--json"]
 explicit	exit	1
-explicit	json	stdout	/diagnostics/0	{"code":"unknown_header","location":{"range":[85,116]}}
-explicit	contains	stdout	"-I FILE, -I DIRECTORY or a marked &include"
+explicit	json	stdout	/diagnostics/0	{"code":"unknown_module_root","location":{"range":[85,116]}}
+explicit	contains	stdout	"-I directory"
 explicit	run	["{xllc}","expand","{dir}/main.xlls","-I","{dir}/tree"]
 explicit	contains	stdout	"@address = constant ptr @physical"
 explicit	count	stdout	1	"declare i32 @physical()"
@@ -23,27 +14,66 @@ explicit	run	["{dis}","bootstrap.bc","-o","-"]
 explicit	contains	stdout	"@address = constant ptr @physical"
 explicit	absent	stdout	"@idle"
 
-forward	run	["{xllc}","inspect","{dir}/forward.xlls","--json"]
+forward	run	["{xllc}","inspect","{dir}/forward.xlls","-I","{dir}/tree","--json"]
 forward	json	stdout	/edges	[{"kind":"include","source":0,"provider_source":1},{"kind":"import","source":0,"provider_source":1}]
 forward	json	stdout	/imports	[{"header":"web/dom","provider_source":1,"available_count":2}]
 forward	run	["{xllc}","expand","{dir}/forward.xlls","-I","{dir}/tree"]
 forward	count	stdout	1	"declare i32 @physical()"
 forward	absent	stdout	"&binding"
 
-duplicate	run	["{xllc}","inspect","{dir}/main.xlls","-I","{dir}/tree","-I","{dir}/duplicate.xlls","--json"]
-duplicate	exit	1
-duplicate	json	stdout	/diagnostics/0	{"code":"duplicate_binding","location":{"line":4},"related":{"message":"first registered here","location":{"line":4}}}
-duplicate	contains	stdout	"/bindings/duplicate.xlls"
-duplicate	contains	stdout	"/tree/nested/provider.xlls"
-
-unused-invalid	run	["{xllc}","inspect","{dir}/main.xlls","-I","{dir}/tree","-I","{dir}/invalid.xlls","--json"]
-unused-invalid	exit	1
-unused-invalid	json	stdout	/diagnostics/0	{"code":"invalid_binding","location":{"range":[85,106]}}
-unused-invalid	contains	stdout	"/bindings/invalid.xlls"
-
 # Check the actual failing argument and its imported parameter.
-result	run	["{xllc}","check","{dir}/result.xlls","-I","{dir}/probe.xlls","--json"]
+result	run	["{xllc}","check","{dir}/result.xlls","-I","{dir}","--json"]
 result	exit	1
 result	json	stdout	/diagnostics	[{"code":"argument_type_mismatch","message":"expected ptr, got ptr(&const)","location":{"range":[313,317]},"related":{"location":{"range":[173,176]}}}]
 result	contains	stdout	"/bindings/result.xlls"
-result	contains	stdout	"/bindings/probe.xlls"
+result	contains	stdout	"/bindings/probe.h.xlls"
+
+# A physical include composes the file but never supplies a module root.
+no-registration	run	["{xllc}","inspect","{dir}/forward.xlls","--json"]
+no-registration	exit	1
+no-registration	json	stdout	/diagnostics/0	{"code":"unknown_module_root"}
+no-registration	run	["python3","{bootstrap}","build","{dir}/forward.xlls","-o","out.bc"]
+no-registration	exit	1
+no-registration	contains	stderr	"<web/dom>"
+
+ambiguous	run	["{xllc}","inspect","{dir}/main.xlls","-I","{dir}/tree","-I{dir}/second","--json"]
+ambiguous	exit	1
+ambiguous	json	stdout	/diagnostics/0	{"code":"ambiguous_module","location":{"range":[85,116]}}
+ambiguous	contains	stdout	"/tree/web/dom.xlls"
+ambiguous	contains	stdout	"/second/web/dom.xlls"
+ambiguous	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I","{dir}/tree","-I{dir}/second","-o","out.bc"]
+ambiguous	exit	1
+ambiguous	contains	stderr	"/tree/web/dom.xlls"
+ambiguous	contains	stderr	"/second/web/dom.xlls"
+
+# Different roots may reach one physical provider, even with multiple spellings.
+canonical	run	["mkdir","web"]
+canonical	run	["ln","-s","{dir}/tree/web/dom.xlls","web/dom.xlls"]
+canonical	run	["{xllc}","build","{dir}/main.xlls","-I.","-I{dir}/tree","-o","app.bc","--depfile","native.d"]
+canonical	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I.","-I{dir}/tree","-o","app.bc","--depfile","bootstrap.d"]
+canonical	same	native.d	bootstrap.d
+canonical	contains	native.d	"./web/dom.xlls"
+canonical	contains	native.d	"/tree/web/dom.xlls"
+
+# Non-absence errors cannot silently select a later provider.
+loop	run	["mkdir","web"]
+loop	run	["ln","-s","dom.xlls","web/dom.xlls"]
+loop	run	["{xllc}","inspect","{dir}/main.xlls","-I.","-I{dir}/tree","--json"]
+loop	exit	1
+loop	json	stdout	/diagnostics/0	{"code":"unreadable_source"}
+loop	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I.","-I{dir}/tree","-o","out.bc"]
+loop	exit	1
+loop	contains	stderr	"cannot access"
+
+# A complete legacy marker changes neither alias lowering nor the selected declarations.
+transition	run	["{xllc}","build","{dir}/main.xlls","-I{dir}/tree","-o","marked.bc"]
+transition	run	["{xllc}","build","{dir}/main.xlls","-I{dir}/unmarked","-o","plain.bc"]
+transition	same	marked.bc	plain.bc
+transition	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I{dir}/tree","-o","marked.bc"]
+transition	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I{dir}/unmarked","-o","plain.bc"]
+transition	same	marked.bc	plain.bc
+
+# Legacy marker contents cannot validate or register another name.
+ignored	run	["{xllc}","expand","{dir}/invalid.xlls"]
+ignored	absent	stdout	"&binding"
+ignored	run	["python3","{bootstrap}","build","{dir}/invalid.xlls","-o","out.bc"]

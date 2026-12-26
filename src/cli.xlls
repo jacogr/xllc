@@ -7,7 +7,7 @@
 &include "commands/report.xlls"
 &include "commands/stage.xlls"
 &include "commands/inspect_target.xlls"
-&include "commands/inspect_bindings.xlls"
+&include "source/roots.xlls"
 &include "commands/usage.xlls"
 &include "context.xlls"
 &include "diagnostics/diagnostic.xlls"
@@ -103,13 +103,6 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	}
 	%check = icmp eq i32 &(@strcmp(%option, &z"check")), 0
 	%inspect = icmp eq i32 &(@strcmp(%option, &z"inspect")), 0
-	; Binding inspection has no source root or module preparation step.
-	&if and i1 %inspect, &(icmp uge i32 %argc, 3) {
-		; Other inspect options retain their positional source syntax.
-		&if icmp eq i32 &(@strcmp(%argv[2], &z"--bindings")), 0 {
-			&ret @inspect.bindings(~ctx, %argc, %argv)
-		}
-	}
 	; Both source reports accept one root followed by an optional format flag.
 	&if or i1 %check, %inspect {
 		~count: i32 = %argc
@@ -180,7 +173,7 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &z"--help")), 0 {
-		@puts(&z"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME | --symbol NAME] [--json] | inspect --bindings [KEY | --key=KEY] [-I PATH] [--stats] [--json | --source] | expand input.xlls [--target=TRIPLE] [--function @name] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I PATH] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [--target=TRIPLE] [--function @name] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|wasm|exe     Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered link inputs (-L and -l are native only)\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  test FILE|DIR [--filter TEXT] [--json] [-I PATH] [-OLEVEL]  Build and run inline tests on the host\0A  check input.xlls [--json]         Verify LLVM IR through Clang\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --link-arg=-Wl,--export=NAME      Require a Wasm export or use --export-if-defined=NAME\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I PATH | -IPATH                  Register a binding file or directory (no default headers)\0A  inspect --bindings [-I PATH]      List registered header keys and marker ranges\0A  --key=KEY                         Select a literal binding key, including switches\0A  --target=TRIPLE                   Select a target for inspect, expand, check or build. Use --emit=wasm with wasm32-unknown-unknown or exe with a compatible host.\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version\0A\0ACheck and build select CLANG, then LLVM_BIN/clang, then clang on PATH.\0AInspect and expand run without Clang.")
+		@puts(&z"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept --stats and --report PATH)\0A  inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  expand input.xlls [--target=TRIPLE] [--function @name] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|wasm|exe     Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered link inputs (-L and -l are native only)\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL]  Build and run inline tests on the host\0A  check input.xlls [--json]         Verify LLVM IR through Clang\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --link-arg=-Wl,--export=NAME      Require a Wasm export or use --export-if-defined=NAME\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I [name=]DIR | -I[name=]DIR      Resolve <module> or <name:module> under existing directories (+.xlls)\0A  --target=TRIPLE                   Select a target for inspect, expand, check or build. Use --emit=wasm with wasm32-unknown-unknown or exe with a compatible host.\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version\0A\0ACheck and build select CLANG, then LLVM_BIN/clang, then clang on PATH.\0AInspect and expand run without Clang.")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
@@ -228,20 +221,20 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 			}
 			&continue
 		}
-		; Consume binding paths before the driver can forward arguments to Clang.
+		; Consume module directories before the driver can forward arguments to Clang.
 		&if @forward.starts(%word, &s"-I") {
 			~file: %Str = @str.slice(%word, 2, %word/len)
 			; The separate form owns the following argument even when it starts with a dash.
 			&if icmp eq i64 ~file/len, 0 {
 				; Do not read beyond the argument vector.
-				&if icmp eq i64 ~i, %limit { &ret @cli.usage(~ctx, &s"invalid_binding_path", &s"-I requires a binding file or directory") }
+				&if icmp eq i64 ~i, %limit { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
 				~file = @machine.string(~argv[~i])
 				~i = add i64 ~i, 1
 			}
 			; An empty argument cannot name a provider.
-			&if icmp eq i64 ~file/len, 0 { &ret @cli.usage(~ctx, &s"invalid_binding_path", &s"-I requires a binding file or directory") }
-			; Validate command syntax before performing registration I/O.
-			&if !@registry.append(~ctx, ~file) { &ret &Status.Failure }
+			&if icmp eq i64 ~file/len, 0 { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
+			; Freeze the directory mapping before loading any module.
+			&if !@roots.add(~ctx/inputs, ~ctx/diagnostics, ~file) { &ret &Status.Failure }
 			&continue
 		}
 		; Human and machine reports share one measurement interval.
@@ -328,13 +321,6 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 		&if ~ctx/compiling {
 			&if !@profile.supports_deployment(~ctx/inputs/target) {
 				&ret @cli.usage(~ctx, &"unsupported_target", &"arm64 compilation requires macOS 11 or later")
-			}
-		}
-		%inspect = icmp eq i32 &(@strcmp(~command, &z"inspect")), 0
-		; An inventory has no module and never evaluates guards.
-		&if and i1 %inspect, &(icmp ugt i64 ~count, 2) {
-			&if icmp eq i32 &(@strcmp(~argv[2], &z"--bindings")), 0 {
-				&ret @cli.usage(~ctx, &"unsupported_target_command", &"inspect --bindings does not select a target")
 			}
 		}
 	}

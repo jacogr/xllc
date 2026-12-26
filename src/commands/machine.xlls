@@ -263,15 +263,11 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 		; Count each embedded snapshot only once across representations.
 		&try @json.field.unsigned(~out, &s"embedded_bytes", ~embedded)
 	}
-	; A prefix scan contributes no source ID, hash or payload bytes.
-	&if icmp ne i64 ~stats/candidates, 0 {
-		; Distinguish discovery work from providers and materialized bodies.
-		&try @json.field.unsigned(~out, &s"binding_candidates", ~stats/candidates)
-		; Logical registration coalesces repeated spellings.
-		&try @json.field.unsigned(~out, &s"binding_registrations", ~stats/registrations)
-		; A shared include and import use one immutable snapshot.
-		&try @json.field.unsigned(~out, &s"binding_loads", ~stats/loads)
-	}
+	; Report angled requests separately from physical reads.
+	&try @json.field.unsigned(~out, &"module_roots", ~stats/roots)
+	&try @json.field.unsigned(~out, &"module_requests", ~stats/requests)
+	&try @json.field.unsigned(~out, &"module_resolutions", ~stats/resolutions)
+	&try @json.field.unsigned(~out, &"module_hits", ~stats/hits)
 	; Close the source counters before describing declarations.
 	&try @json.end_object(~out)
 	; Count the available declaration prefix even on failure.

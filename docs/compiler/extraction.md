@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # External bindings and libc extraction
 
-[Track X1–X14](https://github.com/jacogr/xllc/issues/728) is a migration plan. [Using bindings today](../bindings.md) describes the shipped interface. The [embedded catalogue plan](bindings-plan.md) records the earlier design.
+[Track X1–X14](https://github.com/jacogr/xllc/issues/728) records the original migration. The [module roots plan](import-roots.md) supersedes marker discovery and standalone binding inspection. [Using bindings today](../bindings.md) describes the shipped interface. The [embedded catalogue plan](bindings-plan.md) records the earlier design.
 
 Keep the existing `.xlls` files under `bindings/` through X12. Prove that the compiler can build, test and reproduce against an arbitrary directory before moving a single header. The final executable and its release archive contain no libc catalogue. Programs without angle imports need no binding directory. A project supplies its own interfaces and any required link inputs.
 
