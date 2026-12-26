@@ -17,11 +17,11 @@ OS guards, input ownership, command reports and both build depfile writers are i
 ```
 
 Both compilers default to the native host. The bootstrap only builds for
-its host. The native compiler selects the source profile once, before binding
-registration and guard evaluation. It prefers `--target=TRIPLE`,
+its host. The native compiler selects the source profile once, before module
+lookup and guard evaluation. It prefers `--target=TRIPLE`,
 then the root LLVM `target triple`, then the host. An explicit option and a
 root triple must agree after normalization. Includes, quoted imports and
-registered bindings use this same profile and cannot change it.
+angled imports use this same profile and cannot change it.
 
 Only the initial sequence of `source_filename`, `target triple` and
 `target datalayout` assignments participates. Comments and LLVM whitespace
@@ -103,10 +103,11 @@ Use the same root for all commands, tests and generations. The compiler shares o
     site: %Span, source: i64, embedded: i1, catalogue: i1
 }
 %Inputs = &struct {
-    target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index
+    target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index,
+    roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
 }
 %Source = &struct {
-    input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1
+    input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, imported: i1, exports: %Index
 }
 %SourceEdge = &struct { site: %Span, target: i32, kind: i32 }
 ```
@@ -115,9 +116,9 @@ The context stores [inputs](../src/source/input.xlls) beside [sources](../src/so
 
 An input retains the two allocation bases in `path_owner` and `bytes_owner`. Its `path` and `bytes` views borrow them until input destruction. A failed read releases any transferred allocations before returning. Its site is the first request. Source ID −1 means no source yet. A source borrows the path and bytes and owns the line index. Record its first inclusion site separately. Register a source before recursive descent to break cycles. Keep `%Span.file` and inspection indices source-only. Include then embed, embed then include and repeated requests all share one snapshot. Only sources incur scanning and line indexing.
 
-The native source inventory also owns the ordered direct edges. Each active directive contributes a site whose file identifies the requester, a target source ID and a kind (include or import). Record ordinary includes in depth-first discovery order, then resolve imports in registration order, descending into each new provider. Repeated requests and cycle edges have their own sites even when the target already has a body. A separate catalogue walk may replay a scanned source without duplicating its nested includes. Inactive guards, command roots and binary asset requests contribute no edges.
+The native source inventory also owns the ordered direct edges. Each active directive contributes a site whose file identifies the requester, a target source ID and a kind (include or import). Record ordinary includes in depth-first discovery order, then resolve imports in registration order, descending into each new provider. Repeated requests and cycle edges have their own sites even when the target already has a body. Imported modules share the same scanned sources and nested includes. Inactive guards, command roots and binary asset requests contribute no edges.
 
-In the native root’s active include graph, a target beginning with `&binding c <name.h>` supplies a [header registration](tooling.md#inspect-the-active-bindings). Track the marked file and the include site even when the header is unused. Repeated includes of one canonical source coalesce with each other and with an explicit `-I` file. Two distinct files claiming one key conflict. Registration closes before imports load any catalogues. Includes inside a catalogue cannot add registrations at that stage.
+The [module resolver](tooling.md#inspect-the-active-bindings) caches successful angled spellings separately from canonical file identities. Cache hits retain the requesting directive and source edge. A quoted path to the same module shares the physical source. No provider is discovered through marker scanning.
 
 Recognize literal-path `&embed` during pass 1 even in bodies, skipping comments and quoted text. Retain the use span and input ID for pass 2. Report missing assets at the directive, including unused declarations. No expression expansion in paths. Inspection can discover dependencies without evaluating bodies. Keep `inspect --json` source paths and ranges compatible.
 
@@ -152,21 +153,21 @@ Native and Python `build` each accept one `--depfile PATH` before or after its s
 
 Native `build` also accepts one `--dep-target TARGET` with `--depfile PATH` in either order. Pass one nonempty, unescaped Make word as a single argument. The compiler escapes it as the primary rule's target. It never opens the logical target or uses it for collision checks. Publication, rollback and reports still use the real paths. The prerequisite list and empty fallback rules stay the same.
 
-Native builds record the main root, then explicit binding candidates in argument order, then the remaining input walk. A prefix scan alone contributes no source ID or hash. With registered providers, `stats.sources` in the command report counts `binding_candidates`, `binding_registrations` and `binding_loads` separately. Canonical files appear once in discovery order. A symlinked root keeps its requested spelling first, followed by its canonical path. Other distinct symlink spellings follow the canonical inputs visited so far, in encounter order. Relative includes use the canonical containing directory. Preserve a directory symlink followed by `..` because collapsing that pair can change the referent. Pure dot aliases without links add no extra entry. Inactive guards contribute nothing. Both compilers record embedded inputs in this inventory. Native executable builds append explicit `--link-input` paths to Make prerequisites after the source walk, retaining symlink spellings. Reports list distinct canonical paths separately in `link_inputs` in first argument order, even when a file already appeared as an embedded asset. Link entries omit payload bytes and hashes. A repeated file contributes one canonical dependency and remains in every requested position in the link command. The driver leaves library discovery through `-L` and `-l` to Clang.
+Native builds record the main root first. In `stats.sources`, `module_roots` counts distinct mappings, `module_requests` counts active angled requests, `module_resolutions` counts unique successful lookups and `module_hits` counts lookups served from the successful spelling cache. These replace `binding_candidates`, `binding_registrations` and `binding_loads`. The old scan and registration counts have no direct equivalents. Canonical files appear once in discovery order. A symlinked root keeps its requested spelling first, followed by its canonical path. Other distinct symlink spellings follow the canonical inputs visited so far, in encounter order. Relative includes use the canonical containing directory. Preserve a directory symlink followed by `..` because collapsing that pair can change the referent. Pure dot aliases without links add no extra entry. Inactive guards contribute nothing. Both compilers record embedded inputs in this inventory. Native executable builds append explicit `--link-input` paths to Make prerequisites after the source walk, retaining symlink spellings. Reports list distinct canonical paths separately in `link_inputs` in first argument order, even when a file already appeared as an embedded asset. Link entries omit payload bytes and hashes. A repeated file contributes one canonical dependency and remains in every requested position in the link command. The driver leaves library discovery through `-L` and `-l` to Clang.
 
-Both native and Python `build` record explicit `-I` arguments after the root and before ordinary composition. Each directory contributes its own path and descendants in full relative path byte order, including empty directories and empty, unmarked or unused candidates. For example, directory `a` precedes `a.xlls`, which precedes `a/z.xlls`. Entries are ordered before resolving symlinks. Each canonical directory is enumerated once, including across overlapping arguments. Creating an entry changes the parent directory timestamp. Editing a helper to add a marker changes the candidate timestamp.
+Both compilers record the nearest existing parent directory of each missing competitor. For example, when `a/sys/stat.h.xlls` exists and `b/sys` is absent, `-Ia -Ib` tracks `b`. Creating `b/sys` triggers a rebuild and changes the prerequisite to `b/sys`. Adding `stat.h.xlls` there now triggers an ambiguity diagnostic. Unrelated directory edits may also cause a rebuild. Unused roots and unrelated files are never enumerated as prerequisites.
 
 All prerequisites except the first have empty fallback rules, including a former root link target. Make can then rerun the recipe when an obsolete include disappears. Timestamp checks alone cannot detect every symlink retarget or timestamp-preserving edit.
 
 GNU Make words escape spaces and hashes with a backslash and double dollar signs. Percent signs are quoted on the target side. GNU Make 3.81 does not reliably match tabbed targets or preserve final prerequisite spaces. The writer rejects trailing spaces, ASCII control bytes below 32 (including tabs and newlines), backslashes, leading tildes, trailing ampersands and operators that could change rule interpretation, including colons, semicolons, pipes, equals signs, wildcards, brackets and parentheses. The depfile destination itself never enters the rule. Use a separate path from the primary output, inputs and any JSON report.
 
-The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures directories and candidates in the selected tree and the version asset. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and version file remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
+The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures active dependencies in the selected tree and the version asset. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and version file remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 
-Native angle imports resolve only registered keys. A loaded header uses its canonical physical path and byte ranges into the authored file. A missing key produces `unknown_header` at the request. There is no implicit directory search.
+A missing module reports the original spelling and attempted paths. An unknown named root suggests the matching `-I name=directory`. See [module lookup](bindings.md#logical-binding-keys).
 
-Native [imports](bindings.md#discovery-and-lowering) add every on-disk catalogue and transitive declaration fragment to the hashed inputs and Make prerequisites, even if the module uses none of its exports. A file shared with an ordinary include keeps its first inclusion site and source index. The report marks the shared snapshot with `catalogue: true`. Header keys and quoted paths share a source ID and declaration index when they select the same physical root. Distinct catalogue roots have independent traversal state and declaration indexes.
+Native [imports](bindings.md#discovery-and-lowering) add every on-disk catalogue and transitive declaration fragment to the hashed inputs and Make prerequisites, even if the module uses none of its exports. A file shared with an ordinary include keeps its first inclusion site and source index. The report marks the shared snapshot with `catalogue: true`. Header keys and quoted paths share a source ID and declaration index when they select the same physical root. Distinct imported roots index their own public exports.
 
 ## Literal assets
 

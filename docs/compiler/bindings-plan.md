@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Embedded bindings and compiler adoption
 
-This historical plan records [the bindings track](https://github.com/jacogr/xllc/issues/435). See the [catalogue reference](../bindings.md) for current usage.
+This historical plan records [the bindings track](https://github.com/jacogr/xllc/issues/435). The [module roots plan](import-roots.md) supersedes marker discovery. See the [catalogue reference](../bindings.md) for current usage.
 
 The [X1–X14 extraction plan](extraction.md) supersedes the embedded distribution goal. X10 required explicit registration for angle imports. X11 removed the generated inventory and its build rules.
 

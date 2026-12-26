@@ -7,9 +7,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The [C track](compiler/native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
-Native module commands [register application headers](#registering-application-headers) through active marked includes or explicit file and directory paths with `-I PATH` or `-IPATH`.
-
-See the [extraction plan](compiler/extraction.md) for the transition to explicit registration.
+Use [module roots](#logical-binding-keys) to locate interfaces and [application headers](#registering-application-headers) to link a local library.
 
 ## Installed libc bindings
 
@@ -24,63 +22,44 @@ make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
 build/stage/opt/xllc/bin/xllc inspect example.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"
 ```
 
-Both stages start with an empty registry. Use `-I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` from the checkout or supply the path to your own marked files or directory. An active marked `&include` also registers its key. Repeated imports share one source and keep their own locations. Quoted paths resolve relative to the importing file.
+Both stages start without search directories. Use `-I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` from the checkout or supply your own directory. Repeated imports share one physical source and retain their own locations.
 
 The former `XLLC_BINDINGS_DIR` override has no effect. Neither the executable location nor the working directory supplies implicit headers. The Make variable `BINDINGS_DIR` selects the explicit tree passed by the compiler build.
 
-An unregistered key produces `unknown_header`. When a header exists but a namespace reference requests a missing export, the diagnostic is `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
+A missing selection produces `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
 
-Run `make test TEST=modules/bindings` for explicit registration. The [local archive example](#registering-application-headers) shows how a caller links a separate implementation.
+Run `make test TEST=modules/bindings` and `make test TEST=modules/roots` for provider lookup, visibility and diagnostics.
 
 From the compiler root, run `make -C vendor/ll-libc abi XLLC="$PWD/build/xllc"` after building the compiler to check the pinned declarations against the host SDK.
 
 ## Logical binding keys
 
-A provider declares one ecosystem and one key on its first meaningful line.
-For example, save this interface as `interface.xlls`.
+Each `-I DIR` or `-IDIR` adds an unnamed root. Each `-I name=DIR` or `-Iname=DIR` adds a named root. The directory must exist and may be empty. Relative arguments start in the invocation directory. Split once at the first `=` when the prefix matches `[A-Za-z][A-Za-z0-9_-]*`. Use `./a=b` for an unnamed directory with an equals sign. Names are case-sensitive. Repeating an equivalent mapping is harmless. Assigning one name to different canonical directories fails.
 
-```llvm
-&binding web <web/dom>
-declare void @dom_text(i32, ptr, i32)
-```
+Both `&import` and `&include` append `.xlls` to the path inside angle brackets. The compiler checks `<web/dom>` against `web/dom.xlls` under every unnamed root. A unique canonical match wins, including aliases to the same file. Two distinct files at that path cause an error only when requested. A named request such as `<web:dom>` uses only `dom.xlls` in the root named `web`. Use `<dom>` for unnamed roots. `<:dom>` is invalid.
 
-A consumer can select it with `&import <web/dom> { @dom_text }` and
-`-I interface.xlls`. A marked include also registers the key. Both stages
-match the bytes inside the brackets exactly. The component separator is
-`/`. Each component contains one or more ASCII letters, digits, underscores
-or hyphens. C keys require a final `.h`. Web keys may include that suffix.
-`web/dom`, `web/DOM` and `web/dom.h` are three distinct keys.
-
-The ecosystem belongs to the provider. Two registered files claiming
-the same key conflict even across ecosystems. No path normalization or
-suffix inference applies to registered keys. Use quotes to import a
-relative source path. The web marker supplies declarations only.
-The consumer still supplies the implementation and target toolchain.
+The path must be relative and nonempty. `..` works as in quoted paths. Quoted requests use exact filenames relative to their containing file. A legacy `&binding` line is temporarily ignored. Remove it from new sources. To migrate a single-file `-I` argument, save the file under the requested name with the added `.xlls` suffix and pass its directory. A physical include composes the file directly and never registers a key.
 
 ## Registering application headers
 
 The following project uses two functions from a local library and a constant from its interface. Start in an empty project directory with `xllc`, Clang and `llvm-ar` on your path.
 
-Save the first interface as `acme`. Its first non-comment, nonblank line declares the identity. Use one unconditional `&binding c <key.h>` per C interface. The filename is independent of the key.
+Save the first interface as `funky.h.xlls`.
 
 ```llvm
-&binding c <funky.h>
 &const INPUT = 8
 declare i32 @funky(i32)
 ```
 
-Save the second interface as `output.xlls`. This file supplies all declarations for `<stdio.h>` in this compilation.
+Save the second interface as `stdio.h.xlls`.
 
 ```llvm
-&binding c <stdio.h>
 declare i32 @finish(i32)
 ```
 
-Save the consumer as `main.xlls`. An active marked include registers its header across the module. Each file that uses a name still selects it with an import.
+Save the consumer as `main.xlls`. Each file selects the names it needs.
 
 ```llvm
-&include "acme"
-&include "output.xlls"
 &import <funky.h> { @funky, &INPUT }
 &import <stdio.h> { @finish }
 
@@ -91,7 +70,7 @@ define i32 @main() {
 }
 ```
 
-Includes resolve relative to the including file. The compiler discovers registrations through active includes before resolving angle imports, so an import may precede the include. A marked include registers the interface without inserting its body. Ordinary includes and quoted imports retain their existing behavior.
+Pass `-I .` to select both files from this project directory.
 
 ### Build and inspect the consumer
 
@@ -101,63 +80,41 @@ Create the implementation and pass the archive explicitly at link time. A succes
 printf '%s\n' 'int funky(int x) { return x * 5; }' 'int finish(int x) { return x + 2; }' > local.c
 clang -c local.c -o local.o
 llvm-ar rcs liblocal.a local.o
-xllc inspect main.xlls --json
-xllc build main.xlls --link-input liblocal.a -o app
+xllc inspect main.xlls -I . --json
+xllc build main.xlls -I . --link-input liblocal.a -o app
 ./app
 echo "$?"
 ```
 
-In the module JSON, follow each import’s `provider_source` index into `sources`. Expect the canonical paths of `acme` and `output.xlls`.
-
-To supply interfaces at build time, **remove the two include lines** and keep the imports. Repeat `-I PATH` or `-IPATH` for individual files or directories. Relative paths start in the invocation directory. Each explicitly named file must be readable and marked even when unused, regardless of its extension.
-
-For a tree of application headers, run `xllc inspect --bindings -I vendor --json` and pass the same `-I vendor` to the build. Discovery descends into visible directories and considers regular `.xlls` files, including file symlinks. It skips nested directory links, special entries and unmarked helpers. An explicit directory link is followed. Overlapping trees share registrations. An invalid initial marker or a broken candidate link fails discovery even when the key is unused.
-
-The compiler scans the initial marker and reads the full file on demand. A changed key or ecosystem produces `changed_binding`. Keep the marker stable during compilation and retry.
-
-```sh
-xllc inspect main.xlls -I acme -Ioutput.xlls --json
-xllc inspect --bindings -I acme -Ioutput.xlls --json
-xllc inspect --bindings stdio.h -Ioutput.xlls --source
-xllc build main.xlls -I acme -Ioutput.xlls --link-input liblocal.a -o app
-```
-
-Standalone inspection lists explicit files and discovered trees. Use `--source` to retrieve the exact bytes for a diagnostic range. Use module inspection for headers registered through includes.
+In the module JSON, follow each import’s `provider_source` index into `sources`. Expect the canonical paths of `funky.h.xlls` and `stdio.h.xlls`.
 
 ### Track changes with Make
 
-For the flag-based version, put this rule in `Makefile` alongside the archive. Keep the registration list as a prerequisite so Make can run the first build. Changes to the list itself also require a rebuild, so the rule depends on the Makefile.
+Keep the root options in the recipe and depend on the Makefile so changing those options triggers a rebuild.
 
 ```make
-bindings := acme output.xlls
-
-app: main.xlls $(bindings) liblocal.a Makefile
-	xllc build main.xlls $(addprefix -I,$(bindings)) --link-input liblocal.a --depfile app.d -o $@
+app: main.xlls liblocal.a Makefile
+	xllc build main.xlls -I . --link-input liblocal.a --depfile app.d -o $@
 
 -include app.d
 ```
 
-The generated depfile records visited directories, every candidate file including unmarked helpers, explicit files and active includes. For the source version, restore the includes and remove the `bindings` variable and its two uses. Keep the archive as a link input and prerequisite.
+The [depfile](inputs.md#reports-and-make) records selected sources and directories where a competing module could appear.
 
 ### Resolve registration errors
 
-- For `duplicate_binding`, compare both reported sites. Repeated flags, aliases and active includes of the same canonical file share one registration. The diagnostic points to both conflicting markers. If two different files claim one key, keep one provider or give one a distinct key and update its imports. Changing flag order cannot resolve a conflict.
-- For `missing_import_export`, check the selected file. In this example, importing `@puts` from `<stdio.h>` fails. Supply the required declaration or choose a different provider for that key.
-- For `unknown_header`, register the key with `-I FILE`, `-I DIRECTORY` or a marked `&include`. An incomplete tree supplies only its own keys.
+- For `unknown_module_root`, pass an unnamed directory or the suggested named mapping.
+- For `missing_module`, check the exact attempted paths, including the final `.xlls`.
+- For `ambiguous_module`, inspect both paths and choose a named root or remove the extra mapping.
+- For `missing_import_export`, check the selected file. In this example `<stdio.h>` exports only `@finish`.
 
 ## Maintaining the header inventory
 
-In the libc repository, start every `.xlls` file under `bindings/` with one unconditional binding declaration after the license and any blank lines. For example, `bindings/sys/wait.h.xlls` declares `&binding c <sys/wait.h>` before any host guards. Each compiler reads the authored file directly.
-
-For the maintained inventory, derive the key by removing only the final `.xlls` from the relative path. Update both on rename. The [maintained inventory check](https://github.com/jacogr/xllc-bindings-libc/blob/50d79d4234fc86c1686ce09e9bb50f616554ca48/tools/bindings.py) rejects duplicate keys and ASCII case collisions. Registration itself uses the declared key independently of the filename.
-
-Run `make test TEST=modules/bindings/inventory` for marker ranges and canonical registration.
+Derive the key by removing only the final `.xlls` from a relative path under the supplied directory. For example, `sys/wait.h.xlls` supplies `<sys/wait.h>`. Use the [pinned catalogue](#installed-libc-bindings) for coverage and ABI checks.
 
 ## Testing disk catalogues
 
-The [internal loader](../src/catalogue/catalogue.xlls) opens the registered file for a logical key. For example, a file named `process.xlls` may declare `&binding c <sys/wait.h>`. Quoted paths resolve relative to the requesting source.
-
-Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure. The standalone loader probe uses an isolated snapshot to test caching without changing an already frozen module.
+The [module resolver](../src/source/roots.xlls) loads only requested modules. Imports share the ordinary source graph, parser and resolver. Each provider exposes the public names of its own include closure.
 
 The [imports fixture](../tests/suite/modules/imports) exercises declaration activation and forwarding exports.
 
@@ -254,7 +211,7 @@ define ptr @allocate(i64 %bytes) {
 }
 ```
 
-Use standalone module-scope directives. Angle brackets select a registered binding by key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. A function alias `@local = &alias @physical` adds a public spelling and preserves the LLVM symbol. Private and internal names cannot be exported. A nested import never contributes to that public interface.
+Use standalone module-scope directives. Angle brackets select a module through the supplied roots. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. A function alias `@local = &alias @physical` adds a public spelling and preserves the LLVM symbol. Private and internal names cannot be exported. A nested import never contributes to that public interface.
 
 In the example, `foo::@create` and `foo::@foo_create` resolve to the same declaration. Both names can also be selected together. The original `foo::@foo_version` remains available. The [function alias rules](compiler/modules.md#mixed-sources-and-external-declarations) preserve a single ABI without generating wrappers, LLVM aliases or renamed definitions.
 
@@ -271,7 +228,7 @@ A namespace belongs to the physical source containing the directive and is visib
 
 ## Discovery and lowering
 
-1. Share [immutable inputs](inputs.md) and canonical file resolution. After selecting the target-specific header path or resolving a quoted path from the requester, use the canonical source ID as the catalogue root. Both spellings share one interface when they resolve to the same file. Each registration retains its own directive, spelling and local namespace. Distinct roots keep separate declaration and export tables even when they include the same fragment. Visit a shared file once and reuse its declarations across all applicable public interfaces. Retain the physical origin of each declaration, including those from nested fragments.
+1. Share [immutable inputs](inputs.md) and canonical file resolution. After resolving the angled module path or resolving a quoted path from the requester, use the canonical source ID as the catalogue root. Both spellings share one interface when they resolve to the same file. Each registration retains its own directive, spelling and local namespace. Distinct roots keep separate declaration and export tables even when they include the same fragment. Visit a shared file once and reuse its declarations across all applicable public interfaces. Retain the physical origin of each declaration, including those from nested fragments.
 2. Collect source-local registrations as ordered rows containing source ID, namespace or explicit selections, provider ID and directive span. Linear search suffices initially. During pass 1 retain spans of qualified references in headers, bodies and global operands. Resolve after collecting registrations and explicit declarations. Preserve the shallow inspection scan. Skip comments, strings and quoted identifiers. `@libc.free` and `@"libc::free"` remain ordinary LLVM names.
 3. Look up the exposed name only among that source's registered providers. Reject unknown namespaces, missing exports and ambiguous physical targets at the use, with related sites and a suggested import or rename. When several providers expose the same name for one compatible physical symbol, retain every matching registration in local import order. Validate the entire match set before activating any provider for this use. Distinct namespaces can expose different physical functions with the same short name.
 4. Register definitions before activating external declarations by physical symbol. Reuse an existing compatible declaration, or create one external declaration in deterministic first-use order. Preserve the original ABI and authored attributes. Compare lowered result, parameters, variadic flag, calling convention and ABI-relevant attributes. Reject uncertain compatibility, conflicting managed contracts, incompatible declarations and occupied names including unrelated internal definitions or globals. Report both origins. The conflict data also identifies the activating operand or selection through `activation_path`, `activation_start` and `activation_end`. An inactive external never reserves a module name.

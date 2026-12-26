@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Stage 1 bootstrap contract
 
-The [catalogue reference](../bindings.md#installation-and-lookup) describes explicit header registration in both stages.
+The [catalogue reference](../bindings.md#installation-and-lookup) describes module resolution in both stages.
 
 The Python translator has one customer, the controlled source of the native Stage 2 compiler. Translate valid bootstrap programs correctly. The [language specification](../language.md) describes the user-facing compiler. Python need not diagnose every violation of that specification or generalize beyond this subset.
 
@@ -32,11 +32,9 @@ Python accepts quoted file imports with explicit selections or empty braces. For
 
 When composing distinct files, Python emits one definition for matching public `%FILE = type opaque` declarations. It tracks the declaring file across include boundaries so a duplicate in the same file still fails. Concrete layouts remain subject to LLVM validation. The bootstrap does not check handle assignments or enforce native module visibility.
 
-Logical imports also require explicit braces. A registered web key such as `&import <web/dom> { @dom_text }` uses the exact [declared spelling](../bindings.md#logical-binding-keys). For example, `&import <sys/wait.h> { @waitpid }` selects the file registered for `sys/wait.h`. Both stages reject unregistered keys with `unknown_header`.
+Python `build` accepts the same [module roots](../bindings.md#logical-binding-keys) as native commands. Use `-I DIR` or `-I name=DIR` for existing directories, including empty ones. Angled imports require explicit braces. `&import <sys/wait.h> { @waitpid }` looks for `sys/wait.h.xlls` in every unnamed root. `&include <lib:types>` uses only `types.xlls` under `lib`. Quoted paths remain relative to their containing file.
 
-Repeat `-I PATH` or `-IPATH` on Python `build`. Relative arguments start in the invocation directory. A file can have any name and must begin with `&binding c <key.h>` or `&binding web <web/dom>` after comments and whitespace. A directory contributes marked regular `*.xlls` files recursively. Discovery follows an explicit directory link and file aliases, skips hidden entries and nested directory links, and ignores unmarked helpers. A malformed leading marker fails even if unused. The body is validated on import.
-
-An active marked include in the root’s ordinary include graph registers its key before angle lookup, even for an earlier import. It contributes no declarations on its own. Aliases, overlaps and repeated arguments share one canonical registration. Distinct canonical paths claiming the same key fail with `duplicate_binding`, including hard links. See [Make dependencies](../inputs.md#reports-and-make) for the recorded paths.
+A compilation caches successful angled lookups and composes each canonical source once. Both stages temporarily ignore a complete legacy `&binding` directive. See [Make dependencies](../inputs.md#reports-and-make) for alias and missing-directory tracking.
 
 A module-level `@logical = &alias @physical` maps `@logical` tokens in the defining source, its includers and files explicitly selecting that spelling to `@physical`. Both spellings remain available. Native checking validates public visibility and the target identity. This includes earlier uses, raw LLVM calls, global addresses and function pointers. The declaration keeps its physical spelling. Siblings have independent selections. See the [import fixtures](../../tests/suite/modules/imports).
 

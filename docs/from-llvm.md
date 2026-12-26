@@ -89,7 +89,7 @@ The examples in the table are fragments. For complete loops and aggregate access
 
 ## Calling C
 
-From the checkout, run `xllc inspect --bindings -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` to list registered headers and `xllc inspect --bindings stdio.h -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" --source` to read the declarations. Pass the same `-I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` when compiling. Select just the names your file uses. The host linker supplies the implementation.
+From the checkout, read declarations in `vendor/ll-libc/bindings/stdio.h.xlls`. Pass `-I "${BINDINGS_DIR:-vendor/ll-libc/bindings}"` when inspecting or compiling. Follow `provider_source` in the [import inventory](tooling.md#import-inventory) to confirm the selected file. The host linker supplies the implementation.
 
 ```llvm
 &import <stdio.h> { @printf }
