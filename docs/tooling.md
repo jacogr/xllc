@@ -47,7 +47,9 @@ Repeat `-I DIR` or `-I name=DIR` on Python `build` to supply [module roots](comp
 
 With `--json`, early common option failures in `inspect`, `check` and `test` produce one failure object on stdout with `success: false` and `diagnostics`. They leave stderr empty and skip sidecar publication. A literal `--json` supplied as a directory, report filename or test filter remains an operand.
 
-For `invalid_import_root`, `data.path` holds the directory as supplied and `data.root` gives the name when present. For `conflicting_import_root`, `data.root` names the mapping and `data.first_path` and `data.second_path` hold canonical directories in command order. Both failures exit with status 1.
+For `invalid_import_root` with a supplied directory, `data.path` holds its spelling and `data.root` gives the name when present. For `conflicting_import_root`, `data.root` names the mapping and `data.first_path` and `data.second_path` hold canonical directories in command order. Invalid directories and conflicting mappings exit with status 1. A missing `-I` operand also produces `invalid_import_root`, with status 2 and no path.
+
+For an angled include or import, `unknown_module_root` means no registered directory matched the requested root. `missing_module` means the compiler searched matching directories but found no file. Both highlight the complete `<module>` operand and report the authored key without delimiters in `data.key`. A named key also supplies `data.root`. Only `missing_module` supplies `data.attempted_paths`, an array of candidate filenames in search order. Successful dependency edges keep the full directive range.
 
 The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 

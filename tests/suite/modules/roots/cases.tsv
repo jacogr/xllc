@@ -227,3 +227,25 @@ literal-json	exit	1
 literal-json	eq	stdout	""
 literal-json	contains	stderr	"error[invalid_import_root]"
 literal-json	missing	--json
+
+# A missing mapping has no attempted file. The range covers the angle operand.
+lookup-name	run	["{xllc}","inspect","{dir}/missing-import.xlls","--json"]
+lookup-name	exit	1
+lookup-name	json	stdout	/diagnostics	[{"code":"unknown_module_root","location":{"range":[93,112]},"data":{"key":"Lib_1-a:sub/value","root":"Lib_1-a"}}]
+lookup-name	absent	stdout	"attempted_paths"
+lookup-name	contains	stdout	"-I Lib_1-a=directory"
+lookup-name	run	["{xllc}","inspect","{dir}/missing-import.xlls","-ILib_1-a=.","--json"]
+lookup-name	exit	1
+lookup-name	json	stdout	/diagnostics	[{"code":"missing_module","location":{"range":[93,112]},"data":{"key":"Lib_1-a:sub/value","root":"Lib_1-a","attempted_paths":["./sub/value.xlls"]}}]
+lookup-name	contains	stdout	"tried ./sub/value.xlls"
+
+# Keep separators inside paths intact and retain the authored probe order.
+lookup-order	run	["mkdir","first, root","second"]
+lookup-order	run	["{xllc}","inspect","{dir}/unnamed.xlls","-I","first, root","-Isecond/","--json"]
+lookup-order	exit	1
+lookup-order	json	stdout	/diagnostics	[{"code":"missing_module","location":{"range":[94,101]},"data":{"key":"array","attempted_paths":["first, root/array.xlls","second/array.xlls"]}}]
+lookup-order	contains	stdout	"tried first, root/array.xlls, second/array.xlls"
+lookup-order	run	["cp","{dir}/lib/shared.xlls","second/array.xlls"]
+lookup-order	run	["{xllc}","inspect","{dir}/unnamed.xlls","-I","first, root","-Isecond/","--json"]
+lookup-order	json	stdout	/diagnostics	[]
+lookup-order	json	stdout	/edges	[{"kind":"include","range":[85,101]}]
