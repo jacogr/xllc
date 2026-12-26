@@ -13,22 +13,8 @@
 &include "diagnostics/diagnostic.xlls"
 &include "module/prepare.xlls"
 &import <stdio.h> { @puts, @dprintf }
-&import <string.h> { @strlen, @strcmp }
+&import <string.h> { @strcmp }
 &import <time.h> { &CLOCK_MONOTONIC }
-
-; Validate the input independently of the selected report format.
-define private i32 @cli.prepare(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, %Str %count_error, %Str %option_error) {
-	; Require exactly one input before borrowing its path.
-	&if icmp ne i32 %argc, 3 { &ret @cli.usage(~ctx, &s"invalid_input_count", %count_error) }
-	~path: %Str
-	~path/data = %argv[2]
-	~path/len = @strlen(~path/data)
-	; Options cannot silently become source names.
-	&if icmp eq i8 ~path/data[0], '-' { &ret @cli.usage(~ctx, &s"unknown_option", %option_error) }
-	; No renderer may traverse a partially resolved module.
-	&if !@module.prepare(~ctx, ~path) { &ret &Status.Failure }
-	&ret &Status.Success
-}
 
 ; Borrow one authored spelling for the shared target resolver.
 define private void @cli.focus(&ref %InspectTarget ~focus, ptr %name) {
@@ -38,11 +24,82 @@ define private void @cli.focus(&ref %InspectTarget ~focus, ptr %name) {
 	&ret
 }
 
+; Parse report options after common flags and the final JSON selector have
+; been removed. Only positional words contribute to the input count.
+define private i32 @cli.report_input(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, i1 %inspect) {
+	%end = zext i32 %argc to i64
+	~i: i64 = 2
+	~inputs: i32 = 0
+	~mode: i1 = false
+	; Diagnose malformed options before reporting extra positional inputs.
+	&while icmp ult i64 ~i, %end {
+		%word = @machine.string(%argv[~i])
+		~i = add i64 ~i, 1
+		; The first positional argument must stay in the source slot.
+		&if icmp ne i8 %word/data[0], '-' {
+			~inputs = add i32 ~inputs, 1
+			&continue
+		}
+		; The format selector was already consumed if correctly placed.
+		&if @str.equal(%word, &"--json") {
+			&ret @cli.option(~ctx, &"unexpected_arguments", &"expected one final", %word)
+		}
+		; Check accepts no inspection modes.
+		&if !%inspect { &ret @cli.option(~ctx, &"unknown_option", &"unknown check option", %word) }
+		%usage = @str.equal(%word, &"--usage")
+		%symbol = @str.equal(%word, &"--symbol")
+		%query = or i1 %symbol, &(@str.equal(%word, &"--refs"))
+		; No other switches remain after common option processing.
+		&if !&(or i1 %usage, %query) {
+			&ret @cli.option(~ctx, &"unknown_option", &"unknown inspect option", %word)
+		}
+		; A focused query owns one name, never another switch.
+		&if %query {
+			~missing: i1 = icmp eq i64 ~i, %end
+			; The logical end may precede a trailing JSON selector.
+			&if !~missing {
+				%name = @machine.string(%argv[~i])
+				~missing = or i1 &(icmp eq i64 %name/len, 0), &(icmp eq i8 %name/data[0], '-')
+			}
+			; Diagnose the selector even when its value is absent.
+			&if ~missing { &ret @cli.option(~ctx, &"missing_option_value", &"expected a name after", %word) }
+		}
+		; Inspection accepts one mode after the source path.
+		&if or i1 ~mode, &(icmp eq i32 ~inputs, 0) {
+			&ret @cli.option(~ctx, &"unexpected_arguments", &"expected one inspection mode after the input, got", %word)
+		}
+		~mode = true
+		; Enable observation before interface resolution.
+		&if %usage {
+			~ctx/module/usage/arena = &addr(~ctx/arena)
+		} &else {
+			; Only references borrow the target for filtering observed sites.
+			~ctx/module/focus/symbol_only = %symbol
+			@cli.focus(~ctx/module/focus, %argv[~i])
+			; Symbol inspection leaves the reference filter disabled.
+			&if !%symbol { ~ctx/module/usage/filter = &addr(~ctx/module/focus) }
+			~i = add i64 ~i, 1
+		}
+	}
+	; Only a single positional input can reach module preparation.
+	&if icmp ne i32 ~inputs, 1 {
+		%reason = select i1 %inspect, &typeof(%Str) &"inspect expects one input file", &typeof(%Str) &"check expects one input file"
+		&ret @cli.usage(~ctx, &"invalid_input_count", %reason)
+	}
+	; Every accepted inspection mode follows the source.
+	&if !@module.prepare(~ctx, @machine.string(%argv[2])) { &ret &Status.Failure }
+	&ret &Status.Success
+}
+
 ; Raw expansion never probes an LLVM tool or infers an output format.
 define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	~output: ptr(i8) = null
 	~function: ptr(i8) = null
-	~count: i32 = %argc
+	; Expansion requires a leading source before any output pairs.
+	&if icmp ult i32 %argc, 3 { &ret @cli.usage(~ctx, &"invalid_input_count", &"expand expects one input file") }
+	%path = @machine.string(%argv[2])
+	; A leading option cannot become a source name.
+	&if icmp eq i8 %path/data[0], '-' { &ret @cli.option(~ctx, &"unknown_option", &"unknown expand option", %path) }
 	~i: i64 = 3
 	%end = zext i32 %argc to i64
 	; Accept each trailing pair once, in either order.
@@ -64,16 +121,17 @@ define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 			~output = %argv[~i]
 			~ctx/report/output = ~output
 		} &else {
+			%word = @machine.string(%arg)
+			; Paired operands have already been consumed verbatim.
+			&if icmp eq i8 %word/data[0], '-' { &ret @cli.option(~ctx, &"unknown_option", &"unknown expand option", %word) }
 			; Preserve the existing diagnostic for surplus output operands.
 			&if icmp ne ptr ~output, null { &ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file") }
 			&ret @cli.usage(~ctx, &s"unexpected_arguments", &s"expected --function @name or -o FILE")
 		}
 		~i = add i64 ~i, 1
-		~count = 3
 	}
-	%expanded = @cli.prepare(~ctx, ~count, %argv, &s"expand expects one input file", &s"unknown expand option")
 	; A malformed input must not truncate an existing destination.
-	&if icmp ne i32 %expanded, &Status.Success { &ret %expanded }
+	&if !@module.prepare(~ctx, %path) { &ret &Status.Failure }
 	; Resolve after pass one so a selection cannot suppress interface errors.
 	&if icmp ne ptr ~function, null {
 		@cli.focus(~ctx/module/focus, ~function)
@@ -110,38 +168,15 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 		%json = icmp eq i32 &(@strcmp(%argv[&(zext i32 %last to i64)], &z"--json")), 0
 		; Remove only the final format flag before checking input arity.
 		&if %json { ~count = %last }
-		~status: i32
+		~status: i32 = @cli.report_input(~ctx, ~count, %argv, %inspect)
 		; Only verification invokes Clang.
 		&if %check {
-			~status = @cli.prepare(~ctx, ~count, %argv, &s"check expects one input file", &s"unknown check option")
 			; Keep preparation and usage errors intact for either renderer.
 			&if icmp eq i32 ~status, &Status.Success {
 				; Verification errors still require a complete JSON document.
 				&if !@verify.module(~ctx, null) { ~status = &Status.Failure }
 			}
 		} &else {
-			; Enable observation before interface resolution, only for the trailing flag.
-			&if icmp eq i32 ~count, 4 {
-				; Keep the input positional and the optional JSON flag last.
-				&if icmp eq i32 &(@strcmp(%argv[3], &z"--usage")), 0 {
-					~ctx/module/usage/arena = &addr(~ctx/arena)
-					~count = 3
-				}
-			}
-			; Borrow the requested spelling until candidates have been collected.
-			&if icmp eq i32 ~count, 5 {
-				; The optional JSON flag was already removed from the logical count.
-				~ctx/module/focus/symbol_only = icmp eq i32 &(@strcmp(%argv[3], &z"--symbol")), 0
-				; Both focused queries select an authored interface.
-				&if or i1 ~ctx/module/focus/symbol_only, &(icmp eq i32 &(@strcmp(%argv[3], &z"--refs")), 0) {
-					@cli.focus(~ctx/module/focus, %argv[4])
-					; Only references borrow the target for filtering observed sites.
-					&if !~ctx/module/focus/symbol_only { ~ctx/module/usage/filter = &addr(~ctx/module/focus) }
-					~count = 3
-				}
-			}
-			; Ordinary inspection stops at the resolved interfaces.
-			~status = @cli.prepare(~ctx, ~count, %argv, &s"inspect expects one input file", &s"unknown inspect option")
 			; Resolve the requested interface before enabling any body observations.
 			&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/focus/query/data, null) {
 				; A missing or ambiguous target cannot produce a focused report.

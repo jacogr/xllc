@@ -233,7 +233,7 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 			}
 		}
 		; Other flags cannot silently become source or target paths.
-		&if icmp eq i8 ~arg[0], '-' { &ret @cli.usage(~ctx, &s"unknown_option", &(select i1 ~ctx/testing, &typeof(%Str) &"unknown test option", &typeof(%Str) &"unknown build option")) }
+		&if icmp eq i8 ~arg[0], '-' { &ret @cli.option(~ctx, &"unknown_option", &(select i1 ~ctx/testing, &typeof(%Str) &"unknown test option", &typeof(%Str) &"unknown build option"), %word) }
 		; Exactly one root supplies the basename and inclusion graph.
 		&if icmp ne ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", %arity) }
 		~run/source = ~arg
