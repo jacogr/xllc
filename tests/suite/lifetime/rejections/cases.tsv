@@ -121,3 +121,15 @@ borrowed-method	json	stdout	/diagnostics	[{"code":"unreleased_owner","location":
 duplicate-bound	run	["{xllc}","check","{dir}/duplicate-bound.xlls","--json"]
 duplicate-bound	exit	1
 duplicate-bound	json	stdout	/diagnostics	[{"code":"duplicate_constraint","location":{"range":[147,152]},"related":{"location":{"range":[139,144]}}}]
+
+loop-producer	run	["{xllc}","check","{dir}/loop-producer.xlls","--json"]
+loop-producer	exit	1
+loop-producer	json	stdout	/diagnostics/0	{"code":"managed_lifetime","location":{"line":11},"related":{"location":{"line":13}}}
+
+plain-store	run	["{xllc}","expand","{dir}/plain-store.xlls"]
+plain-store	contains	stdout	"store %R zeroinitializer,"
+plain-store	contains	stdout	"store i32 42,"
+
+move-into-borrow	run	["{xllc}","check","{dir}/move-into-borrow.xlls","--json"]
+move-into-borrow	exit	1
+move-into-borrow	json	stdout	/diagnostics/0	{"code":"managed_lifetime","location":{"line":11,"column":2}}

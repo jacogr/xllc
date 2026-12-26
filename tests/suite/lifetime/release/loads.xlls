@@ -11,9 +11,9 @@ define void @light(ptr %raw) {
 	&ret
 }
 
-; An unrelated external initialization enables the full origin graph.
+; An unrelated indexed store enables the full origin graph.
 define void @tracked(ptr %raw, ptr(i32) %slot) {
-	&init %slot[] = 1
+	%slot[] = 1
 	~n: i32 = 0
 	~cell: ptr = &addr(~n)
 	~cell = %raw

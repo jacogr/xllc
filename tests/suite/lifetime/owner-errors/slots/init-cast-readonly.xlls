@@ -6,6 +6,6 @@ declare &owned %R @make()
 
 ; A grouped pointer cast must retain the read-only restriction.
 define void @test(ptr(&const %R) %ro) {
-	&init (ptr(&const %R) %ro)[] = @make()
+	(ptr(&const %R) %ro)[] = @make()
 	&ret
 }

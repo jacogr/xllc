@@ -181,13 +181,13 @@ The native compiler supports [external slot lifetimes](language.md#external-slot
 
 ```llvm
 ; Install an owner, recover it, or relocate between distinct slots.
-&init %destination[] = &move ~value
+%destination[] = &move ~value
 ~removed = &move %source[]
 ~removed.destroy()
-&init ~items/data[~hole] = &move ~items/data[~last]
+~items/data[~hole] = &move ~items/data[~last]
 ```
 
-These are independent examples. Resolve the destination before the source and each address once. The author guarantees available uninitialized destination storage, a live owned source for extraction, compatible layouts, valid lifetimes and independent slots. The compiler checks known access, types and transfer eligibility. Initialization invokes no old destructor. Ordinary values can initialize storage without acquiring ownership. Moving out leaves the old bytes logically dead and delivers an owner to a fresh mutable binding, owning return or direct relocation. Bind it first before passing it to a consumer. Preserve an independent temporary for a fallible producer targeting an arbitrary slot. On failure publish nothing. Keep the target valid during evaluation.
+These are independent examples. Resolve the destination before the source and each address once. The author guarantees available uninitialized destination storage, a live owned source for extraction, compatible layouts, valid lifetimes and independent slots. The compiler checks known access, types and transfer eligibility. Initialization invokes no old destructor. An ordinary store makes no lifetime assertion, even when it writes `zeroinitializer`. Moving out leaves the old bytes logically dead and delivers an owner to a fresh mutable binding, owning return or direct relocation. Bind it first before passing it to a consumer. Preserve an independent temporary for a fallible producer targeting an arbitrary slot. On failure publish nothing. Keep the target valid during evaluation.
 
 ```llvm
 ; Publish the new element only after reserve succeeds.
@@ -195,7 +195,7 @@ These are independent examples. Resolve the destination before the source and ea
 define internal !void @ownedarray.append(&ref %OwnedArray(T) ~items, &owned(success) T ~value) {
     ; Complete all fallible work before accepting the provisional resource.
     &try ~items.reserve(1)
-    &init ~items/data[~items/len] = &move ~value
+    ~items/data[~items/len] = &move ~value
     ~items/len = add i64 ~items/len, 1
     &ret
 }
@@ -242,7 +242,7 @@ define internal &owned !%OwnedArray(T) @ownedarray.clone(&const %OwnedArray(T) ~
     &try ~result.reserve(~source/len)
     ; The ordinary destructor rolls back exactly this initialized prefix.
     &while icmp ult i64 ~result/len, ~source/len {
-        &init ~result/data[~result/len] = &try ~source/data[~result/len].clone()
+        ~result/data[~result/len] = &try ~source/data[~result/len].clone()
         ~result/len = add i64 ~result/len, 1
     }
     &ret &move ~result

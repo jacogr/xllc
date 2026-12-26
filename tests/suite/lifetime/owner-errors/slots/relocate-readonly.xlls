@@ -5,6 +5,6 @@
 
 ; A writable destination cannot make a read-only source extractable.
 define void @test(ptr(%R) %p, ptr(&const %R) %ro) {
-	&init %p[] = &move %ro[]
+	%p[] = &move %ro[]
 	&ret
 }

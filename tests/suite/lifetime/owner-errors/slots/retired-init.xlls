@@ -3,8 +3,8 @@
 
 %R = &struct { n: i32 }
 
-; An external lifetime needs an initializer.
+; The old slot statement is retired even with a complete initializer.
 define void @test(ptr(%R) %p) {
-	&init %p[]
+	&init %p[] = zeroinitializer
 	&ret
 }

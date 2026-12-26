@@ -7,6 +7,6 @@ declare &owned %R @make()
 ; A live owner cannot be initialized a second time.
 define void @test() {
 	~r = @make()
-	&init ~r = @make()
+	~r = @make()
 	&ret
 }

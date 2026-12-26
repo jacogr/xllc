@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+
+; Unmanaged stores through a borrowed pointer leave ownership unchanged.
+define void @test(&ref %R ~r) {
+	~a = &addr(~r)
+	~a[] = zeroinitializer
+	~a[]/n = 42
+	&ret
+}

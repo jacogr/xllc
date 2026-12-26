@@ -32,23 +32,41 @@ define internal i1 @origin.mark(&ref %FunctionEmitter ~work, &ref ptr(%Origin) ~
 	&ret true
 }
 
-; Avoid building an alias graph for functions without lifetime assertions.
+; Start tracking before the first alias, even when only a later indexed
+; assignment of an owned call reveals the need for independent storage.
 ; A match in a comment can only enable the normal conservative checks.
 define internal i1 @origin.needed(%Str %body) {
 	~i: i64 = 0
-	; No directive is shorter than the five bytes of &init.
+	; A final pointer step can receive an owner. Skip control bytes and
+	; spaces, and conservatively include comments before a possible '='.
+	&while icmp ult i64 ~i, %body/len {
+		%close = @str.find_byte(@str.slice(%body, ~i, %body/len), ']')
+		; Plain moves may still require tracking without an indexed store.
+		&if icmp eq i64 %close, -1 { &break }
+		~i = add i64 ~i, &(add i64 %close, 1)
+		; No other path suffix can introduce a slot transfer here.
+		&while icmp ult i64 ~i, %body/len {
+			%next = %body/data[~i]
+			; The scanner also accepts NUL as horizontal whitespace.
+			&if icmp ugt i8 %next, ' ' {
+				; A comment may hide the next significant token.
+				&if or i1 &(icmp eq i8 %next, '='), &(icmp eq i8 %next, ';') { &ret true }
+				&break
+			}
+			~i = add i64 ~i, 1
+		}
+	}
+	~i = 0
+	; Whole-owner moves still need their existing alias evidence.
 	&while icmp uge i64 &(sub i64 %body/len, ~i), 5 {
 		%at = @str.find_byte(@str.slice(%body, ~i, %body/len), '&')
-		; Only a directive can assert a slot lifetime.
+		; No further moves are possible without a directive.
 		&if icmp eq i64 %at, -1 { &ret false }
 		~i = add i64 ~i, %at
 		%remaining = sub i64 %body/len, ~i
 		; A short tail cannot contain an assertion.
 		&if icmp ult i64 %remaining, 5 { &ret false }
-		; Track aliases from function entry, before a later move can
-		; identify a slot. Whole-owner moves conservatively opt in too.
 		%prefix = @str.slice(%body, ~i, &(add i64 ~i, 5))
-		&if @str.equal(%prefix, &s"&init") { &ret true }
 		&if @str.equal(%prefix, &s"&move") { &ret true }
 		~i = add i64 ~i, 1
 	}

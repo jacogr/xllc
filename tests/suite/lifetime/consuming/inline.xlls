@@ -8,7 +8,7 @@ declare void @take(&owned T)
 
 ; Neither array selection nor a generic spill creates an independent object.
 define void @test(&const %Wrap ~outer, ptr(i32) %slot) {
-	&init %slot[] = 1
+	%slot[] = 1
 	@take(~outer/items[1])
 	&ret
 }

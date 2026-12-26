@@ -40,7 +40,7 @@ address	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[
 
 capture	run	["{xllc}","check","{dir}/capture.xlls","--json"]
 capture	exit	1
-capture	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[344,349]}}]
+capture	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[338,343]}}]
 
 borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
 borrow	exit	1
@@ -112,11 +112,11 @@ field	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[27
 
 inline	run	["{xllc}","check","{dir}/inline.xlls","--json"]
 inline	exit	1
-inline	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[350,365]}}]
+inline	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[344,359]}}]
 
 indirect	run	["{xllc}","check","{dir}/indirect.xlls","--json"]
 indirect	exit	1
-indirect	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[336,341]}}]
+indirect	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[330,335]}}]
 
 shallow	run	["{xllc}","check","{dir}/shallow.xlls","--json"]
 shallow	json	stdout	/diagnostics	[]

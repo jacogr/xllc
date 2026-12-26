@@ -7,6 +7,6 @@ declare &owned %R @make()
 ; External initialization cannot copy an existing owner.
 define void @test(ptr(%R) %p) {
 	~r = @make()
-	&init %p[] = ~r
+	%p[] = ~r
 	&ret
 }

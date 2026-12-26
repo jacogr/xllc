@@ -150,7 +150,7 @@ nativeType  = "&typeof" "(" (type | queryValue) ")"
 localAlias  = namedType "=" "&alias" type
 queryValue  = local | path | address | literal | constantUse
 nested      = "&(" (instruction | [ tryMarker ] call) ")"
-assignment  = storage "=" rhs | "&init" path "=" rhs
+assignment  = storage "=" rhs
 access      = "/" name | "[" [ [integerType] operand ] "]"
 namedPath   = mutable { access } | local access { access }
 path        = namedPath | "(" type (local | namedPath) ")" access { access }
@@ -760,7 +760,7 @@ Ordinary bindings of the same type retain their existing copy semantics. Borrow 
 
 Ownership tracking emits no cleanup calls, flags or conditional branches. Native checking rejects a live or ambiguous owner at a managed exit. A defer counts when it runs, in reverse lexical order. Finish all uses before destruction, including those in older defers. See [explicit memory management](explicit-memory.md).
 
-Use `&move ~name` as a complete initializer or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move, except for a failure-only defer on a terminal successful owning return. A binding move requires a whole tracked owner and a consuming destination. Borrowed bindings, individual fields and inline array elements cannot supply a move. The native compiler also accepts [moves from external slots](#external-slot-lifetimes).
+Use `&move ~name` as a complete initializer, external slot assignment source or owning return value to transfer a whole local owner. The source becomes unavailable, including for field access and borrowing. A pending defer that needs the source prevents the move, except for a failure-only defer on a terminal successful owning return. A binding move requires a whole tracked owner and a consuming destination. Borrowed bindings, individual fields and inline array elements cannot supply a move. The native compiler also accepts [moves from external slots](#external-slot-lifetimes).
 
 ```llvm
 ~first = @create(1)
@@ -1037,17 +1037,17 @@ For a pointer slot, `&addr(~slot)` names the slot itself. Loading `~slot` yields
 
 ### External slot lifetimes
 
-Use `&init` to start the lifetime of a writable backing slot and `&move` to remove its live owner. Both require a final pointer dereference or pointer index. A bare pointer, a borrowed object, a tracked local, an embedded field or an inline array element cannot serve as the slot. A pointer field such as `~items/data` can select an independent slot with `~items/data[0]`.
+Assign a moved owner or an owned call result directly to a vacant backing slot. Use `&move` to remove its live owner. Both require a final pointer dereference or pointer index. A bare pointer, a borrowed object, a tracked local, an embedded field or an inline array element cannot serve as the slot. A pointer field such as `~items/data` can select an independent slot with `~items/data[0]`.
 
 ```llvm
 ; The two pointers designate distinct uninitialized slots.
-&init %first[] = &move ~resource
-&init %second[] = &move %first[]
+%first[] = &move ~resource
+%second[] = &move %first[]
 ~removed = &move %second[]
 ~removed.destroy()
 ```
 
-Initialization evaluates the destination once before the source and never destroys the previous bytes. Ordinary values can initialize a slot. A fallible producer writes to an independent result slot and publishes only on success. An external move of a named object or generic payload can initialize a fresh mutable owner, supply an owning return or relocate directly into another slot with `&init`. The source bytes stay in place and become logically dead. For a call argument, move the object into a fresh binding first. Ordinary reassignment cannot receive an external move. A return captures the value before running deferred cleanup.
+Initialization evaluates the destination once before the source and never destroys the previous bytes. An ordinary store such as `%slot[] = zeroinitializer` makes no lifetime assertion. The former `&init` statement is rejected. The `&init T ~out` parameter contract is unchanged. A fallible producer writes to an independent result slot and publishes only on success. An external move of a named object or generic payload can initialize a fresh mutable owner, supply an owning return or relocate directly into another vacant slot. The source bytes stay in place and become logically dead. For a call argument, move the object into a fresh binding first. An existing local binding cannot receive an external move. A return captures the value before running deferred cleanup.
 
 The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known local borrows and object types. It follows pointer chains and descriptor fields and rechecks possible borrows across loop backedges. These checks conservatively combine possible targets, including different dynamic indices. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/suite/lifetime/ownership/owner_slots_library.xlls).
 

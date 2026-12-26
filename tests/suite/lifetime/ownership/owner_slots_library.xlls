@@ -26,7 +26,7 @@ define internal &owned %Resource @remove(ptr(%Resource) %src) {
 &generic T
 define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 	~r = &move %src[]
-	&init %dst[] = &move ~r
+	%dst[] = &move ~r
 	&ret
 }
 
@@ -39,7 +39,7 @@ define internal void @roundtrip(ptr(T) %dst, ptr(T) %src) {
 define internal !void @slots.install(&ref %Slots(T) ~slots, &owned(success) T ~r, i1 %ready) {
 	; The rejected caller keeps the original value.
 	&try %ready
-	&init ~slots/data[0] = &move ~r
+	~slots/data[0] = &move ~r
 	&ret
 }
 
@@ -56,7 +56,7 @@ define internal void @poison(ptr(T) %slot) {
 define internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 	; Absence must not dereference an uninitialized position.
 	&if !%present { &none }
-	&init ~slots/data[1] = &move ~slots/data[0]
+	~slots/data[1] = &move ~slots/data[0]
 	&defer @poison(&addr(~slots/data[1]))
 	&ret &move ~slots/data[1]
 }
@@ -64,6 +64,6 @@ define internal &owned ?T @slots.remove(&ref %Slots(T) ~slots, i1 %present) {
 ; A failure must leave the captured destination bytes unchanged.
 define internal !void @install(ptr(%Resource) %dst, i1 %ok) {
 	&defer @record(7)
-	&init %dst[@index(1, 0)] = &try @acquire(%ok, 2)
+	%dst[@index(1, 0)] = &try @acquire(%ok, 2)
 	&ret
 }

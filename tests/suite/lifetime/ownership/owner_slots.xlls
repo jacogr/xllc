@@ -14,19 +14,19 @@ define internal i64 @consume(&owned %Resource ~r) {
 ; Every extraction and move changes responsibility without destroying stale bytes.
 define internal void @single(ptr(%Resource) %base) {
 	~r = @create(3)
-	&init %base[@consume(@create(9))] = &move ~r
-	&init %base[@index(1, 1)] = &move %base[@index(2, 0)]
+	%base[@consume(@create(9))] = &move ~r
+	%base[@index(1, 1)] = &move %base[@index(2, 0)]
 	~last: %Alias = &move %base[1]
 	&defer ~last.destroy()
 	&defer @record(4)
 	&ret
 }
 
-; An ordinary value can start a slot lifetime without acquiring cleanup here.
+; An ordinary store leaves the slot lifetime entirely to the caller.
 define internal void @direct(ptr(%Resource) %base) {
 	~plain: %Resource = zeroinitializer
 	~plain/digit = 5
-	&init %base[] = ~plain
+	%base[] = ~plain
 	~r = @remove(%base)
 	&defer ~r.destroy()
 	&ret
@@ -40,7 +40,7 @@ define internal void @generic(ptr(%Resource) %base, i1 %ok) {
 	; Only a successful installation starts the first element's lifetime.
 	&if ~slots.install(&move ~r, %ok) {
 		@roundtrip(&addr(%base[2]), &addr(%base[0]))
-		&init %base[0] = &move %base[2]
+		%base[0] = &move %base[2]
 		; The successful install transfers through the optional removal.
 		&if ~out = ~slots.remove(%ok) {
 			&defer ~out.destroy()
@@ -64,8 +64,8 @@ define internal void @generic(ptr(%Resource) %base, i1 %ok) {
 ; Right and left shifts each overlap the original two live elements.
 define internal i1 @overlap(ptr(%Resource) %base) {
 	%raw = getelementptr i8, ptr %base, i64 0
-	&init (ptr(%Resource) %raw)[0] = @create(1)
-	&init %base[1] = @create(2)
+	(ptr(%Resource) %raw)[0] = @create(1)
+	%base[1] = @create(2)
 	; An overflowing range must not reach the intrinsic.
 	&if @memory.relocate(&addr(%base[1]), %base, -1) { &ret false }
 	; An empty tail never changes the initialized range.
@@ -73,7 +73,7 @@ define internal i1 @overlap(ptr(%Resource) %base) {
 	; Move right into positions one and two, leaving position zero dead.
 	&try @memory.relocate(&addr(%base[1]), %base, 2)
 	~slot = %base
-	&init (ptr(%Resource) ~slot)[] = @create(3)
+	(ptr(%Resource) ~slot)[] = @create(3)
 	~removed = &move (ptr(%Resource) ~slot)[]
 	&defer ~removed.destroy()
 	; Fill the hole without destroying the stale tail.
@@ -105,7 +105,7 @@ define internal void @aliases(ptr(%Resource) %base) {
 	~i: i32 = 0
 	; Repeat the same external lifetime through both backedge forms.
 	&while icmp ult i32 ~i, 2 {
-		&init ~p[][] = @create(1)
+		~p[][] = @create(1)
 		~removed = &move ~h/external[]
 		&defer ~removed.destroy()
 		~i = add i32 ~i, 1
@@ -114,7 +114,7 @@ define internal void @aliases(ptr(%Resource) %base) {
 	}
 	; A break does not expose a later borrow to an earlier extraction.
 	&while true {
-		&init ~h/external[] = @create(2)
+		~h/external[] = @create(2)
 		~last = &move ~p[][]
 		&defer ~last.destroy()
 		~h/external = &addr(~r)
@@ -139,7 +139,7 @@ define internal void @restore(ptr(%Resource) %base) {
 	&defer ~prev.destroy()
 	~dest = &move ~src
 	&defer ~dest.destroy()
-	&init ~dest/external[] = @create(4)
+	~dest/external[] = @create(4)
 	~x = &move ~dest/external[]
 	&defer ~x.destroy()
 	&ret

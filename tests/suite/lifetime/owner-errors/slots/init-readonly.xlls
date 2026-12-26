@@ -6,6 +6,6 @@ declare &owned %R @make()
 
 ; Initialization requires writable storage.
 define void @test(ptr(&const %R) %ro) {
-	&init %ro[] = @make()
+	%ro[] = @make()
 	&ret
 }

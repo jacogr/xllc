@@ -6,7 +6,7 @@ declare void @free(&owned ptr)
 
 ; Capturing the address cannot turn caller storage into a freeable handle.
 define void @test(ptr(i32) %slot) {
-	&init %slot[] = 1
+	%slot[] = 1
 	&owned ~buf: %Buffer = zeroinitializer
 	%addr = &addr(~buf)
 	@free(%addr)
