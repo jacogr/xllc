@@ -4,6 +4,6 @@
 ; Type-check the requested final store.
 define void @wrong(ptr %p) {
 	&owned ~fd: i32 = 3
-	&release ~fd = %p
+	&disown ~fd = %p
 	&ret
 }

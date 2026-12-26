@@ -6,7 +6,7 @@ define internal i32 @write(ptr(i32) %raw) {
 	&owned %p: ptr(i32) = %raw
 	%p[] = 42
 	%n = %p[]
-	&release %p
+	&disown %p
 	&ret %n
 }
 

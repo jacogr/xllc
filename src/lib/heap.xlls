@@ -18,7 +18,7 @@ define internal i1 @heap.zero(&ref ptr(T) ~out, i64 %count) {
 	; Publish only a successful allocation to the caller's empty base slot.
 	&if %data = @calloc(1, ~bytes) {
 		store ptr %data, ptr &addr(~out)
-		&release %data
+		&disown %data
 		&ret true
 	}
 	&ret false

@@ -6,8 +6,8 @@ declare &owned i32 @open()
 ; Discharge never permits SSA name reuse.
 define void @test() {
 	%fd = @open()
-	&release %fd
+	&disown %fd
 	%fd = @open()
-	&release %fd
+	&disown %fd
 	&ret
 }

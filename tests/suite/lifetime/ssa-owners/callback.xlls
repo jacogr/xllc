@@ -4,7 +4,7 @@
 ; A shorthand indirect call still uses the handle as its target.
 define void @test(ptr(void()) %raw) {
 	&owned %cb: ptr(void()) = %raw
-	&release %cb
+	&disown %cb
 	%cb()
 	&ret
 }

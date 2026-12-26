@@ -26,7 +26,7 @@ end state. Update the reference, bootstrap subset, inspection and
 | `&owned(success)` parameter | Commit on success. Rejection leaves the original owner available to the caller. |
 | `&owned &ref T` parameter | Accept responsibility on entry through a writable reference to the caller's storage. |
 | `&move` | Transfer a whole owner. Move a whole binding or a live [external slot](language.md#external-slot-lifetimes). |
-| `&release` | Acknowledge that the implementation has accounted for the resource. |
+| `&disown` | Acknowledge that the implementation has accounted for the resource. |
 | `&defer` | Schedule the authored call at lexical exit. |
 
 A plain integer can be a count or an owned descriptor. A pointer can be a
@@ -38,7 +38,7 @@ cannot choose a cleanup operation.
 ```llvm
 define internal void @buffer.destroy(&owned &ref %Buffer ~buf) {
     @heap.release(~buf/data)
-    &release ~buf = zeroinitializer
+    &disown ~buf = zeroinitializer
     &ret
 }
 ```
@@ -48,7 +48,7 @@ requests a store and ends the obligation. A released owner stays unavailable
 even when the stored value is a valid empty representation. A fresh acquisition
 can reinitialize a mutable binding. A failed reset must not record a release.
 
-Bare `&release ~buf` or `&release %handle` emits no instructions. Use this
+Bare `&disown ~buf` or `&disown %handle` emits no instructions. Use this
 trusted acknowledgement after a manual operation such as a native call or
 publication into externally managed storage. The compiler cannot verify the
 external action. Never suggest a bare acknowledgement to silence a leak.

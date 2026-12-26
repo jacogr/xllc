@@ -3,6 +3,6 @@
 
 ; Rejection must preserve the caller's resource.
 define !void @adopt(&owned(success) i32 ~fd) {
-	&release ~fd
+	&disown ~fd
 	&ret
 }

@@ -4,6 +4,6 @@
 ; Reading an inert representation must not reacquire ownership.
 define i32 @read() {
 	&owned ~fd: i32 = 3
-	&release ~fd = -1
+	&disown ~fd = -1
 	&ret ~fd
 }

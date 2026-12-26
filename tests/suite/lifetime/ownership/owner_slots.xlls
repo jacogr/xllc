@@ -126,7 +126,7 @@ define internal void @aliases(ptr(%Resource) %base) {
 ; The descriptor owns no elements and records only its own cleanup.
 define internal void @pointers.destroy(&owned &ref %Pointers ~p) {
 	@record(7)
-	&release ~p
+	&disown ~p
 	&ret
 }
 

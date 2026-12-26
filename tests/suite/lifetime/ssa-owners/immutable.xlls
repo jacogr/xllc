@@ -5,6 +5,6 @@
 define void @test(ptr(&const i32) %raw) {
 	&owned %p: ptr(&const i32) = %raw
 	%p[] = 42
-	&release %p
+	&disown %p
 	&ret
 }

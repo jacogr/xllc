@@ -8,7 +8,7 @@
 define internal void @drop(&owned &ref %Cell ~cell) {
 	%old = load i32, ptr @drops
 	store i32 &(add i32 %old, 1), ptr @drops
-	&release ~cell
+	&disown ~cell
 	&ret
 }
 

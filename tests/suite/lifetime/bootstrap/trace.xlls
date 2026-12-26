@@ -39,14 +39,14 @@ define internal i1 @visit(i1 %skip, i1 %first, i1 %ready) {
 ; Resolve a forward consumer through an alias and read the final slot value.
 define internal void @finish(&owned &ref %Alias ~cell) {
 	@mark(~cell/digit)
-	&release ~cell
+	&disown ~cell
 	&ret
 }
 
 ; Distinguish the second receiver even with the same stored digit.
 define internal void @release(&owned &ref %Other ~other) {
 	@mark(&(add i32 ~other/digit, 3))
-	&release ~other
+	&disown ~other
 	&ret
 }
 

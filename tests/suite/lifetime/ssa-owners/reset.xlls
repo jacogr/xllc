@@ -4,6 +4,6 @@
 ; A register cannot receive a final reset store.
 define void @test(i32 %raw) {
 	&owned %fd: i32 = %raw
-	&release %fd = -1
+	&disown %fd = -1
 	&ret
 }

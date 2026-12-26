@@ -5,7 +5,7 @@
 define void @test(ptr(i32) %raw) {
 	&owned %p: ptr(i32) = %raw
 	%alias = &addr(%p[])
-	&release %p
+	&disown %p
 	%alias[] = 1
 	&ret
 }

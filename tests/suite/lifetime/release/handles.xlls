@@ -5,8 +5,8 @@
 define i32 @main() {
 	&owned ~fd: i32 = zeroinitializer
 	~next = &move ~fd
-	&release ~next = -1
+	&disown ~next = -1
 	&owned ~other: i32 = zeroinitializer
-	&release ~other
+	&disown ~other
 	&ret 42
 }

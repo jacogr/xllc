@@ -66,7 +66,7 @@ define internal void @buffer.reset(&ref %Buffer ~buf) {
 ; Release owned bytes and restore the reusable zero state.
 define internal void @buffer.destroy(&owned &ref %Buffer ~buf) {
 	@heap.release(~buf/data)
-	&release ~buf = zeroinitializer
+	&disown ~buf = zeroinitializer
 	&ret
 }
 

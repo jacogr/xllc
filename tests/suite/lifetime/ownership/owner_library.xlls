@@ -41,7 +41,7 @@ define internal void @"release resource"(&ref %Alias ~object) {
 ; Consume a concrete resource after recording its release.
 define internal void @resource.destroy(&owned &ref %Resource ~object) {
 	~object.close()
-	&release ~object
+	&disown ~object
 	&ret
 }
 
@@ -49,7 +49,7 @@ define internal void @resource.destroy(&owned &ref %Resource ~object) {
 &generic T: %Record
 define internal void @finish(&owned &ref T ~item) {
 	~item.close()
-	&release ~item
+	&disown ~item
 	&ret
 }
 
@@ -57,7 +57,7 @@ define internal void @finish(&owned &ref T ~item) {
 &generic T
 define internal void @box.destroy(&owned &ref %Box(T) ~box) {
 	@record(&(trunc i64 &sizeof(T) to i32))
-	&release ~box
+	&disown ~box
 	&ret
 }
 

@@ -12,7 +12,7 @@ define internal &owned !i32 @accept(&owned(success) i32 %fd, i1 %ready) {
 ; Each exit prints the live descriptor once.
 define internal void @close(&owned i32 %fd) {
 	@putchar(%fd)
-	&release %fd
+	&disown %fd
 	&ret
 }
 

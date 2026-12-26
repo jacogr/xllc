@@ -7,7 +7,7 @@ define internal void @close(&owned i32 %fd) {
 	%tens = mul i32 %old, 10
 	%next = add i32 %tens, %fd
 	store i32 %next, ptr @trace
-	&release %fd
+	&disown %fd
 	&ret
 }
 

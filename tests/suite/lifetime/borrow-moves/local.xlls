@@ -15,7 +15,7 @@ define i8 @stable() {
 	%v = @view(~p)
 	~q = &move ~p
 	%byte = %v[0]
-	&release ~q
+	&disown ~q
 	&ret %byte
 }
 
@@ -27,7 +27,7 @@ define i8 @redirect() {
 	~last = &move ~q
 	@change(~last)
 	%byte = %v[0]
-	&release ~last
+	&disown ~last
 	&ret %byte
 }
 
@@ -37,7 +37,7 @@ define void @slot() {
 	%addr = &addr(~p)
 	~q = &move ~p
 	@inspect(%addr)
-	&release ~q
+	&disown ~q
 	&ret
 }
 
@@ -47,7 +47,7 @@ define i8 @self() {
 	~b/data = &addr(~b/inline[0])
 	~other = &move ~b
 	%byte = ~other/data[0]
-	&release ~other
+	&disown ~other
 	&ret %byte
 }
 
@@ -58,7 +58,7 @@ define void @twice() {
 	~other = &move ~b
 	~last = &move ~other
 	~last/data[0] = 9
-	&release ~last
+	&disown ~last
 	&ret
 }
 
@@ -69,7 +69,7 @@ define i8 @stale() {
 	@change(~p)
 	~q = &move ~p
 	%byte = %v[0]
-	&release ~q
+	&disown ~q
 	&ret %byte
 }
 
@@ -78,7 +78,7 @@ define i8 @uncertain(&owned %Buffer ~b) {
 	%v = @slice(~b)
 	~other = &move ~b
 	%byte = %v[0]
-	&release ~other
+	&disown ~other
 	&ret %byte
 }
 
@@ -91,8 +91,8 @@ define i8 @external() {
 	%a = ~other/data[0]
 	@change(~p)
 	%c = ~other/data[0]
-	&release ~other
-	&release ~p
+	&disown ~other
+	&disown ~p
 	&ret add i8 %a, %c
 }
 
@@ -108,8 +108,8 @@ define void @hybrid(i1 %local) {
 	}
 	~other = &move ~b
 	@publish(~other)
-	&release ~other
-	&release ~p
+	&disown ~other
+	&disown ~p
 	&ret
 }
 
@@ -121,7 +121,7 @@ define i8 @copy() {
 	~other = &move ~b
 	~other/data = &addr(~other/inline[0])
 	%byte = %p[0]
-	&release ~other
+	&disown ~other
 	&ret %byte
 }
 
@@ -132,7 +132,7 @@ define i64 @address() {
 	~other = &move ~b
 	%slot = &addr(~other/data)
 	%n = ~other/len
-	&release ~other
+	&disown ~other
 	&ret %n
 }
 
@@ -143,7 +143,7 @@ define void @repair() {
 	~other = &move ~b
 	~other/data = &addr(~other/inline[0])
 	@publish(~other)
-	&release ~other
+	&disown ~other
 	&ret
 }
 
@@ -155,7 +155,7 @@ define void @one(i1 %fix) {
 	; The other arm retains its stale dependency.
 	&if %fix { ~other/data = &addr(~other/inline[0]) }
 	@publish(~other)
-	&release ~other
+	&disown ~other
 	&ret
 }
 
@@ -171,7 +171,7 @@ define void @both(i1 %first) {
 		~other/data = &addr(~other/inline[1])
 	}
 	@publish(~other)
-	&release ~other
+	&disown ~other
 	&ret
 }
 
@@ -183,7 +183,7 @@ define void @repair_twice() {
 	~last = &move ~other
 	~last/data = &addr(~last/inline[0])
 	@publish(~last)
-	&release ~last
+	&disown ~last
 	&ret
 }
 
@@ -211,7 +211,7 @@ define i8 @restore() {
 	~p = &move ~q
 	@change(~p)
 	%byte = %v[0]
-	&release ~p
+	&disown ~p
 	&ret %byte
 }
 
@@ -222,7 +222,7 @@ define i8 @ssa() {
 	~q = &move %p
 	@change(~q)
 	%byte = %v[0]
-	&release ~q
+	&disown ~q
 	&ret %byte
 }
 
@@ -239,7 +239,7 @@ define void @pointer_read() {
 	~b/data = &addr(~b/inline[0])
 	~other = &move ~b
 	@inspect(~other/data)
-	&release ~other
+	&disown ~other
 	&ret
 }
 
@@ -251,7 +251,7 @@ define void @replace() {
 	&owned ~clean: %Buffer = zeroinitializer
 	~b = &move ~clean
 	@publish(~b)
-	&release ~b
-	&release ~other
+	&disown ~b
+	&disown ~other
 	&ret
 }

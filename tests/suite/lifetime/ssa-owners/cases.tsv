@@ -16,7 +16,7 @@ handles	json	stdout	/symbol/locals	[{"name":"%handle","mode":"&owned","type":"i3
 handles	json	stdout	/symbol/cleanup/events	[{"kind":"release","action":1},{"kind":"return","steps":[]}]
 handles	run	["{xllc}","inspect","{dir}/handles.xlls","--symbol","@run","--json"]
 handles	json	stdout	/symbol/locals	[{"name":"%fd","mode":"&owned","type":"i32","inferred":true}]
-handles	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","range":[508,511]},{"id":2,"kind":"defer","target":"@close"}]
+handles	json	stdout	/symbol/cleanup/actions	[{"id":1,"kind":"owner","range":[507,510]},{"id":2,"kind":"defer","target":"@close"}]
 handles	json	stdout	/symbol/cleanup/events	[{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1},{"kind":"return","steps":[{"action":2}]},{"kind":"reserve_own","action":1},{"kind":"transfer_entry","action":1}]
 
 # Only the pre-existing fallible result ABI uses a payload slot.
@@ -48,7 +48,7 @@ deferred	eq	stdout	"AA"
 
 stale	run	["{xllc}","check","{dir}/stale.xlls","--json"]
 stale	exit	1
-stale	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[225,228]}}]
+stale	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[224,227]}}]
 
 consumed	run	["{xllc}","check","{dir}/consumed.xlls","--json"]
 consumed	exit	1
@@ -56,7 +56,7 @@ consumed	json	stdout	/diagnostics	[{"code":"use_after_move","location":{"range":
 
 join	run	["{xllc}","check","{dir}/join.xlls","--json"]
 join	exit	1
-join	json	stdout	/diagnostics	[{"code":"possibly_moved","location":{"range":[270,273]}}]
+join	json	stdout	/diagnostics	[{"code":"possibly_moved","location":{"range":[269,272]}}]
 
 duplicate	run	["{xllc}","check","{dir}/duplicate.xlls","--json"]
 duplicate	exit	1
@@ -64,23 +64,23 @@ duplicate	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range
 
 reactivate	run	["{xllc}","check","{dir}/reactivate.xlls","--json"]
 reactivate	exit	1
-reactivate	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range":[207,210]}}]
+reactivate	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range":[206,209]}}]
 
 redefine	run	["{xllc}","check","{dir}/redefine.xlls","--json"]
 redefine	exit	1
-redefine	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range":[228,231]}}]
+redefine	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"range":[227,230]}}]
 
 reset	run	["{xllc}","check","{dir}/reset.xlls","--json"]
 reset	exit	1
-reset	json	stdout	/diagnostics	[{"code":"ssa_release_reset","location":{"range":[198,201]}}]
+reset	json	stdout	/diagnostics	[{"code":"ssa_release_reset","location":{"range":[197,200]}}]
 
 pending	run	["{xllc}","check","{dir}/pending.xlls","--json"]
 pending	exit	1
-pending	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[251,263]}}]
+pending	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[251,262]}}]
 
 scope	run	["{xllc}","check","{dir}/scope.xlls","--json"]
 scope	exit	1
-scope	json	stdout	/diagnostics	[{"code":"owner_scope","location":{"range":[263,266]}}]
+scope	json	stdout	/diagnostics	[{"code":"owner_scope","location":{"range":[262,265]}}]
 
 borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
 borrow	exit	1
@@ -100,11 +100,11 @@ origin	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[2
 
 alias	run	["{xllc}","check","{dir}/alias.xlls","--json"]
 alias	exit	1
-alias	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[249,255]}}]
+alias	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[248,254]}}]
 
 reference	run	["{xllc}","check","{dir}/reference.xlls","--json"]
 reference	exit	1
-reference	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[246,248]}}]
+reference	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[245,247]}}]
 
 copy	run	["{xllc}","check","{dir}/copy.xlls","--json"]
 copy	exit	1
@@ -116,11 +116,11 @@ conflict	json	stdout	/diagnostics	[{"code":"borrowed_move","location":{"range":[
 
 callback	run	["{xllc}","check","{dir}/callback.xlls","--json"]
 callback	exit	1
-callback	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[235,238]}}]
+callback	json	stdout	/diagnostics	[{"code":"use_after_release","location":{"range":[234,237]}}]
 
 scheduled	run	["{xllc}","check","{dir}/scheduled.xlls","--json"]
 scheduled	exit	1
-scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[233,245]}}]
+scheduled	json	stdout	/diagnostics	[{"code":"deferred_move","location":{"range":[233,244]}}]
 
 array	run	["{xllc}","check","{dir}/array.xlls","--json"]
 array	exit	1

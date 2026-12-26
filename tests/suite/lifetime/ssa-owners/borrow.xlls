@@ -7,6 +7,6 @@ declare void @write(&ref i32)
 define void @test(i32 %raw) {
 	&owned %fd: i32 = %raw
 	@write(%fd)
-	&release %fd
+	&disown %fd
 	&ret
 }

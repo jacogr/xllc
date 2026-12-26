@@ -150,6 +150,6 @@ define internal void @ownedarray.close(&ref %OwnedArray(T) ~items) {
 &generic T: %Record
 define internal void @ownedarray.destroy(&owned &ref %OwnedArray(T) ~items) {
 	@ownedarray.close(~items)
-	&release ~items
+	&disown ~items
 	&ret
 }

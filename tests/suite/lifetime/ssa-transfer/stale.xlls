@@ -7,10 +7,10 @@ declare &owned !i32 @accept(&owned(success) i32)
 define void @test(&owned i32 %fd) {
 	; The original name is valid only on rejection.
 	&if %result = @accept(%fd) {
-		&release %result
-		&release %fd
+		&disown %result
+		&disown %fd
 	} &else {
-		&release %fd
+		&disown %fd
 	}
 	&ret
 }

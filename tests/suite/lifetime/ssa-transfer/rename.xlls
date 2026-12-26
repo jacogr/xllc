@@ -4,6 +4,6 @@
 ; A pure transfer cannot introduce a second LLVM register.
 define void @rename(&owned i32 %fd) {
 	%other = &move %fd
-	&release %other
+	&disown %other
 	&ret
 }

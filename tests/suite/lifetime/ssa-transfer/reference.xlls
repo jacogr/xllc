@@ -3,6 +3,6 @@
 
 ; A consuming reference needs a writable binding even for a scalar.
 define void @drop(&owned &ref i32 %fd) {
-	&release %fd
+	&disown %fd
 	&ret
 }

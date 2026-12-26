@@ -7,7 +7,7 @@ declare i32 @putchar(i32)
 define internal void @adopt(i32 %raw) {
 	&owned %handle: i32 = %raw
 	@putchar(%handle)
-	&release %handle
+	&disown %handle
 	&ret
 }
 

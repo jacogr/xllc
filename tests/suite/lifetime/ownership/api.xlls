@@ -20,7 +20,7 @@ define void @drop(&owned &ref %H ~v) {
 	%old = load i32, ptr @count
 	%new = add i32 %old, 1
 	store i32 %new, ptr @count
-	&release ~v
+	&disown ~v
 	&ret
 }
 

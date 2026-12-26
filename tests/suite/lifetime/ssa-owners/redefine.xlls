@@ -6,7 +6,7 @@ declare &owned i32 @open()
 ; A native assignment cannot reactivate a discharged register.
 define void @test() {
 	%fd = @open()
-	&release %fd
+	&disown %fd
 	%fd = add i32 3, 4
 	&ret
 }

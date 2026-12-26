@@ -5,6 +5,6 @@
 define void @alias() {
 	&owned ~fd: i32 = 3
 	&ref ~borrow = ~fd
-	&release ~borrow
+	&disown ~borrow
 	&ret
 }
