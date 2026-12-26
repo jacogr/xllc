@@ -70,6 +70,7 @@ define private i1 @parameter.bind(&ref %FunctionEmitter ~work, &ref %Parameter ~
 	}
 	; Apply access restrictions after allocation initializes the storage.
 	~storage/readonly = or i1 %take, &(icmp eq i32 ~arg/mode, &Parameter::Input)
+	&if ~storage/readonly { ~storage/protection = ~arg/span }
 	%index = ~work/bindings/len
 	; The binding precedes its ownership record in source order.
 	&try @bindings.add(~work/bindings, ~work/inputs/diagnostics[], ~arg/name, ~storage, ~arg/name_span)

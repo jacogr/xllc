@@ -45,10 +45,10 @@ pointer-field-store	exit	1
 pointer-field-store	eq	stdout	""
 pointer-field-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1099]}}
 
-field-index-store	run	["{xllc}","expand","{dir}/field-index-store.xlls","--report","result.json"]
+field-index-store	run	["{xllc}","check","{dir}/field-index-store.xlls","--json","--report","result.json"]
 field-index-store	exit	1
-field-index-store	eq	stdout	""
-field-index-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1106]}}
+field-index-store	json	stdout	/diagnostics/0	{"code":"readonly_store","data":{"path":"~b/cells[1]"},"related":{"location":{"range":[885,899]}}}
+field-index-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1106]},"data":{"path":"~b/cells[1]"},"related":{"message":"read-only access established here","location":{"line":25,"column":19,"range":[885,899]}}}
 
 array-store	run	["{xllc}","expand","{dir}/array-store.xlls","--report","result.json"]
 array-store	exit	1
@@ -58,12 +58,12 @@ array-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location
 outer-store	run	["{xllc}","expand","{dir}/outer-store.xlls","--report","result.json"]
 outer-store	exit	1
 outer-store	eq	stdout	""
-outer-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1100]}}
+outer-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1100]},"data":{"path":"%pi[]"},"related":{"message":"read-only access established here","location":{"line":25,"column":95,"range":[961,981]}}}
 
 inner-store	run	["{xllc}","expand","{dir}/inner-store.xlls","--report","result.json"]
 inner-store	exit	1
 inner-store	eq	stdout	""
-inner-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1102]}}
+inner-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1102]},"data":{"path":"%ip[][]"},"related":{"message":"read-only access established here","location":{"line":25,"column":125,"range":[991,1006]}}}
 
 array-address	run	["{xllc}","expand","{dir}/array-address.xlls","--report","result.json"]
 array-address	exit	1
@@ -99,7 +99,7 @@ erase-reference	json	result.json	/diagnostics/0	{"code": "invalid_reference_argu
 generic-store	run	["{xllc}","expand","{dir}/generic-store.xlls","--report","result.json"]
 generic-store	exit	1
 generic-store	eq	stdout	""
-generic-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1110]}}
+generic-store	json	result.json	/diagnostics/0	{"code": "readonly_store", "location": {"line": 26, "column": 3, "range": [1095, 1110]},"data":{"path":"~items/data[][]"},"related":{"message":"read-only access established here","location":{"line":25,"column":154,"range":[1020,1035]}}}
 
 erase-inner	run	["{xllc}","expand","{dir}/erase-inner.xlls","--report","result.json"]
 erase-inner	exit	1
@@ -124,7 +124,7 @@ bind-opaque	json	result.json	/diagnostics/0	{"code": "readonly_reference"}
 inferred-const	run	["{xllc}","expand","{dir}/inferred-const.xlls","--report","result.json"]
 inferred-const	exit	1
 inferred-const	eq	stdout	""
-inferred-const	json	result.json	/diagnostics/0	{"code": "readonly_store"}
+inferred-const	json	result.json	/diagnostics/0	{"code": "readonly_store","data":{"path":"~alias"},"related":{"message":"read-only access established here","location":{"line":26,"column":3,"range":[1095,1108]}}}
 
 field-address	run	["{xllc}","expand","{dir}/field-address.xlls","--report","result.json"]
 field-address	exit	1

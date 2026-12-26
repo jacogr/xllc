@@ -272,7 +272,10 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	}
 	; Following a pointer starts a new access path. Arrays retain
 	; their enclosing storage permission, including in discovery-only walks.
-	&if %pointer { ~object/readonly = ~typ/readonly }
+	&if %pointer {
+		~object/readonly = ~typ/readonly
+		&if ~typ/readonly { ~object/protection = ~typ/span }
+	}
 	; Opaque pointers cannot determine the stride or the final load type.
 	~element: ptr(%Type) = ~typ/children
 	; An intermediate unknown pointer cannot provide a stride.

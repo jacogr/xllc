@@ -589,6 +589,11 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/rhs, &s"invalid_reference_address", &s"expected a pointer for a local reference", &s"use a pointer value or take the address of storage with &")
 	}
 	~target/readonly = ~stmt/readonly
+	; Keep the local qualifier and binding name, excluding the initializer.
+	&if ~stmt/readonly {
+		~target/protection = ~stmt/span
+		~target/protection/end = ~stmt/first/end
+	}
 	; A local borrow cannot recover writes or hide nested protection.
 	&if icmp ne ptr ~address/type, null {
 		; Access through the captured pointer limits the new binding.
@@ -911,7 +916,21 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~path: %Type.Parts
 			; Exclude whitespace between the final path token and the equals sign.
 			&try @type.parts(~parser, ~lhs, ~path)
-			&ret @diagnostics.error(~work/inputs/diagnostics[], ~path/span, &s"readonly_store", &s"cannot write through a read-only path", &s"use a writable pointer or &ref parameter, or modify a local copy")
+			~item: %Diagnostic = zeroinitializer
+			~item/code = &s"readonly_store"
+			~item/message = &s"cannot write through a read-only path"
+			~item/primary = ~path/span
+			~item/help = &s"use a writable pointer or &ref parameter, or modify a local copy"
+			@diagnostic.string(~item, &s"path", @span.bytes(~work/inputs/sources[], ~path/span))
+			; A preserving variable alone does not establish a specific qualifier.
+			&if ~target/readonly {
+				&if icmp ne i64 ~target/protection/end, 0 {
+					~item/related = ~target/protection
+					~item/note = &s"read-only access established here"
+				}
+			}
+			@diagnostics.add(~work/inputs/diagnostics[], ~item)
+			&ret false
 		}
 	}
 	; An existing ordinary destination cannot adopt an implicit transfer.

@@ -79,6 +79,8 @@ For `storage_type_mismatch`, compare `data.expected` and `data.actual` at each p
 
 For `incompatible_callback`, run `build/xllc check tests/suite/errors/callback_inference/contract-parameter.xlls --json`. Follow `related` to the required parameter and `secondary` to the supplied one. The index in `data.parameter` belongs to the callback signature.
 
+For `readonly_store`, run `build/xllc check tests/suite/errors/input_access/field-index-store.xlls --json`. Follow `data.path` to the write and `related` to the protecting annotation when present. Check the mutable pointee control with `make test TEST=lifetime/borrowing/shallow-access`.
+
 ## Language changes
 
 Keep each `} &else &if condition {` on one line. Run `make test TEST=errors/conditionals` for malformed arms and `make test TEST=language/arm-query` for scoped condition bindings.

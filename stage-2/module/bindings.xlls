@@ -22,7 +22,8 @@
 %LifetimeUse = &struct { cell: ptr(%Origin), site: %Span, next: ptr(%LifetimeUse) }
 
 ; A slot and a borrowed address have the same object-level interface.
-%Storage = &struct { type: ptr(%Type), address: %Str, readonly: i1, external: i1, managed: i1, borrowed: i1, via: ptr(%Owner), base: ptr(%Origin), origin: ptr(%Origin), selection: %StorageSelection }
+; The protection span is diagnostic evidence only and valid when readonly.
+%Storage = &struct { type: ptr(%Type), address: %Str, protection: %Span, readonly: i1, external: i1, managed: i1, borrowed: i1, via: ptr(%Owner), base: ptr(%Origin), origin: ptr(%Origin), selection: %StorageSelection }
 %Binding = &struct { name: %Str, storage: %Storage, root: %Str, site: %Span, reference: i1, origin: ptr(%Origin) }
 %Bindings = &struct { data: ptr(%Binding), len: i64, cap: i64 }
 
