@@ -6,7 +6,7 @@
 &import "../../vendor/xllc-lib/lib/array_type.xlls" { %Array }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../module/module.xlls"
-&include "../lib/string_set.xlls"
+&import "../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet }
 
 ; Physical declarations and exposed @names have independent lookup tables.
 %Catalogue = &struct {

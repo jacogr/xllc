@@ -5,7 +5,7 @@
 &import "../../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.destroy }
 &import "../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max }
 &import "../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }
-&include "../../../src/lib/string_set.xlls"
+&import "../../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet, @string_set.destroy, @string_set.insert, @string_set.intern }
 
 ; Fill the descriptor array with borrowed bytes, including an embedded zero.
 define private i1 @test.full(&ref %StringSet ~set, &ref %Arena ~arena, %Str %keys) {
@@ -83,11 +83,15 @@ define private i1 @test.scratch(&ref %StringSet ~set, &ref %Arena ~arena) {
 		}
 		~i = add i64 ~i, 1
 	}
+	; Keep scratch overwritten while looking up each spelling from separate storage.
+	~byte = 255
+	~probe: i8 = 0
+	~key/data = &addr(~probe)
 	~i = 0
-	; Revisit each ID after overwriting the scratch byte.
 	&while icmp ult i64 ~i, 64 {
-		~byte = trunc i64 ~i to i8
+		~probe = trunc i64 ~i to i8
 		%id = add i64 ~i, 10
+		&try icmp ne ptr ~set/items/data[%id]/data, &addr(~byte)
 		; Iteration and lookup must refer to the same bytes.
 		&try @str.equal(~set/items/data[%id], ~key)
 		; Check exact equality independently of descriptor order.
