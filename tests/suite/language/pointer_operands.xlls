@@ -22,3 +22,9 @@ define i32 @main() {
 	%p = ptr(i32) ~slot
 	&ret @view(ptr(i8) %p)
 }
+
+; Preserve the inner pointer's access when repeating its annotation.
+define ptr(ptr(&const i8)) @preserve(ptr(ptr(&const i8)) %nested) {
+	%p = ptr(ptr(&const i8)) %nested
+	&ret %p
+}

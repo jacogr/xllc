@@ -4,17 +4,17 @@
 annotation	run	["{xllc}","expand","{dir}/annotation.xlls","--report","result.json"]
 annotation	exit	1
 annotation	eq	stdout	""
-annotation	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+annotation	json	result.json	/diagnostics/0	{"code":"storage_type_mismatch","help":"use a compatible value or an explicit LLVM conversion","data":{"expected":"ptr(i32)","actual":"ptr(i8)"}}
 
 readonly	run	["{xllc}","expand","{dir}/readonly.xlls","--report","result.json"]
 readonly	exit	1
 readonly	eq	stdout	""
-readonly	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+readonly	json	result.json	/diagnostics/0	{"code":"storage_type_mismatch","help":"use a compatible value or an explicit LLVM conversion","data":{"expected":"ptr(i32)","actual":"ptr(&const i8)"}}
 
 nested-readonly	run	["{xllc}","expand","{dir}/nested-readonly.xlls","--report","result.json"]
 nested-readonly	exit	1
 nested-readonly	eq	stdout	""
-nested-readonly	json	result.json	/diagnostics/0	{"code": "storage_type_mismatch"}
+nested-readonly	json	result.json	/diagnostics/0	{"code":"storage_type_mismatch","help":"preserve &const at the same pointer level in the destination type","data":{"expected":"ptr(ptr(i8))","actual":"ptr(ptr(&const i8))"}}
 
 generic-box	run	["{xllc}","expand","{dir}/generic-box.xlls","--report","result.json"]
 generic-box	exit	1

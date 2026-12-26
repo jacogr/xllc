@@ -535,6 +535,8 @@ For `check` and `inspect`, an unrecognized flag such as `--jsno` produces `unkno
 
 For `storage_type_mismatch`, `expected` describes the destination and `actual` describes the supplied value. Both strings preserve source-level pointer annotations. For example, `build/xllc check tests/suite/errors/fields/deep-assignment.xlls --json` reports `{"expected":"ptr(ptr(i32))","actual":"ptr(ptr(i8))"}`. Use the diagnostic’s `help` for byte literals or conversions between integer domains. LLVM checks raw SSA results whose source types are unknown.
 
+When the destination drops only `&const`, preserve it at the same pointer level. If `%nested` has type `ptr(ptr(&const i8))`, write `%p = ptr(ptr(&const i8)) %nested` to keep the inner pointer read-only.
+
 For `incompatible_callback`, compare the required signature in `expected` with the supplied signature or data address in `actual`. A zero-based `parameter` identifies the first incompatible callback parameter. A return type mismatch has `"component":"return"`. The `related` and `secondary` notes point to the required and supplied contracts respectively. Shape and unsupported ABI failures can leave the position unknown.
 
 For `unreleased_owner`, the primary range identifies the uncovered exit and `related` points to the acquisition. A `secondary` location can identify a conflicting transfer, release or scheduled call. The `exit` and `outcome` strings use the [cleanup inspection](#cleanup-in-selected-definitions) vocabulary. A named owner adds `owner` including the sigil. A skipped release can add its source spelling in `scheduled`. Check the indicated path before adding a defer. In particular a rejected conditional transfer leaves the argument with the caller while success consumes it.
