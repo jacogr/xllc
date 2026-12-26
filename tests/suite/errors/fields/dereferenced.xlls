@@ -17,3 +17,8 @@ define i32 @annotated(ptr(%N) ~p) {
 define i32 @scalar(ptr(&const i32) ~p) {
 	&ret ~p[]
 }
+
+; Only the inner path changes when taking the field address.
+define ptr @address(ptr(%N) ~p) {
+	&ret &addr(~p[]/value)
+}

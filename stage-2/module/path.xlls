@@ -473,7 +473,7 @@ define private i1 @path.pointer_field(&ref %FunctionEmitter ~work, &ref %Type ~t
 }
 
 ; Resolve exactly one slash field. Receiver selection already removed the operation.
-define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, i1 %emit, ptr(%Buffer) %indices) {
+define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, %Span %root, i1 %emit, ptr(%Buffer) %indices) {
 	; A dot after storage or inside a field is never part of the LLVM root.
 	&if icmp ne i64 &(@str.find_byte(@span.bytes(~work/inputs/sources[], ~group), '.')), -1 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_name", &s"dot in field selection", &s"use / before each field, as in ~value/outer/inner")
@@ -487,7 +487,8 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&ref ~typ: %Type = &addr(~object/type[])
 	; A stored pointer requires an explicit dereference even for a struct.
 	&if icmp eq i32 ~typ/kind, &Type::Pointer {
-		&ret @path.pointer_field(~work, ~typ, ~site, ~group, %name)
+		; The root excludes an enclosing &addr, which remains in the IR mapping.
+		&ret @path.pointer_field(~work, ~typ, %root, ~group, %name)
 	}
 	; Scalar and anonymous types have no managed field table.
 	&if icmp eq ptr ~typ/identity, null {
@@ -713,7 +714,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; Embedded fields never become independent lifetime destinations.
 		~object/external = false
 		; Both storage and SSA fields share layout lookup and substitution.
-		&try @path.field(~work, ~object, ~group, ~target, ~site, %emit, ~ordinals)
+		&try @path.field(~work, ~object, ~group, ~target, ~site, ~root/span, %emit, ~ordinals)
 		; Storage selections already have an address.
 		&if !~ssa { &continue }
 		; Extend a contiguous field run without emitting partial extractions.
