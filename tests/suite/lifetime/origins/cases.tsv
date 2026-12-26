@@ -9,7 +9,7 @@ addresses	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range"
 # External slot tracking must retain the same address evidence.
 tracked	run	["{xllc}","check","{dir}/tracked.xlls","--json"]
 tracked	exit	1
-tracked	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[323,334]}},{"code":"borrowed_owner","location":{"range":[530,551]}},{"code":"borrowed_owner","location":{"range":[770,780]}},{"code":"borrowed_owner","location":{"range":[938,962]}},{"code":"borrowed_owner","location":{"range":[1242,1253]}}]
+tracked	json	stdout	/diagnostics	[{"code":"borrowed_owner","location":{"range":[317,328]}},{"code":"borrowed_owner","location":{"range":[518,539]}},{"code":"borrowed_owner","location":{"range":[752,762]}},{"code":"borrowed_owner","location":{"range":[914,938]}},{"code":"borrowed_owner","location":{"range":[1212,1223]}}]
 
 # A loaded pointer can reach independent storage in either mode.
 loaded	run	["{xllc}","build","{dir}/loaded.xlls","-o","loaded.bc"]

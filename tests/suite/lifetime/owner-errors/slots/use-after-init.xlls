@@ -8,7 +8,7 @@ declare void @use(%R)
 ; Moving into external storage consumes the source owner.
 define void @test(ptr(%R) %p) {
 	~r = @make()
-	&init %p[] = &move ~r
+	%p[] = &move ~r
 	@use(~r)
 	&ret
 }

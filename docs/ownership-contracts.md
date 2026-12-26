@@ -114,7 +114,7 @@ ownership. Always apply the access rules too.
 Reuse the origin pointers on storage, values, bindings and SSA definitions.
 When full tracking is off, use a shared immutable marker for a known
 non-owning address. Keep it out of the mutable alias graph. When tracking
-external slots for `&init` and `&move`, preserve the distinction between
+external slots for owned assignments and `&move`, preserve the distinction between
 local addresses and the existing restrictions on independent slot lifetimes.
 An existing origin pointer alone proves neither ownership nor borrowing.
 Avoid a new enum, enabling full tracking everywhere or permanently labelling

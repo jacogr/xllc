@@ -5,7 +5,7 @@ copy-owner	run	["{xllc}","expand","{dir}/copy-owner.xlls","--report","report.jso
 copy-owner	exit	1
 copy-owner	eq	stdout	""
 copy-owner	contains	stderr	"help: "
-copy-owner	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":10,"column":15,"range":[253,255]},"related":{"location":{"line":9,"column":2,"range":[226,228]}}}]
+copy-owner	json	report.json	/diagnostics	[{"code":"owned_copy","location":{"line":10,"column":9,"range":[247,249]},"related":{"location":{"line":9,"column":2,"range":[226,228]}}}]
 
 extract-argument	run	["{xllc}","expand","{dir}/extract-argument.xlls","--report","report.json"]
 extract-argument	exit	1
@@ -77,67 +77,67 @@ init-cast-readonly	run	["{xllc}","expand","{dir}/init-cast-readonly.xlls","--rep
 init-cast-readonly	exit	1
 init-cast-readonly	eq	stdout	""
 init-cast-readonly	contains	stderr	"help: "
-init-cast-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":9,"column":8,"range":[247,269]}}]
+init-cast-readonly	json	report.json	/diagnostics	[{"code":"readonly_store","location":{"line":9,"column":2,"range":[241,263]}}]
 
 init-field	run	["{xllc}","expand","{dir}/init-field.xlls","--report","report.json"]
 init-field	exit	1
 init-field	eq	stdout	""
 init-field	contains	stderr	"help: "
-init-field	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":11,"column":2,"range":[285,299]}}]
+init-field	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":11,"column":13,"range":[296,303]}}]
 
 init-owner	run	["{xllc}","expand","{dir}/init-owner.xlls","--report","report.json"]
 init-owner	exit	1
 init-owner	eq	stdout	""
 init-owner	contains	stderr	"help: "
-init-owner	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":10,"column":2,"range":[225,233]}}]
+init-owner	json	report.json	/diagnostics	[{"code":"live_owner_assignment","location":{"line":10,"column":2,"range":[225,227]},"related":{"location":{"line":9,"column":2,"range":[211,213]}}}]
 
 init-pointer	run	["{xllc}","expand","{dir}/init-pointer.xlls","--report","report.json"]
 init-pointer	exit	1
 init-pointer	eq	stdout	""
 init-pointer	contains	stderr	"help: "
-init-pointer	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":9,"column":2,"range":[219,227]}}]
+init-pointer	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":10,"column":7,"range":[233,240]}}]
 
 init-readonly	run	["{xllc}","expand","{dir}/init-readonly.xlls","--report","report.json"]
 init-readonly	exit	1
 init-readonly	eq	stdout	""
 init-readonly	contains	stderr	"help: "
-init-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":9,"column":8,"range":[227,232]}}]
+init-readonly	json	report.json	/diagnostics	[{"code":"readonly_store","location":{"line":9,"column":2,"range":[221,226]}}]
 
 init-reference	run	["{xllc}","expand","{dir}/init-reference.xlls","--report","report.json"]
 init-reference	exit	1
 init-reference	eq	stdout	""
 init-reference	contains	stderr	"help: "
-init-reference	json	report.json	/diagnostics	[{"code":"invalid_lifetime_path","location":{"line":9,"column":2,"range":[231,241]}}]
+init-reference	json	report.json	/diagnostics	[{"code":"unbound_owner","location":{"line":9,"column":9,"range":[238,245]}}]
 
-missing-initializer	run	["{xllc}","expand","{dir}/missing-initializer.xlls","--report","report.json"]
-missing-initializer	exit	1
-missing-initializer	eq	stdout	""
-missing-initializer	contains	stderr	"help: "
-missing-initializer	json	report.json	/diagnostics	[{"code":"missing_slot_initializer","location":{"line":8,"column":2,"range":[188,193]}}]
+retired-init	run	["{xllc}","expand","{dir}/retired-init.xlls","--report","report.json"]
+retired-init	exit	1
+retired-init	eq	stdout	""
+retired-init	contains	stderr	"write %destination[] = value directly, using &move for a live owner"
+retired-init	json	report.json	/diagnostics	[{"code":"removed_slot_initializer","location":{"line":8,"column":2,"range":[213,218]}}]
 
 move-in-index	run	["{xllc}","expand","{dir}/move-in-index.xlls","--report","report.json"]
 move-in-index	exit	1
 move-in-index	eq	stdout	""
 move-in-index	contains	stderr	"help: "
-move-in-index	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":11,"column":35,"range":[317,319]},"related":{"location":{"line":11,"column":16,"range":[298,306]}}}]
+move-in-index	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":11,"column":29,"range":[311,313]},"related":{"location":{"line":11,"column":10,"range":[292,300]}}}]
 
 relocate-mismatch	run	["{xllc}","expand","{dir}/relocate-mismatch.xlls","--report","report.json"]
 relocate-mismatch	exit	1
 relocate-mismatch	eq	stdout	""
 relocate-mismatch	contains	stderr	"help: "
-relocate-mismatch	json	report.json	/diagnostics	[{"code":"extraction_type_mismatch","location":{"line":9,"column":21,"range":[274,278]}}]
+relocate-mismatch	json	report.json	/diagnostics	[{"code":"extraction_type_mismatch","location":{"line":9,"column":15,"range":[268,272]}}]
 
 relocate-readonly	run	["{xllc}","expand","{dir}/relocate-readonly.xlls","--report","report.json"]
 relocate-readonly	exit	1
 relocate-readonly	eq	stdout	""
 relocate-readonly	contains	stderr	"help: "
-relocate-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":8,"column":21,"range":[251,256]}}]
+relocate-readonly	json	report.json	/diagnostics	[{"code":"readonly_lifetime","location":{"line":8,"column":15,"range":[245,250]}}]
 
 use-after-init	run	["{xllc}","expand","{dir}/use-after-init.xlls","--report","report.json"]
 use-after-init	exit	1
 use-after-init	eq	stdout	""
 use-after-init	contains	stderr	"help: "
-use-after-init	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":12,"column":7,"range":[291,293]},"related":{"location":{"line":11,"column":15,"range":[276,284]}}}]
+use-after-init	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":12,"column":7,"range":[285,287]},"related":{"location":{"line":11,"column":9,"range":[270,278]}}}]
 
 retired	run	["{xllc}","expand","{dir}/retired.xlls","--report","report.json"]
 retired	exit	1

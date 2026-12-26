@@ -44,7 +44,7 @@
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &struct {
 	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
-	initialize: i1, release: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
+	slot_end: i64, release: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
 ; An annotated SSA operand carries its real type. A bare forward use supplies
@@ -795,6 +795,20 @@ define private i1 @scalar.replace(&ref %FunctionEmitter ~work, &ref %Statement ~
 	&ret true
 }
 
+; Only the whole RHS can transfer a lifetime. Ordinary stores, including
+; zero initialization, require no independent destination.
+define private i1 @scalar.transfer(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Storage ~target) {
+	; Binding initialization and replacement have their own ownership checks.
+	&if icmp eq i64 ~stmt/slot_end, 0 { &ret true }
+	; Resolution distinguishes owned call results from ordinary values.
+	&if or i1 ~work/acquired, &(icmp ne ptr ~work/moving, null) {
+		~site: %Span = ~stmt/first
+		~site/end = ~stmt/slot_end
+		&ret @lifetime.check(~work, ~site, ~target)
+	}
+	&ret true
+}
+
 ; Register a declaration only once its initializer has finished successfully.
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
@@ -808,8 +822,9 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; A visible binding receives an assignment even from a nested scope.
 		~declare = or i1 &(or i1 ~stmt/reference, ~stmt/owned), &(icmp eq ptr &(@bindings.find(~work/bindings, %name)), null)
 	}
-	; Only fresh bindings and explicit relocations can receive extraction.
-	&if and i1 ~stmt/extract, &(xor i1 &(or i1 ~declare, ~stmt/initialize), true) {
+	; Indexed destinations unwrap the source later, after address capture.
+	%indexed = icmp ne i64 ~stmt/slot_end, 0
+	&if and i1 ~stmt/extract, &(xor i1 ~declare, true) {
 		&ret @lifetime.invalid(~work, ~stmt/rhs)
 	}
 	; An owner must start with an initialized value.
@@ -849,7 +864,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Every store requires a complete assignment.
 		&if icmp eq i64 ~stmt/equal/end, 0 { &ret @emit.unsupported(~work/inputs/diagnostics[], ~stmt/span) }
 		~lhs: %Span = ~stmt/first
-		~lhs/end = select i1 ~stmt/initialize, i64 ~stmt/second/end, i64 ~stmt/equal/start
+		~lhs/end = ~stmt/equal/start
 		; Only a direct write to the declaring name may restore a moved slot.
 		&if and i1 &(xor i1 ~stmt/release, true), &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
 			~restore = @move.binding(~work, %name)
@@ -869,9 +884,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&try @lifetime.capture(~work, ~lhs, ~target, &addr(~stmt/rhs))
 		}
 		; An external slot can receive an owned producer after successful evaluation.
-		&if ~stmt/initialize {
-			; Validate the captured address without evaluating its indices again.
-			&try @lifetime.check(~work, ~lhs, ~target)
+		&if %indexed {
 			; Index calls may have moved a source or acquired their own temporaries.
 			&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract, false)
 			~work/acquisition = ~stmt/rhs
@@ -905,7 +918,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		}
 	}
 	; An existing ordinary destination cannot adopt an implicit transfer.
-	&try @move.target(~work, ~target/type, &(or i1 ~stmt/initialize, &(or i1 ~declare, &(icmp ne ptr ~restore, null))))
+	&try @move.target(~work, ~target/type, &(or i1 %indexed, &(or i1 ~declare, &(icmp ne ptr ~restore, null))))
 	~from: ptr(%StoragePath) = null
 	~fields: ptr(%StoragePath) = null
 	~evidence: ptr(&const %PathState) = null
@@ -930,6 +943,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				; A fallible producer must complete in independent result storage.
 				&try @erased.source(~work, ~stmt/rhs, ~target/type, ~source)
 			}
+			&try @scalar.transfer(~work, ~stmt, ~target)
 			; Copies stay at the execution site, including every loop visit.
 			&try @erased.copy(~work, ~target, ~source, ~stmt/rhs, ~stmt/span)
 		} &else {
@@ -963,6 +977,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~origin = ~value/origin
 			~evidence = @borrow.stored(~work, ~value, ~stmt/rhs)
 			~fields = @borrow.fields(~value)
+			&try @scalar.transfer(~work, ~stmt, ~target)
 			; The final write remains at the original execution point.
 			&try @storage.store(~work, ~target, ~value/value, ~stmt/span)
 		}
@@ -1173,25 +1188,6 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Scanner ~scan, %Span %scope) {
 	; A bare acknowledgement emits no load, store or call.
 	&if ~stmt/release { &ret @scalar.release(~work, ~stmt) }
-	; Strip the assertion only after validating the full destination shape.
-	&if ~stmt/initialize {
-		; An explicit initialization always needs a complete source.
-		&if icmp eq i64 ~stmt/rhs/end, 0 {
-			&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"missing_slot_initializer", &s"missing backing slot initializer", &s"write &init %destination[] = value")
-		}
-		~lhs: %Span = ~stmt/first
-		~lhs/end = ~stmt/equal/start
-		~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~scan/diagnostics[], ~work/arena)
-		~parts: %Type.Parts
-		; Keep nested index expressions opaque until destination capture.
-		&try @type.parts(~parser, ~lhs, ~parts)
-		; Only a pointer path can start an independent lifetime.
-		&try @lifetime.path(~work, ~parts, ~lhs)
-		~stmt/first = ~parts/first[1]
-		; Retain the final bracket so diagnostics omit trivia before the equals sign.
-		~stmt/second = ~parts/last
-		&ret @scalar.assign(~work, ~stmt, @span.bytes(~work/inputs/sources[], ~stmt/first), false)
-	}
 	; Normalize binding prefixes while retaining the whole source statement.
 	&if or i1 ~stmt/reference, ~stmt/owned {
 		~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~scan/diagnostics[], ~work/arena)
@@ -1252,6 +1248,10 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; An isolated mutable name supplies neither a declaration nor an assignment.
 	&if icmp eq i64 ~stmt/second/end, 0 { &ret @emit.unsupported(~scan/diagnostics[], ~stmt/span) }
 	%colon = icmp eq i8 ~scan/data[~stmt/second/start], ':'
+	; Array type annotations do not denote indexed destinations.
+	&if %colon { ~stmt/slot_end = 0 }
+	; Capture the destination before unwrapping a potentially consuming RHS.
+	&if icmp ne i64 ~stmt/slot_end, 0 { &ret @scalar.assign(~work, ~stmt, %name, false) }
 	; Normalize only a complete assignment, never an embedded native operand.
 	&if icmp ne i64 ~stmt/rhs/end, 0 {
 		; The same call span drives inference, destination checks and emission.
@@ -1483,6 +1483,11 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		}
 		; A pointer path may be the only extension in an otherwise raw body.
 		&if @emit.indexed(~scan, %byte, ~previous, false) { ~stmt/extended = true }
+		; Retain the last significant bracket without evaluating the index.
+		&if and i1 &(icmp eq i8 %byte, '='), &(icmp eq i64 ~scan/depth, 0) {
+			; The destination span excludes trivia before the assignment.
+			&if @str.equal(~previous, &s"]") { ~stmt/slot_end = %prior }
+		}
 		~previous = %text
 		; An SSA callback or receiver needs staging only in managed call position.
 		&if and i1 &(icmp eq i8 %byte, '%'), &(xor i1 ~native, true) {
@@ -1586,10 +1591,13 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 			~stmt/readonly = @str.equal(~previous, &s"&const")
 			; Local ownership uses the same declaration parser as ordinary storage.
 			~stmt/owned = @str.equal(~previous, &s"&owned")
-			~stmt/initialize = @str.equal(~previous, &s"&init")
+			; Parameter initialization remains valid outside the statement grammar.
+			&if @str.equal(~previous, &s"&init") {
+				&ret @diagnostics.error(~scan/diagnostics[], ~stmt/first, &s"removed_slot_initializer", &s"removed &init statement", &s"write %destination[] = value directly, using &move for a live owner")
+			}
 			~stmt/release = @str.equal(~previous, &s"&release")
 			; Even invalid lifetime directives need a located diagnostic.
-			&if or i1 ~stmt/release, &(or i1 ~stmt/owned, ~stmt/initialize) { ~stmt/extended = true }
+			&if or i1 ~stmt/release, ~stmt/owned { ~stmt/extended = true }
 			; The two borrow modes share the local binding grammar.
 			&if or i1 ~stmt/readonly, &(@str.equal(~previous, &s"&ref")) {
 				~stmt/reference = true

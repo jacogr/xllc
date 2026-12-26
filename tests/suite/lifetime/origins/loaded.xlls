@@ -28,7 +28,7 @@ define internal i32 @tracked(&ref ptr(%Box) ~slot) {
 	%value = %address[]
 	~item: %Box = zeroinitializer
 	~item/n = 25
-	&init %value[] = ~item
+	%value[] = ~item
 	~copy = &move %value[]
 	&defer @drop(~copy)
 	&ret ~copy/n

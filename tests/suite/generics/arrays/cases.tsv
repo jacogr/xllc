@@ -43,4 +43,4 @@ reverse	contains	stderr	":6:22: error[mixed_array_initializer]"
 
 borrow	run	["{xllc}","expand","{dir}/borrow.xlls"]
 borrow	exit	1
-borrow	contains	stderr	":7:8: error[managed_lifetime]"
+borrow	contains	stderr	":10:2: error[managed_lifetime]"

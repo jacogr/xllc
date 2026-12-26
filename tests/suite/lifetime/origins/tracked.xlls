@@ -5,7 +5,7 @@
 
 ; Each initializer selects the full graph with an independent external slot.
 define void @local(ptr(%Box) %slot) {
-	&init %slot[] = zeroinitializer
+	%slot[] = zeroinitializer
 	~box: %Box = zeroinitializer
 	&owned ~bad = &addr(~box)
 	&ret
@@ -13,7 +13,7 @@ define void @local(ptr(%Box) %slot) {
 
 ; Re-addressing a captured field cannot turn it into an external allocation.
 define void @field(ptr(%Box) %slot) {
-	&init %slot[] = zeroinitializer
+	%slot[] = zeroinitializer
 	%p = &addr(%slot[]/n)
 	&owned ~bad = &addr((ptr(i8) %p)[])
 	&ret
@@ -21,7 +21,7 @@ define void @field(ptr(%Box) %slot) {
 
 ; A borrowed inline array keeps its original owner across a pointer view.
 define void @element(ptr(%Box) %slot, &ref %Box ~input) {
-	&init %slot[] = zeroinitializer
+	%slot[] = zeroinitializer
 	%p = &addr(~input/items[0])
 	&owned ~bad = ptr(i8) %p
 	&ret
@@ -29,14 +29,14 @@ define void @element(ptr(%Box) %slot, &ref %Box ~input) {
 
 ; A literal address is independent of the slot alias graph.
 define void @literal(ptr(%Box) %slot) {
-	&init %slot[] = zeroinitializer
+	%slot[] = zeroinitializer
 	&owned ~bad = &embed z"addresses.xlls"
 	&ret
 }
 
 ; A loop can merge the alias graph without changing the original SSA address.
 define void @merged(ptr(%Box) %slot, i1 %more) {
-	&init %slot[] = zeroinitializer
+	%slot[] = zeroinitializer
 	~local: i32 = 1
 	%p = &addr(~local)
 	~alias: ptr(i32) = null

@@ -6,6 +6,7 @@ declare &owned %R @make()
 
 ; The pointer value itself is not a storage path.
 define void @test(ptr(%R) %p) {
-	&init %p = @make()
+	~p = %p
+	~p = @make()
 	&ret
 }

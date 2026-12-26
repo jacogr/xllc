@@ -6,6 +6,6 @@ declare &owned %R @make()
 
 ; A reference binding cannot begin an independent lifetime.
 define void @test(&ref %R ~ref) {
-	&init ~ref = @make()
+	~ref = @make()
 	&ret
 }

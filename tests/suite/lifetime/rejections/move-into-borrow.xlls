@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+declare &owned %R @make()
+
+; Moving a whole owner cannot install it through an earlier borrowed alias.
+define void @test(&ref %R ~r) {
+	~a = &addr(~r)
+	~value = @make()
+	~a[] = &move ~value
+	&ret
+}
