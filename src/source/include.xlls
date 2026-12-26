@@ -4,13 +4,12 @@
 &import "../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, @fmt.write1 }
 &import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
 &import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
-&import "../../vendor/xllc-lib/lib/encoding/utf8.xlls" { @utf8.valid }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../diagnostics/diagnostic.xlls"
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
 &include "../lib/file.xlls"
 &import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.insert }
-&include "binding.xlls"
+&include "roots.xlls"
 &include "profile.xlls"
 &include "scanner.xlls"
 &include "source.xlls"
@@ -49,7 +48,7 @@ define private i1 @include.directive(%Str %line) {
 	&try @str.equal(@str.slice(%line, 0, 8), &s"&include")
 	; A bare directive must still reach the missing-path diagnostic.
 	&if icmp eq i64 %line/len, 8 { &ret true }
-	&ret icmp ne i64 &(@str.find_byte(&s" \09\22", %line/data[8])), -1
+	&ret icmp ne i64 &(@str.find_byte(&s" \09\22<", %line/data[8])), -1
 }
 
 ; Match a complete guard keyword without consuming unrelated longer names.
@@ -203,9 +202,9 @@ define private i1 @include.suffix(%Str %line, i64 ~pos, &ref %Str ~directive) {
 	&ret @include.directive(~directive)
 }
 
-; The scanner already trimmed trailing trivia. Require exactly one quoted
-; relative path on this physical line, with no interpolation or escapes.
-define private i1 @include.parse(%Str %line, &ref %Str ~path) {
+; The scanner already trimmed trailing trivia. Require exactly one physical
+; or angled path on this physical line, with no interpolation or escapes.
+define private i1 @include.parse(%Str %line, &ref %Str ~path, &ref i1 ~angle) {
 	~i: i64 = 8
 	; Skip only horizontal whitespace between keyword and opening quote.
 	&while icmp ult i64 ~i, %line/len {
@@ -213,7 +212,19 @@ define private i1 @include.parse(%Str %line, &ref %Str ~path) {
 		&if icmp eq i64 &(@str.find_byte(&s" \09", %line/data[~i])), -1 { &break }
 		~i = add i64 ~i, 1
 	}
-	&ret @include.path(@str.slice(%line, ~i, %line/len), ~path)
+	%arg = @str.slice(%line, ~i, %line/len)
+	&try icmp uge i64 %arg/len, 3
+	~angle = icmp eq i8 %arg/data[0], '<'
+	; Validate inline syntax even for a skipped guard, without resolving it.
+	&if ~angle {
+		%end = sub i64 %arg/len, 1
+		&try icmp eq i8 %arg/data[%end], '>'
+		~path = @str.slice(%arg, 1, %end)
+		~name: %Str
+		~child: %Str
+		&ret @roots.split(~path, ~name, ~child)
+	}
+	&ret @include.path(%arg, ~path)
 }
 
 ; Apply the same literal path rules to includes and embedded data.
@@ -227,24 +238,6 @@ define internal i1 @include.path(%Str %line, &ref %Str ~path) {
 	&try icmp eq i8 %line/data[%end], '"'
 	~path = @str.slice(%line, 1, %end)
 	&ret @include.relative(~path)
-}
-
-; Catalogue requests and quoted include operands share the same path grammar.
-define internal i1 @include.relative(%Str ~path) {
-	; Require a first byte before checking for absolute paths.
-	&try icmp ne i64 ~path/len, 0
-	; Dependencies must resolve relative to their containing file.
-	&try icmp ne i8 ~path/data[0], '/'
-	; An internal quote would introduce another token.
-	&try icmp eq i64 &(@str.find_byte(~path, '"')), -1
-	; A quoted LLVM token may span lines but an include path cannot.
-	&try icmp eq i64 &(@str.find_byte(~path, '\0A')), -1
-	; Reject the other physical line ending as well.
-	&try icmp eq i64 &(@str.find_byte(~path, '\0D')), -1
-	; Never let libc see a truncated spelling.
-	&try icmp eq i64 &(@str.find_byte(~path, 0)), -1
-	; POSIX filesystems may accept invalid UTF-8 even though include paths cannot.
-	&ret @utf8.valid(~path/data, ~path/len)
 }
 
 ; Borrow only the stable owners shared across recursive visits.
@@ -320,42 +313,33 @@ define internal i1 @include.source(%Inclusion %walk, %Span %site, %Str %director
 define internal i1 @include.register(%Inclusion %walk, %Span %site, i64 %input, i32 %kind, &ref i32 ~id) {
 	; A shared snapshot can serve both ordinary source and catalogue traversals.
 	&if %walk/catalogue { %walk/inputs[]/data[%input]/catalogue = true }
-	%fresh = icmp eq i64 %walk/inputs[]/data[%input]/source, -1
 	%status = @sources.register(%walk/files, %walk/inputs, %input, %site, ~id)
 	; Line indexing can fail even for an already resident input.
 	&if icmp ne i32 %status, &File::Ok {
 		&ret @include.unreadable(%walk/items, %site, %walk/inputs[]/data[%input]/path)
 	}
-	; Only the root's active include graph can register files. Catalogue walks
-	; and the root itself keep their existing composition semantics.
-	&if and i1 &(xor i1 %walk/catalogue, true), &(icmp ne i64 %site/end, 0) {
-		; Previously visited ordinary targets already entered the cycle guard.
-		&if %fresh { &try @binding.probe(%walk/files, %walk/items, ~id, false) }
-		; Keep every directive site even when its canonical source repeats.
-		&if %walk/files[]/data[&(zext i32 ~id to i64)]/pending {
-			%walk/inputs[]/data[%input]/catalogue = true
-			&ret @sources.edge(%walk/files, %site, ~id, &SourceEdge::Binding)
-		}
-	}
 	&ret @sources.edge(%walk/files, %site, ~id, %kind)
 }
 
+; Module lookup returns the immutable input, while registration retains every site.
+define internal i1 @include.module(%Inclusion %walk, %Span %site, %Str %key, i32 %kind, &ref i32 ~id) {
+	~input: i64
+	&try @roots.resolve(%walk/inputs, %walk/items, %site, %key, ~input)
+	&ret @include.register(%walk, %site, ~input, %kind, ~id)
+}
+
 ; A fresh ordinary module can use registration itself to detect cycles.
-define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory, %Str %path) {
+define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory, %Str %path, i1 %angle) {
 	%before = %walk/files[]/len
 	~id: i32
 	; Record back edges even when no new body follows.
-	&try @include.source(%walk, %site, %directory, %path, &SourceEdge::Include, ~id)
-	; A marked include registers a dependency without entering the body.
-	&if and i1 &(xor i1 %walk/catalogue, true), %walk/files[]/data[&(zext i32 ~id to i64)]/pending { &ret true }
-	; A walk over preloaded sources tracks its own first visits.
-	&if icmp eq ptr %walk/visited, null {
-		; A registration may have indexed the marker without visiting the body.
-		&if icmp eq i64 %walk/files[]/len, %before {
-			; Ordinary repeats and cycles already entered this source.
-			&if !%walk/files[]/data[&(zext i32 ~id to i64)]/pending { &ret true }
-		}
+	&if %angle {
+		&try @include.module(%walk, %site, %path, &SourceEdge::Include, ~id)
+	} &else {
+		&try @include.source(%walk, %site, %directory, %path, &SourceEdge::Include, ~id)
 	}
+	; Private walks over preloaded sources have their own visited index.
+	&if and i1 &(icmp eq ptr %walk/visited, null), &(icmp eq i64 %walk/files[]/len, %before) { &ret true }
 	; Descendants never inherit the selected root's test mode. Cycle checks
 	; above prevent a back edge from reselecting the original source.
 	~child: %Inclusion = %walk
@@ -366,8 +350,6 @@ define private i1 @include.visit(%Inclusion %walk, %Span %site, %Str %directory,
 ; Expand a registered root using its physical directory for nested paths.
 define internal i1 @include.descend(%Inclusion %walk, i32 %source) {
 	%id = zext i32 %source to i64
-	; A cycle must never re-enter a previously deferred body.
-	%walk/files[]/data[%id]/pending = false
 	%path = %walk/files[]/data[%id]/path
 	; Each private traversal admits a shared source once, even across cycles.
 	&if icmp ne ptr %walk/visited, null {
@@ -426,7 +408,6 @@ define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %ba
 
 ; Observe body tokens during the existing statement walk, before later includes.
 define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~binding, &ref i1 ~test) {
-	%first = icmp eq i64 ~scan/pos, 0
 	~binding = false
 	~test = false
 	~scan/structural = false
@@ -469,16 +450,10 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		%word = @span.bytes(%walk/files, ~token/span)
 		; The selected branch gets its own scan before any paths are visited.
 		&if ~scan/structural { &continue }
-		; A binding marker must be the first directive in its physical file.
-		&if @str.equal(%word, &s"&binding") {
-			; The scanner skips leading comments and blank lines on its first step.
-			&if or i1 &(xor i1 %first, true), &(icmp ne i64 ~site/start, ~token/span/start) {
-				&ret @diagnostics.error(%walk/items, ~token/span, &s"misplaced_binding", &s"misplaced or repeated binding declaration", &s"place one unconditional &binding first")
-			}
-			~binding = true
-		}
 		; Validate complete directives before any possible path lookup.
 		&if icmp eq i64 ~site/start, ~token/span/start {
+			; Ignore a complete legacy marker until both catalogues migrate.
+			~binding = @str.equal(%word, &"&binding")
 			~test = @str.equal(%word, &s"&test")
 			%guard = @str.equal(%word, &s"&cfg")
 			~scan/structural = or i1 %guard, &(and i1 ~test, &(xor i1 %walk/testing, true))
@@ -550,10 +525,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		}
 		; Keep the marker out of module fragments without changing source offsets.
 		&if ~binding {
-			; Record a marker only during the actual load.
 			&if icmp ne ptr %walk/matched, null { &continue }
-			%id = zext i32 ~site/file to i64
-			&try @binding.record(%walk/files[]/data[%id], %walk/items, ~site, %line)
 			&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
 			~start = ~site/end
 			&continue
@@ -597,12 +569,13 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		}
 		~path: %Str
 		; Reject malformed directives at the original statement.
-		&if !@include.parse(~directive, ~path) {
+		~angle: i1
+		&if !@include.parse(~directive, ~path, ~angle) {
 			~item: %Diagnostic = zeroinitializer
 			~item/primary = ~site
 			~item/code = &s"invalid_include_path"
 			~item/message = &s"invalid include path"
-			~item/help = &s"use &include \22relative/path\22 on its own line"
+			~item/help = &s"use &include \22relative/path\22 or &include <module> on its own line"
 			@diagnostics.add(%walk/items, ~item)
 			&ret false
 		}
@@ -613,7 +586,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		; Inactive paths never reach canonicalization or registration.
 		&if ~active {
 			; Propagate a failed dependency without duplicating its diagnostic.
-			&try @include.visit(%walk, ~site, %base, ~path)
+			&try @include.visit(%walk, ~site, %base, ~path, ~angle)
 		}
 		; Preserve trailing trivia and the original newline after the child.
 		~start = ~site/end
@@ -649,5 +622,5 @@ define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &re
 	&defer @index.destroy(~seen)
 	; Preloaded catalogue sources have locations but no ordinary fragments yet.
 	&if icmp ne i64 ~files/len, 0 { ~walk/visited = &addr(~seen) }
-	&ret @include.visit(~walk, zeroinitializer, zeroinitializer, %root)
+	&ret @include.visit(~walk, zeroinitializer, zeroinitializer, %root, false)
 }

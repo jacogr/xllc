@@ -1,0 +1,246 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.find, @index.insert }
+&import "../../vendor/xllc-lib/lib/encoding/utf8.xlls" { @utf8.valid }
+&import "../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, @fmt.write1, @fmt.write2, @fmt.write3 }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
+&include "../catalogue/directory.xlls"
+&include "../diagnostics/diagnostic.xlls"
+&include "../lib/platform.xlls"
+&include "input.xlls"
+&import <dirent.h> { @opendir, @closedir, &DT_REG }
+&import <errno.h> { &ENOENT }
+&import <stdlib.h> { @free, @realpath }
+&import <string.h> { @strlen }
+
+; Catalogue requests and quoted include operands share the same path grammar.
+define internal i1 @include.relative(%Str ~path) {
+	; Require a first byte before checking for absolute paths.
+	&try icmp ne i64 ~path/len, 0
+	; Dependencies must resolve relative to their containing file.
+	&try icmp ne i8 ~path/data[0], '/'
+	; An internal quote would introduce another token.
+	&try icmp eq i64 &(@str.find_byte(~path, '"')), -1
+	; A quoted LLVM token may span lines but an include path cannot.
+	&try icmp eq i64 &(@str.find_byte(~path, '\0A')), -1
+	; Reject the other physical line ending as well.
+	&try icmp eq i64 &(@str.find_byte(~path, '\0D')), -1
+	; Never let libc see a truncated spelling.
+	&try icmp eq i64 &(@str.find_byte(~path, 0)), -1
+	; POSIX filesystems may accept invalid UTF-8 even though include paths cannot.
+	&ret @utf8.valid(~path/data, ~path/len)
+}
+
+; An ASCII letter starts a root name. The same grammar separates both -I and <name:path>.
+define private i1 @roots.name(%Str %text) {
+	~i: i64 = 0
+	; Refuse an empty prefix even when the unnamed root set is populated.
+	&while icmp ult i64 ~i, %text/len {
+		%c = %text/data[~i]
+		%letter = icmp ult i8 &(sub i8 &(or i8 %c, 32), 'a'), 26
+		&if !%letter {
+			; The extra punctuation and digits are allowed only after the first byte.
+			&try icmp ne i64 ~i, 0
+			&try or i1 &(icmp ult i8 &(sub i8 %c, '0'), 10), &(or i1 &(icmp eq i8 %c, '_'), &(icmp eq i8 %c, '-'))
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret icmp ne i64 ~i, 0
+}
+
+; Share the grammar between import resolution and guarded include validation.
+define internal i1 @roots.split(%Str %key, &ref %Str ~name, &ref %Str ~child) {
+	%colon = @str.find_byte(%key, ':')
+	~name = zeroinitializer
+	~child = %key
+	; Only a request without a colon selects the unnamed directories.
+	&if icmp ne i64 %colon, -1 {
+		~name = @str.slice(%key, 0, %colon)
+		&try @roots.name(~name)
+		~child = @str.slice(%key, &(add i64 %colon, 1), %key/len)
+	}
+	&try icmp eq i64 &(@str.find_byte(~child, '>')), -1
+	&ret @include.relative(~child)
+}
+
+; Copy borrowed diagnostic values before releasing scratch buffers or realpath results.
+define private i1 @roots.error(&ref %Diagnostics ~items, %Span %site, %Str %code, %Str %format, %Str %key, %Str %path, %Str %other) {
+	&owned ~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	; Conflicts carry both paths. Other failures identify the request and any attempted path.
+	&if icmp ne i64 %other/len, 0 {
+		&try icmp eq i32 &(@fmt.write3(~message, %format, %key, %path, %other)), &Fmt::Ok
+	} &else &if icmp ne i64 %path/len, 0 {
+		&try icmp eq i32 &(@fmt.write2(~message, %format, %key, %path)), &Fmt::Ok
+	} &else {
+		&try icmp eq i32 &(@fmt.write1(~message, %format, %key)), &Fmt::Ok
+	}
+	~item: %Diagnostic = zeroinitializer
+	~item/unlocated = icmp eq i64 %site/end, 0
+	~item/primary = %site
+	~item/code = %code
+	~item/message = @buffer.view(~message)
+	; Only a filesystem failure supplies an attempted input to protect from sidecar writes.
+	&if @str.equal(%code, &"unreadable_source") { @diagnostic.string(~item, &"path", %path) }
+	@diagnostics.add(~items, ~item)
+	&ret false
+}
+
+; Each directory borrows the first terminated argv spelling for alias dependencies.
+define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Str %arg) {
+	~root: %ImportRoot = zeroinitializer
+	~root/directory = %arg
+	%eq = @str.find_byte(%arg, '=')
+	; Explicit paths such as ./a=b keep the entire argument.
+	&if icmp ne i64 %eq, -1 {
+		%prefix = @str.slice(%arg, 0, %eq)
+		&if @roots.name(%prefix) {
+			~root/name = %prefix
+			~root/directory = @str.slice(%arg, &(add i64 %eq, 1), %arg/len)
+		}
+	}
+	%resolved = @realpath(~root/directory/data, null)
+	&if icmp eq ptr %resolved, null {
+		&ret @roots.error(~items, zeroinitializer, &"invalid_import_root", &"expected directory for -I {}", %arg, &"", &"")
+	}
+	&defer @free(%resolved)
+	; Validate the directory itself without enumerating its contents.
+	&if %dir = @opendir(%resolved) {
+		@closedir(%dir)
+	} &else {
+		&ret @roots.error(~items, zeroinitializer, &"invalid_import_root", &"expected directory for -I {}", %arg, &"", &"")
+	}
+	~root/canonical/data = %resolved
+	~root/canonical/len = @strlen(%resolved)
+	~i: i64 = 0
+	; Equivalent directories coalesce within one name only.
+	&while icmp ult i64 ~i, ~inputs/roots/len {
+		%prior = ~inputs/roots/data[~i]
+		~i = add i64 ~i, 1
+		&if !@str.equal(%prior/name, ~root/name) { &continue }
+		&if @str.equal(%prior/canonical, ~root/canonical) { &ret true }
+		; Distinct unnamed roots are checked for ambiguity on demand.
+		&if icmp ne i64 ~root/name/len, 0 {
+			&ret @roots.error(~items, zeroinitializer, &"conflicting_import_root", &"conflicting source root {}: {} and {}", ~root/name, %prior/canonical, ~root/canonical)
+		}
+	}
+	&try @directory.copy(~inputs/requests/aliases, ~root/canonical)
+	&try @array.reserve(~inputs/roots/data, ~inputs/roots/cap, ~inputs/roots/len, 1)
+	~inputs/roots/data[~inputs/roots/len] = ~root
+	~inputs/roots/len = add i64 ~inputs/roots/len, 1
+	&ret true
+}
+
+; Shorten a private terminated candidate until Make can watch its nearest existing parent.
+define private i1 @roots.parent(&ref %Requests ~paths, &ref %Buffer ~file) {
+	~end: i64 = sub i64 ~file/len, 1
+	; Every candidate includes a validated directory and a slash.
+	&while icmp ne i64 ~end, 0 {
+		~end = sub i64 ~end, 1
+		&if icmp ne i8 ~file/data[~end], '/' { &continue }
+		; Keep the leading slash for the filesystem root.
+		%stop = select i1 &(icmp eq i64 ~end, 0), i64 1, i64 ~end
+		~file/data[%stop] = 0
+		%resolved = @realpath(~file/data, null)
+		&if icmp eq ptr %resolved, null {
+			; Access errors must never be treated as missing parents.
+			&try icmp eq i32 &(@system.errno()), &ENOENT
+			&continue
+		}
+		&defer @free(%resolved)
+		~parent: %Str
+		~parent/data = %resolved
+		~parent/len = @strlen(%resolved)
+		&try @directory.copy(~paths/aliases, ~parent)
+		~file/len = add i64 %stop, 1
+		&ret @requests.keep(~paths, ~file, ~parent, false)
+	}
+	&ret false
+}
+
+; Probe one directory. Keep both the canonical input and any retargetable spelling.
+define private i1 @roots.probe(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Span %site, %Str %key, %Str %base, %Str %child, &ref i64 ~found, &ref %Buffer ~missing) {
+	&owned ~file: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~file)
+	&try ~file.append(%base)
+	; A trailing slash on the argument already separates the child.
+	&if icmp ne i8 %base/data[&(sub i64 %base/len, 1)], '/' { &try ~file.append_byte('/') }
+	&try ~file.append(%child)
+	&try ~file.append(&".xlls")
+	&try ~file.append_byte(0)
+	%requested = @str.slice(@buffer.view(~file), 0, &(sub i64 ~file/len, 1))
+	%resolved = @realpath(~file/data, null)
+	&if icmp eq ptr %resolved, null {
+		; Only absence permits another root to satisfy the request.
+		&if icmp ne i32 &(@system.errno()), &ENOENT {
+			&ret @roots.error(~items, %site, &"unreadable_source", &"cannot access <{}> at {}", %key, %requested, &"")
+		}
+		&if icmp ne i64 ~missing/len, 0 { &try ~missing.append(&", ") }
+		&try ~missing.append(%requested)
+		; Parent watching is needed only for a dependency rule.
+		&if icmp eq ptr ~inputs/requests/depfile, null { &ret true }
+		&ret @roots.parent(~inputs/requests, ~file)
+	}
+	&defer @free(%resolved)
+	~path: %Str
+	~path/data = %resolved
+	~path/len = @strlen(%resolved)
+	; Do not open a FIFO or device as a source.
+	&if icmp ne i8 &(@directory.kind(~path)), &DT_REG {
+		&ret @roots.error(~items, %site, &"unreadable_source", &"expected regular file for <{}> at {}", %key, %requested, &"")
+	}
+	&if icmp ne i64 ~found, -1 {
+		; Two different paths may be symlinks to the same module.
+		%prior = ~inputs/data[~found]/path
+		&if !@str.equal(%prior, ~path) {
+			&ret @roots.error(~items, %site, &"ambiguous_module", &"ambiguous module <{}>: {} and {}", %key, %prior, ~path)
+		}
+	} &else {
+		; Publish the snapshot only after the read succeeds.
+		&if icmp ne i32 &(@inputs.load(~inputs, ~path, %site, ~found)), &File::Ok {
+			&ret @roots.error(~items, %site, &"unreadable_source", &"cannot read <{}> at {}", %key, %requested, &"")
+		}
+	}
+	&if icmp eq ptr ~inputs/requests/depfile, null { &ret true }
+	&ret @requests.keep(~inputs/requests, ~file, ~inputs/data[~found]/path, false)
+}
+
+; Cache only successful logical requests. The caller still registers every edge.
+define internal i1 @roots.resolve(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Span %site, %Str %key, &ref i64 ~input) {
+	~inputs/module_requests = add i64 ~inputs/module_requests, 1
+	~input = @index.find(~inputs/modules, %key)
+	&if icmp ne i64 ~input, -1 {
+		~inputs/module_hits = add i64 ~inputs/module_hits, 1
+		&ret true
+	}
+	~name: %Str
+	~child: %Str
+	&if !@roots.split(%key, ~name, ~child) {
+		&ret @diagnostics.error(~items, %site, &"invalid_module", &"expected a relative module path", &"use <module> or <name:module>")
+	}
+	&owned ~missing: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~missing)
+	~i: i64 = 0
+	; Probe all eligible roots before deciding that a match is unique.
+	&while icmp ult i64 ~i, ~inputs/roots/len {
+		%root = ~inputs/roots/data[~i]
+		~i = add i64 ~i, 1
+		&if !@str.equal(%root/name, ~name) { &continue }
+		&try @roots.probe(~inputs, ~items, %site, %key, %root/directory, ~child, ~input, ~missing)
+	}
+	&if icmp eq i64 ~input, -1 {
+		; An empty list means no base matched the requested name.
+		&if icmp ne i64 ~missing/len, 0 {
+			&ret @roots.error(~items, %site, &"missing_module", &"missing module <{}>: tried {}", %key, @buffer.view(~missing), &"")
+		}
+		&if icmp ne i64 ~name/len, 0 {
+			&ret @roots.error(~items, %site, &"unknown_module_root", &"unknown module root for <{}>: use -I {}=directory", %key, ~name, &"")
+		}
+		&ret @roots.error(~items, %site, &"unknown_module_root", &"no unnamed module root for <{}>: use -I directory", %key, &"", &"")
+	}
+	~prior: i64
+	&ret @index.insert(~inputs/modules, %key, ~input, ~prior)
+}

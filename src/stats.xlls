@@ -60,10 +60,8 @@ define private void @stats.arena(ptr %name, &ref %ArenaStats ~arena) {
 
 ; Human reports expose aggregate counters only, independent of clock availability.
 define internal void @stats.counts(&ref %Snapshot ~stats) {
-	; Prefix discovery and source materialization have separate costs.
-	&if icmp ne i64 ~stats/candidates, 0 {
-		%bindings = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  bindings: candidates=%llu registrations=%llu loads=%llu\0A", i64 ~stats/candidates, i64 ~stats/registrations, i64 ~stats/loads)
-	}
+	; Logical resolution does not count ordinary physical input hits.
+	%modules = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  modules: roots=%llu requests=%llu resolutions=%llu hits=%llu\0A", i64 ~stats/roots, i64 ~stats/requests, i64 ~stats/resolutions, i64 ~stats/hits)
 	%sources = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  sources: files=%llu bytes=%llu lines=%llu fragments=%llu diagnostics=%llu\0A", i64 ~stats/files, i64 ~stats/bytes, i64 ~stats/lines, i64 ~stats/fragments, i64 ~stats/diagnostics)
 	%decls = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  declarations: total=%llu raw=%llu functions=%llu types=%llu globals=%llu constants=%llu enums=%llu\0A", i64 ~stats/declarations, i64 ~stats/kinds[&Decl::Raw], i64 ~stats/kinds[&Decl::Function], i64 ~stats/kinds[&Decl::Type], i64 ~stats/kinds[&Decl::Global], i64 ~stats/kinds[&Decl::Constant], i64 ~stats/kinds[&Decl::Enum])
 	%index = call i32 (i32, ptr, ...) @dprintf(i32 2, ptr &z"  interfaces: definitions=%llu parameters=%llu symbols=%llu index_entries=%llu index_slots=%llu\0A", i64 ~stats/definitions, i64 ~stats/parameters, i64 ~stats/symbols, i64 ~stats/entries, i64 ~stats/slots)

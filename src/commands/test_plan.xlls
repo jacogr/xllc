@@ -3,7 +3,6 @@
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../catalogue/directory.xlls"
-&include "../catalogue/discovery.xlls"
 &import "../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet, @string_set.insert, @string_set.destroy }
 &import "../../vendor/xllc-lib/lib/encoding/json.xlls" { %Json, @json.destroy }
 &import <stdlib.h> { @free, @realpath }
@@ -36,7 +35,7 @@ define private i1 @tests.remember(&ref %TestPlan ~plan, %DirectoryItem %item) {
 		~path/len = @strlen(%resolved)
 		; Directory links never start another traversal.
 		&if icmp ne i8 &(@directory.kind(~path)), &DT_REG { &ret true }
-		&try @discovery.copy(~plan/walk/names, ~path)
+		&try @directory.copy(~plan/walk/names, ~path)
 	}
 	&ret icmp sge i64 &(@string_set.insert(~plan/roots, ~path)), 0
 }

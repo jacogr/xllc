@@ -2,7 +2,6 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../vendor/xllc-lib/lib/collections/string_set.xlls" { @string_set.destroy }
-&import "../vendor/xllc-lib/lib/collections/index.xlls" { @index.destroy }
 &import "../vendor/xllc-lib/lib/str.xlls" { %Str }
 &import "../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.destroy }
 &import "../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
@@ -44,9 +43,10 @@ define internal void @context.finding(&ref %Context ~ctx, &ref %Diagnostic ~item
 ; Snapshot the available prefix even when loading or declaration collection failed.
 define internal void @context.snapshot(&ref %Context ~ctx, &ref %Snapshot ~out) {
 	~out/files = ~ctx/sources/len
-	~out/candidates = ~ctx/imports/files/candidates/items/len
-	~out/registrations = ~ctx/imports/files/keys/len
-	~out/loads = ~ctx/imports/files/loads
+	~out/roots = ~ctx/inputs/roots/len
+	~out/requests = ~ctx/inputs/module_requests
+	~out/resolutions = ~ctx/inputs/modules/len
+	~out/hits = ~ctx/inputs/module_hits
 	~out/fragments = ~ctx/fragments/len
 	~out/diagnostics = ~ctx/diagnostics/len
 	~i: i64 = 0
@@ -111,14 +111,6 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@string_set.destroy(~ctx/report/plan/files)
 	@diagnostics.destroy(~ctx/findings)
 	@diagnostics.destroy(~ctx/diagnostics)
-	; Drop registration indices before their arena and source keys.
-	@string_set.destroy(~ctx/imports/files/directories)
-	@string_set.destroy(~ctx/imports/files/candidates)
-	@index.destroy(~ctx/imports/files/paths)
-	@index.destroy(~ctx/imports/files/keys)
-	@buffer.reset(~ctx/imports/files/marker)
-	@heap.release(~ctx/imports/files/pending/data)
-	@heap.release(~ctx/imports/files/entries/data)
 	@module.destroy(~ctx/imports/deferred)
 	@module.destroy(~ctx/module)
 	@fragments.destroy(~ctx/fragments)
