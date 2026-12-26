@@ -26,7 +26,7 @@ transfers	run	["{lli}","optimized.bc"]
 transfers	exit	42
 
 # The registry checks live identities during relocation and nested clone rollback.
-slots-rollback	run	["{xllc}","build","{dir}/owner_slots.xlls","-I","{bindings}","-o","program.bc"]
+slots-rollback	run	["{xllc}","build","{dir}/owner_slots.xlls","-I","{bindings}","-I","lib={lib}","-o","program.bc"]
 slots-rollback	run	["{lli}","program.bc"]
 slots-rollback	exit	42
 slots-rollback	run	["{opt}","-O2","program.bc","-o","optimized.bc"]

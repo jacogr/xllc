@@ -1,11 +1,11 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-generations	run	["{root}/build/stage-1/xllc","expand","{root}/src/xllc.xlls","-I","{bindings}","-o","first.ll"]
+generations	run	["{root}/build/stage-1/xllc","expand","{root}/src/xllc.xlls","-I","{bindings}","-I","lib={lib}","-o","first.ll"]
 generations	same	{root}/build/stage-2/xllc.bc	{root}/build/xllc.bc
-generations	run	["{root}/build/stage-2/xllc","expand","{root}/src/xllc.xlls","-I","{bindings}","-o","second.ll"]
+generations	run	["{root}/build/stage-2/xllc","expand","{root}/src/xllc.xlls","-I","{bindings}","-I","lib={lib}","-o","second.ll"]
 generations	same	second.ll	first.ll
-generations	run	["{root}/build/xllc","expand","{root}/src/xllc.xlls","-I","{bindings}","-o","final.ll"]
+generations	run	["{root}/build/xllc","expand","{root}/src/xllc.xlls","-I","{bindings}","-I","lib={lib}","-o","final.ll"]
 generations	same	final.ll	first.ll
 generations	run	["{clang}","-x","ir","-","-Xclang","-v","-O0","-c","-emit-llvm","-Xclang","-disable-llvm-passes","-o","-"]
 generations	stdin-file	first.ll

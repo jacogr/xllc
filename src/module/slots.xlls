@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import <lib:str> { %Str }
 &include "access.xlls"
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.append, @buffer.view }
+&import <lib:buffer> { @buffer.append, @buffer.view }
 &include "../source/span.xlls"
 &include "bindings.xlls"
 &include "constants.xlls"

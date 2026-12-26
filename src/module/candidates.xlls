@@ -1,10 +1,10 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
+&import <lib:array> { @array.reserve }
 &include "module.xlls"
 &include "diagnostics.xlls"
-&import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.insert }
+&import <lib:collections/index> { @index.insert }
 
 ; Recover the authored occurrence independently of any selected LLVM owner.
 define internal ptr(%Decl) @candidate.origin(&ref %Module ~module, i64 %id) {

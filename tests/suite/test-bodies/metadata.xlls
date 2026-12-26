@@ -4,7 +4,7 @@
 &include "../../../src/lib/platform.xlls"
 &include "../../../src/ir_stream.xlls"
 &include "../../../src/cli.xlls"
-&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
+&import <lib:str> { @str.equal }
 
 ; All source and domain metadata must survive worker destruction.
 define private i1 @check(&ref %Context ~ctx) {

@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import <lib:str> { %Str }
 &include "../module/module.xlls"
-&import "../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet }
+&import <lib:collections/string_set> { %StringSet }
 
 ; Authored selections keep their sigils, duplicates and exact source ranges.
 %ImportEntry = &struct { site: %Span, id: i64, next: ptr(%ImportEntry) }

@@ -1,10 +1,10 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy }
-&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
-&import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import <lib:collections/index> { %Index, @index.destroy }
+&import <lib:array> { @array.reserve }
+&import <lib:memory/heap> { @heap.release }
+&import <lib:str> { %Str }
 &include "../lib/file.xlls"
 &include "input.xlls"
 

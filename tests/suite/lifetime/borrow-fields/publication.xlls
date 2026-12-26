@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import <lib:str> { %Str, @str.equal }
 &include "../../../../src/diagnostics/diagnostic.xlls"
-&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.reset, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.reset, @buffer.view }
 
 ; Publish while the message is live. Alter the source before growth so
 ; even an in-place append cannot make a shallow copy pass the byte check.

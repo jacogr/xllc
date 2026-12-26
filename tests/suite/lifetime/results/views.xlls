@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../../vendor/xllc-lib/lib/slice.xlls" { %Slice, %Bytes, @slice.from, @slice.at, @slice.sub, @slice.empty }
-&import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import <lib:slice> { %Slice, %Bytes, @slice.from, @slice.at, @slice.sub, @slice.empty }
+&import <lib:str> { %Str, @str.equal }
 
 ; Propagate absence from either the aggregate or the pointer result.
 define internal ?i8 @byte(%Bytes %input, i64 %start, i64 %count) {

@@ -1,9 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../vendor/xllc-lib/lib/encoding/json.xlls" { %Json, @json.destroy }
-&import "../vendor/xllc-lib/lib/buffer.xlls" { @buffer.view }
-&import "../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc }
+&import <lib:encoding/json> { %Json, @json.destroy }
+&import <lib:buffer> { @buffer.view }
+&import <lib:memory/arena> { @arena.alloc }
 &import <string.h> { @memcpy, @strcmp }
 &include "lib/platform.xlls"
 &include "ir_stream.xlls"

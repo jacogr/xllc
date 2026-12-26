@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append_byte, @buffer.append_decimal, @buffer.replace, @buffer.reset, @buffer.take, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.append_byte, @buffer.append_decimal, @buffer.replace, @buffer.reset, @buffer.take, @buffer.view }
 
 ; Each append invalidates the view only on its successful edge.
 define i64 @byte(&ref %Buffer ~buf) {

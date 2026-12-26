@@ -1,13 +1,13 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
+&import <lib:memory/arena> { @arena.alloc }
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../catalogue/imports.xlls"
 &include "../catalogue/usage.xlls"
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte }
 &include "../source/span.xlls"
 &include "emitter.xlls"
 &include "candidates.xlls"

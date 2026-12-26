@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.zero, @heap.release }
-&import "../../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max }
+&import <lib:memory/heap> { @heap.zero, @heap.release }
+&import <lib:size> { &Size.Max }
 &include "record.xlls"
 
 ; Empty or unrepresentable layouts must never produce an owner.

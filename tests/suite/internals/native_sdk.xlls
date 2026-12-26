@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.destroy }
-&import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal }
+&import <lib:memory/arena> { @arena.destroy }
+&import <lib:str> { @str.equal }
 &include "../../../src/commands/clang.xlls"
 &include "../../../src/commands/machine.xlls"
 &include "../../../src/context.xlls"

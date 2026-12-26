@@ -1,11 +1,11 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
-&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.create }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import <lib:array> { @array.reserve }
+&import <lib:memory/arena> { %Arena, @arena.create }
+&import <lib:str> { %Str, @str.equal }
 &include "../lib/bitrows.xlls"
-&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.find, @index.insert }
+&import <lib:collections/index> { %Index, @index.find, @index.insert }
 &include "../source/span.xlls"
 &include "functions.xlls"
 &include "type.xlls"

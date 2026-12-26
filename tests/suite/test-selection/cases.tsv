@@ -34,7 +34,7 @@ location	run	["{xllc}","inspect","{dir}/root.xlls","--symbol","@main","--json"]
 location	json	stdout	/symbol	{"source":0,"name_range":[328,333],"name":"@main"}
 
 selected	run	["cp","{dir}/root.xlls","{dir}/child.xlls","{dir}/helper.xlls","."]
-selected	run	["{xllc}","build","{dir}/selected.xlls","-I","{bindings}","-o","selected.bc"]
+selected	run	["{xllc}","build","{dir}/selected.xlls","-I","{bindings}","-I","lib={lib}","-o","selected.bc"]
 selected	run	["{lli}","selected.bc"]
 
 broken	run	["{xllc}","build","{dir}/broken.xlls","-o","app.bc"]

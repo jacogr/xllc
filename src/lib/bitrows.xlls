@@ -1,8 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.alloc }
-&import "../../vendor/xllc-lib/lib/size.xlls" { &Size.Max, @size.bytes }
+&import <lib:memory/arena> { %Arena, @arena.alloc }
+&import <lib:size> { &Size.Max, @size.bytes }
 
 ; Fixed rows share one arena allocation. Width counts bits, stride counts words.
 %BitRows = &struct { data: ptr(i64), rows: i64, width: i64, stride: i64 }

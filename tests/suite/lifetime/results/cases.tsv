@@ -56,10 +56,10 @@ presence	exit	42
 presence	eq	stdout	"2110141313"
 
 # The same library calls return an aggregate and a pointer.
-views	run	["python3","{bootstrap}","build","{dir}/views.xlls","-o","bootstrap.bc"]
+views	run	["python3","{bootstrap}","build","{dir}/views.xlls","-I","lib={lib}","-o","bootstrap.bc"]
 views	run	["{lli}","bootstrap.bc"]
 views	exit	42
-views	run	["{xllc}","build","{dir}/views.xlls","-o","native.bc"]
+views	run	["{xllc}","build","{dir}/views.xlls","-I","lib={lib}","-o","native.bc"]
 views	run	["{lli}","native.bc"]
 views	exit	42
 
