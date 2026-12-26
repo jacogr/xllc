@@ -78,7 +78,7 @@ define internal !i1 @payload(i1 %ok) {
 		}
 	}
 	; Explicit failure cannot replay the completed loop.
-	&if !%ok { &fail }
+	&if !%ok { &ret(failure) }
 	&ret @operation(&try @read(false), false)
 }
 

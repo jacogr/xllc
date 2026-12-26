@@ -15,7 +15,7 @@ define i1 @renew(&owned ptr ~p, i64 %size) {
 ; A failing sibling can reject before the resize starts.
 define internal ?i64 @request(i1 %ready) {
 	; No request reaches the provider when preparation fails.
-	&if !%ready { &none }
+	&if !%ready { &ret(none) }
 	&ret 32
 }
 

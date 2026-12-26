@@ -5,4 +5,4 @@
 %B = &enum i8 { Bad }
 
 ; The error value must belong to the declared domain.
-define !(%A)void @bad(%B %v) { &fail %v }
+define !(%A)void @bad(%B %v) { &ret(failure) %v }

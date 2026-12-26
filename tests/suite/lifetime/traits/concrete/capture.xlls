@@ -17,7 +17,7 @@ define private !i64 @forward(&const %Box(T) ~box, i1 %ready) {
 ; Terminate the chain through an incoming table.
 define private !i64 @buffer.read(&const %Buffer ~buffer, i1 %ready) {
 	; Propagate failure across both adapters.
-	&if !%ready { &fail }
+	&if !%ready { &ret(failure) }
 	&ret ~buffer/n
 }
 

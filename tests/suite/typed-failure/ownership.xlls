@@ -16,7 +16,7 @@ define !(%Error)void @accept(&owned(success) %Resource ~r, i1 %ok) {
 	&if !%ok {
 		~code: %Error = &Error::Reject
 		&defer(failure) @clear(~code)
-		&fail ~code
+		&ret(failure) ~code
 	}
 	~accepted = &move ~r
 	&defer ~accepted.destroy()
@@ -32,7 +32,7 @@ define &owned !(%Error)%Resource @construct(i1 %ok) {
 		&if @accept(&move ~inner, %ok) { } &else %code {
 			&defer ~inner.destroy()
 			&defer(failure) @record(3)
-			&fail %code
+			&ret(failure) %code
 		}
 	}
 	&defer(success) @record(4)

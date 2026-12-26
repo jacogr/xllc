@@ -21,15 +21,15 @@ define internal !void @early(i1 %reject) {
 	; Rejection unwinds the still-live caller before the marker.
 	&if ~items.append(&move ~a) { } &else {
 		~a.destroy()
-		&fail
+		&ret(failure)
 	}
 	~b = @create(2)
 	; Both accepted elements belong to the collection after this call.
 	&if ~items.append(&move ~b) { } &else {
 		~b.destroy()
-		&fail
+		&ret(failure)
 	}
-	&fail
+	&ret(failure)
 }
 
 ; Reject growth with a full prefix, retry the same owner, then shift an overlapping tail.
@@ -39,26 +39,26 @@ define internal !void @exercise() {
 	; An empty pop must leave the null descriptor untouched.
 	&if ~empty = ~items.pop() {
 		~empty.destroy()
-		&fail
+		&ret(failure)
 	}
 	~a = @create(1)
 	; The first append acquires the initial block.
 	&if ~items.append(&move ~a) { } &else {
 		~a.destroy()
-		&fail
+		&ret(failure)
 	}
 	~b = @create(2)
 	; Fill the final spare slot before injecting failure.
 	&if ~items.append(&move ~b) { } &else {
 		~b.destroy()
-		&fail
+		&ret(failure)
 	}
 	%old = ptrtoint ptr ~items/data to i64
 	~c = @create(3)
 	store i1 true, ptr @reject_growth
 	; A successful transfer would make retry invalid.
 	&if ~items.append(&move ~c) {
-		&fail
+		&ret(failure)
 	} &else {
 		; Retire the rejected owner only if checking the unchanged table fails.
 		&scope {
@@ -81,7 +81,7 @@ define internal !void @exercise() {
 		; Retry without recreating the rejected resource.
 		&if ~items.append(&move ~c) { } &else {
 			~c.destroy()
-			&fail
+			&ret(failure)
 		}
 	}
 	; The successful allocation must relocate the live prefix.
@@ -92,12 +92,12 @@ define internal !void @exercise() {
 	; Create a two-element tail for overlapping removal.
 	&if ~items.append(&move ~d) { } &else {
 		~d.destroy()
-		&fail
+		&ret(failure)
 	}
 	; The first out-of-range index cannot yield an owner.
 	&if ~invalid = ~items.remove(~items/len) {
 		~invalid.destroy()
-		&fail
+		&ret(failure)
 	}
 	; No element may have been destroyed by growth or invalid removal.
 	&try @expect(0)
@@ -108,7 +108,7 @@ define internal !void @exercise() {
 		&try icmp eq i32 ~middle/digit, 2
 	} &else {
 		; An in-range removal must succeed.
-		&fail
+		&ret(failure)
 	}
 	; The result dies at the arm boundary before the remaining owners.
 	&try @expect(2)
@@ -123,13 +123,13 @@ define internal !void @exercise() {
 		&try icmp eq i32 ~last/digit, 4
 	} &else {
 		; A nonempty pop cannot be absent.
-		&fail
+		&ret(failure)
 	}
 	~e = @create(5)
 	; Reuse the dead slot without destroying its stale representation.
 	&if ~items.append(&move ~e) { } &else {
 		~e.destroy()
-		&fail
+		&ret(failure)
 	}
 	; Removing the last slot skips the empty tail.
 	&if ~end = ~items.remove(2) {
@@ -138,7 +138,7 @@ define internal !void @exercise() {
 		&try icmp eq i32 ~end/digit, 5
 		&ret
 	}
-	&fail
+	&ret(failure)
 }
 
 ; Compare successful transfers with both early exits in separate owner scopes.

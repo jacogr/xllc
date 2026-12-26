@@ -68,7 +68,7 @@ Write the LLVM type separately from the operand. Use `&typeof` only with an unev
 
 Use `&scope { … }` in either stage to release local resources before continuing in the same block. Keep values needed later outside the body and check that no borrowed view outlives its owner.
 
-For native `!(%Error)T`, write `&fail code` and use `&try` only within the same integer domain. Handle other failures with `&else %err { ... }`. Use `&try(code)` for optional absence or a false guard. See [typed failure](docs/language.md#typed-failure).
+For native `!(%Error)T`, write `&ret(failure) code` and use `&try` only within the same integer domain. Handle other failures with `&else %err { ... }`. Use `&try(code)` for optional absence or a false guard. See [typed failure](docs/language.md#typed-failure).
 
 In a `?T` producer, use `&try` on a `?U` call to propagate absence. Inspect `tests/suite/lifetime/results/optional.xlls` with `--symbol @scan --json` to check cleanup before and after the unconditional defer.
 

@@ -14,7 +14,7 @@ define internal ?i32 @next(&ref i32 ~cursor) {
 	%n = ~cursor
 	~cursor = add i32 %n, 1
 	; Zero and one are both present.
-	&if icmp uge i32 %n, 2 { &none }
+	&if icmp uge i32 %n, 2 { &ret(none) }
 	&ret %n
 }
 
@@ -23,7 +23,7 @@ define internal ?i1 @flag(i1 %present) {
 	&defer(success) @mark(1)
 	&defer(failure) @mark(2)
 	; Leave the caller's slot untouched on absence.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret false
 }
 

@@ -7,13 +7,13 @@ private %H = &struct { n: i32 }
 ; Return responsibility only on success.
 define &owned !%H @acquire(i1 %ok) {
 	; Failure leaves the payload uninitialized.
-	&if !%ok { &fail }
+	&if !%ok { &ret(failure) }
 	~v: %H = zeroinitializer
 	&ret ~v
 }
 
 ; Absence has no payload.
-define &owned ?%H @next() { &none }
+define &owned ?%H @next() { &ret(none) }
 
 ; Count calls even on zeroed payloads.
 define void @drop(&owned &ref %H ~v) {

@@ -18,14 +18,14 @@ define internal &owned !%Matrix @make_matrix() {
 			&if ~row.append(&move ~value) { } &else {
 				~value.destroy()
 				~row.destroy()
-				&fail
+				&ret(failure)
 			}
 			~digit = add i32 ~digit, 1
 		}
 		; The outer prefix owns each completed row.
 		&if ~matrix.append(&move ~row) { } &else {
 			~row.destroy()
-			&fail
+			&ret(failure)
 		}
 	}
 	&ret &move ~matrix

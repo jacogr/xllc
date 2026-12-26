@@ -46,7 +46,7 @@ The translator consumes one leading `private` or `internal` on managed `&struct`
 
 Retain [G10](https://github.com/jacogr/xllc/issues/108). The [R5 comparison](https://github.com/jacogr/xllc/issues/201#issuecomment-7907078962) retained both existing scanner paths. Preserve successful EOF, ordinary false and failure as distinct cases.
 
-For concrete `!R`, including aggregates, return an `i1` status and pass a hidden output pointer first. For `!void`, return only the status. Lower `&ret` as success and `&fail` as failure. A false payload of `!i1` still reports success.
+For concrete `!R`, including aggregates, return an `i1` status and pass a hidden output pointer first. For `!void`, return only the status. Lower `&ret` as success and `&ret(failure)` as failure. A false payload of `!i1` still reports success.
 
 Allow `&try` on a complete managed right-hand side, including inferred bindings and SSA destinations, and in `&ret &try`. Evaluate the call once into private storage and publish only on success. Keep the temporary even for a direct return. [P3](https://github.com/jacogr/xllc/issues/195) demonstrated that a callee can write before failing. Preserve ordinary boolean propagation and negation.
 
@@ -70,7 +70,7 @@ Python accepts `&generic T: &const` and qualified type arguments in managed appl
 
 ### Optional results
 
-For a non-owning `?T` with a fixed LLVM layout, use the same private output slot and `i1` status as for `!T`. A present zero or false selects success cleanup. Both `&none` and absence propagated by `&try` select failure cleanup and leave the caller’s destination untouched. A boolean guard or fallible call cannot propagate absence.
+For a non-owning `?T` with a fixed LLVM layout, use the same private output slot and `i1` status as for `!T`. A present zero or false selects success cleanup. Both `&ret(none)` and absence propagated by `&try` select failure cleanup and leave the caller’s destination untouched. A boolean guard or fallible call cannot propagate absence.
 
 Bind a present payload with `&if`, `&elif` or `&while`. Each test evaluates the call once. Only the present arm reads its slot. The [cursor example](../tests/suite/lifetime/results/presence.xlls) checks cleanup across iterations. The [library example](../tests/suite/lifetime/results/views.xlls) propagates absence from a slice header and an element pointer. Run both stages with `make test TEST=lifetime/results`.
 
@@ -82,7 +82,7 @@ The [Python bootstrap](https://github.com/jacogr/xllc/issues/109) emits ordinary
 
 - Save the call and its binding identities when execution reaches the directive. Evaluate the receiver and arguments on exit. A saved SSA value retains its earlier value while a mutable read observes the latest value.
 - Use cleanup marks alongside existing lexical scopes. Emit reached calls once, in reverse order, before releasing the corresponding storage. Normal fallthrough leaves only that scope. Lower `&scope { … }` directly in the current block with a fresh cleanup mark and no loop targets. The [scope trace](../tests/suite/lifetime/scope/trace.xlls) exercises both loop exits through this mark. Each iteration starts fresh. Break and continue unwind through the nearest loop body.
-- Materialize the return value before cleanup. Successful results retain the captured value. On `&fail` or failed `&try`, unwind all active scopes without publishing a payload. Emitting a failure edge must leave the continuing path's registrations intact.
+- Materialize the return value before cleanup. Successful results retain the captured value. On `&ret(failure)` or failed `&try`, unwind all active scopes without publishing a payload. Emitting a failure edge must leave the continuing path's registrations intact.
 - Use structured exits in controlled sources and reject obvious bypasses. Leave comprehensive native edge validation to Stage 2. Keep G10's supported status forms. Do not introduce deferred blocks, propagation inside cleanup, permission analysis or ownership flags for ordinary defers.
 
 Compare observable call order and argument values for Python-built and native-built fixtures. Exercise normal, early and failed exits and repeated iterations. Verify clean reproduction as well, since matching A and B output alone cannot prove that cleanup ran inside A. Keep essential I/O, process handling and state restoration explicit during the pilot.
@@ -152,7 +152,7 @@ An ordinary result stays ordinary even if it has the same type. Python rejects e
 
 ## Conditional cleanup
 
-The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and fixed-layout `!R` or `?R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection, `&fail` or `&none` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` or present `?i1` always selects success.
+The controlled Python subset accepts `&defer(success)` and `&defer(failure)` in `i1`, `!void` and fixed-layout `!R` or `?R` functions. Filter the same stack as ordinary defers. Fallthrough, break and continue select success in the scopes they leave. A failed guard, propagated rejection, `&ret(failure)` or `&ret(none)` selects failure. A plain boolean return selects by its saved bit. A successful `!i1` or present `?i1` always selects success.
 
 For a managed call in a boolean, fallible or optional return, a complete argument such as `&try @read()` can reject before the enclosing call. Keep these calls concrete and use the marker on the whole argument. General nested propagation in assignments or arbitrary LLVM expressions and ownership of nested calls remain outside this subset. Use native checking for full diagnostics, including calls skipped on every exit.
 

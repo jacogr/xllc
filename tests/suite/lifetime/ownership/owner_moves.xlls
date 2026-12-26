@@ -18,7 +18,7 @@ define internal !void @restore(i1 %ok) {
 		@record(3)
 		~b.destroy()
 		@record(2)
-		&fail
+		&ret(failure)
 	}
 	&ret
 }
@@ -129,7 +129,7 @@ define internal !void @replace_then_fail(i1 %replace, i1 %ready) {
 		} &else {
 			~old.destroy()
 			@record(2)
-			&fail
+			&ret(failure)
 		}
 	}
 	&defer ~a.destroy()

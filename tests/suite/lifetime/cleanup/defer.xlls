@@ -124,19 +124,19 @@ define internal i32 @consume(&ref i32 ~trace, i32 %n) {
 define internal !i32 @nested(&ref i32 ~trace, i1 %enter, i1 %ok) {
 	&defer @record(&addr(~trace), 5)
 	; No arm cleanup is active on the explicit failure edge.
-	&if !%enter { &fail }
+	&if !%enter { &ret(failure) }
 	; Return from a nested scope with multiple active registrations.
 	&if %enter {
 		&defer @record(&addr(~trace), 4)
 		&ret @consume(&addr(~trace), &try @produce(&addr(~trace), %ok))
 	}
-	&fail
+	&ret(failure)
 }
 
 ; Absence follows the same cleanup rule without publishing a value.
 define internal ?i32 @absent(&ref i32 ~trace) {
 	&defer @record(&addr(~trace), 6)
-	&none
+	&ret(none)
 }
 
 ; Void forwarding exits through cleanup on either status.

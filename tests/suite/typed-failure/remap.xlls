@@ -5,14 +5,14 @@
 %Target = &enum i16 { Stop = 42 }
 
 ; A void producer still has an independent error channel.
-define !(%Source)void @read() { &fail &Source::End }
+define !(%Source)void @read() { &ret(failure) &Source::End }
 
 ; Translate explicitly on the negative edge.
 define %Target @map(%Source %err) { &ret &Target::Stop }
 
 ; No success name is needed for void.
 define !(%Target)i32 @parse() {
-	&if @read() { &ret 1 } &else %why { &fail @map(%why) }
+	&if @read() { &ret 1 } &else %why { &ret(failure) @map(%why) }
 }
 
 ; Only the else arm can read the failure code.

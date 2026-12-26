@@ -5,7 +5,7 @@ accepted-use	run	["{xllc}","expand","{dir}/accepted-use.xlls","--report","report
 accepted-use	exit	1
 accepted-use	eq	stdout	""
 accepted-use	contains	stderr	"help: "
-accepted-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":18,"column":8,"range":[447,449]},"related":{"location":{"line":14,"column":14,"range":[395,403]}}}]
+accepted-use	json	report.json	/diagnostics	[{"code":"use_after_move","location":{"line":18,"column":8,"range":[455,457]},"related":{"location":{"line":14,"column":14,"range":[395,403]}}}]
 
 entered-use	run	["{xllc}","expand","{dir}/entered-use.xlls","--report","report.json"]
 entered-use	exit	1

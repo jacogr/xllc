@@ -194,12 +194,12 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	&try @block.test(~work, ~op, ~parts/span, ~success, ~failure)
 	; Only a complete optional call can signal absence. A plain i1 tests a value.
 	&if and i1 &(icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Optional), &(icmp ne i32 ~work/guard, &Guard::Status) {
-		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard cannot propagate absence", &s"use &try on an optional call or return &none explicitly")
+		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard cannot propagate absence", &s"use &try on an optional call or return &ret(none) explicitly")
 	}
 	; An ordinary boolean needs an explicit code for a typed caller.
 	%bare = icmp eq i64 ~work/rejection/end, 0
 	&if and i1 %bare, &(and i1 &(icmp ne ptr ~work/fn[]/signature/error_type, null), &(icmp ne i32 ~work/guard, &Guard::Status)) {
-		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard has no error code", &s"use &if and return &fail with an explicit code")
+		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard has no error code", &s"use &if and return &ret(failure) with an explicit code")
 	}
 	%accepts = ~work/accepts
 	~work/accepts = null

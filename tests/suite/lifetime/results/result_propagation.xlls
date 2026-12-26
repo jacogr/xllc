@@ -7,7 +7,7 @@
 define internal !i32 @produce(&ref i32 ~calls, i1 %ok) {
 	~calls = &(add i32 ~calls, 1)
 	; A negative exit must preserve the caller's existing destination.
-	&if !%ok { &fail }
+	&if !%ok { &ret(failure) }
 	&ret 42
 }
 
@@ -41,7 +41,7 @@ define internal !i32 @run(&ref i32 ~calls, &ref %Cell ~cell, i1 %enter, i1 %assi
 	&try @flag()
 	%payload = &try @flag()
 	; Detect loading the successful status in place of the boolean value.
-	&if %payload { &fail }
+	&if %payload { &ret(failure) }
 	~cell/value = &try @produce(&addr(~calls), %assign)
 	~inferred = &try ~cell.read()
 	%named: i32 = &try ~cell.read()
@@ -54,7 +54,7 @@ define internal !i32 @run(&ref i32 ~calls, &ref %Cell ~cell, i1 %enter, i1 %assi
 &generic T
 define internal !T @copy(T ~value, i1 %ok) {
 	; Preserve the input even when the caller uses it as the destination.
-	&if !%ok { &fail }
+	&if !%ok { &ret(failure) }
 	&ret ~value
 }
 

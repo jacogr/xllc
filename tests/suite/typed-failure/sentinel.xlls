@@ -12,13 +12,13 @@ define !(%Alias)i32 @forward(i8 %a, i8 %b) {
 
 ; Zero is an error, independently of its bit pattern.
 define !(%Error)void @guard(i8 %a) {
-	&if icmp eq i8 %a, 0 { &fail &Error::Zero }
+	&if icmp eq i8 %a, 0 { &ret(failure) &Error::Zero }
 	&ret
 }
 
 ; The second failure must not use the first guard's error slot.
 define !(%Error)i32 @produce(i8 %b) {
-	&if icmp eq i8 %b, 0 { &fail &Error::Other }
+	&if icmp eq i8 %b, 0 { &ret(failure) &Error::Other }
 	&ret 42
 }
 

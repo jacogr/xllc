@@ -8,7 +8,7 @@ define internal ?i32 @read(&ref i32 ~cursor, i32 %limit) {
 	%index = ~cursor
 	~cursor = add i32 %index, 1
 	; No payload exists beyond the limit.
-	&if icmp uge i32 %index, %limit { &none }
+	&if icmp uge i32 %index, %limit { &ret(none) }
 	&ret %index
 }
 

@@ -1537,7 +1537,7 @@ define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	%expected = select i1 %failure, i32 &Outcome::Fallible, i32 &Outcome::Optional
 	; A shared LLVM representation never permits exchanging source conventions.
 	&if icmp ne i32 ~work/fn[]/signature/outcome, %expected {
-		%help = select i1 %failure, &typeof(%Str) &s"use &fail only in a !Type or !void function", &typeof(%Str) &s"use &none only in a ?Type function"
+		%help = select i1 %failure, &typeof(%Str) &s"use &ret(failure) only in a !Type or !void function", &typeof(%Str) &s"use &ret(none) only in a ?Type function"
 		&ret @call.error(~work, %op, ~work/fn[]/signature/return_span, &s"invalid_result_exit", &s"exit does not match the declared result", %help)
 	}
 	; A typed failure must supply exactly one value in its declared domain.
@@ -1623,6 +1623,24 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	; Select the exact call before choosing fixed, erased or void forwarding.
 	&if icmp ne i64 ~rhs/end, 0 {
 		~rhs/end = ~site/end
+		; Only a balanced outcome keyword selects a negative exit. Other
+		; parenthesized operands still go through normal value resolution.
+		%operand = @span.bytes(~work/inputs/sources[], ~rhs)
+		&if icmp eq i8 %operand/data[0], '(' {
+			~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+			~parts: %Type.Parts
+			~selector: %Type.Parts
+			&try @type.parts(~parser, ~rhs, ~parts)
+			&try @type.parts(~parser, @type.interior(~parts/first[0]), ~selector)
+			%word = @span.bytes(~work/inputs/sources[], ~selector/span)
+			%failure = @str.equal(%word, &s"failure")
+			; The zeroed second span distinguishes a missing code from code zero.
+			&if or i1 %failure, &(@str.equal(%word, &s"none")) {
+				~op: %Span = ~site
+				~op/end = ~parts/first[0]/end
+				&ret @call.negative(~work, ~site, ~op, ~parts/first[1], %failure)
+			}
+		}
 		; Leave ordinary return operands untouched.
 		&try @call.unwrap(~work, ~rhs, ~extract, ~work/fn[]/signature/owned)
 		; A regular return cannot discharge an extracted obligation.

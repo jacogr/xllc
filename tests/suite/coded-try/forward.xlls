@@ -6,7 +6,7 @@
 ; A present false is a successful value.
 define ?i1 @flag(i1 %found) {
 	; Absence has its own status.
-	&if !%found { &none }
+	&if !%found { &ret(none) }
 	&ret false
 }
 

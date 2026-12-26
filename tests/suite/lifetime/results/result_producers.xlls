@@ -13,14 +13,14 @@ define internal !void @check(i1 %ok) {
 ; The parameter name forces a fresh hidden output spelling.
 define internal !i1 @flag(i1 %xllc.out.0) {
 	; Failure must leave a previously true destination intact.
-	&if !%xllc.out.0 { &fail }
+	&if !%xllc.out.0 { &ret(failure) }
 	&ret false
 }
 
 ; A present aggregate is published as one value.
 define internal ?%Pair @lookup(i1 %present, %Pair %pair) {
 	; Absence preserves both fields of the sentinel.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret %pair
 }
 
@@ -28,7 +28,7 @@ define internal ?%Pair @lookup(i1 %present, %Pair %pair) {
 &generic A, T
 define internal ?T @copy(&ref T ~source, i1 %present) {
 	; Missing values require no erased copy.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret ~source
 }
 

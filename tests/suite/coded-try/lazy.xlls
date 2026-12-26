@@ -9,7 +9,7 @@
 define ?i1 @flag(i1 %present) {
 	@record(1)
 	; A missing flag has no readable payload.
-	&if !%present { &none }
+	&if !%present { &ret(none) }
 	&ret false
 }
 

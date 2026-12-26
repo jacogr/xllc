@@ -16,6 +16,6 @@ define ptr @read(&const %Box ~box) {
 ; A hidden optional output must never displace the second source.
 define &borrowed(%value) ?ptr @optional(i1 %ok, ptr %value) {
 	; Failure produces no borrowed payload.
-	&if !%ok { &none }
+	&if !%ok { &ret(none) }
 	&ret %value
 }
