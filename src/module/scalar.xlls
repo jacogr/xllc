@@ -1215,10 +1215,6 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		}
 	}
 	%name = @span.bytes(~work/inputs/sources[], ~stmt/first)
-	; Keep the pinned library buildable until its optional producers migrate.
-	&if @str.equal(%name, &s"&none") {
-		&ret @call.negative(~work, ~stmt/span, ~stmt/first, ~stmt/second, false)
-	}
 	; A void return may consist only of the directive.
 	&if @str.equal(%name, &s"&ret") { &ret @call.return(~work, ~stmt/span, ~stmt/second) }
 	; Storage and indexed receivers can start statements without an assignment.
@@ -1571,8 +1567,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				&ret @diagnostics.error(~scan/diagnostics[], ~token/span, &s"unexpected_arm", &s"conditional arm has no matching if", &s"put &elif or &else on the same line as the preceding closing brace")
 			}
 			; All managed exits close this block, including early exits in arms.
-			%negative = @str.equal(~previous, &s"&none")
-			&if or i1 %negative, &(@str.equal(~previous, &s"&ret")) {
+			&if @str.equal(~previous, &s"&ret") {
 				~stmt/extended = true
 				~stmt/terminates = true
 			}

@@ -134,3 +134,13 @@ failure-value	run	["python3","{bootstrap}","build","{dir}/failure-value.xlls","-
 failure-value	exit	1
 failure-value	contains	stderr	"invalid &ret(failure)"
 failure-value	missing	bad.bc
+
+retired-none	run	["{xllc}","expand","{dir}/retired-none.xlls"]
+retired-none	exit	1
+retired-none	eq	stdout	""
+retired-none	contains	stderr	"error[removed_none]"
+retired-none	contains	stderr	"help: use &ret(none)"
+retired-none	run	["python3","{bootstrap}","build","{dir}/retired-none.xlls","-o","bad.bc"]
+retired-none	exit	1
+retired-none	contains	stderr	"removed &none directive: use &ret(none)"
+retired-none	missing	bad.bc

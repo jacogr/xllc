@@ -1533,7 +1533,7 @@ define internal i1 @call.failure_code(&ref %FunctionEmitter ~work, %Span %expr) 
 
 ; A negative exit leaves the success slot untouched. Only typed failure
 ; publishes a code in the independent error slot.
-define internal i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span %op, %Span ~extra, i1 %failure) {
+define private i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span %op, %Span ~extra, i1 %failure) {
 	%expected = select i1 %failure, i32 &Outcome::Fallible, i32 &Outcome::Optional
 	; A shared LLVM representation never permits exchanging source conventions.
 	&if icmp ne i32 ~work/fn[]/signature/outcome, %expected {

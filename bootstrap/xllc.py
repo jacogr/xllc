@@ -2165,9 +2165,6 @@ class Function:
 			if len(inner) == 1:
 				# Comments and newlines around the sole keyword are trivia.
 				selector = text[inner[0]]
-		elif op == b"&none":
-			# Keep the pinned library buildable until its optional producers migrate.
-			selector = b"none"
 		if op == b"&defer":
 			# Retain the call syntax without materializing any operand.
 			when = None
@@ -2190,6 +2187,9 @@ class Function:
 		elif op == b"&fail":
 			# Retired returns must not reach LLVM as raw instructions.
 			raise ValueError("removed &fail directive: use &ret(failure)")
+		elif op == b"&none":
+			# Absence now uses the same return operation as failure.
+			raise ValueError("removed &none directive: use &ret(none)")
 		elif op == b"&release":
 			# Diagnose the retired spelling before raw instruction emission.
 			raise ValueError("removed &release directive: use &disown after manual cleanup or publication")
@@ -2262,7 +2262,7 @@ class Function:
 				raise ValueError(f"{op!r} outside loop")
 		elif selector in (b"failure", b"none"):
 			# Failure never writes into the caller's payload storage.
-			if self.outcome != (b"?" if selector == b"none" else b"!") or len(parts) != (2 if op == b"&ret" else 1):
+			if self.outcome != (b"?" if selector == b"none" else b"!") or len(parts) != 2:
 				# Ordinary functions and payload operands cannot use this exit.
 				raise ValueError(f"invalid &ret({selector.decode()})")
 			self.cleanup(outcome=b"failure")
