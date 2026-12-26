@@ -91,3 +91,11 @@ retained	absent	stdout	"@forward"
 
 selective-usage	run	["{xllc}","inspect","{dir}/select.xlls","--usage","--json"]
 selective-usage	json	stdout	/usage	[{"kind":"selective","name":"@local"},{"kind":"selective","name":"@physical","exposed":"@go"},{"kind":"selective","name":"@physical","exposed":"@physical"},{"kind":"selective","name":"@physical","exposed":"@again"}]
+
+retired	run	["{xllc}","inspect","{dir}/retired.xlls","--json"]
+retired	exit	1
+retired	json	stdout	/diagnostics	[{"code":"removed_export","location":{"range":[85,92]},"help":"write @local = &alias @physical"}]
+retired	run	["python3","{bootstrap}","build","{dir}/retired.xlls","-o","retired.bc"]
+retired	exit	1
+retired	eq	stderr	"removed &export directive: write @local = &alias @physical\n"
+retired	missing	retired.bc

@@ -342,6 +342,10 @@ define internal i1 @scanner.next(&ref %Scanner ~scan, &ref %Token ~token) {
 		&if @str.equal(~word, &s"&none") {
 			&ret @scanner.fail(~scan, ~token/span, &s"removed_none", &s"removed &none directive", &s"use &ret(none)")
 		}
+		; An alias keeps the physical name available to callers.
+		&if @str.equal(~word, &s"&export") {
+			&ret @scanner.fail(~scan, ~token/span, &s"removed_export", &s"removed &export directive", &s"write @local = &alias @physical")
+		}
 		; Reject the former count query even inside erased annotations.
 		&if @str.equal(~word, &s"&len") {
 			&ret @scanner.fail(~scan, ~token/span, &s"removed_len", &s"removed &len query", &s"use &countof for fixed arrays or known bytes")

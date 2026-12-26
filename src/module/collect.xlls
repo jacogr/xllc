@@ -681,24 +681,20 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 }
 
 ; Keep both authored sites until all physical declarations have been indexed.
-define private i1 @collect.function_alias(&ref %Context ~ctx, &ref %Head ~head, i1 %legacy) {
+define private i1 @collect.function_alias(&ref %Context ~ctx, &ref %Head ~head) {
 	; A malformed mapping must never survive as an LLVM global.
 	&if icmp eq i64 ~head/count, 4 {
-		%local = select i1 %legacy, %Span ~head/first[3], %Span ~head/first[0]
-		%physical = select i1 %legacy, %Span ~head/first[1], %Span ~head/first[3]
-		%name = @span.bytes(~ctx/sources, %physical)
-		%alias = @span.bytes(~ctx/sources, %local)
+		%name = @span.bytes(~ctx/sources, ~head/first[3])
+		%alias = @span.bytes(~ctx/sources, ~head/first[0])
 		%globals = and i1 &(icmp eq i8 %name/data[0], '@'), &(icmp eq i8 %alias/data[0], '@')
-		%separator = select i1 %legacy, i64 2, i64 1
-		%expected = select i1 %legacy, &typeof(%Str) &s"as", &typeof(%Str) &s"="
-		%valid = and i1 %globals, &(@str.equal(@span.bytes(~ctx/sources, ~head/first[%separator]), %expected))
+		%valid = and i1 %globals, &(@str.equal(@span.bytes(~ctx/sources, ~head/first[1]), &s"="))
 		; Both names use ordinary global lookup, including quoted names.
 		&if %valid {
 			~map: ptr(%ExportMapping) = @arena.create(~ctx/arena)
 			; Never link a partial mapping into the ordered list.
 			&try icmp ne ptr ~map, null
-			~map[]/physical = %physical
-			~map[]/local = %local
+			~map[]/physical = ~head/first[3]
+			~map[]/local = ~head/first[0]
 			~map[]/next = null
 			; Keep mappings in authored order for duplicate diagnostics.
 			&if icmp eq ptr ~ctx/imports/mappings/first, null {
@@ -871,10 +867,6 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 			; Erase the directive even when the registration introduces no name.
 			&try @collect.omit(~ctx, ~head/full)
 			&continue
-		} &elif @str.equal(%first, &s"&export") {
-			; The pinned libc catalogue still uses the former directive.
-			&try @collect.function_alias(~ctx, ~head, true)
-			&continue
 		} &elif @str.equal(%first, &s"&generic") {
 			; Bound the parameter list without changing the following header span.
 			~pending = @arena.create(~ctx/arena)
@@ -894,7 +886,7 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		&if and i1 &(icmp eq i8 %first/data[0], '@'), &(icmp uge i64 ~head/count, 3) {
 			; Consume only the managed form before classifying global storage.
 			&if @str.equal(@span.bytes(~ctx/sources, ~head/first[2]), &s"&alias") {
-				&try @collect.function_alias(~ctx, ~head, false)
+				&try @collect.function_alias(~ctx, ~head)
 				&continue
 			}
 		}
