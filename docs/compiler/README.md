@@ -46,6 +46,7 @@ See the [language reference](../language.md) and [CLI guide](../tooling.md) for 
 | External bindings | [X1–X14 registration and libc extraction](extraction.md) |
 | Driver and targets | [Clang migration, Wasm and general target selection](clang-plan.md) |
 | Compiler delivery | [Original milestones](implementation.md), [native delivery and adoption](native-plan.md) |
+| Named source roots | [Resolution and compiler adoption](import-roots.md) |
 | Syntax and modules | [Syntax migrations](syntax.md), [Y17–Y23](syntax.md#y17y23), [module adoption](module-plan.md), [embedded bindings](bindings-plan.md) |
 | Domain types and optional libraries | [Compiler and xllc-lib delivery plan](domain-library-plan.md) |
 | Types and ABI | [Extension design](extensions.md), [storage migration](storage-operands.md), [callable signatures](callable-plan.md) |
