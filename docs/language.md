@@ -488,7 +488,7 @@ Queries check names and index types without reading storage or evaluating the op
 
 ### Allocation size
 
-For a fixed type, `&sizeof(T)` gives the allocation stride in bytes, including ABI padding. `&alignof(T)` gives its ABI alignment in bytes. Both produce `i64` LLVM constant expressions in operand positions. Accept a fixed-size type, lower its annotations and leave layout to LLVM. `&sizeof(ptr(%Node))` measures a pointer. A value operand uses its source type. Unbounded arrays, unsized types and scalable types have no fixed layout. Reject known unsupported forms and leave opaque native type validity to LLVM.
+For a fixed type, `&sizeof(T)` gives the allocation stride in bytes, including ABI padding. `&alignof(T)` gives its ABI alignment in bytes. Both produce `i64` LLVM constant expressions in operand positions. Accept a fixed-size type, lower its annotations and leave layout to LLVM. `&sizeof(ptr(%Node))` measures a pointer. At module scope, supply a type such as `&sizeof(i32)` or `&alignof(i32)`. Inside a function, a value operand such as the literal in `&sizeof(42)` uses its source type. Unbounded arrays, unsized types and scalable types have no fixed layout. Reject known unsupported forms and leave opaque native type validity to LLVM.
 
 ```llvm
 @node_size = constant i64 &sizeof(%Node)

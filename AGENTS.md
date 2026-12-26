@@ -87,6 +87,8 @@ Write `&"hello"` or `&s"hello"` for a slice and `&z"hello"` for a terminated poi
 
 Write the LLVM type separately from the operand. Use `&typeof` only with an unevaluated type or value. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`.
 
+At module scope, give `&sizeof` and `&alignof` a sized type. For `&sizeof(42)`, inspect `unsized_type` with `build/xllc check tests/suite/errors/literals/numeric-type.xlls --json`. Choose the intended type explicitly. See `tests/suite/errors/literals/layout-types.xlls` for `&sizeof(i32)`, `&alignof(i32)` and valid local value queries.
+
 Use `&scope { … }` in either stage to release local resources before continuing in the same block. Keep values needed later outside the body and check that no borrowed view outlives its owner.
 
 For native `!(%Error)T`, write `&ret(failure) code` and use `&try` only within the same integer domain. Handle other failures with `&else %err { ... }`. Use `&try(code)` for optional absence or a false guard. See [typed failure](docs/language.md#typed-failure).

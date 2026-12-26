@@ -39,7 +39,7 @@ unbounded-array	json	result.json	/diagnostics/0	{"code": "unbounded_array"}
 void-type	run	["{xllc}","expand","{dir}/void-type.xlls","--report","result.json"]
 void-type	exit	1
 void-type	eq	stdout	""
-void-type	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+void-type	json	result.json	/diagnostics/0	{"code":"unsized_type","message":"layout query requires a sized type","location":{"range":[131,144]},"help":"provide a sized type or measure a pointer to it","data":{}}
 
 variable-space	run	["{xllc}","expand","{dir}/variable-space.xlls","--report","result.json"]
 variable-space	exit	1
@@ -54,7 +54,16 @@ pointer-value	json	result.json	/diagnostics/0	{"code": "unsized_type"}
 numeric-type	run	["{xllc}","expand","{dir}/numeric-type.xlls","--report","result.json"]
 numeric-type	exit	1
 numeric-type	eq	stdout	""
-numeric-type	json	result.json	/diagnostics/0	{"code": "unsized_type"}
+numeric-type	json	result.json	/diagnostics/0	{"code":"unsized_type","message":"expected a type, found numeric literal 42","location":{"range":[139,141]},"help":"choose a sized type, for example &sizeof(i32)","data":{"query":"&sizeof","literal":"42"}}
+
+numeric-align	run	["{xllc}","check","{dir}/numeric-align.xlls","--json"]
+numeric-align	exit	1
+numeric-align	json	stdout	/diagnostics/0	{"code":"unsized_type","message":"expected a type, found numeric literal -3.5","location":{"range":[141,145]},"help":"choose a sized type, for example &alignof(i32)","data":{"query":"&alignof","literal":"-3.5"}}
+
+layout-types	run	["{xllc}","check","{dir}/layout-types.xlls","--json"]
+layout-types	exit	0
+layout-types	json	stdout	/success	true
+layout-types	json	stdout	/diagnostics	[]
 
 binding-type	run	["{xllc}","expand","{dir}/binding-type.xlls","--report","result.json"]
 binding-type	exit	1

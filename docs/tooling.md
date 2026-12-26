@@ -513,6 +513,7 @@ The following examples identify existing conditions. The source location, attach
 | `unknown_reference_target` | No supported declaration matches the query | `mode`, `query` |
 | `expected_function` | The selected symbol is a different kind of declaration | |
 | `missing_function_body` | A definition is incomplete or `--function` selected a prototype | |
+| `unsized_type` | A layout query requires a sized type. For a numeric literal at module scope, the location covers the literal and help shows an explicit type, for example `&sizeof(i32)`. | For numeric literals, `query` (`&sizeof` or `&alignof`) and `literal` (source spelling) |
 | `unknown_named_type` | A named type or type constructor cannot be resolved | `name` (written type name) |
 | `unknown_binding` | A mutable binding is inactive at this use | `name` (written binding name) |
 | `unknown_function` | A shorthand call has no matching function | `name` (written call target) |
