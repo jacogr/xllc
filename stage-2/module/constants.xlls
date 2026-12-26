@@ -230,6 +230,25 @@ define internal i1 @type.layout(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 	&ret true
 }
 
+; A global layout query needs a type even when the operand looks like
+; a value that would have a default type inside a function.
+define private i1 @constant.layout_literal(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Str %query) {
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, &"expected a type, found numeric literal ")
+	&try @buffer.append(~work/scratch, ~typ/llvm)
+	~item: %Diagnostic = zeroinitializer
+	~item/code = &"unsized_type"
+	~item/primary = ~typ/span
+	~item/message = @buffer.view(~work/scratch)
+	; Give a valid example without choosing a width for the caller.
+	%align = @str.equal(%query, &"&alignof")
+	~item/help = select i1 %align, &typeof(%Str) &"choose a sized type, for example &alignof(i32)", &typeof(%Str) &"choose a sized type, for example &sizeof(i32)"
+	@diagnostic.string(~item, &"query", %query)
+	@diagnostic.string(~item, &"literal", ~typ/llvm)
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
+}
+
 ; Share type resolution across raw operands, globals and managed expressions.
 define internal i1 @constant.layout(&ref %FunctionEmitter ~work, %Span %site, %Span %group, %Str %word, %Str %dest, &ref %Str ~out) {
 	; Length may select known bytes without materializing their representation.
@@ -239,6 +258,13 @@ define internal i1 @constant.layout(&ref %FunctionEmitter ~work, %Span %site, %S
 	~typ: ptr(%Type)
 	; Local variables resolve only against the enclosing function.
 	&try @query.layout(~work, @type.interior(%group), ~typ)
+	; Global type parsing retains the trimmed spelling of native operands.
+	&if and i1 &(icmp eq ptr ~work/fn, null), &(icmp eq i32 ~typ[]/kind, &Type::Native) {
+		; Only a complete numeric spelling warrants value-specific guidance.
+		&if or i1 &(@literal.decimal(~typ[]/llvm)), &(@literal.floating(~typ[]/llvm)) {
+			&ret @constant.layout_literal(~work, ~typ[], %word)
+		}
+	}
 	; Request only the component named by the source directive.
 	&if @str.equal(%word, &s"&alignof") {
 		; A named result uses the original binding after the instruction.

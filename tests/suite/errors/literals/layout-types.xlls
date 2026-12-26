@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@size = constant i64 &sizeof(i32)
+@alignment = constant i64 &alignof(i32)
+
+; Inside a function both queries also accept values.
+define i64 @local() {
+	&ret add i64 &sizeof(42), &alignof(42)
+}
