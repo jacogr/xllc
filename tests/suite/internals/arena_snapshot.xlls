@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { %Arena, @arena.alloc, @arena.destroy }
-&include "../../../src/snapshot.xlls"
+&include "../../../stage-2/snapshot.xlls"
 
 ; A padded byte leaves slack in the first block. The second payload fills its block.
 define private i1 @account(&ref %Arena ~arena) {

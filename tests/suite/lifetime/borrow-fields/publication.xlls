@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:str> { %Str, @str.equal }
-&include "../../../../src/diagnostics/diagnostic.xlls"
+&include "../../../../stage-2/diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.reset, @buffer.view }
 
 ; Publish while the message is live. Alter the source before growth so

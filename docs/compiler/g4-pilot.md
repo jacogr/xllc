@@ -13,14 +13,14 @@ This historical report preserves the syntax and measurements from the pilot. See
 
 **Keep the wrappers isolated pending [R1 review](https://github.com/jacogr/xllc/issues/197).** Native expansion now handles both calls. The [reserve wrapper](https://github.com/jacogr/xllc/blob/a3139ef7e0ebe9bbffe09731d1edc9ac57e1c1ca/tests/suite/library/typed.xlls) needs one explicit local `&ref ~raw: ptr = &~data` at the raw allocator boundary. Passing the typed slot directly there would erase a nested pointee annotation. This view preserves the address of the original slot, so successful growth still updates its owner.
 
-Run `make test TEST=allocation` with `LLVM_BIN` set to the toolchain directory. Use `make test TEST=generic_allocation COMPILER=bootstrap/xllc.py` for Python alone. The [reproduction harness](../tooling.md#native-expansion-reproduction) compares the exit status and both output streams from Python and native generations A and B.
+Run `make test TEST=library/allocation` with `LLVM_BIN` set to the toolchain directory. This exercises both `stage-1/xllc.py` and the native compiler. The [reproduction harness](../tooling.md#native-expansion-reproduction) compares the exit status and both output streams from Python and native generations A and B.
 
 - With compiler sources at `60ece99` on arm64 macOS, Python 3.14.2 and native B produced programs that exited zero with empty output. Both passed LLVM 16.0.6 and 22.1.8 under `lli` and after linking with Clang `-O2`. Both also passed LLVM 22 AddressSanitizer.
 - All nine inferred size and alignment pairs agreed across translators. Supplying `<%Type>` at the descriptor site and `<%Binding>` at the four binding sites gave byte-identical IR to inference within each translator. Python emitted 456,620 bytes and native B emitted 464,086 bytes.
 - Each rejected creation preserved the output pointer, its child link, the arena head and its cursor. Each rejected reserve preserved data, capacity, length and the first live record. The [fixture](../../tests/suite/library/allocation.xlls) covers zero stride, excessive alignment and checked arithmetic failures. A separate mismatched explicit type produced `invalid_reference_argument` at `&~out` and left an existing expansion file intact.
 - This pilot assumes 64-bit pointers and alignment up to eight bytes. It does not force allocator exhaustion or relocation, or measure performance. Keep explicit initialization, cleanup and address reacquisition after growth.
 
-The live [function interface](../../src/module/functions.xlls) now delegates descriptor creation to [`@type.address`](../../src/module/type.xlls), which also handles views and variable flags. R1 should preserve that logic and review failure publication at its callers. The [bindings table](../../src/module/bindings.xlls) already uses a local opaque slot view. The pilot moves that conversion into the wrapper and leaves the live sites unchanged.
+The live [function interface](../../stage-2/module/functions.xlls) now delegates descriptor creation to [`@type.address`](../../stage-2/module/type.xlls), which also handles views and variable flags. R1 should preserve that logic and review failure publication at its callers. The [bindings table](../../stage-2/module/bindings.xlls) already uses a local opaque slot view. The pilot moves that conversion into the wrapper and leaves the live sites unchanged.
 
 ## Original Python pilot at `92a675c`
 
@@ -30,7 +30,7 @@ The pilot uses the compiler at `92a675c`. It changes neither the translator nor 
 
 ### What changes at the two sites
 
-The reference path in [function.interface](../../src/module/functions.xlls#L81) currently stores the allocation result before testing it.
+The reference path in [function.interface](../../stage-2/module/functions.xlls#L81) currently stores the allocation result before testing it.
 
 ```llvm
 ~arg.expected = @arena.alloc(~parser.arena, 1, &sizeof(%Type))
@@ -47,7 +47,7 @@ With a typed output slot the caller still owns initialization. The wrapper leave
 ~arg.expected[] = zeroinitializer
 ```
 
-[bindings.add](../../src/module/bindings.xlls#L44) supplies the stride separately from the pointer. The pilot takes it from the type of the same field. These are alternative calls.
+[bindings.add](../../stage-2/module/bindings.xlls#L44) supplies the stride separately from the pointer. The pilot takes it from the type of the same field. These are alternative calls.
 
 ```llvm
 ; Current call supplies a stride that must agree with the data field.

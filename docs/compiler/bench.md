@@ -9,7 +9,7 @@ Run from the repository root with the same LLVM, Clang and SDK settings used by 
 
 ```sh
 make bench LLVM_BIN=/path/to/llvm/bin
-make bench BENCH_RUNS=5 BENCH_ROOT=/path/to/common/src/xllc.xlls BINDINGS_DIR=/path/to/common/bindings LIB_DIR=/path/to/common/lib
+make bench BENCH_RUNS=5 BENCH_ROOT=/path/to/common/stage-2/xllc.xlls BINDINGS_DIR=/path/to/common/bindings LIB_DIR=/path/to/common/lib
 ```
 
 Make passes both `BINDINGS_DIR` (default `vendor/ll-libc/bindings`) and `LIB_DIR` (default `vendor/xllc-lib/lib`) to all compiler generations. The benchmark uses the same explicit paths for workload inspection, translation and expansion checks. It compares each angled provider’s canonical path against its expected filename under the selected root, including the final `.xlls` suffix. The default is three consecutive samples of the compiler root. Use at least two. To compare revisions, keep one common workload and its includes fixed outside the changing source tree. Choose a linkable program supported by both Python and native translators. Run each revision on the same host with the same flags and tools. Make brings the ordinary compiler build up to date. Before timing, the runner verifies the [three shipping generations](../tooling.md#native-fixpoint) and fingerprints the final executable. Avoid concurrent compiler rebuilds in that checkout.

@@ -3,8 +3,8 @@
 
 &import <lib:collections/index> { @index.find }
 &import <lib:str> { @str.equal }
-&include "../../../src/module/prepare.xlls"
-&include "../../../src/module/candidates.xlls"
+&include "../../../stage-2/module/prepare.xlls"
+&include "../../../stage-2/module/candidates.xlls"
 
 ; Verify the authored chains after a selected import has grown the output table.
 define private i1 @test.candidates(&ref %Context ~ctx) {

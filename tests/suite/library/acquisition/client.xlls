@@ -3,7 +3,7 @@
 
 &import <lib:buffer> { %Buffer }
 &import <lib:memory/heap> { @heap.zero }
-&include "../../../../src/lib/file.xlls"
+&include "../../../../stage-2/lib/file.xlls"
 
 ; Failed acquisition must neither publish a base nor close an absent stream.
 define i32 @main() {

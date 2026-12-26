@@ -9,7 +9,7 @@ OS guards, input ownership, command reports and both build depfile writers are i
 
 ## Host guards
 
-[F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](compiler/architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. For a project with separate platform files, put guarded includes before the common includes.
+[F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](compiler/architecture.md#v1-host-selection) with a single `stage-2/xllc.xlls` root. For a project with separate platform files, put guarded includes before the common includes.
 
 ```llvm
 &cfg(os = "darwin") &include "host/darwin.xlls"
@@ -93,7 +93,7 @@ Use a block for complete module statements. Active declarations belong to the en
 
 Both loaders balance delimiters outside comments and literals. They skip nested predicates, symbols and all file access inside inactive blocks. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies. Selection supports up to 64 nested blocks per source. Function-local guards and else branches are unsupported.
 
-Use the same root for all commands, tests and generations. The compiler shares one [platform wrapper](../src/lib/platform.xlls) and selects the physical errno accessor in the header. Keep the SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc.
+Use the same root for all commands, tests and generations. The compiler shares one [platform wrapper](../stage-2/lib/platform.xlls) and selects the physical errno accessor in the header. Keep the SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc.
 
 ## Ownership and discovery
 
@@ -112,7 +112,7 @@ Use the same root for all commands, tests and generations. The compiler shares o
 %SourceEdge = &struct { site: %Span, target: i32, kind: i32 }
 ```
 
-The context stores [inputs](../src/source/input.xlls) beside [sources](../src/source/source.xlls). Resolve relative to the containing file. Canonicalize and deduplicate by path, retaining first-request order. Reuse the binary reader. Publish a descriptor and index key only after a complete read. Keep stable owned bytes including embedded zeroes, arbitrary non-UTF-8 data and empty files. Avoid retaining array element pointers across growth. Release borrowed views and the path index before input storage.
+The context stores [inputs](../stage-2/source/input.xlls) beside [sources](../stage-2/source/source.xlls). Resolve relative to the containing file. Canonicalize and deduplicate by path, retaining first-request order. Reuse the binary reader. Publish a descriptor and index key only after a complete read. Keep stable owned bytes including embedded zeroes, arbitrary non-UTF-8 data and empty files. Avoid retaining array element pointers across growth. Release borrowed views and the path index before input storage.
 
 An input retains the two allocation bases in `path_owner` and `bytes_owner`. Its `path` and `bytes` views borrow them until input destruction. A failed read releases any transferred allocations before returning. Its site is the first request. Source ID −1 means no source yet. A source borrows the path and bytes and owns the line index. Record its first inclusion site separately. Register a source before recursive descent to break cycles. Keep `%Span.file` and inspection indices source-only. Include then embed, embed then include and repeated requests all share one snapshot. Only sources incur scanning and line indexing.
 
@@ -145,8 +145,8 @@ An example input entry for a source also embedded as bytes follows. Source indic
 
 ```sh
 make build
-build/xllc build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/main.bc --depfile build/main.d
-python3 bootstrap/xllc.py build src/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
+build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/main.bc --depfile build/main.d
+python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
 ```
 
 Native and Python `build` each accept one `--depfile PATH` before or after its source and output arguments. By default the first Make rule uses the literal `-o` destination.
@@ -175,7 +175,7 @@ Native [imports](bindings.md#discovery-and-lowering) add every on-disk catalogue
 
 Native global initializers and function operands accept `&embed "path"` and `&embed s"path"` for a contextual slice or `&embed z"path"` for a terminated pointer. For example, a three-byte file containing A, zero and B yields a slice of length three. All uses share one private four-byte array with a final zero. An empty file yields a zero-length slice and a one-byte array.
 
-The [asset emitter](../src/module/assets.xlls) looks up requests by source ID and byte offset. It uses the pass 1 snapshot and records backing storage only when a function or initializer commits. At module finalization it writes each required array once in input order. Python bootstrap sources continue to use inline strings.
+The [asset emitter](../stage-2/module/assets.xlls) looks up requests by source ID and byte offset. It uses the pass 1 snapshot and records backing storage only when a function or initializer commits. At module finalization it writes each required array once in input order. Python bootstrap sources continue to use inline strings.
 
 ## Named bytes
 
@@ -196,7 +196,7 @@ define %Str @schema.source() {
 
 Inline `&"..."` and embedded `&embed "file"` bytes default to slices. The optional `s` prefix preserves that representation. Write `&z"..."` or `&embed z"file"` for pointer consumers, including named constants. Keep b reserved and qualified names unchanged. No .z or .len selectors. Include embedded zeroes in the logical length. Append one backing zero even for empty assets, with termination guaranteed to consumers only for `z`. Keep named slice types contextual.
 
-Native `&const` accepts a single inline byte string or literal embed request. Forward references use the same qualified symbol table as scalar constants and enum members. The [collector](../src/module/collect.xlls) retains the authored right-hand side for inspection. Its arena-backed descriptor holds a borrowed snapshot or decoded inline bytes, the original range, representation and input ID (−1 for inline bytes). A byte constant cannot supply an integer array extent directly.
+Native `&const` accepts a single inline byte string or literal embed request. Forward references use the same qualified symbol table as scalar constants and enum members. The [collector](../stage-2/module/collect.xlls) retains the authored right-hand side for inspection. Its arena-backed descriptor holds a borrowed snapshot or decoded inline bytes, the original range, representation and input ID (−1 for inline bytes). A byte constant cannot supply an integer array extent directly.
 
 ### Byte lengths
 

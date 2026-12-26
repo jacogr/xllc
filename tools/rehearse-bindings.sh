@@ -52,7 +52,7 @@ import runpy
 
 root = Path(os.environ["BINDINGS_DIR"])
 # Check every renamed module independently against the configured external root.
-modules = runpy.run_path("bootstrap/xllc.py")["ModuleRoots"]([root], None)
+modules = runpy.run_path("stage-1/xllc.py")["ModuleRoots"]([root], None)
 for path in root.rglob("*.xlls"):
     key = path.relative_to(root).with_suffix("").as_posix().encode()
     if modules.resolve(key, root, 0) != path:

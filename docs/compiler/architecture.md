@@ -69,9 +69,9 @@ Recognize module, function and structured block boundaries only in structural co
 3. Collect definition and declaration signatures. Keep source return type, ordered parameter types, by-value versus reference mode, shorthand eligibility and source location. Preserve enough header context to refuse unsupported conventions. Parameter names and `~` copies have no effect on the calling ABI. Stage 2 retains names, modes, function linkage and spans for diagnostics and inspection. Linkage does not create per-file scopes.
 4. Resolve forward names after collection. Stage 2 diagnoses duplicate extended definitions and incompatible interfaces. Do not synthesize duplicate LLVM declarations to enable forward calls. Ordinary LLVM declaration validity remains LLVM's responsibility.
 
-The native [candidate inventory](../../src/module/candidates.xlls) starts with ordinary declaration IDs and extends in provider registration order. Each decoded name heads an ordered chain. A shared physical site has one candidate ID, even when several private export tables refer to it. Literal symbol IDs stay in their own table. Ordinary lookup only sees the ordinary prefix.
+The native [candidate inventory](../../stage-2/module/candidates.xlls) starts with ordinary declaration IDs and extends in provider registration order. Each decoded name heads an ordered chain. A shared physical site has one candidate ID, even when several private export tables refer to it. Literal symbol IDs stay in their own table. Ordinary lookup only sees the ordinary prefix.
 
-After provider indexing, the context builds [visibility rows](../../src/module/visibility.xlls) before qualified activation. Include closure controls ordinary availability. Reachability also follows imports. Each source gets candidate bits followed by literal symbol bits at the frozen candidate count. Private names stay local and internal names follow includes. Managed declarations currently default to public.
+After provider indexing, the context builds [visibility rows](../../stage-2/module/visibility.xlls) before qualified activation. Include closure controls ordinary availability. Reachability also follows imports. Each source gets candidate bits followed by literal symbol bits at the frozen candidate count. Private names stay local and internal names follow includes. Managed declarations currently default to public.
 
 Selection hooks take a requester, a matched provider and one authored ID. They check public eligibility in the provider’s include closure and set just the requester’s bit. Selecting one enum member leaves its siblings unchanged. After discovery, explicit registrations bind exposed names in per-source indexes. Namespace lookup checks the same public include closure without granting unqualified access. Both forms resolve before external activation.
 
@@ -280,7 +280,7 @@ The [input inventory](../inputs.md) introduces shared source and binary ownershi
 
 ### V1 host selection
 
-All commands and bootstrap generations use `src/xllc.xlls`. The [OS guards](../inputs.md#host-guards) in [platform.xlls](../../src/lib/platform.xlls) select `System.IsDarwin` for the native loader. Python selects the platform with `sys.platform`.
+All commands and bootstrap generations use `stage-2/xllc.xlls`. The [OS guards](../inputs.md#host-guards) in [platform.xlls](../../stage-2/lib/platform.xlls) select `System.IsDarwin` for the native loader. Python selects the platform with `sys.platform`.
 
 Each caller imports the libc declarations and constants it uses with explicit braces. The shared `@system.errno()` wrapper reads the slot returned by `@errno_location()` from [errno.h](https://github.com/jacogr/xllc-bindings-libc/blob/23946a97b9c669dd03e8da684b5883e0f80ddd6b/bindings/errno.h.xlls). Darwin exports `@__error` under that name and glibc exports `@__errno_location`. Capture the error immediately after failure. Stream pointers remain opaque and stream helpers live in `lib/file.xlls`.
 

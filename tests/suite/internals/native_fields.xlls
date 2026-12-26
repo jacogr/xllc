@@ -4,9 +4,9 @@
 &import <lib:encoding/json> { %Json, @json.object, @json.end_object, @json.finish, @json.destroy }
 &import <lib:buffer> { @buffer.view }
 &import <lib:str> { %Str }
-&include "../../../src/diagnostics/json.xlls"
-&include "../../../src/module/emit.xlls"
-&include "../../../src/module/prepare.xlls"
+&include "../../../stage-2/diagnostics/json.xlls"
+&include "../../../stage-2/module/emit.xlls"
+&include "../../../stage-2/module/prepare.xlls"
 
 ; Reuse both the slice array and its backing bytes before the renderer runs.
 define private i1 @scratch(&ref %Diagnostics ~items) {

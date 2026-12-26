@@ -4,7 +4,7 @@
 &import <lib:array> { %Array, @array.reserve }
 &import <lib:memory/heap> { @heap.release }
 &import <lib:str> { @str.equal }
-&include "../../../src/module/bindings.xlls"
+&include "../../../stage-2/module/bindings.xlls"
 
 ; Keep both concrete production headers available for a side-by-side comparison.
 %Pilot.Bindings = &alias %Array(%Binding)

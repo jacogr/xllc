@@ -3,7 +3,7 @@
 
 &import <lib:memory/arena> { %Arena, @arena.destroy }
 &import <lib:size> { &Size.Max }
-&include "../../../src/lib/bitrows.xlls"
+&include "../../../stage-2/lib/bitrows.xlls"
 
 ; Zero dimensions allocate nothing and failed products preserve the last table.
 define private i1 @test.dimensions(&ref %Arena ~arena) {

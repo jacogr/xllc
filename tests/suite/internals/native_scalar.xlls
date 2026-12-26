@@ -3,8 +3,8 @@
 
 &import <lib:buffer> { @buffer.view }
 &import <lib:str> { @str.equal, @str.slice }
-&include "../../../src/module/emit.xlls"
-&include "../../../src/module/prepare.xlls"
+&include "../../../stage-2/module/emit.xlls"
+&include "../../../stage-2/module/prepare.xlls"
 
 ; Inspect the final rebased map after both function workers have been released.
 define private i1 @check(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {

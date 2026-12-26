@@ -9,7 +9,7 @@
 }
 &import <lib:str> { %Str }
 &import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
-&include "../../../src/lib/file.xlls"
+&include "../../../stage-2/lib/file.xlls"
 
 ; Exercise omitted fields without teaching the writer about optional values.
 define private i1 @test.document(&ref %Json ~json, %Str %input, i1 %optional) {
