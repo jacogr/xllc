@@ -198,7 +198,7 @@ define private void @process.capture(ptr(%FILE) %stream, &ref %Process.Result ~r
 	; Reading a stream can fail independently of the child status.
 	&if icmp eq i32 %read, &File::ReadError {
 		@process.fail(~result, &ProcessOp::Read, @system.errno())
-	} &elif icmp eq i32 %read, &File::NoSpace {
+	} &else &if icmp eq i32 %read, &File::NoSpace {
 		; A checked allocation failure has no portable errno from the buffer helper.
 		@process.fail(~result, &ProcessOp::Read, &ENOMEM)
 	} &else {

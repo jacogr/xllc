@@ -638,10 +638,10 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	; A reference binds directly to caller storage.
 	&if %ref {
 		~arg/mode = select i1 %input, i32 &Parameter::Input, i32 &Parameter::Reference
-	} &elif @str.equal(%first, &s"&unpack") {
+	} &else &if @str.equal(%first, &s"&unpack") {
 		; Point at the obsolete marker without changing the aggregate ABI.
 		&ret @diagnostics.error(~parser/diagnostics[], ~parts/first[0], &s"removed_unpack", &s"removed &unpack parameter", &s"pass %Type %name and read %name/field")
-	} &elif @str.equal(%first, &s"&owned") {
+	} &else &if @str.equal(%first, &s"&owned") {
 		; The balanced selector, when present, is a separate header unit.
 		&try @function.ownership(~parser, ~fn, ~arg, ~parts)
 	}
@@ -691,7 +691,7 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 			}
 			; Other grouped native types stay available for raw calls.
 			&if !@function.grouped(%base) { ~fn/eligible = false }
-		} &elif @str.equal(%next, &s"addrspace") {
+		} &else &if @str.equal(%next, &s"addrspace") {
 			; Preserve a native pointer address space without assuming a default ABI.
 			~fn/eligible = false
 			~index = add i64 ~index, 1

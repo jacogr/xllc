@@ -130,25 +130,25 @@ define private i1 @include.guard(%Str %line, i1 %testing, &ref %TargetProfile ~t
 		~expected = ~target/triple
 		&try @include.take(%line, ~pos, &"=")
 		&try @include.target_value(%line, ~pos, ~value, ~normalized)
-	} &elif @include.take(%line, ~pos, &"os") {
+	} &else &if @include.take(%line, ~pos, &"os") {
 		~expected = ~target/os
 		&try @include.take(%line, ~pos, &"=")
 		; Freestanding Wasm has no host OS.
 		&if @include.take(%line, ~pos, &"\22darwin\22") {
 			~value = &"darwin"
-		} &elif @include.take(%line, ~pos, &"\22linux\22") {
+		} &else &if @include.take(%line, ~pos, &"\22linux\22") {
 			~value = &"linux"
 		} &else {
 			&try @include.take(%line, ~pos, &"\22unknown\22")
 			~value = &"unknown"
 		}
-	} &elif @include.take(%line, ~pos, &"arch") {
+	} &else &if @include.take(%line, ~pos, &"arch") {
 		~expected = ~target/arch
 		&try @include.take(%line, ~pos, &"=")
 		; Use LLVM's architecture spelling on both Darwin and Linux.
 		&if @include.take(%line, ~pos, &"\22aarch64\22") {
 			~value = &"aarch64"
-		} &elif @include.take(%line, ~pos, &"\22x86_64\22") {
+		} &else &if @include.take(%line, ~pos, &"\22x86_64\22") {
 			~value = &"x86_64"
 		} &else {
 			&try @include.take(%line, ~pos, &"\22wasm32\22")
@@ -559,7 +559,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 				}
 				&continue
 			}
-		} &elif !@include.directive(%line) {
+		} &else &if !@include.directive(%line) {
 			; Leave ordinary declarations and balanced bodies in the pending gap.
 			&continue
 		}

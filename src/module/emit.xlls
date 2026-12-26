@@ -93,7 +93,7 @@ define internal i1 @emit.native(&ref %Scanner ~scan, &ref %Token ~token, %Str %w
 		; native result spelling is unfamiliar to the interface parser.
 		&if or i1 &(icmp eq i8 %byte, '@'), &(@str.equal(%word, &s"asm")) {
 			~native = false
-		} &elif ~result {
+		} &else &if ~result {
 			; The next outer operand can be a local or a constant expression.
 			%group = or i1 &(icmp eq i32 ~token/kind, &Token::Open), &(icmp eq i32 ~token/kind, &Token::Close)
 			; Explicit function types and pointer address spaces extend the result.
@@ -214,7 +214,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&if icmp eq i8 %byte, '@' {
 					; Resolve even when the operand requires no textual edit.
 					&try @native.global(~ctx, ~token/span, %original)
-				} &elif and i1 &(icmp eq i8 %byte, '%'), &(xor i1 ~foreign, true) {
+				} &else &if and i1 &(icmp eq i8 %byte, '%'), &(xor i1 ~foreign, true) {
 					; Only actual parameter bindings can shadow an interface type.
 					&try @native.interface(~ctx, %header, ~token/span, %original)
 				}
@@ -288,7 +288,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			; Nested operand groups are handled by their own staged walker.
 			&if @operand.member(%word, &s"call invoke callbr store atomicrmw cmpxchg") {
 				~edits/writable = true
-			} &elif ~edits/writable {
+			} &else &if ~edits/writable {
 				&if @scalar.opcode(%word) { ~edits/writable = false }
 			}
 		}
@@ -344,7 +344,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 			~marker/end = ~argument/end
 			; Use the original marker as the source of the complete spelling.
 			&try @emit.marker(~ctx, ~edits, %owner, ~marker, ~callback)
-		} &elif or i1 %bytes, &(icmp eq i8 %byte, '&') {
+		} &else &if or i1 %bytes, &(icmp eq i8 %byte, '&') {
 			; Constant edits never require an instruction, even on a phi edge.
 			~literal: %Str
 			~use: %Span = ~token/span
@@ -354,13 +354,13 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics[], ~use) }
 				; Use the same decoded length in raw and managed operands.
 				&try @constant.bytes(%owner, ~use, %word, ~literal)
-			} &elif @str.equal(%word, &s"&embed") {
+			} &else &if @str.equal(%word, &s"&embed") {
 				; Only initializers and definitions can commit a backing array.
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics[], ~use) }
 				; Replace the entire request, including its optional representation.
 				&try @asset.operand(%owner, ~use, ~scan/end, false, ~literal)
 				~scan/pos = ~use/end
-			} &elif @constant.query(%word) {
+			} &else &if @constant.query(%word) {
 				; Layout queries consume exactly one balanced type group.
 				&if icmp eq ptr %owner, null { &ret @emit.unsupported(~scan/diagnostics[], ~use) }
 				; Do not accidentally consume the following instruction as a type.
@@ -411,7 +411,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					; Preserve every native argument and attribute outside the name.
 					&try @edits.replace(~edits, ~token/span, ~target/name)
 				}
-			} &elif icmp ne i64 ~token/split, 0 {
+			} &else &if icmp ne i64 ~token/split, 0 {
 				; A qualified site must have resolved before staging.
 				&ret false
 			}
@@ -451,7 +451,7 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 					; Use the same exact source positions as managed annotations.
 					&try @annotation.record(%work, ~token/span)
 				}
-			} &elif ~edits/writable {
+			} &else &if ~edits/writable {
 				; A saved slot address can be passed without an operand rewrite.
 				~key: %Str
 				&if @module.key(%work[]/arena, %word, ~key) {
@@ -543,7 +543,7 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 				~edits/list_start = ~interface[]/body/start
 				~edits/list_end = ~interface[]/body/end
 			}
-		} &elif icmp eq i32 %kind, &Decl::Function {
+		} &else &if icmp eq i32 %kind, &Decl::Function {
 			; A native header needs only ordinary symbolic substitution.
 			&if ~interface[]/function[]/header_rewrite {
 				~edits/function = ~interface[]/function
@@ -888,12 +888,12 @@ define private i64 @emit.layout_start(&ref %Context ~ctx, i64 %ordinary) {
 				; Either kind of definition can complete the required layout.
 				&if and i1 ~managed, &(icmp ne i64 ~first, %ordinary) { &ret ~first }
 			}
-		} &elif icmp eq i64 ~first, %ordinary {
+		} &else &if icmp eq i64 ~first, %ordinary {
 			; Later uses cannot change the insertion point.
 			&if icmp eq i32 ~item/kind, &Decl::Function {
 				; External signatures need no sized GEP base.
 				&if ~item/function[]/definition { ~first = ~i }
-			} &elif icmp eq i32 ~item/kind, &Decl::Global {
+			} &else &if icmp eq i32 ~item/kind, &Decl::Global {
 				; Constant expressions can also index a named type in an initializer.
 				%text = @span.bytes(~ctx/sources, ~item/full)
 				; A global without a percent sigil cannot mention a named layout.
@@ -982,7 +982,7 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		; Compilation uses the normalized spelling in both IR and argv.
 		&if ~ctx/compiling {
 			&try @emit.directive(~ctx, ~out/output, zeroinitializer, &"target triple = \22", ~ctx/inputs/target/triple)
-		} &elif or i1 &(xor i1 ~ctx/module/preserve_target, true), &(icmp eq i64 ~ctx/module/triple_site/end, 0) {
+		} &else &if or i1 &(xor i1 ~ctx/module/preserve_target, true), &(icmp eq i64 ~ctx/module/triple_site/end, 0) {
 			&try @emit.directive(~ctx, ~out/output, ~ctx/module/triple_site, &"target triple = \22", ~ctx/inputs/target/triple)
 		}
 	}

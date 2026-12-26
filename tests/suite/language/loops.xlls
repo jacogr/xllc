@@ -99,7 +99,7 @@ define i1 @aggregate() {
 	; A false result must reach the real alternate after the wrapped operand.
 	&if extractvalue { i1, i32 } &(@pair(&addr(~calls))), 0 {
 		&ret false
-	} &elif icmp eq i32 ~calls, 4 {
+	} &else &if icmp eq i32 ~calls, 4 {
 		; Only the expected number of body visits constitutes success.
 		&ret icmp eq i32 ~visits, 2
 	} &else {

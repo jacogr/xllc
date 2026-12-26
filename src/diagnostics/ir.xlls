@@ -273,7 +273,7 @@ define internal void @irdiag.report(&ref %Diagnostics ~items, &ref %Section ~ir,
 			@diagnostics.add(~items, ~item)
 			&ret
 		}
-	} &elif icmp eq i32 ~result/process/kind, &Process::Signaled {
+	} &else &if icmp eq i32 ~result/process/kind, &Process::Signaled {
 		; Preserve any partial output from a terminated tool.
 		~item/code = &s"llvm_signaled"
 		~reason = &s" terminated by signal "

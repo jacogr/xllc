@@ -125,7 +125,7 @@ define internal i1 @literal.name(%Str %name, i1 %qualified) {
 		&if ~initial {
 			&try %upper
 			~initial = false
-		} &elif icmp eq i8 %byte, '.' {
+		} &else &if icmp eq i8 %byte, '.' {
 			; Enum owners and members are each a single component.
 			&try %qualified
 			~initial = true
@@ -397,7 +397,7 @@ define private i1 @literal.members(&ref %Context ~ctx, ptr(%Literal) %owner, %St
 				&if !@literal.name(%word, false) {
 					&ret @diagnostics.error(~ctx/diagnostics, ~token/span, &s"invalid_enum_member", &s"invalid enum member", &s"start the member name with an uppercase letter")
 				}
-			} &elif icmp eq i64 ~count, 1 {
+			} &else &if icmp eq i64 ~count, 1 {
 				; An explicit value requires an equals sign.
 				&if !@str.equal(%word, &s"=") {
 					&ret @diagnostics.error(~ctx/diagnostics, ~token/span, &s"invalid_enum_separator", &s"expected '=' or ','", &s"separate enum members with commas")

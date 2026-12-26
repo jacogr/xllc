@@ -111,3 +111,8 @@ attributes	run	["{xllc}","expand","{dir}/attributes.xlls"]
 attributes	contains	stdout	"declare range(i1 0, 1) i1 @bounded(ptr %xllc.out.0, ptr %xllc.err.0)"
 attributes	contains	stdout	"declare dereferenceable(8) ptr @native()"
 attributes	run	["{xllc}","check","{dir}/attributes.xlls"]
+
+continued	run	["{xllc}","expand","{dir}/continued.xlls"]
+continued	exit	1
+continued	contains	stderr	"error[missing_failure_arm]:"
+continued	contains	stderr	"help: add &else %err { ... } immediately after the successful arm"

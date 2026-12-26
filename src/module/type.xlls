@@ -1099,7 +1099,7 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 		}
 		; Exactly one direct pointer or reference may reach the bare base.
 		&if @type.base(~left/children[], ~right/children[]) { &ret xor i1 &(@type.protected_children(~right/children[])), true }
-	} &elif @type.base(~left, ~right) {
+	} &else &if @type.base(~left, ~right) {
 		; Even a copied bare header can expose shared collection storage.
 		&ret xor i1 &(@type.protected_children(~right)), true
 	}
@@ -1197,11 +1197,11 @@ define internal i1 @type.describe(&ref %Buffer ~out, &ref %Sources ~files, &ref 
 		&if icmp eq i64 ~typ/len, 0 { &ret true }
 		~open = &s"("
 		~close = &s")"
-	} &elif icmp eq i32 ~typ/kind, &Type::Aggregate {
+	} &else &if icmp eq i32 ~typ/kind, &Type::Aggregate {
 		; A packed record wraps this complete struct in angle brackets.
 		~open = &s"{"
 		~close = &s"}"
-	} &elif icmp eq i32 ~typ/kind, &Type::Array {
+	} &else &if icmp eq i32 ~typ/kind, &Type::Array {
 		; Print the fixed array extent before the element.
 		~open = &s"["
 		~close = &s"]"

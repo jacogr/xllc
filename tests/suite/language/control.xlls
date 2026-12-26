@@ -18,7 +18,7 @@ define i32 @bonus(i32 %visit) {
 	&if icmp eq i32 %visit, 2 {
 		~bonus: i32 = 7
 		%points = ~bonus
-	} &elif icmp eq i32 %visit, 1 {
+	} &else &if icmp eq i32 %visit, 1 {
 		; Other visits return directly without contributing a merge edge.
 		&ret 0
 	} &else {
@@ -55,7 +55,7 @@ define i32 @main() {
 		; The first visit bypasses the rest of the body.
 		&if icmp eq i32 ~count, 1 {
 			&continue
-		} &elif icmp eq i32 ~count, 2 {
+		} &else &if icmp eq i32 ~count, 2 {
 			; This earlier fallthrough must reach the common continuation.
 			~score = add i32 ~score, &(call i32 @bonus(i32 ~count))
 		} &else {

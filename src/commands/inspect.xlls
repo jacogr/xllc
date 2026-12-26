@@ -365,7 +365,7 @@ define private i1 @inspect.global(&ref %Buffer ~out, &ref %Decl ~item) {
 	&if icmp eq i32 ~global/status, &GlobalStatus::Definition {
 		; Mark a source definition without inspecting its initializer.
 		&try @buffer.append(~out, &s"define ")
-	} &elif icmp eq i32 ~global/status, &GlobalStatus::Declaration {
+	} &else &if icmp eq i32 ~global/status, &GlobalStatus::Declaration {
 		; Explicit external storage is a declaration.
 		&try @buffer.append(~out, &s"declare ")
 	}
@@ -378,13 +378,13 @@ define private i1 @inspect.global(&ref %Buffer ~out, &ref %Decl ~item) {
 	&if icmp eq i32 ~global/kind, &GlobalKind::Variable {
 		; Mutable storage uses the global keyword.
 		&try @buffer.append(~out, &s"global ")
-	} &elif icmp eq i32 ~global/kind, &GlobalKind::Constant {
+	} &else &if icmp eq i32 ~global/kind, &GlobalKind::Constant {
 		; This is source storage, separate from a compile-time literal.
 		&try @buffer.append(~out, &s"constant ")
-	} &elif icmp eq i32 ~global/kind, &GlobalKind::Alias {
+	} &else &if icmp eq i32 ~global/kind, &GlobalKind::Alias {
 		; The referenced symbol belongs to the omitted initializer.
 		&try @buffer.append(~out, &s"alias ")
-	} &elif icmp eq i32 ~global/kind, &GlobalKind::IFunc {
+	} &else &if icmp eq i32 ~global/kind, &GlobalKind::IFunc {
 		; Keep the resolver expression out of the inventory.
 		&try @buffer.append(~out, &s"ifunc ")
 	}
@@ -462,7 +462,7 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Dec
 			&try icmp eq i32 &(@fmt.write1(~out, &s"{}\0A", @span.bytes(~files, ~method/full))), &Fmt::Ok
 			~slot = add i64 ~slot, 1
 		}
-	} &elif icmp eq i32 ~item/kind, &Decl::Function {
+	} &else &if icmp eq i32 ~item/kind, &Decl::Function {
 		; Finish all parameter rows before continuing to another declaration.
 		&try @inspect.function(~out, ~files, ~item, ~module/focus/body)
 		; A definition report lists captured locals after the signature.
@@ -480,7 +480,7 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Dec
 				~finding = add i64 ~finding, 1
 			}
 		}
-	} &elif icmp eq i32 ~item/kind, &Decl::Type {
+	} &else &if icmp eq i32 ~item/kind, &Decl::Type {
 		; Managed and native types have different field availability.
 		&if icmp ne ptr ~item/literal, null {
 			&try @inspect.literal(~out, ~files, ~module/symbols, ~item)
@@ -488,10 +488,10 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Dec
 			; Ordinary types have no member values.
 			&try @inspect.type(~out, ~files, ~item)
 		}
-	} &elif icmp eq i32 ~item/kind, &Decl::Global {
+	} &else &if icmp eq i32 ~item/kind, &Decl::Global {
 		; Source globals have no generated backing records.
 		&try @inspect.global(~out, ~item)
-	} &elif or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
+	} &else &if or i1 &(icmp eq i32 ~item/kind, &Decl::Constant), &(icmp eq i32 ~item/kind, &Decl::Enum) {
 		; Both literal kinds own contiguous symbol ranges.
 		&try @inspect.literal(~out, ~files, ~module/symbols, ~item)
 	}

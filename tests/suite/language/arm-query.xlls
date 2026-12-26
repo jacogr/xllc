@@ -1,0 +1,26 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Item = &alias i64
+
+; Expose a payload whose width differs from the namesake type.
+define ?i8 @pick() {
+	&ret 7
+}
+
+; The later binding must not shadow a type in an earlier or subsequent query.
+define i32 @main() {
+	%before = &sizeof(%Item)
+	~score: i32 = 0
+	&if false {
+		&ret 1
+	} &else  &if %Item = @pick() {
+		; The binding supplies the payload on this edge.
+		~score = zext i8 %Item to i32
+	} &else {
+		&ret 2
+	}
+	%after = &sizeof(%Item)
+	%both = add i64 %before, %after
+	&ret add i32 ~score, &(trunc i64 %both to i32)
+}

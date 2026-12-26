@@ -84,13 +84,13 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 			&ret @evidence.call(~work, ~inner, %site, ~value, %defaults)
 		}
 		&ret true
-	} &elif icmp eq i8 &(@module.sigil(~work/inputs/module[], %site, %word/data[0])), '@' {
+	} &else &if icmp eq i8 &(@module.sigil(~work/inputs/module[], %site, %word/data[0])), '@' {
 		; Keep the selected source declaration without inventing a value type.
 		&ret @value.direct(~work, %site, %word, ~value)
-	} &elif icmp eq i8 %word/data[0], '%' {
+	} &else &if icmp eq i8 %word/data[0], '%' {
 		; An indexed SSA root already holds the first pointer.
 		&if icmp eq i64 ~parts/len, 1 { &ret @value.direct(~work, %site, %word, ~value) }
-	} &elif icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
+	} &else &if icmp eq i64 &(@str.find_byte(&s"~(", %word/data[0])), -1 {
 		; Layout queries retain a fixed i64 result even before emission.
 		&if @constant.query(%word) {
 			~value/type = @arena.create(~work/arena)

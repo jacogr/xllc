@@ -149,10 +149,10 @@ define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_dep
 		@lexical.prefix(%text, 1, &s".xllc", ~global_depth)
 		; A global reference could introduce a shorthand call.
 		~facts/candidate = true
-	} &elif icmp eq i8 %first, '%' {
+	} &else &if icmp eq i8 %first, '%' {
 		; SSA definitions, parameters and forward references share the local namespace.
 		@lexical.prefix(%text, 1, &s"xllc", ~facts/local_depth)
-	} &elif icmp eq i8 %first, ':' {
+	} &else &if icmp eq i8 %first, ':' {
 		; Labels lack a sigil. A colon after an SSA name may instead be an annotation.
 		@lexical.prefix(~facts/previous, 0, &s"xllc", ~facts/local_depth)
 		; A bare label alone does not require expansion.
@@ -160,10 +160,10 @@ define internal void @lexical.observe(&ref %Lexical ~facts, &ref i64 ~global_dep
 			; Preserve possible type annotations without attempting to parse them.
 			&if icmp eq i8 ~facts/previous/data[0], '%' { ~facts/candidate = true }
 		}
-	} &elif icmp ne i64 &(@str.find_byte(&s"&~[/\27", %first)), -1 {
+	} &else &if icmp ne i64 &(@str.find_byte(&s"&~[/\27", %first)), -1 {
 		; Include slash paths even when an SSA root is the only extension.
 		~facts/candidate = true
-	} &elif @str.equal(%text, &s"ptr") {
+	} &else &if @str.equal(%text, &s"ptr") {
 		; An annotated pointer may have trivia before its opening parenthesis.
 		~facts/candidate = true
 	}

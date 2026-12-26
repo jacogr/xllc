@@ -60,7 +60,7 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 			&if icmp eq i8 %local/data[0], '&' {
 				~symbol = @module.find_literal(~module, @str.slice(%local, 1, %local/len))
 			}
-		} &elif icmp eq i8 %word/data[0], '@' {
+		} &else &if icmp eq i8 %word/data[0], '@' {
 			; A trait slot declares a method and never refers to a same-named global.
 			&if icmp ne ptr ~item/trait, null { &continue }
 			~id = @module.selected(~module, ~token/span/file, %word)
@@ -75,7 +75,7 @@ define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %De
 					~id = @candidate.usage(~module, ~token/span/file, @module.find(~module, %word))
 				}
 			}
-		} &elif icmp eq i8 %word/data[0], '&' {
+		} &else &if icmp eq i8 %word/data[0], '&' {
 			; Use the literal operand table, including individual enum members.
 			~symbol = @module.find_literal(~module, @str.slice(%word, 1, %word/len))
 			; Other directives and address markers have no literal identity.

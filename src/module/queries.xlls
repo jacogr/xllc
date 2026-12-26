@@ -56,11 +56,11 @@ define private i1 @query.index(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 			; Local aliases belong exclusively to the type namespace.
 			&if !@str.equal(%word, &s"&alias") { &try @query.record(~work, ~name) }
 			~assignment = false
-		} &elif icmp ne i64 ~name/end, 0 {
+		} &else &if icmp ne i64 ~name/end, 0 {
 			; An annotated result already has an unambiguous declaration prefix.
 			&if @str.equal(%word, &s":") {
 				&try @query.record(~work, ~name)
-			} &elif @str.equal(%word, &s"=") {
+			} &else &if @str.equal(%word, &s"=") {
 				; Keep the name until the next significant token.
 				~assignment = true
 				&continue
@@ -185,7 +185,7 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i32 %mo
 		; Only a bare input must be unique across both namespaces.
 		&if %single {
 			&try @query.named(~work, ~parts/span, %word, ~named)
-		} &elif @receiver.syntax(~work, ~parts) {
+		} &else &if @receiver.syntax(~work, ~parts) {
 			; A grouped type constructor must resolve in the type namespace.
 			~named = icmp ne ptr &(@module.find_type(~work/inputs/module[], %word)), null
 		}

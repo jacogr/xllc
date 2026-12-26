@@ -131,7 +131,7 @@ define private i1 @fields(&ref %FunctionEmitter ~work) {
 	%whole = @path_state.find(~work/path_changes, &addr(~root))
 	&try %part[]/replaced
 	&try !%whole[]/replaced
-	; A later elif test changes only the pending false edge. An empty first
+	; A later test changes only the pending false edge. An empty first
 	; arm reaches the continuation with the preceding initialized child.
 	~chain: %PathJoin = zeroinitializer
 	@path_join.tested(~work, ~chain)

@@ -72,7 +72,7 @@ Python accepts `<T: &const>` and qualified type arguments in managed application
 
 For a non-owning `?T` with a fixed LLVM layout, use the same private output slot and `i1` status as for `!T`. A present zero or false selects success cleanup. Both `&ret(none)` and absence propagated by `&try` select failure cleanup and leave the caller’s destination untouched. A boolean guard or fallible call cannot propagate absence.
 
-Bind a present payload with `&if`, `&elif` or `&while`. Each test evaluates the call once. Only the present arm reads its slot. The [cursor example](../tests/suite/lifetime/results/presence.xlls) checks cleanup across iterations. The [library example](../tests/suite/lifetime/results/views.xlls) propagates absence from a slice header and an element pointer. Run both stages with `make test TEST=lifetime/results`.
+Bind a present payload with `&if`, `&else &if` or `&while`. Each test evaluates the call once. Only the present arm reads its slot. The [cursor example](../tests/suite/lifetime/results/presence.xlls) checks cleanup across iterations. The [library example](../tests/suite/lifetime/results/views.xlls) propagates absence from a slice header and an element pointer. Run both stages with `make test TEST=lifetime/results`.
 
 Use the native compiler to check [shallow access](ownership.md#access-through-a-binding). A protected record can still contain a writable pointer. The bootstrap assumes valid uses and adds no lifetime checks, ownership, LLVM `readonly` or `noalias` attributes. Module-level `&const` still declares a literal.
 

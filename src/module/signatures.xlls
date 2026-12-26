@@ -75,7 +75,7 @@ define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~t
 		&if icmp eq i32 ~from/passing, &Passing::Direct {
 			&ret @type.flows(~from/typ, ~to/typ, ~a, ~b)
 		}
-	} &elif and i1 &(icmp eq i32 ~from/mode, &Parameter::Input), &(icmp eq i32 %check, &SignatureCheck::Trait) {
+	} &else &if and i1 &(icmp eq i32 ~from/mode, &Parameter::Input), &(icmp eq i32 %check, &SignatureCheck::Trait) {
 		; Only a trait adapter can load a borrowed input into a value parameter.
 		&try icmp ne i32 ~to/mode, &Parameter::Reference
 	} &else {

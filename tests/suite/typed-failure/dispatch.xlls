@@ -22,5 +22,5 @@ define<T: %Read> internal !(%Error)i32 @run(&const T ~item) {
 define i32 @main() {
 	~buffer: %Buffer = zeroinitializer
 	; No success value should reach the caller.
-	&if %n = @run(&addr(~buffer)) { &ret 1 } &else %err { &ret zext i8 %err to i32 }
+	&if false { &ret 2 } &else &if %n = @run(&addr(~buffer)) { &ret 1 } &else %err { &ret zext i8 %err to i32 }
 }

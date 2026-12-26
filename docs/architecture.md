@@ -217,7 +217,7 @@ Centralize label, branch, conditional branch, return and unreachable emission. K
 | Event | Action |
 |---|---|
 | Open `&if` | Materialize the condition, branch to a body and pending false label, open the body scope |
-| `&elif` | Close the previous arm, allocate a shared end on first fallthrough and branch there from each open prior arm. Open the false label and test the next condition with a fresh false target |
+| `&else &if` | Close the previous arm, allocate a shared end on first fallthrough and branch there from each open prior arm. Open the false label and test the next condition with a fresh false target |
 | `&else` | Close the prior arm in the same way, consume the pending false label and open the final arm |
 | Close without else | Use the pending false label as continuation if no earlier arm needs a shared end. Otherwise route fallthrough to the shared end, with a branch from the pending false label as needed |
 | Close with else | If an earlier arm needed a merge, route any open final arm there and open the merge. Otherwise continue in the open final arm itself. If all arms terminate, stay closed and record the conditional origin |
@@ -227,7 +227,7 @@ Centralize label, branch, conditional branch, return and unreachable emission. K
 | `&try` | Branch once using the existing condition emitter. Emit `ret i1 false` on failure and open the success label without changing scopes or loop targets |
 | `&ret` or native return | Emit one return and close the block |
 
-Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&elif` chain. Restore mutable bindings on every arm and loop-body exit. Record the current [cleanup](ownership.md#ordinary-lexical-cleanup) chain on entry. Replay its new entries before restoring bindings on fallthrough. A structured exit replays through its destination mark without removing registrations needed by sibling paths. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
+Swap the two destinations for a negated condition. Keep a pending false label distinct from the final end across an `&else &if` chain. Restore mutable bindings on every arm and loop-body exit. Record the current [cleanup](ownership.md#ordinary-lexical-cleanup) chain on entry. Replay its new entries before restoring bindings on fallthrough. A structured exit replays through its destination mark without removing registrations needed by sibling paths. Raw terminators and labels require structural recognition inside extended functions. Do not try to repair arbitrary malformed LLVM.
 
 ### Native branch regions
 

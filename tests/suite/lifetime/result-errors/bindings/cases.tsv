@@ -120,7 +120,7 @@ label-conflict	eq	stdout	""
 label-conflict	contains	stderr	"error[duplicate_condition_ssa]"
 label-conflict	contains	stderr	"help: "
 
-# A fallible call requires a failure arm even when followed by an elif.
+# A fallible call requires a failure arm even when followed by another test.
 fail-payload	run	["{xllc}","check","{dir}/fail-payload.xlls","--json"]
 fail-payload	exit	1
 fail-payload	json	stdout	/diagnostics	[{"code":"missing_failure_arm","location":{"range":[146,153]}}]
@@ -139,14 +139,14 @@ fail-void	eq	stdout	""
 fail-void	contains	stderr	"error[missing_failure_arm]"
 fail-void	contains	stderr	"help: "
 
-fail-elif	run	["{xllc}","check","{dir}/fail-elif.xlls","--json"]
-fail-elif	exit	1
-fail-elif	json	stdout	/diagnostics	[{"code":"missing_failure_arm","location":{"range":[146,153]}}]
-fail-elif	run	["{xllc}","expand","{dir}/fail-elif.xlls"]
-fail-elif	exit	1
-fail-elif	eq	stdout	""
-fail-elif	contains	stderr	"error[missing_failure_arm]"
-fail-elif	contains	stderr	"help: "
+fail-else-if	run	["{xllc}","check","{dir}/fail-else-if.xlls","--json"]
+fail-else-if	exit	1
+fail-else-if	json	stdout	/diagnostics	[{"code":"missing_failure_arm","location":{"range":[146,153]}}]
+fail-else-if	run	["{xllc}","expand","{dir}/fail-else-if.xlls"]
+fail-else-if	exit	1
+fail-else-if	eq	stdout	""
+fail-else-if	contains	stderr	"error[missing_failure_arm]"
+fail-else-if	contains	stderr	"help: "
 
 # A failed call cannot stand in for ordinary loop exhaustion.
 loop-payload	run	["{xllc}","check","{dir}/loop-payload.xlls","--json"]

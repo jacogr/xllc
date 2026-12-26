@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%E = &enum i8 { Bad }
+declare !(%E)i32 @read()
+
+; Another test cannot consume the error code on the false edge.
+define i32 @bad() {
+	&if %n = @read() { &ret %n } &else &if true { &ret 1 } &else { &ret 2 }
+}

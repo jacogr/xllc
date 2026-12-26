@@ -156,3 +156,32 @@ second-else	exit	1
 second-else	eq	stdout	""
 second-else	json	result.json	/diagnostics/0	{"code": "unexpected_arm"}
 second-else	contains	stderr	"help:"
+
+else-prefix	run	["{xllc}","expand","{dir}/else-prefix.xlls"]
+else-prefix	exit	1
+else-prefix	contains	stderr	"error[unexpected_condition]"
+else-prefix	contains	stderr	"help: use &else &if for another condition"
+else-prefix	run	["python3","{bootstrap}","build","{dir}/else-prefix.xlls","-o","bad.bc"]
+else-prefix	exit	1
+else-prefix	contains	stderr	"expected a final &else block or &else &if condition"
+
+after-final	run	["{xllc}","expand","{dir}/after-final.xlls"]
+after-final	exit	1
+after-final	contains	stderr	"error[unexpected_arm]"
+after-final	run	["python3","{bootstrap}","build","{dir}/after-final.xlls","-o","bad.bc"]
+after-final	exit	1
+after-final	contains	stderr	"expected a final &else block or &else &if condition"
+
+empty-test	run	["{xllc}","expand","{dir}/empty-test.xlls"]
+empty-test	exit	1
+empty-test	contains	stderr	"error[missing_condition]"
+empty-test	run	["python3","{bootstrap}","build","{dir}/empty-test.xlls","-o","bad.bc"]
+empty-test	exit	1
+empty-test	contains	stderr	"missing conditional test"
+
+trailing-test	run	["{xllc}","expand","{dir}/trailing-test.xlls"]
+trailing-test	exit	1
+trailing-test	contains	stderr	"error[missing_arm_body]"
+trailing-test	run	["python3","{bootstrap}","build","{dir}/trailing-test.xlls","-o","bad.bc"]
+trailing-test	exit	1
+trailing-test	contains	stderr	"missing conditional body"

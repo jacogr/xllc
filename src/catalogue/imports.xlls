@@ -542,7 +542,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		&if icmp eq i8 %key/data[0], '%' {
 			; An empty public table is conclusive only for absent names.
 			&if icmp eq i64 &(@module.find(~ctx/module, %key)), -1 { &ret @imports.lookup(~ctx, ~early[]) }
-		} &elif icmp eq i8 %key/data[0], '&' {
+		} &else &if icmp eq i8 %key/data[0], '&' {
 			; Member keys are distinct from their containing enum.
 			&if icmp eq i64 &(@module.find_literal(~ctx/module, @str.slice(%key, 1, %key/len))), -1 { &ret @imports.lookup(~ctx, ~early[]) }
 		}

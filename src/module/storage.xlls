@@ -225,7 +225,7 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 	}
 	~base: %Str = ~element[]/llvm
 	; Address identity needs only a zero byte offset for an erased object.
-	&if @type.runtime_sized(~element[]) { ~base = &s"i8" } &elif %address {
+	&if @type.runtime_sized(~element[]) { ~base = &s"i8" } &else &if %address {
 		; Naming a handle address does not require the object's stride.
 		&if icmp ne ptr &(@access.opaque(~work/inputs/module[], ~element[])), null { ~base = &s"i8" }
 	}

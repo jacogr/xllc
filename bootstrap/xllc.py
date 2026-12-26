@@ -2142,6 +2142,9 @@ class Function:
 
 	def conditional(self, text, parts):
 		"""Route falling arms to one end, keeping pending false edges separate."""
+		if not text[parts[-1]].startswith(b"{"):
+			# A trailing test without a body must not silently lose its false edge.
+			raise ValueError("missing conditional body")
 		end = self.label()
 		needs_end = False
 		start = 0
@@ -2153,7 +2156,17 @@ class Function:
 				# Aggregate operands can also contain braces at condition depth.
 				continue
 			binding = None
-			if text[parts[start]] != b"&else":
+			if text[parts[start]] == b"&else" and text[parts[start + 1]] == b"&if":
+				# Keep the next test on the pending false edge of this chain.
+				start += 1
+			if text[parts[start]] == b"&else":
+				# Bootstrap supports only a final, unconditional alternate.
+				if not last or i != start + 1:
+					raise ValueError("expected a final &else block or &else &if condition")
+			else:
+				# Never use the opener as the first operand of a missing test.
+				if i == start + 1:
+					raise ValueError("missing conditional test")
 				# Only a final test without an else can branch directly to the end.
 				yes = self.label()
 				if last:
@@ -2268,7 +2281,7 @@ class Function:
 			# Leave loop exits targeting the enclosing loop's cleanup mark.
 			self.scope(text, parts[1])
 		elif op == b"&if":
-			# All elif and else arms share the same logical statement.
+			# All arms share the same logical statement.
 			self.conditional(text, parts)
 		elif op == b"&try":
 			# Test once and preserve the surrounding scope and loop targets on success.

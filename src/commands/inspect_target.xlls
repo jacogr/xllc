@@ -168,7 +168,7 @@ define internal i1 @inspect.target(&ref %Context ~ctx) {
 					~id = ~ctx/module/candidates/data[~id]/next
 				}
 			}
-		} &elif icmp eq i8 ~focus/query/data[0], '&' {
+		} &else &if icmp eq i8 ~focus/query/data[0], '&' {
 			; Explicit selections use the same symbol domain as ordinary operands.
 			~symbol: i64 = @module.selected(~ctx/module, 0, ~focus/query)
 			; Use the operand index to exclude dotted enum collision keys.

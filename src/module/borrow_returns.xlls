@@ -100,10 +100,10 @@ define private i1 @borrow.permitted(&ref %FunctionEmitter ~work, ptr(%BorrowSour
 			; of a containing object cannot stand for a narrower selection.
 			&if !%dep/backing {
 				&if and i1 &(xor i1 ~source[]/pointed, true), &(@storage_path.covers(~path, %dep/source)) { &ret true }
-			} &elif icmp eq ptr ~path, %dep/source {
+			} &else &if icmp eq ptr ~path, %dep/source {
 				; The pointer's slot and its backing have separate lifetimes.
 				&if ~source[]/pointed { &ret true }
-			} &elif @storage_path.covers(%dep/source, ~path) {
+			} &else &if @storage_path.covers(%dep/source, ~path) {
 				; A coarse backing dependency cannot disprove a narrower promise.
 				&ret true
 			}
@@ -155,7 +155,7 @@ define private void @borrow.return_check(&ref %FunctionEmitter ~work, ptr(%Stora
 		; Copied parameter slots also expire on return, unlike references.
 		&if icmp eq i64 %ordinal, ~sig/count {
 			&if !@borrow.local(~work, ~root, ~dep/backing) { &continue }
-		} &elif or i1 ~dep/backing, &(icmp eq i32 ~sig/args[%ordinal]/passing, &Passing::Reference) {
+		} &else &if or i1 ~dep/backing, &(icmp eq i32 ~sig/args[%ordinal]/passing, &Passing::Reference) {
 			; Unqualified returns make no source promise.
 			&if icmp eq ptr ~sig/borrowed, null { &continue }
 			&if @borrow.permitted(~work, ~sig/borrowed, %ordinal, ~root, ~dep) { &continue }

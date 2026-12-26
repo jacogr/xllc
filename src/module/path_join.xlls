@@ -171,7 +171,7 @@ define private void @path_join.merge(&ref %Arena ~arena, &ref %PathJoin ~join, p
 	&ret
 }
 
-; An elif test runs only on the preceding false edge. When it changes
+; A later test runs only on the preceding false edge. When it changes
 ; state, finish its own alternatives before folding into the outer chain.
 define internal void @path_join.tested(&ref %FunctionEmitter ~work, &ref %PathJoin ~join) {
 	; Common test effects precede the first reaching alternative.

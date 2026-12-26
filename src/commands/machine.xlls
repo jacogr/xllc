@@ -133,7 +133,7 @@ define private i1 @machine.tool(&ref %Json ~out, &ref %Invocation ~run, &ref %Du
 	&if icmp eq i32 ~run/kind, &Process::Exited {
 		; Both ordinary success and tool rejection have exit codes.
 		&try @json.field.unsigned(~out, &s"exit_code", %code)
-	} &elif icmp eq i32 ~run/kind, &Process::Signaled {
+	} &else &if icmp eq i32 ~run/kind, &Process::Signaled {
 		; A signal is not a shell-encoded exit code.
 		&try @json.field.unsigned(~out, &s"signal", %code)
 	} &else {
@@ -416,7 +416,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		&try @json.field.string(~out, &s"emit", ~run/plan/emit)
 		; Use the optimization spelling without its command-line dash.
 		&try @json.field.string(~out, &s"optimization", ~run/plan/optimization)
-	} &elif icmp eq i32 &(@strcmp(~run/command, &z"expand")), 0 {
+	} &else &if icmp eq i32 &(@strcmp(~run/command, &z"expand")), 0 {
 		; Expansion can stream its output without an explicit path.
 		&try @json.field.string(~out, &s"emit", &s"ll")
 	}
@@ -444,7 +444,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		&if icmp ne ptr ~space/compiled/owned, null {
 			; Report the actual retained file even on failure.
 			&try @json.field.string(~out, ~space/product, @machine.string(~space/compiled/owned))
-		} &elif and i1 ~space/published, &(icmp ne i64 ~run/compile/count, 0) {
+		} &else &if and i1 ~space/published, &(icmp ne i64 ~run/compile/count, 0) {
 			; Successful publication moves the Clang result.
 			&try @json.field.string(~out, ~space/product, @machine.string(~run/output))
 		}
@@ -453,7 +453,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		&if icmp ne ptr ~space/linked/owned, null {
 			; Preserve the partial or complete path on failure.
 			&try @json.field.string(~out, %linked, @machine.string(~space/linked/owned))
-		} &elif and i1 ~space/published, &(icmp ne i64 ~run/link/count, 0) {
+		} &else &if and i1 ~space/published, &(icmp ne i64 ~run/link/count, 0) {
 			; Successful publication moves only the linked output.
 			&try @json.field.string(~out, %linked, @machine.string(~run/output))
 		}

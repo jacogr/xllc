@@ -127,7 +127,7 @@ define internal void @initialization.apply(&ref %FunctionEmitter ~work, ptr(%Sto
 		&if icmp ne ptr %path[]/di_layout, null {
 			&if icmp eq i64 %path[]/di_layout[]/count, 0 { &ret }
 		}
-	} &elif icmp eq ptr &(@initialization.missing(~work, %path)), null {
+	} &else &if icmp eq ptr &(@initialization.missing(~work, %path)), null {
 		; A fully constructed record has no missing assignment.
 		&ret
 	}

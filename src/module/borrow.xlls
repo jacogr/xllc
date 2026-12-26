@@ -38,7 +38,7 @@ define internal void @borrow.count(&ref %FunctionEmitter ~work, i32 %kind) {
 	; A filtered cleanup might never execute.
 	&if icmp ne ptr ~work/registering, null {
 		@borrow.stage(~work, %kind, null, zeroinitializer, null)
-	} &elif icmp eq i32 %kind, &BorrowAction::Acquire {
+	} &else &if icmp eq i32 %kind, &BorrowAction::Acquire {
 		~work/scans/acquisitions = add i64 ~work/scans/acquisitions, 1
 	} &else {
 		~work/path_gaps = add i64 ~work/path_gaps, 1
@@ -307,7 +307,7 @@ define internal void @managed.selection(&ref %FunctionEmitter ~work, ptr(%Storag
 	; observation for borrow analysis without reading the whole source again.
 	&if icmp eq i32 %kind, &StorageSelection::Backing {
 		@managed.consume(~work, %path, %site, &BorrowAction::BackingRead)
-	} &elif icmp eq i32 %kind, &StorageSelection::Inline {
+	} &else &if icmp eq i32 %kind, &StorageSelection::Inline {
 		@managed.consume(~work, %path, %site, &BorrowAction::IndexedRead)
 	} &else {
 		@managed.read(~work, %path, %site)
@@ -328,7 +328,7 @@ define private void @managed.consume(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	; A projected element and a whole array have different proof requirements.
 	&if icmp eq i32 %kind, &BorrowAction::IndexedRead {
 		@initialization.element(~work, ~path)
-	} &elif icmp eq i32 %kind, &BorrowAction::Read {
+	} &else &if icmp eq i32 %kind, &BorrowAction::Read {
 		@initialization.read(~work, ~path, %site)
 	}
 	; A local move transports the current evidence, even when stale.
@@ -584,29 +584,29 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 		; Reads consult the destination after all preceding cleanups.
 		&if icmp eq i32 %kind, &BorrowAction::Read {
 			@managed.read(~work, ~event[]/path, ~event[]/site)
-		} &elif or i1 &(icmp eq i32 %kind, &BorrowAction::IndexedRead), &(icmp eq i32 %kind, &BorrowAction::BackingRead) {
+		} &else &if or i1 &(icmp eq i32 %kind, &BorrowAction::IndexedRead), &(icmp eq i32 %kind, &BorrowAction::BackingRead) {
 			@managed.consume(~work, ~event[]/path, ~event[]/site, %kind)
-		} &elif or i1 &(icmp eq i32 %kind, &BorrowAction::OutputStart), &(icmp eq i32 %kind, &BorrowAction::OutputReady) {
+		} &else &if or i1 &(icmp eq i32 %kind, &BorrowAction::OutputStart), &(icmp eq i32 %kind, &BorrowAction::OutputReady) {
 			; Execute output changes at this exit in operand order.
 			@output.change(~work, ~event[]/path, &(icmp eq i32 %kind, &BorrowAction::OutputReady))
-		} &elif icmp eq i32 %kind, &BorrowAction::Escape {
+		} &else &if icmp eq i32 %kind, &BorrowAction::Escape {
 			; The selected exit supplies the current initialization state.
 			@initialization.apply(~work, ~event[]/path)
-		} &elif icmp eq i32 %kind, &BorrowAction::Capture {
+		} &else &if icmp eq i32 %kind, &BorrowAction::Capture {
 			; Look up the current owner, including a view assigned after registration.
 			~event[]/arg[]/state = @borrow.origin(~event[]/path, ~event[]/inherit)
 			@borrow.capture_fields(~work, ~event[]/path, ~event[]/arg[]/fields)
-		} &elif icmp eq i32 %kind, &BorrowAction::Element {
+		} &else &if icmp eq i32 %kind, &BorrowAction::Element {
 			; The pointer's owner may have changed since registration.
 			~event[]/arg[]/state = @borrow.address(~work, ~event[]/path, true, ~event[]/site)
-		} &elif icmp eq i32 %kind, &BorrowAction::Result {
+		} &else &if icmp eq i32 %kind, &BorrowAction::Result {
 			; Resolve nested calls in emission order, after their input captures.
 			%state = @call.result(~work, ~event[]/signature[], ~event[]/arg, ~event[]/site)
 			; A discarded result still counts as an acquisition.
 			&if icmp ne ptr ~event[]/recipient, null { ~event[]/recipient[]/state = %state }
-		} &elif icmp eq i32 %kind, &BorrowAction::Conflict {
+		} &else &if icmp eq i32 %kind, &BorrowAction::Conflict {
 			@borrow.conflict(~work, ~event[]/arg[], ~event[]/path, ~event[]/site)
-		} &elif icmp eq i32 %kind, &BorrowAction::Mutate {
+		} &else &if icmp eq i32 %kind, &BorrowAction::Mutate {
 			@borrow.mutate(~work, ~event[]/path, ~event[]/site)
 		} &else {
 			; The remaining events record acquisitions or coverage gaps.

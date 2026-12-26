@@ -272,13 +272,13 @@ define private i1 @build.compile(&ref %Context ~ctx, &ref %Section ~ir) {
 		~space/product = &"bitcode"
 		~partial = &"/compiled.bc.partial"
 		~complete = &"/compiled.bc"
-	} &elif @str.equal(%emit, &"ll") {
+	} &else &if @str.equal(%emit, &"ll") {
 		; LLVM text remains distinct from the original expansion.
 		~tool/output = &"staged_ir"
 		~space/product = &"ir"
 		~partial = &"/compiled.ll.partial"
 		~complete = &"/compiled.ll"
-	} &elif @str.equal(%emit, &"asm") {
+	} &else &if @str.equal(%emit, &"asm") {
 		; Assembly is a final textual product.
 		~tool/output = &"staged_assembly"
 		~space/product = &"assembly"

@@ -11,7 +11,7 @@ branches	json	branches.json	/findings	[{"code":"init_uninitialized","data":{"fun
 # Unknown plus initialized remains unknown. Either order of a known bad arm wins.
 gaps	run	["{xllc}","check","{dir}/gaps.xlls","--report","gaps.json"]
 gaps	json	gaps.json	/stats/analysis	{"unknowns":6,"findings":4}
-gaps	json	gaps.json	/findings	[{"code":"init_uninitialized","data":{"function":"@bad_left"},"location":{"range":[385,387]}},{"code":"init_uninitialized","data":{"function":"@bad_right"},"location":{"range":[464,466]}},{"code":"init_uninitialized","data":{"function":"@returned"},"location":{"range":[554,556]}},{"code":"init_uninitialized","data":{"function":"@third_arm"},"location":{"range":[654,656]}}]
+gaps	json	gaps.json	/findings	[{"code":"init_uninitialized","data":{"function":"@bad_left"},"location":{"range":[385,387]}},{"code":"init_uninitialized","data":{"function":"@bad_right"},"location":{"range":[464,466]}},{"code":"init_uninitialized","data":{"function":"@returned"},"location":{"range":[554,556]}},{"code":"init_uninitialized","data":{"function":"@third_arm"},"location":{"range":[658,660]}}]
 gaps	run	["{xllc}","inspect","{dir}/gaps.xlls","--symbol","@left","--json","--report","left.json"]
 gaps	absent	stdout	"\"findings\""
 gaps	json	left.json	/stats/analysis	{"unknowns":1,"findings":0}

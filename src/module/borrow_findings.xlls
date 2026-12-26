@@ -66,37 +66,37 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~item/code = &s"borrow_conflict"
 		~item/message = &s"input view overlaps an invalidating argument"
 		~item/secondary_note = &s"this argument can invalidate the view"
-	} &elif or i1 &(icmp eq i8 %dep/reason, &Invalidation::Scope), &(icmp eq i8 %dep/reason, &Invalidation::Slot) {
+	} &else &if or i1 &(icmp eq i8 %dep/reason, &Invalidation::Scope), &(icmp eq i8 %dep/reason, &Invalidation::Slot) {
 		~reason = &s"scope"
 		~item/code = &s"borrow_expired"
 		~item/message = &s"use of a view after its source left scope"
 		~item/secondary_note = &s"source scope ended here"
 		~item/help = &s"copy the contents before leaving the scope or use longer-lived storage"
-	} &elif icmp eq i8 %dep/reason, &Invalidation::Release {
+	} &else &if icmp eq i8 %dep/reason, &Invalidation::Release {
 		~reason = &s"release"
 		~item/code = &s"borrow_invalidated"
 		~item/message = &s"use of a view after release of its owner"
 		~item/secondary_note = &s"owner released here"
 		~item/help = &s"finish using the view before release or copy the contents first"
-	} &elif icmp eq i8 %dep/reason, &Invalidation::Escape {
+	} &else &if icmp eq i8 %dep/reason, &Invalidation::Escape {
 		~reason = &s"local"
 		~item/code = &s"borrow_escape"
 		~item/message = &s"returned view depends on local storage"
 		~item/secondary_note = &s"local source declared here"
 		~item/help = &s"return independent contents or borrow from a caller-supplied source"
-	} &elif icmp eq i8 %dep/reason, &Invalidation::Contract {
+	} &else &if icmp eq i8 %dep/reason, &Invalidation::Contract {
 		~reason = &s"contract"
 		~item/code = &s"borrow_escape"
 		~item/message = &s"returned view depends on an undeclared source"
 		~item/secondary_note = &s"borrowed result declared here"
 		~item/help = &s"return a view from a declared path or correct the borrowed source list"
-	} &elif icmp eq i8 %dep/reason, &Invalidation::Transfer {
+	} &else &if icmp eq i8 %dep/reason, &Invalidation::Transfer {
 		~reason = &s"move"
 		~item/code = &s"borrow_transferred"
 		~item/message = &s"use of a view after transfer of its owner"
 		~item/secondary_note = &s"ownership transferred here"
 		~item/help = &s"finish using the view before transfer or copy the contents first"
-	} &elif icmp eq i8 %dep/reason, &Invalidation::Move {
+	} &else &if icmp eq i8 %dep/reason, &Invalidation::Move {
 		~reason = &s"move"
 		~item/code = &s"borrow_transferred"
 		~item/message = &s"use of a view after its source moved"

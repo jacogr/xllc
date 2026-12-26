@@ -32,7 +32,7 @@ define private i1 @transfer.unmanaged(&ref %FunctionEmitter ~work, &ref %Type.Pa
 				&if !~binding[]/reference { &ret true }
 			}
 		}
-	} &elif ~value/borrowed {
+	} &else &if ~value/borrowed {
 		; Loading a pointer from borrowed storage says nothing about its pointee.
 		&ref ~type: %Type = @type.canonical(~expected[])
 		&if !&(or i1 &(icmp eq i32 ~type/kind, &Type::Pointer), &(@type.native_pointer(~type))) {
@@ -80,7 +80,7 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 	; An explicit move asserts ownership. Plain whole owners transfer by default.
 	&if %move {
 		&try @move.source(~work, ~parts, ~rhs, false)
-	} &elif icmp eq i64 &(add i64 &(@typed.prefix(~work, ~parts, 0)), 1), ~parts/len {
+	} &else &if icmp eq i64 &(add i64 &(@typed.prefix(~work, ~parts, 0)), 1), ~parts/len {
 		~owner: ptr(%Owner) = @move.binding(~work, @span.bytes(~parser/sources[], ~parts/last))
 		; Ordinary caller storage has no obligation to reserve.
 		&if icmp ne ptr ~owner, null {

@@ -18,15 +18,15 @@ define ptr @probe(ptr %old, i64 %size) {
 		@putchar(73)
 		&ret @first
 	; Growth in place renews the allocation without changing its address.
-	} &elif and i1 &(icmp eq ptr %old, @first), &(icmp eq i64 %size, 16) {
+	} &else &if and i1 &(icmp eq ptr %old, @first), &(icmp eq i64 %size, 16) {
 		@putchar(83)
 		&ret %old
 	; A larger request relocates the allocation.
-	} &elif and i1 &(icmp eq ptr %old, @first), &(icmp eq i64 %size, 32) {
+	} &else &if and i1 &(icmp eq ptr %old, @first), &(icmp eq i64 %size, 32) {
 		@putchar(77)
 		&ret @second
 	; Reject only after seeing the relocated pointer.
-	} &elif and i1 &(icmp eq ptr %old, @second), &(icmp eq i64 %size, 64) {
+	} &else &if and i1 &(icmp eq ptr %old, @second), &(icmp eq i64 %size, 64) {
 		@putchar(70)
 		&ret null
 	}
@@ -35,7 +35,7 @@ define ptr @probe(ptr %old, i64 %size) {
 		@putchar(65)
 		&ret @first
 	; Force a second block to fail after accounting for its header.
-	} &elif and i1 &(icmp eq ptr %old, null), &(icmp eq i64 %size, 4120) {
+	} &else &if and i1 &(icmp eq ptr %old, null), &(icmp eq i64 %size, 4120) {
 		@putchar(70)
 		&ret null
 	}
@@ -56,7 +56,7 @@ define void @drop(ptr %p) {
 	&if icmp eq ptr %p, @first {
 		@putchar(49)
 	; The new address identifies cleanup after successful relocation.
-	} &elif icmp eq ptr %p, @second {
+	} &else &if icmp eq ptr %p, @second {
 		@putchar(50)
 	; Unexpected cleanup addresses must also alter the trace.
 	} &else {

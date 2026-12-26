@@ -33,7 +33,7 @@ define<T> internal T @choose(&const T ~first, &const T ~second) {
 	; Skip the first arm, then reuse the lexical name for the second producer.
 	&if ~item = @get(&addr(~first), false) {
 		&ret ~item
-	} &elif ~item = @get(&addr(~second), true) {
+	} &else &if ~item = @get(&addr(~second), true) {
 		; Writing the bound copy must leave both borrowed objects intact.
 		~item = ~first
 		&ret ~item
@@ -94,7 +94,7 @@ define i32 @main() {
 	; The second arm must still see presence even though the payload is false.
 	&if ~bit = @flag(false) {
 		&ret 2
-	} &elif ~bit = @flag(true) {
+	} &else &if ~bit = @flag(true) {
 		; A false value is distinguishable from the physical status.
 		&if ~bit { &ret 3 }
 	} &else {

@@ -4,6 +4,6 @@
 declare !i32 @fall()
 
 define i32 @test(i32 %arg) {
-	&if %v = @fall() {} &elif true {} &else {}
+	&if %v = @fall() {} &else &if true {} &else {}
 	&ret 0
 }

@@ -40,7 +40,7 @@ define i32 @main() {
 	; The absent arm skips its body. The next present arm sees false.
 	&if %absent = @flag(false) {
 		&ret 1
-	} &elif %bit = @flag(true) {
+	} &else &if %bit = @flag(true) {
 		; Test the payload separately from presence.
 		&if %bit { &ret 2 }
 	} &else {

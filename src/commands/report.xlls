@@ -61,7 +61,7 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 		; Provider-only candidates may have no ordinary emission slot.
 		&if ~ctx/module/focus/symbol_only {
 			~rendered = @inspect.row(~out, ~ctx, @candidate.origin(~ctx/module, ~ctx/module/focus/candidate))
-		} &elif icmp eq ptr ~ctx/module/focus/query/data, null {
+		} &else &if icmp eq ptr ~ctx/module/focus/query/data, null {
 			; Shallow and grouped reports still lead with the inventory.
 			~rendered = @inspect.text(~out, ~ctx)
 			; Append import listings only to the full text inventory.

@@ -220,7 +220,7 @@ define internal i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~resu
 	&if %normal {
 		~item/code = &s"clang_failed"
 		@diagnostic.integer(~item, &s"exit_code", %status)
-	} &elif icmp eq i32 ~result/kind, &Process::Signaled {
+	} &else &if icmp eq i32 ~result/kind, &Process::Signaled {
 		; Preserve the signal even if stderr was empty.
 		~item/code = &s"clang_signaled"
 		@diagnostic.integer(~item, &s"signal", %status)

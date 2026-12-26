@@ -58,7 +58,7 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 |---|---|---|
 | `&scope` | Both | `&scope { … }` executes once in the current block and runs local cleanup on exit. |
 | `&if` | Both | `&if !%valid { … }` branches on a condition. Both stages can bind a present [optional result](bootstrap.md#optional-results). |
-| `&elif` | Both | `&elif %ready { … }` tests another condition in the same chain. |
+| `&else &if` | Both | `&else &if %ready { … }` tests another condition in the same chain. |
 | `&else` | Both | `&else { … }` handles the remaining path. Native typed failures require `&else %err { … }`. |
 | `&while` | Both | `&while %more { … }` tests before each iteration. |
 | `&break` | Both | Exit the nearest loop. |

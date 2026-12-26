@@ -166,3 +166,8 @@ count_names	contains	stdout	"define i64 @len("
 count_names	contains	stdout	"i64 %len)"
 count_names	count	stdout	1	"load i64"
 count_names	contains	stdout	"add i64 %\"&len\", 4"
+
+# A conditional binding in a later arm does not enter the function-wide query index.
+arm-query	run	["{xllc}","build","{dir}/arm-query.xlls","-o","query.bc"]
+arm-query	run	["{lli}","query.bc"]
+arm-query	exit	23

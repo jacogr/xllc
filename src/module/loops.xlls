@@ -294,7 +294,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&if icmp ne i64 ~rejection/end, 0 {
 		&try @call.failure_code(~work, ~rejection)
 		&try @transfer.exit(~work, ~op, &s"try_failure", false)
-	} &elif icmp ne ptr ~work/fn[]/signature/error_type, null {
+	} &else &if icmp ne ptr ~work/fn[]/signature/error_type, null {
 		; Only a matching typed call has a code to read from its private slot.
 		~code: %Value
 		&try @storage.finish(~work, ~error, %site, false, zeroinitializer, ~code)

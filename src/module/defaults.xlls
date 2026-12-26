@@ -94,7 +94,7 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 		; Reject extra fields and incomplete layouts.
 		&if icmp ne i64 ~record[]/len, 2 { &ret true }
 		~match = and i1 &(@type.compatible(~record[]/children[0], ~shape/children[0])), &(@type.compatible(~record[]/children[1], ~shape/children[1]))
-	} &elif icmp eq i32 ~record[]/kind, &Type::Named {
+	} &else &if icmp eq i32 ~record[]/kind, &Type::Named {
 		; Only a record with both pointer and count can receive the initializer.
 		&if icmp ne i64 ~expected/identity[]/count, 2 { &ret true }
 		~i: i64 = 0
