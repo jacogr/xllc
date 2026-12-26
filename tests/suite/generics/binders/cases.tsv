@@ -72,3 +72,11 @@ compact	run	["{xllc}","build","{dir}/compact.xlls","-o","native.bc"]
 compact	run	["python3","{bootstrap}","build","{dir}/spaced.xlls","-o","spaced.bc"]
 compact	run	["python3","{bootstrap}","build","{dir}/compact.xlls","-o","compact.bc"]
 compact	same	compact.bc	spaced.bc
+
+retired	run	["{xllc}","inspect","{dir}/retired.xlls","--json"]
+retired	exit	1
+retired	json	stdout	/diagnostics	[{"code":"removed_generic","location":{"range":[85,93]},"help":"attach <T> to define, declare, &struct, &alias or &impl"}]
+retired	run	["python3","{bootstrap}","build","{dir}/retired.xlls","-o","out.bc"]
+retired	exit	1
+retired	eq	stderr	"removed &generic directive: attach <T> to the declaration keyword\n"
+retired	missing	out.bc

@@ -26,6 +26,9 @@ def units(source, start, end, *, structural=False):
 		# Only the outermost opener and matching closer belong to this depth.
 		left, right = match.span()
 		text = match[0]
+		if not structural and text == b"&generic":
+			# Retired directives cannot carry a scope into a later declaration.
+			raise ValueError("removed &generic directive: attach <T> to the declaration keyword")
 		if not structural and text == b"&own":
 			# Whole scanner units exclude comments, strings and longer identifiers.
 			raise ValueError(f"removed &own at byte {left}, use &owned")
@@ -146,7 +149,7 @@ def index_module(source):
 		elif kind == b"&hook":
 			# Cleanup is always an explicit operation.
 			raise ValueError("removed &hook directive")
-		elif kind not in (b"declare", b"&generic"):
+		elif kind != b"declare":
 			# Metadata, attributes and directives pass through verbatim.
 			continue
 		items.append(dict(kind=kind, name=source[first], full=full, header=header, body=body))
@@ -722,24 +725,15 @@ def collect(source, types):
 	"""Complete the module tables before any function can request a later interface."""
 	items = index_module(source)
 	fields, calls = {}, {}
-	layouts = {}
 	for item in items:
 		# Globals stay raw until literal substitution is available.
-		if item["kind"] == b"&generic":
-			# The directive supplies ordered variables for the following declaration.
-			header = item["header"]
-			item["lowered"] = b""
-			layouts = generic_layouts(source, header.start + len(b"&generic"), header.stop)
-		elif item["kind"] in (b"&struct", b"&alias", b"declare", b"define"):
+		if item["kind"] in (b"&struct", b"&alias", b"declare", b"define"):
 			# Register all constructors before parsing any forward applications.
 			header = item["header"]
 			parts = pieces(source, header.start, header.stop)
 			binder = attached_binder(source, item, parts)
-			if binder:
-				# Do not replace a transitional standalone scope.
-				if layouts:
-					raise ValueError("duplicate generic binder")
-				layouts = generic_layouts(source, binder.start + 1, binder.stop - 1)
+			# Parameter scope belongs to this declaration alone.
+			layouts = generic_layouts(source, binder.start + 1, binder.stop - 1) if binder else {}
 			item.update(layouts=layouts, parts=parts, binder=binder)
 			if item["kind"] == b"&alias":
 				# Controlled bootstrap inputs need only the integer representation.
@@ -753,7 +747,6 @@ def collect(source, types):
 			if item["kind"] == b"&alias" or (item["kind"] == b"&struct" and layouts):
 				# Only named headers support an erased application.
 				types.constructors[item["name"]] = tuple(layouts)
-			layouts = {}
 	for item in items:
 		# Resolve interfaces against the complete constructor table.
 		if item["kind"] == b"&alias":

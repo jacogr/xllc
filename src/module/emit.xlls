@@ -988,25 +988,6 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			; A later fragment of this file has its own gap cursor.
 			&if icmp uge i64 ~item/full/start, %end { &break }
 			~gap/end = ~item/full/start
-			~scope: ptr(%Generics) = ~item/scope
-			; Only a collected directive can be erased from the source gap.
-			&if icmp eq i32 ~item/kind, &Decl::Function {
-				~scope = ~item/function[]/signature/generics
-			} &elif icmp eq i32 ~item/kind, &Decl::Type {
-				; Fixed generic records keep one erased LLVM layout.
-				~scope = ~item/type_def[]/generics
-			}
-			; Only legacy directives precede their declarations.
-			&if icmp ne ptr ~scope, null {
-				~skip: %Span = ~scope[]/site
-				&if icmp ult i64 ~skip/start, ~item/full/start {
-					~gap/end = ~skip/start
-					; Leave unrelated native operands in the ordinary token stream.
-					&try @emit.gap(~out, ~gap, ~next)
-					~gap/start = ~skip/end
-					~gap/end = ~item/full/start
-				}
-			}
 			; Preserve raw LLVM and trivia before this declaration.
 			&try @emit.gap(~out, ~gap, ~next)
 			; Insert layouts once after the complete preamble and preceding gaps.
