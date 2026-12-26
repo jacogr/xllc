@@ -88,10 +88,10 @@ Review after MS3. Compare the resulting code and failure paths, check the affect
 
 ### Explicit cleanup
 
-The compiler uses ordinary consuming functions for buffers and scanners. For example, [buffer cleanup](../../src/lib/buffer.xlls) keeps the pointer ABI and clears the descriptor before ending ownership.
+The compiler uses ordinary consuming functions for buffers and scanners. For example, [buffer cleanup](../../vendor/xllc-lib/lib/buffer.xlls) keeps the pointer ABI and clears the descriptor before ending ownership.
 
 ```llvm
-define internal void @buffer.destroy(&owned &ref %Buffer ~buf) {
+define void @buffer.destroy(&owned &ref %Buffer ~buf) {
     @heap.release(~buf/data)
     &disown ~buf = zeroinitializer
     &ret

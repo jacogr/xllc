@@ -29,7 +29,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               platform.xlls, index.xlls, buffer.xlls, file.xlls, fmt.xlls, json.xlls
+  lib/               platform.xlls, index.xlls, file.xlls, fmt.xlls, json.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -44,7 +44,7 @@ These conventions apply to the compiler's own sources. They add no language synt
 
 | Construct | Convention | Examples |
 |---|---|---|
-| Files and directories | Use snake_case. Keep a type with the routines that own it. | `lib/buffer.xlls`, `source/scanner.xlls` |
+| Files and directories | Use snake_case. Keep a type with the routines that own it. | `lib/file.xlls`, `source/scanner.xlls` |
 | Named types | Use PascalCase. Qualify subordinate types where it clarifies ownership. | `%Buffer`, `%Scanner.Delimiter` |
 | Functions | Use a lowercase owner and snake_case operation separated by a dot. Add a qualifier for a group of related operations. | `@buffer.append_byte`, `@inspect.json.field` |
 | Locals | Use snake_case. Use slashes for selected fields. Dots remain part of LLVM identifiers. | `~source_id`, `%next`, `~buf/len` |

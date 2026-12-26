@@ -52,7 +52,8 @@ ordered	run	["{lli}","optimized.bc"]
 
 buffer-transfer	run	["python3","{bootstrap}","build","{dir}/buffer_transfer.xlls","-I","{bindings}","-o","bootstrap.bc"]
 buffer-transfer	run	["{lli}","bootstrap.bc"]
-buffer-transfer	run	["{xllc}","build","{dir}/buffer_transfer.xlls","-I","{bindings}","-o","native.bc"]
+buffer-transfer	run	["{xllc}","build","{dir}/buffer_transfer.xlls","-I","{bindings}","-o","native.bc","--report","transfer.json"]
+buffer-transfer	json	transfer.json	/stats/analysis/findings	0
 buffer-transfer	run	["{lli}","native.bc"]
 
 # Protected descriptors can reach both queries through receiver and direct calls.

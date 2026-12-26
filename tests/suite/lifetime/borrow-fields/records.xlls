@@ -3,7 +3,7 @@
 
 &import "../../../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../../../../src/diagnostics/diagnostic.xlls"
-&include "../../../../src/lib/buffer.xlls"
+&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.view }
 
 %Envelope = &struct { item: %Diagnostic, sibling: %Diagnostic }
 

@@ -3,7 +3,7 @@
 
 &import "../../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal, @str.slice }
-&include "../../../src/lib/buffer.xlls"
+&import "../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.replace, @buffer.take, @buffer.view }
 
 ; An emptied descriptor can be destroyed again or used for a fresh allocation.
 define private i1 @empty(&ref %Buffer ~buf) {
@@ -35,14 +35,15 @@ define private i1 @transfer() {
 	&defer @buffer.destroy(~name)
 	&try @replace(~name)
 	%view = @buffer.view(~name)
+	%base = ~name/data
 	&try @str.equal(%view, &s"dir/new")
 	~owner: ptr(i8) = null
-	%bytes = @buffer.detach(~name, ~owner)
+	%bytes = @buffer.take(~name, ~owner)
 	&defer @heap.release(~owner)
 	; Detaching transfers the base without copying the bytes.
-	&try icmp eq ptr ~owner, %view/data
+	&try icmp eq ptr ~owner, %base
 	&try @empty(~name)
-	&try icmp eq ptr %bytes/data, %view/data
+	&try icmp eq ptr %bytes/data, %base
 	; Reusing the empty descriptor must leave the detached bytes intact.
 	&try @buffer.append_byte(~name, 'x')
 	&ret @str.equal(%bytes, &s"dir/new")

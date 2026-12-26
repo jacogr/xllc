@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
-&include "buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte }
 
 ; A bad compiler-authored template is distinct from an allocation failure.
 &enum Fmt { Ok, BadArity, NoSpace }

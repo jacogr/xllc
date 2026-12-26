@@ -7,7 +7,7 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.reset }
 &include "../source/source.xlls"
 &include "bindings.xlls"
 &include "contexts.xlls"

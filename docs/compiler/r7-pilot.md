@@ -13,7 +13,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 The only registration is `&defer @buffer.destroy(&~name)`. It runs against the same local slot after writing, so even a changed backing pointer is read at exit. No reassignment replaces the whole buffer. Each parameter finishes cleanup before the next invocation. There is no loop inside the helper and no ordering dependency on another cleanup.
 
-On success, `@edits.replace` calls [`@section.generated`](../../src/module/section.xlls). The section writer reserves a mapping and [appends a copy](../../src/lib/buffer.xlls) before recording the source span. Only the boolean result survives in the return operand. The caller retains section bytes independent of scratch.
+On success, `@edits.replace` calls [`@section.generated`](../../src/module/section.xlls). The section writer reserves a mapping and [appends a copy](../../vendor/xllc-lib/lib/buffer.xlls) before recording the source span. Only the boolean result survives in the return operand. The caller retains section bytes independent of scratch.
 
 | Path | Observed call order | Return | Generated mappings |
 |---|---|---|---|

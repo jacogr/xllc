@@ -6,7 +6,7 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.append, @buffer.append_decimal, @buffer.view }
 &include "../lib/fmt.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"

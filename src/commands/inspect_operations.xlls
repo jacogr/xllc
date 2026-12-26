@@ -8,7 +8,7 @@
 &include "../catalogue/records.xlls"
 &include "../module/access.xlls"
 &include "../module/substitution.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
 &include "../module/candidates.xlls"
 &include "../module/functions.xlls"
 &include "../module/lexical.xlls"

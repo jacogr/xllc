@@ -6,7 +6,7 @@
 &import "../../vendor/xllc-lib/lib/encoding/utf8.xlls" { @utf8.valid }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
 &include "../lib/file.xlls"
 &include "../lib/fmt.xlls"
 &include "../lib/index.xlls"

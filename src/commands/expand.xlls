@@ -4,7 +4,7 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.view }
 &include "../lib/file.xlls"
 &include "stage.xlls"
 &include "verify.xlls"

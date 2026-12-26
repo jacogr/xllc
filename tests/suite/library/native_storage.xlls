@@ -5,7 +5,7 @@
 &import "../../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.alloc, @arena.create, @arena.destroy }
 &import "../../../vendor/xllc-lib/lib/size.xlls" { &Size.Max, @size.add, @size.bytes }
 &import "../../../vendor/xllc-lib/lib/str.xlls" { @str.equal, @str.slice }
-&include "../../../src/lib/buffer.xlls"
+&import "../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
 
 ; Keep two typed pointers live across multiple block additions.
 define private i1 @test.arena(&ref %Arena ~arena) {

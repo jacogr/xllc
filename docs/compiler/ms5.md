@@ -69,7 +69,7 @@ The [isolated path builder](../../tests/suite/library/include_join.xlls) uses th
 
 Run `make test TEST=library/include-join` for both stages and the native cleanup plans. In scratch builds, tracing entry to the actual buffer destructor showed exactly three releases in each program, one four-byte directory and two nine-byte terminated paths. Both programs also passed AddressSanitizer on Darwin with leak detection disabled.
 
-Production `@include.input` still returns `i1`. Propagating a fallible payload there would change the error contract. Keep partial file bytes and status, dependency spelling, `@buffer.replace` and `@buffer.detach` unchanged.
+Production `@include.input` still returns `i1`. Propagating a fallible payload there would change the error contract. Keep partial file bytes and status, dependency spelling, `@buffer.replace` and `@buffer.take` unchanged.
 
 ### Pilot measurements
 

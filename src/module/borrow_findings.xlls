@@ -4,7 +4,7 @@
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.create }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "emitter.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.reset, @buffer.view }
 &include "../diagnostics/diagnostic.xlls"
 
 ; Render the selected path only for a finding. Identically named fields

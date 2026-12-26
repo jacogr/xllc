@@ -4,7 +4,7 @@
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.create }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.append, @buffer.append_decimal, @buffer.view }
 &include "emitter.xlls"
 &include "section.xlls"
 &include "storage.xlls"

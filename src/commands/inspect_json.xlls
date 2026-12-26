@@ -4,7 +4,7 @@
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../context.xlls"
 &include "../module/candidates.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.destroy, @buffer.view }
 &include "inspect_imports.xlls"
 &include "inspect_calls.xlls"
 &include "../diagnostics/json.xlls"

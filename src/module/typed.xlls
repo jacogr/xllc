@@ -3,7 +3,7 @@
 
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.find_byte }
 &include "../diagnostics/diagnostic.xlls"
-&include "../lib/buffer.xlls"
+&import "../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.append, @buffer.view }
 &include "../source/span.xlls"
 &include "annotations.xlls"
 &include "emitter.xlls"
