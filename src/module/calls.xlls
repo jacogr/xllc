@@ -1668,6 +1668,9 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&try @move.commit(~work, false)
 		; Preserve the erased bytes before cleanup can mutate their source.
 		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
+		; The erased copy bypasses fixed-value source validation. Count
+		; each declared borrowed payload once, independently of callers.
+		&if icmp ne ptr ~work/fn[]/signature/borrowed, null { @borrow.count(~work, &BorrowAction::Unknown) }
 		; The output is now complete for either return convention.
 		&if %status { &ret @section.generated(~work/body, &s"\0A\09ret i1 true", ~site) }
 		&ret @section.generated(~work/body, &s"\0A\09ret void", ~site)
