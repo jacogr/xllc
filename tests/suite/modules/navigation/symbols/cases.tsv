@@ -37,3 +37,10 @@ usage	run	["{xllc}","inspect","{dir}/reader.xlls","--usage","--json"]
 usage	json	stdout	/usage	[{"namespace":"api","receiver":"@box.read","receiver_range":[266,270],"target_source":1,"target_range":[229,238]},{"namespace":"api","name":"%Handle","range":[132,144],"target_source":1}]
 usage	json	stdout	/imports/0/bindings	[{"physical":"%Handle","first_use_range":[132,144]},{"physical":"@box.read","first_use_range":[314,328]}]
 usage	json	stdout	/suggestions	[]
+
+# Keep the original escaped spelling when the decoded key misses.
+quoted-miss	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","api::@\"box.rea\\64x\"","--json"]
+quoted-miss	exit	1
+quoted-miss	json	stdout	/diagnostics/0	{"code":"unknown_reference_target","message":"no declaration matches --symbol 'api::@\"box.rea\\64x\"'","data":{"mode":"symbol","query":"api::@\"box.rea\\64x\""}}
+quoted-miss	run	["{xllc}","inspect","{dir}/reader.xlls","--symbol","api::@\"box.rea\\64\"","--json"]
+quoted-miss	json	stdout	/symbol	{"source":1,"name":"@box.read"}

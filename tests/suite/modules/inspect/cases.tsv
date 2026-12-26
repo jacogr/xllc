@@ -34,6 +34,19 @@ member-sites	json	stdout	/references	[{"source":0,"range":[365,376]},{"source":0
 array-bound	run	["{xllc}","inspect","{dir}/main.xlls","--refs","&Width","--json"]
 array-bound	json	stdout	/references	[{"kind":"reference","source":1,"range":[194,200],"enclosing":3}]
 
+# The exact argument and the selector survive both renderers.
 unknown	run	["{xllc}","inspect","{dir}/main.xlls","--symbol","@absent","--json"]
 unknown	exit	1
-unknown	json	stdout	/diagnostics	[{"code":"unknown_reference_target"}]
+unknown	json	stdout	/diagnostics	[{"code":"unknown_reference_target","message":"no declaration matches --symbol '@absent'","data":{"mode":"symbol","query":"@absent"}}]
+unknown	contains	stdout	"@global, %Type, %Trait, &Constant, &Enum or &Enum::Member"
+unknown	run	["{xllc}","inspect","{dir}/main.xlls","--symbol","@absent"]
+unknown	exit	1
+unknown	contains	stderr	"error[unknown_reference_target]: no declaration matches --symbol '@absent'"
+
+unknown-refs	run	["{xllc}","inspect","{dir}/main.xlls","--refs","api::&Code::Nex","--json"]
+unknown-refs	exit	1
+unknown-refs	json	stdout	/diagnostics	[{"code":"unknown_reference_target","message":"no declaration matches --refs 'api::&Code::Nex'","data":{"mode":"refs","query":"api::&Code::Nex"}}]
+unknown-refs	contains	stdout	"@global, %Type, %Trait, &Constant or &Enum::Member"
+unknown-refs	run	["{xllc}","inspect","{dir}/main.xlls","--refs","api::&Code::Nex"]
+unknown-refs	exit	1
+unknown-refs	contains	stderr	"error[unknown_reference_target]: no declaration matches --refs 'api::&Code::Nex'"

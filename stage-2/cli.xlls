@@ -136,9 +136,11 @@ define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
 	&if icmp ne ptr ~function, null {
 		@cli.focus(~ctx/module/focus, ~function)
 		~ctx/module/focus/symbol_only = true
+		~ctx/module/focus/function_only = true
 		; Use symbol lookup without enabling lexical observations in the worker.
 		&if !@inspect.target(~ctx) { &ret &Status.Failure }
 		~ctx/module/focus/symbol_only = false
+		~ctx/module/focus/function_only = false
 	}
 	; Staging and publication must both succeed.
 	&if !@expand.run(~ctx, ~output) { &ret &Status.Failure }

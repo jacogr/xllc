@@ -44,7 +44,7 @@
 	count: i64, first: ptr(%InspectAction), last: ptr(%InspectAction), events: ptr(%InspectEvent), tail: ptr(%InspectEvent)
 }
 ; The module owns one authored identity independent of optional site collection.
-%InspectTarget = &struct { cleanup: %InspectCleanup, query: %Str, symbol_only: i1, candidate: i64, member: i64,
+%InspectTarget = &struct { cleanup: %InspectCleanup, query: %Str, symbol_only: i1, function_only: i1, candidate: i64, member: i64,
 	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),
 	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal), calls: ptr(%InspectCall), count: i64
 }
