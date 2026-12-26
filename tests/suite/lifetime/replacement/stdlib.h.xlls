@@ -2,7 +2,6 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 ; Exercise the library's actual calls with deterministic provider symbols.
-&binding c <stdlib.h>
 declare ptr @probe(ptr, i64)
 declare void @drop(ptr)
 @realloc = &alias @probe

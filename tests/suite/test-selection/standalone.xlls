@@ -6,7 +6,6 @@
 	&embed "missing.bin"
 	&include "missing.xlls"
 	&import "missing-import.xlls" { @missing }
-	&binding c <ignored.h>
 	&own ~ignored
 	&fail
 	; }

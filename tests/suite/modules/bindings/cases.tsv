@@ -19,12 +19,11 @@ forward	json	stdout	/edges	[{"kind":"include","source":0,"provider_source":1},{"
 forward	json	stdout	/imports	[{"header":"web/dom","provider_source":1,"available_count":2}]
 forward	run	["{xllc}","expand","{dir}/forward.xlls","-I","{dir}/tree"]
 forward	count	stdout	1	"declare i32 @physical()"
-forward	absent	stdout	"&binding"
 
 # Check the actual failing argument and its imported parameter.
 result	run	["{xllc}","check","{dir}/result.xlls","-I","{dir}","--json"]
 result	exit	1
-result	json	stdout	/diagnostics	[{"code":"argument_type_mismatch","message":"expected ptr, got ptr(&const)","location":{"range":[313,317]},"related":{"location":{"range":[173,176]}}}]
+result	json	stdout	/diagnostics	[{"code":"argument_type_mismatch","message":"expected ptr, got ptr(&const)","location":{"range":[313,317]},"related":{"location":{"range":[152,155]}}}]
 result	contains	stdout	"/bindings/result.xlls"
 result	contains	stdout	"/bindings/probe.h.xlls"
 
@@ -65,15 +64,22 @@ loop	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I.","-I{dir}/tree"
 loop	exit	1
 loop	contains	stderr	"cannot access"
 
-# A complete legacy marker changes neither alias lowering nor the selected declarations.
-transition	run	["{xllc}","build","{dir}/main.xlls","-I{dir}/tree","-o","marked.bc"]
-transition	run	["{xllc}","build","{dir}/main.xlls","-I{dir}/unmarked","-o","plain.bc"]
-transition	same	marked.bc	plain.bc
-transition	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I{dir}/tree","-o","marked.bc"]
-transition	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I{dir}/unmarked","-o","plain.bc"]
-transition	same	marked.bc	plain.bc
+# A retired directive in a root or selected provider must reach ordinary syntax rejection.
+retired	run	["{xllc}","expand","{dir}/invalid.xlls","-o","out.ll"]
+retired	exit	1
+retired	contains	stderr	"invalid.xlls:4:1: error[unsupported_extension]"
+retired	contains	stderr	"&binding c <old.h>"
+retired	missing	out.ll
+retired	run	["python3","{bootstrap}","build","{dir}/invalid.xlls","-o","out.bc"]
+retired	exit	1
+retired	contains	stderr	"&binding c <old.h>"
+retired	missing	out.bc
 
-# Legacy marker contents cannot validate or register another name.
-ignored	run	["{xllc}","expand","{dir}/invalid.xlls"]
-ignored	absent	stdout	"&binding"
-ignored	run	["python3","{bootstrap}","build","{dir}/invalid.xlls","-o","out.bc"]
+retired-provider	run	["{xllc}","check","{dir}/main.xlls","-I{dir}/stale","--json"]
+retired-provider	exit	1
+retired-provider	json	stdout	/diagnostics/0	{"code":"unsupported_extension","location":{"range":[85,93]}}
+retired-provider	contains	stdout	"/stale/web/dom.xlls"
+retired-provider	run	["python3","{bootstrap}","build","{dir}/main.xlls","-I{dir}/stale","-o","out.bc"]
+retired-provider	exit	1
+retired-provider	contains	stderr	"&binding web <web/dom>"
+retired-provider	missing	out.bc

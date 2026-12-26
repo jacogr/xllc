@@ -53,7 +53,7 @@ Validate each function alias against its author's public include closure after p
 
 ## Delivery and release gates
 
-U1–U3 run in parallel on the existing verified compiler. Keep every merged compiler revision buildable from source. Retain the old provider markers until nightly A. The transitional compiler skips a complete marker directive without interpreting it. Only filesystem resolution supplies modules after U5.
+U5 switched both stages to filesystem lookup. Nightly A temporarily ignored complete provider markers so downstream projects could migrate independently. U8 removes that compatibility after both libc pins advance.
 
 | Step | Work and evidence |
 |---|---|

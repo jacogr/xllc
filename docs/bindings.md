@@ -38,7 +38,7 @@ Each `-I DIR` or `-IDIR` adds an unnamed root. Each `-I name=DIR` or `-Iname=DIR
 
 Both `&import` and `&include` append `.xlls` to the path inside angle brackets. The compiler checks `<web/dom>` against `web/dom.xlls` under every unnamed root. A unique canonical match wins, including aliases to the same file. Two distinct files at that path cause an error only when requested. A named request such as `<web:dom>` uses only `dom.xlls` in the root named `web`. Use `<dom>` for unnamed roots. `<:dom>` is invalid.
 
-The path must be relative and nonempty. `..` works as in quoted paths. Quoted requests use exact filenames relative to their containing file. A legacy `&binding` line is temporarily ignored. Remove it from new sources. To migrate a single-file `-I` argument, save the file under the requested name with the added `.xlls` suffix and pass its directory. A physical include composes the file directly and never registers a key.
+The path must be relative and nonempty. `..` works as in quoted paths. Quoted requests use exact filenames relative to their containing file. Remove any legacy `&binding` line when migrating a provider. The relative filename supplies the key, and both compilers reject the old directive on build. To migrate a single-file `-I` argument, save the file under the requested name with the added `.xlls` suffix and pass its directory. A physical include composes the file directly and never registers a key.
 
 ## Registering application headers
 

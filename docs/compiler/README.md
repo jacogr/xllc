@@ -27,7 +27,7 @@ The bootstrap targets 64-bit hosts. Use UTF-8 source and one composed LLVM modul
 | A | `build/stage-2/xllc` (B) |
 | B | `build/xllc` (shipping compiler) |
 
-All three generations start from `src/xllc.xlls` and use the same explicit binding path. Make defaults `BINDINGS_DIR` to `vendor/ll-libc/bindings`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
+All three generations start from `src/xllc.xlls` and use the same two module roots. Make defaults `BINDINGS_DIR` to `vendor/ll-libc/bindings` and `LIB_DIR` to `vendor/xllc-lib/lib`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
 
 ## Implementation notes
 

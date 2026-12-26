@@ -1,7 +1,6 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&binding c <stdio.h>
 %FILE = type opaque
 declare &owned(failure = null) ptr(%FILE) @stream(ptr(&const i8), ptr(&const i8))
 declare i32 @finish(&owned ptr(%FILE))
