@@ -83,7 +83,7 @@ See [all built-in `&` identifiers](builtins.md) for a complete list by role and 
 | Test, loop or leave a loop | `&if !%valid`, `&while %more`, `&break`, `&continue` | [Control flow](language.md#structured-control-flow) |
 | Propagate failure or schedule cleanup | `&try @write()`, `&defer @close(%fd)` | [Propagation](language.md#boolean-propagation) and [cleanup](language.md#lexical-cleanup) |
 | Pass bytes | `&z"hello"` for a terminated pointer, `&s"hello"` for a slice | [Strings](language.md#strings-and-characters) |
-| Compose a module or select names | `&include "types.xlls"`, `&import "io.xlls" { @write }` | [Visibility](modules.md#visibility-of-spellings) |
+| Compose a module or select names | `&include "types.xlls"`, `&import "io.xlls" { @write }` | [Visibility](compiler/modules.md#visibility-of-spellings) |
 
 The examples in the table are fragments. For complete loops and aggregate accesses see [worked examples](examples.md). Keep native SSA names and use explicit LLVM where an extension would insert instructions at an invalid position, such as a [phi input](language.md#native-llvm-compatibility).
 
@@ -111,6 +111,6 @@ define i32 @main() {
 | Scope | What to rely on |
 |---|---|
 | Native compiler | The [language reference](language.md) covers ordinary LLVM, storage, structured control flow, calls, generics, traits, imports and explicit lexical cleanup. Use [check](tooling.md#native-verification) for LLVM verification. |
-| Compiler sources | Follow the smaller [Python bootstrap contract](bootstrap.md). Ordinary direct and receiver defers run during bootstrapping. |
-| Experimental | Checked transfers and explicit destruction remain under [validation](native-plan.md#ownership-validation). Use explicit cleanup in new code. Read-only access through one path gives no general lifetime guarantee. |
-| Planned | [Delivery plans](README.md#scope) record proposed changes. Check the installed compiler's `--help` for its available commands. |
+| Compiler sources | Follow the smaller [Python bootstrap contract](compiler/bootstrap.md). Ordinary direct and receiver defers run during bootstrapping. |
+| Experimental | Checked transfers and explicit destruction remain under [validation](compiler/native-plan.md#ownership-validation). Use explicit cleanup in new code. Read-only access through one path gives no general lifetime guarantee. |
+| Planned | [Delivery plans](compiler/README.md#plans-and-pilot-reports) record proposed changes. Check the installed compiler's `--help` for its available commands. |

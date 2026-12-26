@@ -10,6 +10,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 - After the initial commit, make all changes on a separate branch and submit them through a pull request. Never push directly to `master`.
 - Work only in your assigned folders. Use the assigned checkout as your working repository; do not substitute a temporary checkout or an unassigned worktree. Keep build output, scratch files, logs, and current delivery records in that checkout's `build/` directory.
 
+Keep guides for writing and running XLLC in [docs/](docs/README.md). Put compiler internals, delivery plans and pilot reports in [docs/compiler/](docs/compiler/README.md). Update the relevant index when adding a page.
+
 ## Use inspect first
 
 For [reference invalidation](docs/language.md#reference-invalidation), check
@@ -76,11 +78,11 @@ In a `?T` producer, use `&try` on a `?U` call to propagate absence. Inspect `tes
 
 When checking [address origins](docs/language.md#address-origins), run `make test TEST=lifetime/origins` for both lightweight and external-slot tracking. Distinguish the address of a slot from the pointer loaded from it.
 
-Follow the [explicit memory rules](docs/explicit-memory.md). Start with ordinary explicit code and add annotations that catch concrete mistakes. Check the [ownership plan](docs/ownership-contracts.md) against the live reference before using proposed forms. Account for each tracked owner on every managed exit with an explicit release or transfer. Register cleanup with `&defer` when appropriate. Check that the selected defers run in the intended order and that a successful move leaves no pending use of its source.
+Follow the [explicit memory rules](docs/explicit-memory.md). Start with ordinary explicit code and add annotations that catch concrete mistakes. Check the [ownership plan](docs/compiler/ownership-contracts.md) against the live reference before using proposed forms. Account for each tracked owner on every managed exit with an explicit release or transfer. Register cleanup with `&defer` when appropriate. Check that the selected defers run in the intended order and that a successful move leaves no pending use of its source.
 
 Use `&owned` for ownership. In native code, use `&move %slot[]` to take a live external object into a fresh mutable binding, an owning return or a vacant external destination such as `%dst[] = &move %slot[]`. Keep the initialized range explicit and check `make test TEST=lifetime/ownership` for relocation and cleanup. Pass a whole owner directly to a consuming parameter or assert ownership with `&move ~name`. Use `&owned &ref T` for unconditional consumption through writable caller storage. Run `make test TEST=lifetime/consuming` for transfer timing, reference ABI and borrowed-address checks. A by-value parameter of a fallible function or a fixed external declaration with a [failure sentinel](docs/language.md#external-failure-sentinels) can use `&owned(success)` to delay transfer until success. Test direct ABI calls, rejection cleanup and bootstrap acquisition with `make test TEST=lifetime/sentinels`. Bootstrap can adopt explicitly typed, zero-initialized concrete locals and transfer them with `~next = &move ~owner` into fresh mutable locals. Return a matching local with `&ret &move ~owner` from a concrete `&owned %Type` or `&owned !%Type` producer. Bind the result to fresh storage, using `&try` for the fallible form. Check move validity with the native compiler.
 
-For native [local SSA owners](docs/language.md#local-ssa-owners), use a fresh name and finish manual cleanup with `&disown %handle`. Use mutable owners in bootstrap sources except for [guarded external handles](docs/bootstrap.md#external-failure-sentinels). Run `make test TEST=lifetime/ssa-owners` for unoptimized IR and deferred uses and `make test TEST=lifetime/ssa-transfer` for consuming parameters, success arms and owning returns.
+For native [local SSA owners](docs/language.md#local-ssa-owners), use a fresh name and finish manual cleanup with `&disown %handle`. Use mutable owners in bootstrap sources except for [guarded external handles](docs/compiler/bootstrap.md#external-failure-sentinels). Run `make test TEST=lifetime/ssa-owners` for unoptimized IR and deferred uses and `make test TEST=lifetime/ssa-transfer` for consuming parameters, success arms and owning returns.
 
 For explicit trait selection, use `%Key::hash(~slot)`. Run `make test TEST=lifetime/traits/qualified` and compare `--symbol @bound` with `--symbol @main` on `tests/suite/lifetime/traits/qualified/client.xlls`.
 
@@ -115,7 +117,7 @@ Run `make test TEST=test-selection` when changing module selection. Keep `&cfg(t
 - For a genuinely missing runner operation, show a second use with an unrelated executable. Keep the runner independent of the checkout. Run `python3 tests/run.py tests/suite/runner --artifacts build/tests` to exercise this boundary.
 - List selectors with `make -s test LIST=cases`. Preview with `make -s test TEST=generics/calls/abi PLAN=1`. Run with `make test TEST=generics/calls/abi KEEP=1`. Verify that changing the expected result causes the intended failure, then restore it.
 - Treat source directories as read-only. Write to relative paths in the case working directory. Reuse an output for several assertions. Keep dependent commands in one case.
-- Run `make test JOBS=3` on Darwin or `make test JOBS=4` on Linux. For [failed CI tests](docs/tooling.md#failed-ci-tests), read `failure.txt` and replay the recorded selector. Review the [coverage boundaries](docs/testing-plan.md) when replacing old checks.
+- Run `make test JOBS=3` on Darwin or `make test JOBS=4` on Linux. For [failed CI tests](docs/tooling.md#failed-ci-tests), read `failure.txt` and replay the recorded selector. Review the [coverage boundaries](docs/compiler/testing-plan.md) when replacing old checks.
 
 ## Copyright headers
 

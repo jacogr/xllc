@@ -39,7 +39,7 @@ After all three checks pass, the workflow confirms the pinned checkout, the tag 
 
 Dispatch again on master after an interruption. An already verified revision retries pointer maintenance and cleanup without CI artifacts. A private draft can resume uploads. A pending public set must match the original CI bytes. Retrying a snapshot older than the already published version skips publication. If the selected CI artifacts expired, rerun the complete master CI run before dispatching. Investigate any public asset mismatch before publishing a corrected revision.
 
-To repair selection or finish cleanup alone, check `maintenance_only` on **Run workflow**. This uses the same serialized lane and skips publication and the native matrix. Preview the decision with `python3 tools/nightly.py maintain --dry-run --repo jacogr/xllc`. See [nightly recovery](nightly-recovery.md) for offline planning and interrupted uploads.
+To repair selection or finish cleanup alone, check `maintenance_only` on **Run workflow**. This uses the same serialized lane and skips publication and the native matrix. Preview the decision with `python3 tools/nightly.py maintain --dry-run --repo jacogr/xllc`. See [nightly recovery](https://github.com/jacogr/xllc/blob/master/docs/compiler/nightly-recovery.md) for offline planning and interrupted uploads.
 
 ## Host requirements
 

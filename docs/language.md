@@ -5,11 +5,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # XLLC language specification
 
-This document defines the user-facing Stage 2 language. The [Python bootstrap](bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
+This document defines the user-facing Stage 2 language. The [Python bootstrap](compiler/bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
 
-See [native queries and substitutions](queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](extensions.md). The grammar includes experimental native [access and ownership](ownership.md) facilities. The [bootstrap contract](bootstrap.md) defines the smaller subset available to compiler sources.
+See [native queries and substitutions](compiler/queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](compiler/extensions.md). The grammar includes experimental native [access and ownership](compiler/ownership.md) facilities. The [bootstrap contract](compiler/bootstrap.md) defines the smaller subset available to compiler sources.
 
-See the [built-in identifier index](builtins.md) for all `&` forms and their bootstrap coverage. For a first edit, see [From LLVM IR to XLLC](from-llvm.md). See the [storage migration](storage-operands.md) for the design and migration examples.
+See the [built-in identifier index](builtins.md) for all `&` forms and their bootstrap coverage. For a first edit, see [From LLVM IR to XLLC](from-llvm.md). See the [storage migration](compiler/storage-operands.md) for the design and migration examples.
 
 ## Source and compatibility
 
@@ -51,7 +51,7 @@ A marked include or `-I` registers a [logical binding key](bindings.md#logical-b
 - Use `&cfg(test)` for test-only declarations or includes. The bare predicate is true only in a selected test root. Ordinary commands and bootstrap skip balanced module-level `&test "description" { … }` blocks, including those outside guards. See [source selection](inputs.md#host-guards).
 - Write a nonempty relative UTF-8 path in double quotes. Spaces, `.` and `..` are allowed. Read the path literally without escapes or interpolation. Resolve it from the containing file's directory, independent of the working directory. Supply the exact filename, including any suffix. Plain `.ll` files work too. There are no search paths, globs or implicit extensions.
 - Visit files depth first at the directive in source order. The first visit to a canonical resolved path wins for this build. Mark the root and every included file before descending. Silently skip subsequent visits, including cycles. In the example, the buffer appears once at the directive in `inspect.xlls`. Preserve line boundaries even if a file ends in a comment without a newline.
-- Collect types and signatures across the entire module before expanding bodies. Forward calls and mutual recursion work across files. Ordinary inclusion introduces no namespaces or linkage changes. An import grants only the selected spellings or namespace in its physical source file. Managed uses follow the [visibility of spellings](modules.md#visibility-of-spellings). A private name stays in its declaring file. Internal names follow includes. An inferred result retains its type and fields even when the caller cannot spell that type. Selecting a type does not select receiver operations. Select the operation separately or use a namespace-derived receiver. Native calls, callbacks and global initializers follow the same visibility rules, even in unchanged LLVM text. Unknown native names remain for LLVM to resolve. In opaque function operands a matching local parameter, label or SSA definition wins over an inaccessible type, including forward references. Explicit managed type annotations still require access. Authors must keep globals, metadata and module settings compatible. An unreadable dependency fails the build.
+- Collect types and signatures across the entire module before expanding bodies. Forward calls and mutual recursion work across files. Ordinary inclusion introduces no namespaces or linkage changes. An import grants only the selected spellings or namespace in its physical source file. Managed uses follow the [visibility of spellings](compiler/modules.md#visibility-of-spellings). A private name stays in its declaring file. Internal names follow includes. An inferred result retains its type and fields even when the caller cannot spell that type. Selecting a type does not select receiver operations. Select the operation separately or use a namespace-derived receiver. Native calls, callbacks and global initializers follow the same visibility rules, even in unchanged LLVM text. Unknown native names remain for LLVM to resolve. In opaque function operands a matching local parameter, label or SSA definition wins over an inaccessible type, including forward references. Explicit managed type annotations still require access. Authors must keep globals, metadata and module settings compatible. An unreadable dependency fails the build.
 
 ### Compile-time constants
 
@@ -200,7 +200,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
 - `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. Use `&addr(~x)` for a slot and `&addr(%p[])` for the object pointed to by an SSA value.
 - `&ref ~x: T = operand` captures the selected address once, with no allocation or copy. Assigning to `~x` writes into that storage. In `&ref ~x = operand`, a path supplies its object type and an address value supplies its pointee type. An opaque SSA pointer needs an independent type.
-- `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields and array elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](ownership.md#access-through-a-binding). The [bootstrap](bootstrap.md#read-only-inputs) translates valid borrows and leaves access checking to native XLLC.
+- `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields and array elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](compiler/ownership.md#access-through-a-binding). The [bootstrap](compiler/bootstrap.md#read-only-inputs) translates valid borrows and leaves access checking to native XLLC.
 - Mutable names are visible after declaration until the enclosing function, arm, loop body or `&scope` ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%words: ptr(i32) = %bytes` accepts opaque `ptr` and checks any known element type. Use `%words = ptr(i32) %bytes` to interpret a known byte pointer as a pointer to words. Both forms define a usable pointer without reading through it. The original definition keeps its own stride.
@@ -242,7 +242,7 @@ A `&struct` definition emits an ordinary unpacked named LLVM struct in field ord
 
 Attach a list of type parameters directly to `define`, `declare`, `&struct`, `&alias` or `&impl`. Each name is a single ASCII capital letter from `A` to `Z`, unique within the declaration. For example, `%Array = &struct<T> { data: ptr(T) }` declares a fixed generic header. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
 
-Native XLLC preserves element access on a marked generic header, alias or function. The [bootstrap subset](bootstrap.md#read-only-inputs) translates slice uses without checking access. Mark each participating binder with `<T: &const>`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
+Native XLLC preserves element access on a marked generic header, alias or function. The [bootstrap subset](compiler/bootstrap.md#read-only-inputs) translates slice uses without checking access. Mark each participating binder with `<T: &const>`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
 
 ```llvm
 %Slice = &struct<T: &const> { data: ptr(T), len: i64 }
@@ -253,7 +253,7 @@ A `%Slice(i32)` has a `ptr(i32)` field. A `%Slice(&const i32)` has a `ptr(&const
 
 Copying a descriptor by value can weaken access from `%Slice(T)` to `%Slice(&const T)`. Writable references and pointer slots keep the exact descriptor type. A header such as `%Array(T)` with an ordinary binder stays invariant. A preserving declaration cannot expose `ptr(ptr(T))` or `ptr(%Slice(T))` because those slots could accept a protected replacement. A `%Slice(&const ptr(i32))` protects the slot itself. A pointer read from that slot can still write its integer.
 
-Here `globalName` denotes a named LLVM global identifier. At module scope, `@go = &alias @physical` adds a name for a public function in the same source or its includes. Both names work locally and through [imports](modules.md#mixed-sources-and-external-declarations). They share the original signature, address and LLVM symbol. This form replaces `&export @physical as @go`, which hid the physical spelling from importers.
+Here `globalName` denotes a named LLVM global identifier. At module scope, `@go = &alias @physical` adds a name for a public function in the same source or its includes. Both names work locally and through [imports](compiler/modules.md#mixed-sources-and-external-declarations). They share the original signature, address and LLVM symbol. This form replaces `&export @physical as @go`, which hid the physical spelling from importers.
 
 A module-level `%Word = &alias i32` gives a type another spelling. Use `&alias<T>` to declare a template. Supply all template arguments, even when the target is a header that supports bare use.
 
@@ -401,7 +401,7 @@ define internal i32 @read(ptr(&const i32) %p) {
 
 Arguments flow from the contract into the implementation. Results flow back. Only an explicit borrow promises live storage. A contract offering `&ref i32` can feed `&const i32` or `ptr(&const i32)`. A contract offering `ptr(i32)` cannot feed a borrow, even if the pointer is nonnull. An opaque pointer cannot supply a more specific element type. Writable nested slots keep their exact child types. Ordinary direct-call borrowing is unchanged.
 
-A data address, hidden generic operands, ownership transfers, status results or incompatible ABI details cannot silently replace a plain signature. The `incompatible_callback` diagnostic reports the expected and actual contracts and relates the address to its declaration. See [the callback storage rules](callable-plan.md#callback-storage-guarantees) and [the executable examples](../tests/suite/callbacks/callback_contracts.xlls).
+A data address, hidden generic operands, ownership transfers, status results or incompatible ABI details cannot silently replace a plain signature. The `incompatible_callback` diagnostic reports the expected and actual contracts and relates the address to its declaration. See [the callback storage rules](compiler/callable-plan.md#callback-storage-guarantees) and [the executable examples](../tests/suite/callbacks/callback_contracts.xlls).
 
 ### Annotation propagation and compatibility
 
@@ -494,13 +494,13 @@ For a fixed type, `&sizeof(T)` gives the allocation stride in bytes, including A
 
 For `%Node` substitute `ptrtoint (ptr getelementptr (%Node, ptr null, i32 1) to i64)`, without `inbounds`. A named result uses the equivalent GEP and `ptrtoint` instructions. Initial support assumes ordinary integral address-space-zero pointers and sizes representable in the target index range and `i64`. Use the intended target layout before optimization. No allocation or overflow checks are implied.
 
-Native generic functions take both values for each declared type variable in [declaration order](extensions.md#uniform-calling-convention). Querying a bare variable reads the corresponding incoming scalar. A pointer to that variable still uses the fixed pointer layout.
+Native generic functions take both values for each declared type variable in [declaration order](compiler/extensions.md#uniform-calling-convention). Querying a bare variable reads the corresponding incoming scalar. A pointer to that variable still uses the fixed pointer layout.
 
 A bare generic local such as `~tmp: T` reserves aligned bytes once per function invocation. Use `&addr(~tmp)` to take its address or pass it by reference. Even zero-sized locals have distinct addresses. A bare variable has no direct LLVM value for a load or literal initializer. To initialize or assign a bare generic object, supply storage of the same type variable. For example, `~tmp: T = ~source` takes a shallow snapshot and `~tmp = %p[]` copies from a `ptr(T)`. Each copy evaluates the destination first and uses `llvm.memmove` for exactly the incoming allocation size, so overlapping ranges and self-assignment work. Both fixed and generic initializers execute at the declaration on every visit.
 
 When the immediate element of a pointer is a bare variable, sign-extend narrow indices or truncate wide indices to `i64` before multiplying by the incoming stride. Empty brackets on a pointer select byte offset zero. A fixed element such as `ptr(T)` still uses ordinary typed indexing.
 
-Native callers must supply a nonzero power-of-two alignment. The [padded size](extensions.md#storage-indexing-and-copies) must fit the target and the available stack. Use explicit allocation for large objects.
+Native callers must supply a nonzero power-of-two alignment. The [padded size](compiler/extensions.md#storage-indexing-and-copies) must fit the target and the available stack. Use explicit allocation for large objects.
 
 ## Strings and characters
 
@@ -510,7 +510,7 @@ Native callers must supply a nonzero power-of-two alignment. The [padded size](e
 | `&z"hello"` | Pointer to a private, zero-terminated byte constant |
 | `&"hello"`, `&s"hello"` | Slice value `{ ptr @.xllc.str.0, i64 5 }` with the enclosing LLVM type supplied by context |
 
-Both compilers use the same [byte forms](syntax.md#byte-literals-and-files) for inline and embedded data. A bare inline literal now produces a slice even in a pointer context. When migrating pointer arguments, format strings and pointer initializers, add the explicit `z` prefix. For example, `@strlen(&z"hello")` receives a pointer to six bytes including the trailing zero.
+Both compilers use the same [byte forms](compiler/syntax.md#byte-literals-and-files) for inline and embedded data. A bare inline literal now produces a slice even in a pointer context. When migrating pointer arguments, format strings and pointer initializers, add the explicit `z` prefix. For example, `@strlen(&z"hello")` receives a pointer to six bytes including the trailing zero.
 
 Decode bytes using [LLVM string escapes](https://llvm.org/docs/LangRef.html#string-constants). Two hex digits after a backslash denote one byte. `\\` denotes a backslash. Use `\22` for a double quote and `\27` for an apostrophe in a character literal. A character must decode to exactly one byte. Extended literals are single-line. Count encoded bytes, preserving embedded zeroes.
 
@@ -541,7 +541,7 @@ Use type-first parameters in signatures and name-first declarations in bodies. T
 &ret @find_variable(&addr(~ctx), %name)
 ```
 
-Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&addr(~item), &addr(~word))`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Nested callback results and parameters share these limits.
+Native direct calls can supply a complete type list, for example `@check<%Item, i16>(&addr(~item), &addr(~word))`. Supply one type per variable in declaration order, even for unused variables. The compiler checks the substituted annotations and appends the [layout pairs](compiler/extensions.md#uniform-calling-convention) after the ordinary arguments. Substitution permits up to 64 nested dependent wrappers and 65,536 rebuilt child slots per call. Nested callback results and parameters share these limits.
 
 The declaration determines the calling convention even when a caller knows the concrete type. For a bare generic by-value parameter, the caller copies the argument into a private slot before evaluating the next argument. A later write to the original object cannot change the captured value. A reference parameter still borrows the original address.
 
@@ -783,11 +783,11 @@ In native `i1`, `!T`, `!void` and `?T` functions, use `&defer(success)` or `&def
 
 A normal scope end selects success for that scope. Each loop iteration starts fresh. `&break` and `&continue` select success through the nearest loop body, leaving outer registrations active. A plain `i1` return evaluates its operand once before cleanup. The saved bit selects success for `true` and failure for `false`, even if cleanup changes the source. In fallible and optional functions, `&ret` selects success even for a `false` payload. Keep any referenced storage alive for the caller. `&ret(failure)`, `&ret(none)` and failed `&try` operands, including nested arguments, select failure for all scopes being left without publishing a result. Handling a rejection locally leaves the outer scope active. A later failure cannot replay cleanup from a completed scope.
 
-Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Deferred blocks, control transfers and propagation inside a cleanup call are unsupported. Handle errors inside an ordinary helper if needed. See [ordinary lexical cleanup](ownership.md#ordinary-lexical-cleanup).
+Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Deferred blocks, control transfers and propagation inside a cleanup call are unsupported. Handle errors inside an ordinary helper if needed. See [ordinary lexical cleanup](compiler/ownership.md#ordinary-lexical-cleanup).
 
 ### Owned bindings
 
-**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](bootstrap.md#ms4a-local-cleanup) supports explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](bootstrap.md#ms5a-local-moves), [concrete owning results](bootstrap.md#ms5b-concrete-owning-results) and unconditional concrete consuming parameters. Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](ownership.md) for validation limits.
+**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](compiler/bootstrap.md#ms4a-local-cleanup) supports explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](compiler/bootstrap.md#ms5a-local-moves), [concrete owning results](compiler/bootstrap.md#ms5b-concrete-owning-results) and unconditional concrete consuming parameters. Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](compiler/ownership.md) for validation limits.
 
 Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding or a native SSA local infers ownership from the successful result. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
@@ -1018,7 +1018,7 @@ define i32 @status(i32 %n) {
 
 Bind a fresh owner with `&if` or `&while` to handle rejection locally. Only the successful arm or iteration owns the result and accepts any `&owned(success)` arguments. Rejection leaves those arguments with the caller. A discarded or unchecked shorthand call is invalid. No cleanup or errno read is implicit.
 
-For `%fd = &try @acquire(%n)`, absence propagates as `&ret(none)` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard requires an unowned predicate. An unconditional `&owned i1` would publish a handle even on rejection. Native `&owned ?i1` can propagate absence through its separate status bit. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&ret(failure)` on rejection. The bootstrap supports [mutable acquisition with bare `&try` and local `&if` register bindings](bootstrap.md#external-failure-sentinels).
+For `%fd = &try @acquire(%n)`, absence propagates as `&ret(none)` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard requires an unowned predicate. An unconditional `&owned i1` would publish a handle even on rejection. Native `&owned ?i1` can propagate absence through its separate status bit. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&ret(failure)` on rejection. The bootstrap supports [mutable acquisition with bare `&try` and local `&if` register bindings](compiler/bootstrap.md#external-failure-sentinels).
 
 ### Local SSA owners
 
@@ -1084,7 +1084,7 @@ define internal !void @accept(&owned(success) %Resource ~r, i1 %ready) {
 }
 ```
 
-A provisional parameter permits inspection and conditional forwarding. It cannot be written through a mutable reference. Consume each provisional parameter on every successful path by moving it into an owner, returning it as an owned result or transferring it onward. After any commitment the function cannot fail. See [conditional transfer](ownership.md#unconditional-and-conditional-transfer) for a retry example.
+A provisional parameter permits inspection and conditional forwarding. It cannot be written through a mutable reference. Consume each provisional parameter on every successful path by moving it into an owner, returning it as an owned result or transferring it onward. After any commitment the function cannot fail. See [conditional transfer](compiler/ownership.md#unconditional-and-conditional-transfer) for a retry example.
 
 ### Address origins
 
@@ -1106,7 +1106,7 @@ Assign a moved owner or an owned call result directly to a vacant backing slot. 
 
 Initialization evaluates the destination once before the source and never destroys the previous bytes. An ordinary store such as `%slot[] = zeroinitializer` makes no lifetime assertion. The former `&init` statement is rejected. For output parameters use [`&ref(out)`](#output-parameters). A fallible producer writes to an independent result slot and publishes only on success. An external move of a named object or generic payload can initialize a fresh mutable owner, supply an owning return or relocate directly into another vacant slot. The source bytes stay in place and become logically dead. For a call argument, move the object into a fresh binding first. An existing local binding cannot receive an external move. A return captures the value before running deferred cleanup.
 
-The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known local borrows and object types. It follows pointer chains and descriptor fields and rechecks possible borrows across loop backedges. These checks conservatively combine possible targets, including different dynamic indices. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/suite/lifetime/ownership/owner_slots_library.xlls).
+The author guarantees valid addresses, compatible layouts, independent live source and uninitialized destination storage. The compiler checks the path, write access, known local borrows and object types. It follows pointer chains and descriptor fields and rechecks possible borrows across loop backedges. These checks conservatively combine possible targets, including different dynamic indices. It does not track the live range behind arbitrary pointers. For overlapping ranges see the [relocation rules](compiler/ownership.md#relocation-and-collection-invariants) and the [isolated library example](../tests/suite/lifetime/ownership/owner_slots_library.xlls).
 
 ## Native branches and lexical regions
 

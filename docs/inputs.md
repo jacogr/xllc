@@ -9,7 +9,7 @@ OS guards, input ownership, command reports and both build depfile writers are i
 
 ## Host guards
 
-[F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. For a project with separate platform files, put guarded includes before the common includes.
+[F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](compiler/architecture.md#v1-host-selection) with a single `src/xllc.xlls` root. For a project with separate platform files, put guarded includes before the common includes.
 
 ```llvm
 &cfg(os = "darwin") &include "host/darwin.xlls"
@@ -66,7 +66,7 @@ is active for a root triple of `x86_64-unknown-linux-musl`.
 
 The quoted name starts with an ASCII letter, digit or underscore. Subsequent
 characters may also include `-`, `.` and `+`. The comparison is case-sensitive
-after [normalization](clang-plan.md#gt1--one-profile-three-states). An omitted
+after [normalization](compiler/clang-plan.md#gt1--one-profile-three-states). An omitted
 vendor in a supported Linux GNU or musl spelling means `unknown`. An explicit
 `pc` stays distinct. On Apple ARM64, `aarch64-apple-macos14.4` matches
 `arm64-apple-macosx14.4.0`. There are no wildcard or version comparisons.
@@ -208,6 +208,6 @@ Use `&countof` to count the decoded bytes of a named constant, an inline byte st
 
 The example resolves to a three-element array and an `i64` constant of 3. It emits no string storage. The scalar initializer can refer forward to bytes because resolution runs after symbol collection and before array counts. Use a separate scalar name for the extent. General expressions, array type queries in constant initializers and nested queries in array count syntax remain outside this form.
 
-A length-only `&countof(&embed "data.bin")` still loads the file relative to the containing source and records it in the report and Make prerequisites. Its length comes from the same snapshot as a later value use. See [length rules](queries.md#length) for fixed arrays and storage paths.
+A length-only `&countof(&embed "data.bin")` still loads the file relative to the containing source and records it in the report and Make prerequisites. Its length comes from the same snapshot as a later value use. See [length rules](compiler/queries.md#length) for fixed arrays and storage paths.
 
 At use, return a pointer or a constant aggregate operand. Emit no independent LLVM variable for the XLLC name. Assign collision-free identities from stable input IDs, track required globals in module emission and escape bytes once at finalization through the literal machinery. Share one backing array across functions, global initializers and both representations of the same input. A three-byte file A, zero, B uses `[4 x i8] c"A\00B\00"` and a slice length of three. No emission for unused or length-only assets. Preserve successful function commit semantics and withhold unsuccessful module output.

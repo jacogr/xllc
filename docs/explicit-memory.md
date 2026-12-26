@@ -12,8 +12,8 @@ The [language reference](language.md#owned-bindings) describes how to discharge
 a tracked obligation. Native XLLC checks the paths. The Python bootstrap
 translates the valid subset.
 
-Read the [ownership contract plan](ownership-contracts.md) for the next steps after EO1.
-The [storage analysis plan](storage-analysis.md) covers proposed borrowing and
+Read the [ownership contract plan](compiler/ownership-contracts.md) for the next steps after EO1.
+The [storage analysis plan](compiler/storage-analysis.md) covers proposed borrowing and
 initialization checks, pilot reporting and review gates after EO10.
 
 ## Rules for extensions
@@ -79,7 +79,7 @@ destruction just because a call reported failure.
 
 An ordinary cleanup function can take `&owned &ref %Buffer` for mutable storage.
 The libc declaration `declare i32 @fclose(ptr(%FILE))` takes the handle
-by value. Leave that ABI intact. The [planned foreign contracts](ownership-contracts.md#acquisition-at-the-abi-boundary)
+by value. Leave that ABI intact. The [planned foreign contracts](compiler/ownership-contracts.md#acquisition-at-the-abi-boundary)
 use consuming parameters. Avoid hard-coded libc names and type-wide ownership
 of ordinary pointers or integers.
 

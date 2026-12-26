@@ -5,11 +5,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # External declaration catalogues
 
-The [C track](native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
+The [C track](compiler/native-plan.md#external-bindings) lets a source file name external functions through a local namespace. Each declaration keeps the actual LLVM symbol. An import makes the interface available, a qualified use selects a declaration, and the final link supplies its implementation.
 
 Native module commands [register application headers](#registering-application-headers) through active marked includes or explicit file and directory paths with `-I PATH` or `-IPATH`.
 
-See the [extraction plan](extraction.md) for the transition to explicit registration.
+See the [extraction plan](compiler/extraction.md) for the transition to explicit registration.
 
 ## Installed libc bindings
 
@@ -256,7 +256,7 @@ define ptr @allocate(i64 %bytes) {
 
 Use standalone module-scope directives. Angle brackets select a registered binding by key. Quoted paths select a user catalogue relative to the importing source. Apply the existing include path rules to file requests, including nested includes relative to their own containing file. No C header search, macro expansion or host header parsing. Providers may contain ordinary XLLC source. A function alias `@local = &alias @physical` adds a public spelling and preserves the LLVM symbol. Private and internal names cannot be exported. A nested import never contributes to that public interface.
 
-In the example, `foo::@create` and `foo::@foo_create` resolve to the same declaration. Both names can also be selected together. The original `foo::@foo_version` remains available. The [function alias rules](modules.md#mixed-sources-and-external-declarations) preserve a single ABI without generating wrappers, LLVM aliases or renamed definitions.
+In the example, `foo::@create` and `foo::@foo_create` resolve to the same declaration. Both names can also be selected together. The original `foo::@foo_version` remains available. The [function alias rules](compiler/modules.md#mixed-sources-and-external-declarations) preserve a single ABI without generating wrappers, LLVM aliases or renamed definitions.
 
 Native discovery also records explicit selections and empty registrations for either provider spelling. Each entry is one sigil-bearing name. Separate entries with commas, optionally ending with a trailing comma. Lists can span lines and contain comments. Select enum members individually. Wildcards, per-entry aliases and nested namespaces are invalid.
 
@@ -331,8 +331,8 @@ Both executables retain the disk loader. The 32 B and 64 B increases reflect fin
 
 ## Original pilot boundaries
 
-The [adoption plan](bindings-plan.md) supersedes these initial restrictions in stages.
+The [adoption plan](compiler/bindings-plan.md) supersedes these initial restrictions in stages.
 
-The pilot used ordinary includes. The compiler now uses explicit brace imports from the maintained headers. The [bootstrap](bootstrap.md) resolves these through the same explicit `BINDINGS_DIR` selection as both native translations. A previous compiler binary is unnecessary.
+The pilot used ordinary includes. The compiler now uses explicit brace imports from the maintained headers. The [bootstrap](compiler/bootstrap.md) resolves these through the same explicit `BINDINGS_DIR` selection as both native translations. A previous compiler binary is unnecessary.
 
 Defer external globals, qualified type and constant imports, layout-sensitive records, implementation-module exports and automatic renaming of local definitions. A later separate Clang-based generator could translate vendor headers into reviewable .ll declarations plus .xlls mappings for a chosen target, include path and defines. Check ABI lowering and unsupported macros, inline functions and layouts explicitly. Use a C wrapper when necessary. Generating bindings and parsing arbitrary C headers are outside the initial compiler track.
