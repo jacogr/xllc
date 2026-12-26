@@ -274,7 +274,9 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 	; their enclosing storage permission, including in discovery-only walks.
 	&if %pointer {
 		~object/readonly = ~typ/readonly
-		&if ~typ/readonly { ~object/protection = ~typ/span }
+		; A projected qualifier must not cite the unqualified pointer template.
+		~object/protection = zeroinitializer
+		&if ~typ/written_readonly { ~object/protection = ~typ/span }
 	}
 	; Opaque pointers cannot determine the stride or the final load type.
 	~element: ptr(%Type) = ~typ/children
