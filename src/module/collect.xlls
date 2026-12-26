@@ -21,7 +21,7 @@
 ; Retain only the fixed directive prefix and structural landmarks of one item.
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &struct {
-	generics: ptr(%Generics), full: %Span, first: [5 x %Span], byte_string: i64, managed_linkage: %Str, count: i64,
+	generics: ptr(%Generics), full: %Span, first: [6 x %Span], byte_string: i64, managed_linkage: %Str, count: i64,
 	name: %Span, qualified: i1, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
 }
 
@@ -47,6 +47,13 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 	&if icmp eq i32 %token/kind, &Token::Close {
 		; Inner closes belong to the outer group and cannot end its span.
 		&if icmp ne i64 ~scan/depth, 0 { ret void }
+		; Keep the full angle group for a possible declaration binder.
+		&if icmp eq i8 ~byte, '>' {
+			; The fixed prefix includes a visibility modifier and alias target.
+			&if icmp ule i64 ~head/count, 6 {
+				~head/first[&(sub i64 ~head/count, 1)]/end = %token/span/end
+			}
+		}
 		; Only a recorded parameter opener can be completed by this close.
 		&if icmp eq i8 ~byte, ')' {
 			%started = icmp ne i64 ~head/parameters/start, 0
@@ -66,8 +73,8 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 	&if icmp ne i64 ~scan/depth, %outer { ret void }
 	; Remember the original byte offset independently of an optional modifier.
 	&if icmp eq i32 %token/kind, &Token::ByteString { ~head/byte_string = %token/span/start }
-	; Five leading units cover a modifier through the first managed RHS token.
-	&if icmp ult i64 ~head/count, 5 { ~head/first[~head/count] = %token/span }
+	; Six units cover a modifier, a binder and the first managed RHS token.
+	&if icmp ult i64 ~head/count, 6 { ~head/first[~head/count] = %token/span }
 	~head/count = add i64 ~head/count, 1
 	; A leading @name may start an assignment or continue an initializer.
 	&if icmp eq i64 ~head/name_unit, 1 {
@@ -298,7 +305,7 @@ define private i1 @collect.visibility(&ref %Context ~ctx, &ref %Head ~head) {
 	~head/count = sub i64 ~head/count, 1
 	~i: i64 = 0
 	; Normalize only the fixed lookahead. All spans still point at original bytes.
-	&while icmp ult i64 ~i, 4 {
+	&while icmp ult i64 ~i, 5 {
 		~head/first[~i] = ~head/first[&(add i64 ~i, 1)]
 		~i = add i64 ~i, 1
 	}
@@ -554,7 +561,7 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 	&try @type.count_list(~scan, ~count)
 	; Empty directives have no binder location of their own.
 	&if icmp eq i64 ~count, 0 {
-		&ret @diagnostics.error(~ctx/diagnostics, ~scope/site, &s"missing_generic_parameter", &s"missing type variable", &s"write &generic T before the declaration")
+		&ret @diagnostics.error(~ctx/diagnostics, ~scope/site, &s"missing_generic_parameter", &s"missing type variable", &s"attach <T> to the declaration keyword")
 	}
 	~scope/data = @arena.alloc(~ctx/arena, ~count)
 	; Never fill a partially allocated scope.
@@ -570,9 +577,9 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 		&try @collect.bounds(~ctx, ~param)
 		~param/name = @span.bytes(~ctx/sources, ~param/span)
 		~param/ordinal = ~scope/len
-		; A binder is one uppercase component without qualification.
-		&if !@literal.name(~param/name, false) {
-			&ret @diagnostics.error(~ctx/diagnostics, ~param/span, &s"invalid_generic_parameter", &s"invalid type variable", &s"start with an uppercase letter and use only letters, digits and underscores")
+		; Only one ASCII capital may introduce a type variable.
+		&if or i1 &(icmp ne i64 ~param/name/len, 1), &(icmp ugt i8 &(sub i8 ~param/name/data[0], 'A'), 25) {
+			&ret @diagnostics.error(~ctx/diagnostics, ~param/span, &s"invalid_generic_parameter", &s"invalid type variable", &s"use one ASCII capital letter A-Z")
 		}
 		; A second occurrence cannot introduce another variable in this scope.
 		&if icmp ne ptr &(@generic.find(&addr(~scope), ~param/name)), null {
@@ -585,7 +592,7 @@ define private i1 @collect.binders(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 
 ; A directive cannot cross a fragment boundary or skip another item.
 define private i1 @collect.misplaced(&ref %Context ~ctx, &ref %Generics ~scope) {
-	&ret @diagnostics.error(~ctx/diagnostics, ~scope/site, &s"misplaced_generic", &s"missing generic declaration", &s"put &generic immediately before a function, &impl, &struct or &alias")
+	&ret @diagnostics.error(~ctx/diagnostics, ~scope/site, &s"misplaced_generic", &s"missing generic declaration", &s"attach <T> to define, declare, &impl, &struct or &alias")
 }
 
 ; Give both former link directives the same migration path in every source.
@@ -720,8 +727,65 @@ define private i1 @collect.deferred(&ref %Context ~ctx, &ref %Head ~head) {
 	&try %ok
 	~site: %Span = ~head/full
 	; A generic prefix belongs to the deferred signature.
-	&if icmp ne ptr ~head/generics, null { ~site/start = ~head/generics[]/site/start }
+	&if icmp ne ptr ~head/generics, null {
+		; Attached binders already lie inside the full declaration.
+		&if icmp ult i64 ~head/generics[]/site/start, ~site/start { ~site/start = ~head/generics[]/site/start }
+	}
 	&ret @collect.omit(~ctx, ~site)
+}
+
+; Recognize only the balanced group attached to a declaration keyword.
+define private i1 @collect.attached(&ref %Context ~ctx, &ref %Head ~head, &ref ptr(%Generics) ~scope) {
+	; Managed type declarations put the operation after the name and equals.
+	&if icmp ult i64 ~head/count, 2 { &ret true }
+	%first = @span.bytes(~ctx/sources, ~head/first[0])
+	%function = or i1 &(@str.equal(%first, &s"define")), &(@str.equal(%first, &s"declare"))
+	~slot: i64 = 1
+	; No other module statement can introduce type variables.
+	&if !%function {
+		; Implementations bind immediately after their keyword too.
+		&if !@str.equal(%first, &s"&impl") {
+			; Do not consume a global alias or an ordinary LLVM type.
+			&if or i1 &(icmp ne i8 %first/data[0], '%'), &(icmp ult i64 ~head/count, 4) { &ret true }
+			%op = @span.bytes(~ctx/sources, ~head/first[2])
+			; Exclude native type definitions before inspecting the group.
+			&if !@str.equal(%op, &s"&struct") {
+				; Only managed aliases share the record binder position.
+				&if !@str.equal(%op, &s"&alias") { &ret true }
+			}
+			~slot = 3
+		}
+	}
+	~group: %Span = ~head/first[~slot]
+	; Whitespace before the opener leaves an ordinary header.
+	&if icmp ne i64 ~group/start, ~head/first[&(sub i64 ~slot, 1)]/end { &ret true }
+	; LLVM vector and packed return types stay in the header.
+	&if !@type.binder(~ctx/sources, ~ctx/diagnostics, ~group) { &ret true }
+	~list = @scanner.init(~ctx/sources, ~ctx/diagnostics, @type.interior(~group))
+	&defer @scanner.destroy(~list)
+	%next = add i64 ~slot, 1
+	; A second angle group may be a native result but cannot bind more variables.
+	&if icmp ult i64 %next, ~head/count {
+		%following = ~head/first[%next]
+		; Diagnose the extra list at its own source span.
+		&if @type.binder(~ctx/sources, ~ctx/diagnostics, %following) {
+			&ret @diagnostics.error(~ctx/diagnostics, %following, &s"duplicate_generic_binder", &s"repeated generic binder", &s"combine the parameters in one list")
+		}
+	}
+	; Never overwrite the preceding transitional directive.
+	&if icmp ne ptr ~scope, null { &ret @collect.misplaced(~ctx, ~scope[]) }
+	~scope = @arena.create(~ctx/arena)
+	; Publish only a complete scope.
+	&try icmp ne ptr ~scope, null
+	~scope[] = zeroinitializer
+	~scope[]/site = ~group
+	&try @collect.binders(~ctx, ~list, ~scope[])
+	; Keep the alias target and record body in their ordinary prefix slot.
+	&if icmp eq i64 ~slot, 3 {
+		~head/first[3] = ~head/first[4]
+		~head/count = sub i64 ~head/count, 1
+	}
+	&ret true
 }
 
 ; Observe each significant token during the same walk that finds item boundaries.
@@ -831,6 +895,8 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		&if @str.equal(%first, &s"&hook") {
 			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_hook", &s"&hook is no longer supported", &s"use a consuming function with &owned &ref and &disown")
 		}
+		; An attached binder shares the ordinary validation and publication path.
+		&try @collect.attached(~ctx, ~head, ~pending)
 		; A pending scope belongs to exactly one supported declaration.
 		&if icmp ne ptr ~pending, null {
 			%function = or i1 &(@str.equal(%first, &s"define")), &(@str.equal(%first, &s"declare"))
