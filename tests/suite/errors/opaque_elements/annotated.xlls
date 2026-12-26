@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The outer pointer provides the intermediate layout for both paths.
+define i32 @nested(ptr(ptr(i32)) %p) {
+  %p[][0] = i32 42
+  %a: i32 = %p[0][1]
+  &ret %a
+}
+
+; Only the final pointer needs the type supplied by the write.
+define void @last(ptr(ptr) %p) {
+  %p[][0] = i32 42
+  &ret
+}

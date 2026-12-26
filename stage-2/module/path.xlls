@@ -294,8 +294,22 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 			&ret true
 		}
 	}
+	; Point at the brackets whose element layout is missing.
 	&if icmp eq ptr ~element, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", &s"supply an element type, use an explicit RHS type for a write or annotate the pointer as ptr(T)")
+		~help: %Str = &s"annotate the pointer as ptr(T) to specify the element type"
+		; Only the last step receives context from the surrounding expression.
+		&if icmp eq ptr %context, null {
+			~help = &s"annotate the pointer at this intermediate step as ptr(T), for example ptr(ptr(i32)) for two steps to an i32"
+		} &else &if icmp ne ptr %context[]/write, null {
+			; A written type can supply layout but cannot grant write access.
+			&if ~object/readonly {
+				~help = &s"use a writable pointer annotated as ptr(T) to specify the element type"
+			} &else {
+				; The destination already permits a write.
+				~help = &s"use an explicit RHS type for this final write or annotate the pointer as ptr(T)"
+			}
+		}
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", ~help)
 	}
 	; Both dereference and indexing require the selected element layout.
 	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~element[], %group)
