@@ -3,12 +3,12 @@
 
 &import "../../vendor/xllc-lib/lib/collections/string_set.xlls" { %StringSet, @string_set.insert }
 &import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.find, @index.insert }
+&import "../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, @fmt.write3 }
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
 &import "../../vendor/xllc-lib/lib/array.xlls" { %Array, @array.reserve }
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.create }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &import "../context.xlls" { %Context }
-&include "../lib/fmt.xlls"
 &include "../source/binding.xlls"
 &include "../source/include.xlls"
 &include "records.xlls"

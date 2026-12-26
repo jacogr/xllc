@@ -560,7 +560,7 @@ Git source archives omit submodule contents. Extract the
 into `vendor/xllc-lib` with `lib/array.xlls`, `lib/array_type.xlls`,
 `lib/buffer.xlls`, `lib/bytes.xlls`, `lib/collections/index.xlls`,
 `lib/collections/string_set.xlls`, `lib/encoding/decimal.xlls`,
-`lib/encoding/hex.xlls`, `lib/encoding/utf8.xlls`, `lib/hashing/fnv1a.xlls`,
+`lib/encoding/hex.xlls`, `lib/encoding/json.xlls`, `lib/encoding/utf8.xlls`, `lib/fmt.xlls`, `lib/hashing/fnv1a.xlls`,
 `lib/memory/arena.xlls`, `lib/memory/heap.xlls`, `lib/size.xlls`, `lib/slice.xlls` and
 `lib/str.xlls` intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
@@ -614,7 +614,13 @@ operations from xllc-lib's `lib/str.xlls`.
   byte routines. Search returns a slice-relative index or `-1`. `@bytes.hash` calls
   `@fnv1a64` over the exact bytes, including embedded zeroes.
 
-The [JSON writer](../src/lib/json.xlls) uses `@utf8.next` from
+The [formatter](../vendor/xllc-lib/lib/fmt.xlls) expands templates supplied
+by the compiler. Failed writes restore the visible length, but an earlier
+append may have replaced the backing storage. Reacquire the buffer view
+after any write, including a failed one. Run
+`make test TEST=lifetime/buffer-views/format` to check the error edge.
+
+The [JSON writer](../vendor/xllc-lib/lib/encoding/json.xlls) uses `@utf8.next` from
 `lib/encoding/utf8.xlls` to consume one scalar or the maximal invalid prefix.
 It emits one replacement character per invalid prefix. The
 [include parser](../src/source/include.xlls) uses `@utf8.valid` to reject a

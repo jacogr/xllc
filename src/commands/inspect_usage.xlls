@@ -2,6 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.destroy }
+&import "../../vendor/xllc-lib/lib/encoding/json.xlls" {
+	%Json, @json.object, @json.end_object, @json.end_array, @json.string, @json.field.array,
+	@json.field.string, @json.field.unsigned
+}
+&import "../../vendor/xllc-lib/lib/fmt.xlls" { &Fmt::Ok, @fmt.write1, @fmt.write2, @fmt.write3 }
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte }
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal, @str.slice }

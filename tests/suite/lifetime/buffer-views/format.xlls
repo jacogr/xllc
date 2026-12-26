@@ -1,0 +1,25 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.view }
+&import "../../../../vendor/xllc-lib/lib/fmt.xlls" { @fmt.write1, &Fmt::BadArity }
+
+; The visible length rolls back, but a prior append may have moved the bytes.
+define i64 @stale(&ref %Buffer ~out) {
+	%view = @buffer.view(~out)
+	; Discover the missing argument only after writing the first substitution.
+	&if icmp eq i32 &(@fmt.write1(~out, &s"a growing prefix {}{}", &s"x")), &Fmt::BadArity {
+		&ret %view/len
+	}
+	&ret 0
+}
+
+; Recover by borrowing the current backing after rollback.
+define i64 @fresh(&ref %Buffer ~out) {
+	; The new view is valid on the error edge.
+	&if icmp eq i32 &(@fmt.write1(~out, &s"a growing prefix {}{}", &s"x")), &Fmt::BadArity {
+		%view = @buffer.view(~out)
+		&ret %view/len
+	}
+	&ret 0
+}

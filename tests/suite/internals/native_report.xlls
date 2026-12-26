@@ -1,11 +1,11 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import "../../../vendor/xllc-lib/lib/encoding/json.xlls" { %Json, @json.object, @json.end_object, @json.finish, @json.destroy }
 &include "../../../src/diagnostics/diagnostic.xlls"
 &include "../../../src/diagnostics/json.xlls"
 &import "../../../vendor/xllc-lib/lib/buffer.xlls" { @buffer.view }
 &include "../../../src/lib/file.xlls"
-&include "../../../src/lib/json.xlls"
 &include "../../../src/source/source.xlls"
 
 ; Force a duplicate across value kinds without relying on a particular command.

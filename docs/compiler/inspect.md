@@ -29,7 +29,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               platform.xlls, file.xlls, fmt.xlls, json.xlls
+  lib/               platform.xlls, file.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -102,7 +102,7 @@ For balanced parameter and field lists, count elements with the shared scanner, 
 
 ## Slice formatting
 
-Introduce `src/lib/fmt.xlls` in I5 and use it in the human diagnostic renderer. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a `ptr(%Str)` to the first argument and an explicit `i64` count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
+The human diagnostic renderer imports `vendor/xllc-lib/lib/fmt.xlls`. Keep it independent of compiler state, source maps and LLVM. `@fmt.write` appends to a caller-owned `%Buffer` using a compiler-authored `%Str` template, a `ptr(%Str)` to the first argument and an explicit `i64` count. Provide `@fmt.write1` through `@fmt.write4` with fixed local argument arrays. No variadic ABI or bootstrap extensions are needed.
 
 Replace only exact `{}` pairs, in order. Copy all other bytes unchanged. Insert arguments by length without rescanning them, even when they contain braces or embedded zeroes. Pass a literal `{}` as an argument when needed. A placeholder count mismatch is an internal invariant failure. Convert numbers separately and keep JSON escaping in the JSON renderer.
 
@@ -188,7 +188,7 @@ Keep the existing text display for native named types. Preserve their original r
 
 ## Shared JSON writer
 
-I12b provides `src/lib/json.xlls` independently of command schemas. A zero-initialized `%Json` owns one growable buffer and a pending-comma boolean. Every successful value renderer emits one complete value into that writer. A key, scalar or opening delimiter first emits a pending comma. Keys include the colon. Keys and opening delimiters clear the flag. Scalars and closing delimiters set it. A closing delimiter never takes a prefix. Callers pair containers correctly without a writer stack.
+The shared `vendor/xllc-lib/lib/encoding/json.xlls` writer is independent of command schemas. A zero-initialized `%Json` owns one growable buffer and a pending-comma boolean. Every successful value renderer emits one complete value into that writer. A key, scalar or opening delimiter first emits a pending comma. Keys include the colon. Keys and opening delimiters clear the flag. Scalars and closing delimiters set it. A closing delimiter never takes a prefix. Callers pair containers correctly without a writer stack.
 
 Provide object and array boundaries, keys, strings, signed and unsigned integers, booleans, null and dotted helpers such as `@json.field.string`. Reuse integer formatting. Escape keys and values identically, copying unchanged UTF-8 runs in bulk. Escape quotes, backslashes and control bytes including NUL. Replace malformed UTF-8 with U+FFFD without changing original source offsets. Finish compact documents with one newline. Propagate failures and discard partial buffers before publication.
 
