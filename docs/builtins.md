@@ -62,7 +62,7 @@ In an address, computing the path can evaluate an index. In a typed operand, eva
 | `&break` | Both | Exit the nearest loop. |
 | `&continue` | Both | Return to the nearest loop test. |
 | `&ret` | Both | `&ret ~result` returns a value or publishes a successful payload. Use `&ret` alone for void, `&ret(failure)` for failure and `&ret(none)` for absence. Native `!(E)T` requires `&ret(failure) code`. |
-| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Optional producers can propagate absence. Typed failures propagate within the same error domain. Native `&try(code)` maps absence or a false guard to a [typed failure](language.md#typed-failure). |
+| `&try` | Both | `&try %ok` propagates a false guard. `~v = &try @read()` propagates failure and binds the successful payload. Optional producers can propagate absence. Typed failures propagate within the same error domain. Native `&try(code)` maps absence or a false guard to a [typed failure](language.md#typed-failure). Native [expectations](language.md#native-try-expectations) select success, failure or absence and can compare a scalar payload. |
 | `&defer` | Both | `&defer @close(%fd)` schedules a scope-exit call. `&defer(success)` and `&defer(failure)` filter by outcome in [both stages](bootstrap.md#conditional-cleanup). |
 
 See [control flow](language.md#structured-control-flow), [fallible and optional results](language.md#fallible-and-optional-producers) and [lexical cleanup](language.md#lexical-cleanup). In particular, a successful false payload differs from a failed call.

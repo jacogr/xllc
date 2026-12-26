@@ -714,6 +714,37 @@ Cleanup does not rewind a reader. The [complete reader test](../tests/suite/code
 
 Each call gets independent storage for each output, including during forwarding. The error slot holds the integer width of `E`. Source arguments, generic layout pairs, witnesses and the dispatch context keep their order after the outputs. Branch on the status before reading either slot. Only true initializes the payload and transfers an owning result. Only false initializes the code. On failure, partial owners unwind in reverse order and a pending `&owned(success)` transfer stays with its caller. See the [raw caller](../tests/suite/typed-failure/sentinel.xlls) and [ownership example](../tests/suite/typed-failure/ownership.xlls).
 
+### Native try expectations
+
+Use an explicit expectation on a complete direct or receiver call. A rejected
+expectation runs failure cleanup and returns false from an unowned `i1`
+predicate or signals failure from `!void` or `!T`. The call runs once.
+
+| Form | Continues when |
+| --- | --- |
+| `&try(success) @read()` | A fallible call succeeds, an optional is present or an ordinary predicate is true |
+| `&try(success = value) ~reader.get()` | The success payload or ordinary scalar result equals `value` |
+| `&try(failure) @read()` | A fallible call fails |
+| `%err = &try(failure) @read()` | A typed fallible call fails, binding its error |
+| `&try(failure = code) @read()` | A typed fallible call fails with that code, including zero |
+| `&try(none) ~reader.get()` | An optional is absent |
+
+A present or successful `false` passes the status test. Compare with
+`success = false` to check the payload as well. Equality accepts integers,
+distinct integers, typed enums and pointers. The expected operand is
+evaluated once, only after the selected output is available. It must match
+the output type. Equality never supplies a replacement error.
+
+Plain `&try`, negated guards and `&try(code)` retain their existing rules.
+Explicit `success` alone can forward a matching typed failure or optional
+absence. For other expectations in a typed or optional producer, use
+`&if` / `&else` to choose the rejection result explicitly.
+
+The callee's actual success commits `&owned(success)` arguments even when
+the expectation rejects. An actual failure leaves them with the caller.
+Bind successful owners or handle them with `&if`. An expectation cannot
+discard an owned result. See the [transfer fixture](../tests/suite/try-expectations/transfer.xlls).
+
 ## Lexical cleanup
 
 Use `&defer` with one ordinary direct, callback or receiver call. Reaching the statement registers the call in the current function, conditional arm, loop body or `&scope`. The compiler resolves names there. It evaluates the target or receiver and then the arguments when leaving that scope, in reverse order of registration.

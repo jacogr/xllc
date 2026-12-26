@@ -30,7 +30,13 @@ define private i1 @evidence.call(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	~work/depth = sub i64 ~work/depth, 1
 	; A failed resolution has no result annotation to propagate.
 	&try %ok
-	~value/type = ~call/result
+	; A failure binding infers the error domain even when success returns void.
+	&if icmp eq i32 ~call/expect/kind, &Expect::Failure {
+		%sig = @call.signature(~call)
+		~value/type = %sig[]/error_type
+	} &else {
+		~value/type = ~call/result
+	}
 	&ret true
 }
 

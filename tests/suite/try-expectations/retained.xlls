@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare !i32 @take(&owned(success) i32)
+
+; The callee may reject the transfer before the comparison is reached.
+define i1 @test() {
+	&owned %item: i32 = 1
+	&try(success = 5) @take(%item)
+	&ret true
+}
