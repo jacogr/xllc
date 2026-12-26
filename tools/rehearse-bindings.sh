@@ -44,13 +44,12 @@ from pathlib import Path
 import runpy
 
 root = Path(os.environ["BINDINGS_DIR"])
-# Confirm that discovery registers every marked header in the exported tree.
-registry = runpy.run_path("bootstrap/xllc.py")["BindingRegistry"](None)
-registry.discover(str(root))
-expected = {p.relative_to(root).with_suffix("").as_posix().encode(): p for p in root.rglob("*.xlls")}
-if registry.headers != expected:
-    # A missing marker or mismatched key would invalidate the override rehearsal.
-    raise ValueError("external inventory differs from maintained keys")
+# Check every renamed module independently against the configured external root.
+modules = runpy.run_path("bootstrap/xllc.py")["ModuleRoots"]([root], None)
+for path in root.rglob("*.xlls"):
+    key = path.relative_to(root).with_suffix("").as_posix().encode()
+    if modules.resolve(key, root, 0) != path:
+        raise ValueError(f"unexpected module path for {key!r}")
 path = root / "string.h.xlls"
 data = path.read_bytes()
 if data.count(b"@strcoll(") != 1:
@@ -72,7 +71,7 @@ cmp "$work/version" build/version.txt
 cmp "$work/edited.bc" build/xllc.bc
 echo "Identical compiler bitcode with and without the strcoll edit at $XLLC_BUILD_VERSION"
 
-# Run the same command fixtures against the externally registered tree.
+# Run the same command fixtures against the external module root.
 make test JOBS="$jobs"
 make verify
 test ! -e bindings

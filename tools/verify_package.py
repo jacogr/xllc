@@ -74,15 +74,16 @@ def smoke(root, version, cwd):
 	if subprocess.check_output([driver, "--version"], cwd=cwd, env=env) != f"xllc {version}\n".encode():
 		# The manifest and the extracted program must agree.
 		raise ValueError("installed compiler version mismatch")
-	# The key, provider filename and implementation are independent of any catalogue.
+	# Use a fresh module root independent of the installed compiler and checkout.
 	project = cwd / "local project"
 	project.mkdir()
-	provider = project / "answer.xlls"
-	provider.write_text("&binding c <package_probe.h>\n&const SEED = 35\ndeclare i32 @package_add(i32)\n")
+	provider = project / "modules/package_probe.h.xlls"
+	provider.parent.mkdir()
+	provider.write_text("&const SEED = 35\ndeclare i32 @package_add(i32)\n")
 	source = project / "main.xlls"
 	source.write_text("&import <package_probe.h> { @package_add, &SEED }\n"
 		"define i32 @main() { &ret @package_add(&SEED) }\n")
-	module = [source, "-I", provider]
+	module = [source, "-I", provider.parent]
 	report = json.loads(subprocess.check_output([driver, "inspect", *module, "--json"], cwd=cwd, env=env))
 	origins = [(row.get("header"), row["provider_source"]) for row in report["imports"]]
 	if not report["success"] or report["sources"] != [str(source), str(provider)] or origins != [("package_probe.h", 1)]:
@@ -146,7 +147,7 @@ def main():
 		name = verify(Path("build/dist"), args.platform, version, args.revision, work, args.downloaded)
 		smoke(work / name, version, work)
 		mode = "downloaded" if args.downloaded else "archive"
-		print(f"Verified {mode} consumer with <package_probe.h> from answer.xlls and linked exit status 42")
+		print(f"Verified {mode} consumer with <package_probe.h> from package_probe.h.xlls and linked exit status 42")
 		print(f"Verified {name} at {args.revision}")
 
 

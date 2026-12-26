@@ -89,11 +89,9 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 				min(len(before), len(after)))
 			sys.exit(f"{label}: {left} and {right} first differ at byte {offset}")
 
-	# Match every angle import to its explicit registration, even for renamed files.
+	# Check the physical filename independently of the compiler lookup cache.
 	def inputs(driver):
 		"""Collect actual sources and reject fallback headers before hashing inputs."""
-		inventory = json.loads(run(driver, "inspect", "--bindings", *binding_args, "--json").stdout)["bindings"]
-		registered = {row["key"]: row["origin"] for row in inventory}
 		module = json.loads(run(driver, "inspect", root, *binding_args, "--json").stdout)
 		sources = module["sources"]
 		headers = {}
@@ -103,9 +101,9 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 				continue
 			key = entry["header"]
 			path = sources[entry["provider_source"]]
-			if registered.get(key) != path:
+			if (Path(directory) / (key + ".xlls")).resolve(strict=True) != Path(path):
 				# Matching IR cannot prove the compiler used the requested tree.
-				sys.exit(f"{label}: {driver} used {path} for <{key}> outside explicit registrations")
+				sys.exit(f"{label}: {driver} used {path} for <{key}> outside the configured module root")
 			headers[key] = path
 		if not headers:
 			# The compiler itself always needs host declarations.
