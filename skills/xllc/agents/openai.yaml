@@ -1,0 +1,6 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+interface:
+  display_name: "XLLC"
+  short_description: "Write, inspect and debug XLLC programs and LLVM IR"
+  default_prompt: "Use $xllc to inspect this XLLC program, implement the requested change and verify its behavior."

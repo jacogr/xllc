@@ -15,6 +15,8 @@ xllc is a superset of textual LLVM IR. It's an explicit memory-management langua
 
 XLLC adds mutable locals, structured loops, named fields, simplified calls, generics, traits, deferred cleanup, includes and named imports (including supported libc functions).
 
+Working with a coding agent? Point it to the [XLLC skill](skills/xllc/SKILL.md) for a runnable example and guidance on inspecting, changing and checking a program.
+
 ## A loop in XLLC
 
 Save this as `sum.xlls`. It prints the sum of the integers from 1 through 10.
