@@ -5,7 +5,7 @@
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.create }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
 &include "../lib/bitrows.xlls"
-&include "../lib/index.xlls"
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.find, @index.insert }
 &include "../source/span.xlls"
 &include "functions.xlls"
 &include "type.xlls"

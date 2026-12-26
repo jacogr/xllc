@@ -558,7 +558,7 @@ the recorded revisions of `vendor/ll-libc` and `vendor/xllc-lib`. Once the toolc
 Git source archives omit submodule contents. Extract the
 [xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/a4af98509ea2642889fb812152ca41bd734462d4.tar.gz)
 into `vendor/xllc-lib` with `lib/array.xlls`, `lib/array_type.xlls`,
-`lib/buffer.xlls`, `lib/bytes.xlls`, `lib/encoding/decimal.xlls`,
+`lib/buffer.xlls`, `lib/bytes.xlls`, `lib/collections/index.xlls`, `lib/encoding/decimal.xlls`,
 `lib/encoding/hex.xlls`, `lib/encoding/utf8.xlls`, `lib/hashing/fnv1a.xlls`,
 `lib/memory/arena.xlls`, `lib/memory/heap.xlls`, `lib/size.xlls`, `lib/slice.xlls` and
 `lib/str.xlls` intact.
@@ -631,7 +631,7 @@ The [array allocator](../vendor/xllc-lib/lib/array.xlls) chooses the growth poli
 It checks counts and byte sizes with `@size.add` and `@size.bytes` from
 `lib/size.xlls`. Both leave the output unchanged on failure.
 
-The [compiler index](../src/lib/index.xlls) probes past collisions and keeps
+The [compiler index](../vendor/xllc-lib/lib/collections/index.xlls) probes past collisions and keeps
 IDs stable through growth. The library's `@key.lookup` examines a single slot
 and treats a collision as a miss. The [string set](../src/lib/string_set.xlls)
 also preserves insertion order for interned strings.

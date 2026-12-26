@@ -8,7 +8,7 @@
 &include "profile.xlls"
 &import "../../vendor/xllc-lib/lib/buffer.xlls" { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.take, @buffer.view }
 &include "../lib/file.xlls"
-&include "../lib/index.xlls"
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.find, @index.insert }
 &include "../lib/string_set.xlls"
 &import <unistd.h> { @readlink }
 

@@ -4,7 +4,7 @@
 &import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
 &include "module.xlls"
 &include "diagnostics.xlls"
-&include "../lib/index.xlls"
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.insert }
 
 ; Recover the authored occurrence independently of any selected LLVM owner.
 define internal ptr(%Decl) @candidate.origin(&ref %Module ~module, i64 %id) {

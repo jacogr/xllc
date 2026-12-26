@@ -5,7 +5,7 @@
 &import "../../vendor/xllc-lib/lib/memory/arena.xlls" { %Arena, @arena.alloc }
 &import "../../vendor/xllc-lib/lib/memory/heap.xlls" { @heap.release }
 &import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
-&include "index.xlls"
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.find, @index.insert }
 &import <string.h> { @memcpy }
 
 ; Store descriptors in first insertion order. IDs survive growth, slot addresses do not.

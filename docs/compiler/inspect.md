@@ -29,7 +29,7 @@ Create files as their responsibilities appear. Small related routines can share 
 src/
   xllc.xlls          entry point, invocation lifetime and dispatch
   cli.xlls           arguments, options, help and version
-  lib/               platform.xlls, index.xlls, file.xlls, fmt.xlls, json.xlls
+  lib/               platform.xlls, file.xlls, fmt.xlls, json.xlls
   source/            source.xlls, span.xlls, scanner.xlls, include.xlls
   diagnostics/       diagnostic.xlls, text.xlls, json.xlls
   module/            module.xlls, type.xlls, typedef.xlls, functions.xlls, collect.xlls, resolve.xlls
@@ -110,7 +110,7 @@ Exercise a diagnostic such as `expected '{}', found '{}'`, verbatim arguments, o
 
 ## Shared lookup index
 
-I7a supplies `src/lib/index.xlls` for canonical source paths. I8 uses separate instances for declaration names and qualified compile-time constants. Preserve ordered arrays as the authoritative storage and always traverse them for emission and inspection. Leave small field lists, lexical bindings and sparse SSA definitions linear initially.
+The compiler uses `vendor/xllc-lib/lib/collections/index.xlls` for canonical source paths. I8 uses separate instances for declaration names and qualified compile-time constants. Preserve ordered arrays as the authoritative storage and always traverse them for emission and inspection. Leave small field lists, lexical bindings and sparse SSA definitions linear initially.
 
 - Use `@str.hash` with 64-bit FNV-1a. Start at `14695981039346656037`, XOR each zero-extended byte and multiply by `1099511628211` with wrapping arithmetic. Hash exactly the slice length.
 - Each entry borrows immutable key bytes and retains the hash and an encoded nonnegative ID. Store ID plus one, reserving zero for vacant entries. Empty keys, embedded zeroes and ID zero are valid. Keep generated keys such as qualified enum members and canonical paths in stable owner storage. Never retain scratch bytes.
