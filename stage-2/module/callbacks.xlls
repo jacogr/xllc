@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import <lib:str> { %Str }
+&import <lib:str> { %Str, @str.slice }
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.destroy, @buffer.view }
 &include "diagnostics.xlls"
 &include "emitter.xlls"
@@ -10,19 +10,22 @@
 ; Compare the authored declaration or a stored callback contract. The
 ; source site belongs to the provider even when the LLVM symbol is shared.
 define private i1 @callback.match(&ref %FunctionEmitter ~work, %Span %site, &ref %Signature ~required, ptr(%Signature) ~actual, %Span %origin, %Str %data) {
+	~difference: %SignatureDifference = zeroinitializer
 	; A data global never supplies a callable implementation.
 	&if icmp ne ptr ~actual, null {
 		; Compare source permissions only after the physical shape agrees.
-		&if @signature.compatible(~required, ~actual[]) { &ret true }
+		&if @signature.compatible(~required, ~actual[], &addr(~difference)) { &ret true }
 	}
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	; Diagnostics retain a copy before this temporary buffer is released.
 	&try @buffer.append(~message, &s"expected callback ")
+	%start = ~message/len
 	; Describe the selected contract even when it came through an alias.
 	&try @signature.describe(~message, ~work/inputs/sources[], ~required, true)
-	; Point at the written address and relate its original provider declaration.
+	%end = ~message/len
 	&try @buffer.append(~message, &s", got ")
+	~got: i64 = ~message/len
 	~help: %Str = &s"use a function with a matching signature or supply an explicit wrapper"
 	; A data declaration has a name but no return type or parameters.
 	&if icmp eq ptr ~actual, null {
@@ -38,10 +41,39 @@ define private i1 @callback.match(&ref %FunctionEmitter ~work, %Span %site, &ref
 			; The mode list alone cannot describe native conventions or attributes.
 			&try @buffer.append(~message, &s"unsupported native ABI for ")
 		}
+		~got = ~message/len
 		; Render actual borrow modes and result conventions before erasure.
 		&try @signature.describe(~message, ~work/inputs/sources[], ~actual[], true)
 	}
-	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %origin, &s"incompatible_callback", @buffer.view(~message), ~help)
+	; Both signatures borrow the finished message until diagnostics.add copies them.
+	~item: %Diagnostic = zeroinitializer
+	~item/code = &s"incompatible_callback"
+	~item/primary = %site
+	~item/message = @buffer.view(~message)
+	~item/help = ~help
+	@diagnostic.string(~item, &s"expected", @str.slice(~item/message, %start, %end))
+	@diagnostic.string(~item, &s"actual", @str.slice(~item/message, ~got, ~message/len))
+	~item/related = ~required/parameters
+	~item/note = &s"callback contract required here"
+	~item/secondary = %origin
+	~item/secondary_note = &s"supplied declaration here"
+	; Only a completed shape check can identify corresponding source slots.
+	&if icmp eq i32 ~difference/part, &SignaturePart::Parameter {
+		%index = ~difference/index
+		@diagnostic.integer(~item, &s"parameter", %index)
+		~item/related = ~required/args[%index]/span
+		~item/note = &s"required callback parameter"
+		~item/secondary = ~actual[]/args[%index]/span
+		~item/secondary_note = &s"supplied callback parameter"
+	} &else &if icmp eq i32 ~difference/part, &SignaturePart::Result {
+		@diagnostic.string(~item, &s"component", &s"return")
+		~item/related = ~required/return_span
+		~item/note = &s"required callback return type"
+		~item/secondary = ~actual[]/return_span
+		~item/secondary_note = &s"supplied callback return type"
+	}
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
 }
 
 ; Explicit and imported addresses use the selected source signature.

@@ -1095,7 +1095,7 @@ define internal i1 @type.accept(&ref %Type ~left, &ref %Type ~right, ptr(%Generi
 				&ret @type.contract(~required[], ~actual[], ~scope, null, ~args, %origin, %provisional)
 			}
 			; Use the same directional check as a known global address.
-			&if icmp ne ptr ~actual, null { &ret @signature.compatible(~required[], ~actual[]) }
+			&if icmp ne ptr ~actual, null { &ret @signature.compatible(~required[], ~actual[], null) }
 		}
 		; Exactly one direct pointer or reference may reach the bare base.
 		&if @type.base(~left/children[], ~right/children[]) { &ret xor i1 &(@type.protected_children(~right/children[])), true }
