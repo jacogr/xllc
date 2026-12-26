@@ -994,9 +994,3 @@ define internal i1 @module.collect_root(&ref %Context ~ctx, i64 %prefix) {
 	~ctx/imports/root_parts = ~ctx/fragments/len
 	&ret @collect.parts(~ctx, 0, %prefix)
 }
-
-; The first include closure retains every ordinary prototype and all native text.
-define internal i1 @module.collect(&ref %Context ~ctx) {
-	~ctx/imports/root_parts = ~ctx/fragments/len
-	&ret @module.collect_from(~ctx, 0)
-}

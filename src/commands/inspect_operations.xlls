@@ -44,7 +44,7 @@ define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches,
 	~id: i64 = -1
 	~row/reason = &s"namespace"
 	; Only a namespace that supplied this receiver can contribute an operation.
-	&if !@imports.probe(~module, ~matches, ~target/key, ~id) {
+	&if !@imports.probe(~ctx, ~matches, ~target/key, ~id) {
 		~row/reason = &s"ambiguous_import"
 		ret void
 	}

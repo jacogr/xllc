@@ -50,38 +50,6 @@ define private i1 @imports.error(&ref %Diagnostics ~items, %Span %site, %Span %r
 	&ret false
 }
 
-; Return an authored ID without granting visibility. Catalogues expose only
-; their final export keys. Ordinary providers use the public include closure.
-define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, ptr(%Catalogue) ~catalogue, %Str %key, &ref i64 ~local) {
-	&ref ~module: %Module = ~ctx/module
-	; Both physical and additional spellings resolve to the original candidate.
-	&if icmp ne ptr ~catalogue, null {
-		~local = @catalogue.find(~catalogue[], %key)
-		; Never fall back to the physical index after an export miss.
-		&if icmp eq i64 ~local, -1 { &ret -1 }
-		%candidate = ~catalogue[]/module/data[~local]/candidate
-		; Literal selections grant a symbol bit, not the owning declaration.
-		&if icmp eq i8 %key/data[0], '&' {
-			&ret @module.find_literal(~module, @str.slice(%key, 1, %key/len))
-		}
-		; An imported selection in the provider cannot be re-exported.
-		&if @visibility.public(~ctx/visibility, @candidate.origin(~module, %candidate), %root) { &ret %candidate }
-		&ret -1
-	}
-	; Enum members and constants use their original symbol ID space.
-	&if icmp eq i8 %key/data[0], '&' {
-		~local = @module.find_literal(~module, @str.slice(%key, 1, %key/len))
-		; A missing member must not grant the enum as a whole.
-		&if icmp eq i64 ~local, -1 { &ret -1 }
-		%owner = ~module/symbols/data[~local]/decl
-		; The owner supplies linkage and file identity only.
-		&if @visibility.public(~ctx/visibility, @candidate.origin(~module, %owner), %root) { &ret ~local }
-		&ret -1
-	}
-	~local = @catalogue.public(~ctx, %root, %key)
-	&ret ~local
-}
-
 ; Allocate lookup rows lazily after every physical source has been discovered.
 define private i1 @imports.rows(&ref %Context ~ctx) {
 	&ref ~module: %Module = ~ctx/module
@@ -128,6 +96,46 @@ define private i1 @imports.absent(&ref %Context ~ctx, i32 %root, %Span %site, %S
 	&ret true
 }
 
+; Only physical declarations in the author's closure can supply a target.
+define private i1 @imports.validate_alias(&ref %Context ~ctx, &ref %ExportMapping ~alias) {
+	~key: %Str
+	; Decode quoted names identically to ordinary lookup.
+	&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/physical), ~key)
+	~alias/candidate = @catalogue.public(~ctx, ~alias/local/file, ~key)
+	; Never follow imports or other aliases.
+	&if icmp eq i64 ~alias/candidate, -1 {
+		&ret @diagnostics.error(~ctx/diagnostics, ~alias/physical, &s"unknown_export", &s"unknown or inaccessible alias target", &s"name a public function in this source or its includes")
+	}
+	&ref ~target: %Decl = @candidate.origin(~ctx/module, ~alias/candidate)
+	; Native aliases and storage keep their LLVM semantics.
+	&if icmp ne i32 ~target/kind, &Decl::Function {
+		&ret @resolve.conflict(~ctx/diagnostics, ~alias/physical, ~target/name_span, &s"invalid_function_alias", &s"alias target is not a function", &s"name a public function")
+	}
+	&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/local), ~alias/key)
+	; Empty and numbered names have no stable public spelling.
+	&if or i1 &(icmp ult i64 ~alias/key/len, 2), &(icmp eq i8 ~alias/key/data[0], 1) {
+		&ret @diagnostics.error(~ctx/diagnostics, ~alias/local, &s"invalid_function_alias", &s"expected a named function alias", &s"use a nonempty global name")
+	}
+	&ret true
+}
+
+; Recover the first authored exposure only for diagnostics and inspection.
+define internal %Span @imports.exposure(&ref %Context ~ctx, i32 %root, %Str %key, &ref %Decl ~item) {
+	; A physical spelling already carries the correct span.
+	&if @str.equal(~item/key, %key) { &ret ~item/name_span }
+	~map: ptr(%ExportMapping) = ~ctx/imports/mappings/first
+	; The same alias can be authored independently in disjoint closures.
+	&while icmp ne ptr ~map, null {
+		&ref ~alias: %ExportMapping = &addr(~map[])
+		~map = ~alias/next
+		; Skip invisible mappings before reading their keys.
+		&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 %root to i64), &(zext i32 ~alias/local/file to i64)) { &continue }
+		; Identical repeats retain the first authored site.
+		&if @str.equal(~alias/key, %key) { &ret ~alias/local }
+	}
+	&ret ~item/name_span
+}
+
 ; Aliases follow includes like their physical functions. Use the same
 ; per-source index as explicit selections without activating unused prototypes.
 define private i1 @imports.aliases(&ref %Context ~ctx) {
@@ -136,15 +144,16 @@ define private i1 @imports.aliases(&ref %Context ~ctx) {
 	&if icmp eq ptr ~map, null { &ret true }
 	&try @imports.rows(~ctx)
 	&ref ~module: %Module = ~ctx/module
-	; Public name conflicts have already been checked in each projection.
+	; Process aliases in authored order, before any explicit selections.
 	&while icmp ne ptr ~map, null {
 		&ref ~alias: %ExportMapping = &addr(~map[])
 		~map = ~map[]/next
-		~key: %Str
-		&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/local), ~key)
+		; Validate once before projecting the alias through its own site.
+		&try @imports.validate_alias(~ctx, ~alias)
+		%key = ~alias/key
 		~first: i64
 		; This index explains missing imports but never authorizes a use.
-		&try @index.insert(~module/aliases, ~key, ~alias/candidate, ~first)
+		&try @index.insert(~module/aliases, %key, ~alias/candidate, ~first)
 		~file: i64 = 0
 		; An import or a sibling include does not grant the local spelling.
 		&while icmp ult i64 ~file, ~module/selection_count {
@@ -152,7 +161,7 @@ define private i1 @imports.aliases(&ref %Context ~ctx) {
 			~file = add i64 ~file, 1
 			; Visibility follows the alias declaration, not just its target.
 			&if !@bitrows.test(~ctx/visibility/includes, %source, &(zext i32 ~alias/local/file to i64)) { &continue }
-			~id: i64 = @index.find(~module/names, ~key)
+			~id: i64 = @index.find(~module/names, %key)
 			; Private and internal declarations can collide only in the local view.
 			&while icmp ne i64 ~id, -1 {
 				; A hidden sibling declaration does not occupy this name.
@@ -163,22 +172,32 @@ define private i1 @imports.aliases(&ref %Context ~ctx) {
 				~id = ~module/candidates/data[~id]/next
 			}
 			~previous: i64
-			&try @index.insert(~module/selections[%source], ~key, ~alias/candidate, ~previous)
+			&try @index.insert(~module/selections[%source], %key, ~alias/candidate, ~previous)
+			; The first alias owns the exposure span for compatible repeats.
+			&if icmp ne i64 ~previous, -1 {
+				&ref ~first_decl: %Decl = @candidate.origin(~module, ~previous)
+				&if @providers.same(~first_decl, @candidate.origin(~module, ~alias/candidate)) { &continue }
+				%site = @imports.exposure(~ctx, &(trunc i64 %source to i32), %key, ~first_decl)
+				&ret @resolve.conflict(~ctx/diagnostics, ~alias/local, %site, &s"duplicate_export", &s"conflicting function name", &s"choose a distinct name for each function")
+			}
+			; Only imported roots need an external lookup table.
+			&if ~ctx/sources/data[%source]/imported {
+				&try @index.insert(~ctx/sources/data[%source]/exports, %key, ~alias/candidate, ~previous)
+			}
 		}
 	}
 	&ret true
 }
 
 ; Bind one entry in the requesting file without leaking through its include edges.
-define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue) %catalogue, ptr(%BindingFile) %binding, &ref %ImportEntry ~entry) {
+define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%BindingFile) %binding, &ref %ImportEntry ~entry) {
 	&ref ~module: %Module = ~ctx/module
 	%requester = ~entry/site/file
 	%word = @span.bytes(~ctx/sources, ~entry/site)
 	~key: %Str
 	; Keep the sigil and apply the same LLVM decoding as ordinary lookup.
 	&try @module.key(~ctx/arena, %word, ~key)
-	~local: i64
-	~entry/id = @imports.exposed(~ctx, %root, %catalogue, ~key, ~local)
+	~entry/id = @imports.exposed(~ctx, %root, ~key)
 	; Missing, private and internal names cannot grant a bit or activate a slot.
 	&if icmp eq i64 ~entry/id, -1 {
 		; Distinguish a known hidden name from an unknown public spelling.
@@ -221,12 +240,6 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, ptr(%Catalogue
 		}
 	}
 	&ret @visibility.select_candidate(~ctx/visibility, ~module, %requester, %root, ~entry/id)
-}
-
-; Compare decoded physical names and resolved interfaces across private tables.
-define private i1 @imports.compatible(&ref %Match ~first, &ref %Decl ~other) {
-	&ref ~module: %Module = ~first/registration[]/provider[]/module
-	&ret @providers.same(~module/data[~first/decl], ~other)
 }
 
 ; Report registered contributors once each, independently of namespace import order.
@@ -277,27 +290,29 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 		&ref ~entry: %Registration = %current
 		; Namespace spelling is meaningful only in the same physical file.
 		&if icmp ne i32 ~entry/site/file, ~use/site/file { &continue }
-		; Multiple distinct aliases can name the same cached catalogue.
+		; Multiple distinct aliases can name the same provider source.
 		&if !@str.equal(~entry/namespace, ~use/namespace) { &continue }
 		; Retain the first import even when no contributor exports this name.
 		&if icmp eq ptr ~seen, null { ~seen = %current }
-		~id: i64
-		%candidate = @imports.exposed(~ctx, ~entry/provider[]/root, ~entry/provider, ~use/key, ~id)
+		%id = @imports.exposed(~ctx, ~entry/provider, ~use/key)
 		; Missing keys do not shadow a later contributor.
-		&if icmp eq i64 %candidate, -1 { &continue }
+		&if icmp eq i64 %id, -1 { &continue }
+		~candidate: i64 = %id
+		; Binding and activation operate on the member's declaring candidate.
+		&if icmp eq i8 ~use/key/data[0], '&' { ~candidate = ~ctx/module/symbols/data[%id]/decl }
 		; All providers must agree with the first selected target.
 		&if icmp ne ptr ~use/matches, null {
 			; A diagnostic has one related span, so show both registrations separately.
-			&if !@imports.compatible(~use/matches[], ~entry/provider[]/module/data[~id]) {
+			&if !@providers.same(@candidate.origin(~ctx/module, ~use/matches[]/decl), @candidate.origin(~ctx/module, ~candidate)) {
 				@imports.error(~ctx/diagnostics, ~use/site, ~use/matches[]/registration[]/site, &s"ambiguous_import", &s"ambiguous imported name", &s"first matching import", &s"use separate namespaces or rename the conflicting export")
 				&ret @imports.error(~ctx/diagnostics, ~use/site, ~entry/site, &s"ambiguous_import", &s"ambiguous imported name", &s"conflicting import", &s"use separate namespaces or rename the conflicting export")
 			}
 		}
 		~match: ptr(%Match) = @arena.create(~ctx/arena)
-		; Keep the provider with its private declaration ID.
+		; Keep the provider with its original candidate ID.
 		&try icmp ne ptr ~match, null
 		~match[]/registration = %current
-		~match[]/decl = ~id
+		~match[]/decl = ~candidate
 		~match[]/next = null
 		; Preserve repeated registration sites for downstream consumers.
 		&if icmp eq ptr ~last, null {
@@ -315,7 +330,7 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	; A known namespace can still lack the requested export.
 	&if icmp eq ptr ~use/matches, null {
 		; Look for a hidden declaration only after all contributors missed.
-		&try @imports.absent(~ctx, ~seen[]/provider[]/root, ~use/site, ~use/key)
+		&try @imports.absent(~ctx, ~seen[]/provider, ~use/site, ~use/key)
 		&ret @imports.namespace_miss(~ctx, ~use, ~seen[]/site)
 	}
 	&ret true
@@ -419,10 +434,10 @@ define internal i1 @imports.activate(&ref %Context ~ctx, i64 %selected, %Span %s
 ; Every contributor to one namespace has the same exact source contract.
 define private i1 @imports.bind(&ref %Context ~ctx, &ref %Qualified ~use) {
 	~match: ptr(%Match) = ~use/matches
-	%first = ~match[]/registration[]/provider[]/module/data[~match[]/decl]/candidate
+	%first = ~match[]/decl
 	; Retain the identity of each contributing occurrence in registration order.
 	&while icmp ne ptr ~match, null {
-		%selected = ~match[]/registration[]/provider[]/module/data[~match[]/decl]/candidate
+		%selected = ~match[]/decl
 		; An incompatible active symbol must prevent publication of this use.
 		&try @imports.activate(~ctx, %selected, ~use/site)
 		~match = ~match[]/next
@@ -521,9 +536,8 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 			&try @imports.header(~ctx, ~row[]/site, ~row[]/name, ~row[]/binding)
 		}
 		%before = ~ctx/diagnostics/len
-		~row[]/provider = @catalogues.discover(~ctx, ~row[])
 		; Preserve the physical diagnostic and identify a failed binding.
-		&if icmp eq ptr ~row[]/provider, null {
+		&if !@catalogues.discover(~ctx, ~row[]) {
 			; Quoted providers already describe their own errors.
 			&if icmp eq ptr ~row[]/binding, null { &ret false }
 			&ret @registry.failure(~ctx, ~row[]/binding[], %before)
@@ -565,7 +579,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; Empty braces contribute only the already discovered reachability edge.
 		&while icmp ne ptr ~entry, null {
 			; Retain each authored entry even when earlier spellings agree.
-			&try @imports.select(~ctx, ~row[]/provider[]/root, ~row[]/provider, ~row[]/binding, ~entry[])
+			&try @imports.select(~ctx, ~row[]/provider, ~row[]/binding, ~entry[])
 			~entry = ~entry[]/next
 		}
 		~row = ~row[]/next
@@ -633,19 +647,17 @@ define internal ptr(%Match) @imports.contributors(&ref %Context ~ctx, %Span %pro
 }
 
 ; Compare exports without activating a provider. A conflict has no unique target.
-define internal i1 @imports.probe(&ref %Module ~module, ptr(%Match) ~match, %Str %key, &ref i64 ~id) {
+define internal i1 @imports.probe(&ref %Context ~ctx, ptr(%Match) ~match, %Str %key, &ref i64 ~id) {
 	; Compatible duplicate registrations must also agree on the operation.
 	&while icmp ne ptr ~match, null {
-		~cat: ptr(%Catalogue) = ~match[]/registration[]/provider
+		%candidate = @imports.exposed(~ctx, ~match[]/registration[]/provider, %key)
 		~match = ~match[]/next
-		%local = @catalogue.find(~cat[], %key)
 		; Missing exports leave room for a visible extension.
-		&if icmp eq i64 %local, -1 { &continue }
-		%candidate = ~cat[]/module/data[%local]/candidate
+		&if icmp eq i64 %candidate, -1 { &continue }
 		; Keep the first authored interface for compatible contributors.
 		&if icmp eq i64 ~id, -1 { ~id = %candidate } &else {
 			; Never select a second physical target by result context.
-			&try @providers.same(@candidate.origin(~module, ~id), @candidate.origin(~module, %candidate))
+			&try @providers.same(@candidate.origin(~ctx/module, ~id), @candidate.origin(~ctx/module, %candidate))
 		}
 	}
 	&ret true
@@ -660,7 +672,7 @@ define internal i1 @imports.operation(&ref %Context ~ctx, %Span %provider, %Span
 	; Compare against public export keys, including mapped operations.
 	&try @module.key(~ctx/arena, %name, ~key)
 	; Actual calls diagnose ambiguity at the operation site.
-	&if !@imports.probe(~ctx/module, %matches, ~key, ~id) {
+	&if !@imports.probe(~ctx, %matches, ~key, ~id) {
 		&ret @resolve.conflict(~ctx/diagnostics, %site, %provider, &s"ambiguous_import", &s"ambiguous receiver operation", &s"use a direct call through a distinct namespace")
 	}
 	&ret true

@@ -119,7 +119,6 @@ define internal i32 @context.finish(&ref %Context ~ctx, i32 %status) {
 	@buffer.reset(~ctx/imports/files/marker)
 	@heap.release(~ctx/imports/files/pending/data)
 	@heap.release(~ctx/imports/files/entries/data)
-	@catalogues.destroy(~ctx/imports/cache)
 	@module.destroy(~ctx/imports/deferred)
 	@module.destroy(~ctx/module)
 	@fragments.destroy(~ctx/fragments)

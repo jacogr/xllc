@@ -99,15 +99,14 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 		&if icmp ne i32 ~entry/site/file, 0 { &continue }
 		; Skip selective lists and other namespaces.
 		&if !@str.equal(~entry/namespace, %space) { &continue }
-		~local: i64
-		%id = @imports.exposed(~ctx, ~entry/provider[]/root, ~entry/provider, ~key, ~local)
+		%id = @imports.exposed(~ctx, ~entry/provider, ~key)
 		; Literal exports identify a symbol rather than a declaration candidate.
 		&if icmp eq i8 ~key/data[0], '&' {
 			@target.literal(~ctx/module, %id)
 			; The owner itself is absent from the operand index.
 			&if icmp eq i64 %id, -1 {
 				; Restrict fallback to public enums in the registered provider.
-				&try @target.enum(~ctx, ~key, ~entry/provider[]/root)
+				&try @target.enum(~ctx, ~key, ~entry/provider)
 			}
 			&continue
 		}
@@ -117,7 +116,7 @@ define private i1 @target.qualified(&ref %Context ~ctx, %Str %word) {
 			; Keep this chain separate from all real source occurrences.
 			&try icmp ne ptr ~match, null
 			~match[]/registration = &addr(~entry)
-			~match[]/decl = ~local
+			~match[]/decl = %id
 			~match[]/next = null
 			; Append compatible contributors without changing lookup order.
 			&if icmp eq ptr ~last, null { ~ctx/imports/query = ~match } &else { ~last[]/next = ~match }

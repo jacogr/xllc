@@ -1,11 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import "../../vendor/xllc-lib/lib/collections/index.xlls" { %Index, @index.destroy, @index.find, @index.insert }
-&import "../../vendor/xllc-lib/lib/array.xlls" { @array.reserve }
-&import "../../vendor/xllc-lib/lib/memory/arena.xlls" { @arena.alloc, @arena.create }
-&import "../../vendor/xllc-lib/lib/size.xlls" { @size.add }
-&import "../../vendor/xllc-lib/lib/str.xlls" { %Str, @str.equal }
+&import "../../vendor/xllc-lib/lib/str.xlls" { %Str }
+&import "../../vendor/xllc-lib/lib/collections/index.xlls" { @index.find }
 &include "../module/candidates.xlls"
 &include "../module/collect.xlls"
 &include "../module/resolve.xlls"
@@ -15,12 +12,12 @@
 &include "records.xlls"
 &include "registry.xlls"
 
-; Lookup returns the original declaration ID without rewriting the LLVM name.
-define internal i64 @catalogue.find(&const %Catalogue ~cat, %Str %name) {
-	&ret @index.find(~cat/exports, %name)
+; The sigil selects the ID space. Only literal exports carry symbol IDs.
+define internal i64 @imports.exposed(&ref %Context ~ctx, i32 %root, %Str %key) {
+	&ret @index.find(~ctx/sources/data[&(zext i32 %root to i64)]/exports, %key)
 }
 
-; Resolve a physical name from the author's include closure before projection.
+; Resolve a physical name from the author's include closure without following aliases.
 define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) {
 	&ref ~module: %Module = ~ctx/module
 	~local: i64
@@ -34,198 +31,45 @@ define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) 
 	&ret -1
 }
 
-; Index physical spellings first. Extra provider rows borrow their declaration
-; and candidate without adding anything to the compiler's emission inventory.
-define internal i1 @catalogue.exports(&ref %Context ~ctx, &ref %Catalogue ~cat, ptr(%ExportMapping) ~map, &ref %Module ~items, i1 %shared) {
-	%count = ~items/len
-	~capacity: i64 = %count
-	~cursor: ptr(%ExportMapping) = ~map
-	; Each mapping contributes at most one additional public spelling.
-	&while icmp ne ptr ~cursor, null {
-		&try @size.add(~capacity, 1, ~capacity)
-		~cursor = ~cursor[]/next
-	}
-	; Empty interfaces need no backing spans.
-	&if icmp eq i64 ~capacity, 0 { &ret true }
-	~cat/names = @arena.alloc(~ctx/arena, ~capacity)
-	; Keep the exposed site separate from the physical declaration.
-	&try icmp ne ptr ~cat/names, null
-	~i: i64 = 0
-	; The physical table already rejected incompatible duplicates.
-	&while icmp ult i64 ~i, %count {
-		~cat/names[~i] = ~items/data[~i]/name_span
-		~prior: i64
-		&try @index.insert(~cat/exports, ~items/data[~i]/key, ~i, ~prior)
-		~i = add i64 ~i, 1
-	}
-	; Never look through an alias when resolving another alias.
-	&while icmp ne ptr ~map, null {
-		&ref ~alias: %ExportMapping = &addr(~map[])
-		~map = ~map[]/next
-		; Only shared catalogues can contain mappings from other roots.
-		&if %shared {
-			; Skip aliases outside this provider's include closure.
-			&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 ~cat/root to i64), &(zext i32 ~alias/local/file to i64)) { &continue }
-		}
-		%name = @span.bytes(~ctx/sources, ~alias/physical)
-		%id = @module.find(~items, %name)
-		; Imports, alias chains and unknown names cannot provide definitions.
-		&if icmp eq i64 %id, -1 {
-			&ret @diagnostics.error(~ctx/diagnostics, ~alias/physical, &s"unknown_export", &s"unknown or inaccessible alias target", &s"name a public function in this source or its includes")
-		}
-		; Storage and native aliases must retain their own LLVM semantics.
-		&if icmp ne i32 ~items/data[%id]/kind, &Decl::Function {
-			&ret @resolve.conflict(~ctx/diagnostics, ~alias/physical, ~items/data[%id]/name_span, &s"invalid_function_alias", &s"alias target is not a function", &s"name a public function")
-		}
-		~target: i64 = ~items/data[%id]/candidate
-		; A parent cannot lend a declaration to its child's mapping.
-		&if %shared {
-			~target = @catalogue.public(~ctx, ~alias/local/file, ~items/data[%id]/key)
-			; The first compatible occurrence may belong to a sibling.
-			&if icmp eq i64 ~target, -1 {
-				&ret @diagnostics.error(~ctx/diagnostics, ~alias/physical, &s"unknown_export", &s"inaccessible alias target", &s"name a public function in this source or its includes")
-			}
-		}
-		~alias/candidate = ~target
-		~key: %Str
-		&try @module.key(~ctx/arena, @span.bytes(~ctx/sources, ~alias/local), ~key)
-		; Numbered slots and empty names have no stable public spelling.
-		&if or i1 &(icmp ult i64 ~key/len, 2), &(icmp eq i8 ~key/data[0], 1) {
-			&ret @diagnostics.error(~ctx/diagnostics, ~alias/local, &s"invalid_function_alias", &s"expected a named function alias", &s"use a nonempty global name")
-		}
-		~previous: i64
-		&try @index.insert(~cat/exports, ~key, ~items/len, ~previous)
-		; Identical repeats retain the first authored site.
-		&if icmp ne i64 ~previous, -1 {
-			&if and i1 &(icmp uge i64 ~previous, %count), &(@str.equal(~items/data[~previous]/key, ~items/data[%id]/key)) { &continue }
-			&ret @resolve.conflict(~ctx/diagnostics, ~alias/local, ~cat/names[~previous], &s"duplicate_export", &s"conflicting function name", &s"choose a distinct name for each function")
-		}
-		; Reserve before borrowing any row from the movable projection.
-		&try @array.reserve(~items/data, ~items/cap, ~items/len, 1)
-		&if %shared {
-			; Preserve the physical occurrence visible to the alias author.
-			&ref ~origin: %Decl = @candidate.origin(~ctx/module, ~target)
-			~items/data[~items/len] = ~origin
-		} &else {
-			; Isolated catalogues have only their own declaration inventory.
-			~items/data[~items/len] = ~items/data[%id]
-		}
-		~cat/names[~items/len] = ~alias/local
-		~items/len = add i64 ~items/len, 1
-	}
-	&ret true
-}
-
-; Collect the provider interface from its isolated fragment list.
-define private i1 @catalogue.collect(&ref %Context ~ctx, &ref %Catalogue ~cat, &ref %Fragments ~parts) {
-	~ctx/fragments = ~parts
-	%ok = @module.collect(~ctx)
-	~ctx/fragments = zeroinitializer
-	; The probe owns the borrowed fragment storage even on failure.
-	&try %ok
-	; Use the same declaration parser and contract checks as composed providers.
-	&try @module.contracts(~ctx)
-	&ret @catalogue.exports(~ctx, ~cat, ~ctx/imports/mappings/first, ~ctx/module, false)
-}
-
-; A registered binding supplies its canonical file. Other requests name physical paths.
-define private ptr(%Catalogue) @catalogues.open(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name, i1 %compose, ptr(%BindingFile) %binding) {
-	~parts: %Fragments = zeroinitializer
-	~seen: %Index = zeroinitializer
+; Save only the source ID across recursive growth of the source inventory.
+define internal i1 @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row) {
+	%site = ~row/site
+	%name = ~row/name
+	%binding = ~row/binding
 	~walk: %Inclusion = zeroinitializer
 	~walk/inputs = &addr(~ctx/inputs)
 	~walk/files = &addr(~ctx/sources)
 	~walk/items = &addr(~ctx/diagnostics)
-	~walk/parts = &addr(~parts)
-	~walk/visited = &addr(~seen)
+	~walk/parts = &addr(~ctx/fragments)
 	~walk/catalogue = true
-	; Composed providers use the same canonical visit set and fragment stream.
-	&if %compose {
-		~walk/visited = null
-		~walk/parts = &addr(~ctx/fragments)
-	}
 	~root: i32
 	; All requests for a registration share its first loaded snapshot.
 	&if icmp ne ptr %binding, null {
 		; Materialize this identity before using its span as a source ID.
-		&if !@registry.resolve(~ctx, %binding[]) { &ret null }
+		&try @registry.resolve(~ctx, %binding[])
 		~root = %binding[]/identity/site/file
 		; Record each import even when the provider is already cached.
-		&if !@sources.edge(~ctx/sources, %site, ~root, &SourceEdge::Import) { &ret null }
+		&try @sources.edge(~ctx/sources, %site, ~root, &SourceEdge::Import)
 	} &else {
 		; Resolve every quoted path against its physical requester.
 		%base = @file.directory(~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
 		; Keep the same path grammar as ordinary includes.
 		&if !@include.relative(%name) {
-			@diagnostics.error(~ctx/diagnostics, %site, &s"invalid_catalogue_path", &s"invalid catalogue path", &s"use a relative catalogue path")
-			&ret null
+			&ret @diagnostics.error(~ctx/diagnostics, %site, &s"invalid_catalogue_path", &s"invalid catalogue path", &s"use a relative catalogue path")
 		}
 		; Record each dependency spelling before resolving aliases.
-		&if !@include.source(~walk, %site, %base, %name, &SourceEdge::Import, ~root) { &ret null }
+		&try @include.source(~walk, %site, %base, %name, &SourceEdge::Import, ~root)
 	}
-	~cat: ptr(%Catalogue) = ~cache/first
-	; Header keys and relative paths can name the same source.
-	&while icmp ne ptr ~cat, null {
-		; Only distinct roots need independent declaration and export tables.
-		&if icmp eq i32 ~cat[]/root, ~root { &ret ~cat }
-		~cat = ~cat[]/next
-	}
-	~cat = @arena.create(~ctx/arena)
-	; Allocate stable storage before starting the private walk.
-	&if icmp eq ptr ~cat, null { &ret null }
-	~cat[] = zeroinitializer
-	; Register the root before collecting nested imports or following a cycle.
-	&if %compose {
-		~cat[]/root = ~root
-		~cat[]/next = ~cache/first
-		~cache/first = ~cat
-		; An ordinary include may already have contributed this source.
-		&if ~ctx/sources/data[&(zext i32 ~root to i64)]/scanned { &ret ~cat }
-		%start = ~ctx/fragments/len
-		; Load the whole include closure before taking any scanner borrows.
-		&if !@include.descend(~walk, ~root) { &ret null }
-		~ctx/imports/adding = true
-		%added = @module.collect_from(~ctx, %start)
-		~ctx/imports/adding = false
-		; Propagate collection errors without freezing a partial provider.
-		&if !%added { &ret null }
-		&ret ~cat
-	}
-	%loaded = @include.descend(~walk, ~root)
-	@index.destroy(~seen)
-	; Release partial fragments on every traversal failure.
-	&if !%loaded {
-		@fragments.destroy(~parts)
-		&ret null
-	}
-	; Borrow sources after traversal and transfer arena and diagnostic ownership
-	; for collection only. The ordinary module is never accessible to this view.
-	~view: %Context = zeroinitializer
-	~view/sources = ~ctx/sources
-	~view/arena = ~ctx/arena
-	~view/diagnostics = ~ctx/diagnostics
-	%ok = @catalogue.collect(~view, ~cat[], ~parts)
-	~ctx/arena = ~view/arena
-	~ctx/diagnostics = ~view/diagnostics
-	~cat[]/module = ~view/module
-	@fragments.destroy(~parts)
-	; Discard partial indexes before returning a failed lookup.
-	&if !%ok {
-		@catalogue.destroy(~cat[])
-		&ret null
-	}
-	~cat[]/root = ~root
-	~cat[]/next = ~cache/first
-	~cache/first = ~cat
-	&ret ~cat
-}
-
-; Standalone binding probes can request a private snapshot after module freeze.
-define internal ptr(%Catalogue) @catalogues.load(&ref %Context ~ctx, &ref %Catalogues ~cache, %Span %site, %Str %name) {
-	&ret @catalogues.open(~ctx, ~cache, %site, %name, false, null)
-}
-
-; Both registered and quoted imports participate in the same source graph.
-define internal ptr(%Catalogue) @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row) {
-	&ret @catalogues.open(~ctx, ~ctx/imports/cache, ~row/site, ~row/name, true, ~row/binding)
+	~row/provider = ~root
+	%id = zext i32 ~root to i64
+	~ctx/sources/data[%id]/imported = true
+	; An earlier import or ordinary include already supplied the whole body.
+	&if ~ctx/sources/data[%id]/scanned { &ret true }
+	%start = ~ctx/fragments/len
+	; Finish loading before the scanner borrows any source records.
+	&try @include.descend(~walk, ~root)
+	~ctx/imports/adding = true
+	%added = @module.collect_from(~ctx, %start)
+	~ctx/imports/adding = false
+	&ret %added
 }

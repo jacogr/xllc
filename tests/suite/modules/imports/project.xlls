@@ -1,0 +1,10 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "union.xlls" as all
+&import "leaf.ll" as leaf
+&import "empty.xlls" as empty
+
+@member = constant i32 all::&Code::Last
+@redirect = constant ptr all::@go
+@original = constant ptr all::@physical

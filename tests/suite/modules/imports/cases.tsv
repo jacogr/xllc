@@ -43,3 +43,22 @@ file-local	contains	stdout	"@parent = constant ptr @physical"
 file-local	run	["{xllc}","inspect","{dir}/local.xlls","--refs","api::@go","--json"]
 file-local	json	stdout	/target/name	"@physical"
 file-local	json	stdout	/references	[{"source":0,"kind":"address","range":[156,164]}]
+
+# A diamond exposes one member, a compatible sibling and an alias of the leaf.
+project	run	["{xllc}","inspect","{dir}/project.xlls","--json"]
+project	json	stdout	/imports/0	{"available_count":6,"bindings":[{"name":"&Code::Last","name_range":[171,175],"target_range":[171,175]},{"name":"go","source":3,"export_source":2,"export_range":[104,107]},{"name":"physical","source":1,"target_source":3}]}
+project	json	stdout	/imports/1	{"provider_source":3,"available_count":3}
+project	json	stdout	/imports/2	{"available_count":0}
+project	run	["{xllc}","expand","{dir}/project.xlls"]
+project	count	stdout	1	"declare i32 @physical(i32)"
+project	absent	stdout	"@unused"
+
+# Even an empty selection must validate the provider's entire public interface.
+eager	run	["{xllc}","inspect","{dir}/eager.xlls","--json"]
+eager	exit	1
+eager	json	stdout	/diagnostics	[{"code":"conflicting_import","location":{"range":[116,125]},"related":{"location":{"range":[97,106]}}}]
+
+# A parent cannot lend a sibling's declaration to the alias author.
+borrow	run	["{xllc}","inspect","{dir}/borrow.xlls","--json"]
+borrow	exit	1
+borrow	json	stdout	/diagnostics	[{"code":"unknown_export","location":{"range":[100,109]}}]

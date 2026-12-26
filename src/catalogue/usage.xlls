@@ -34,19 +34,25 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 		; Only a contributor exporting this operation can explain the receiver.
 		&while icmp ne ptr ~match, null {
 			&ref ~reg: %Registration = &addr(~match[]/registration[])
-			~binding/projection = ~match[]/decl
+			%decl = ~match[]/decl
 			~match = ~match[]/next
 			; Direct references already carry the selected local declaration.
 			&if %receiver {
-				%local = @catalogue.find(~reg/provider[], %operation)
-				~binding/projection = %local
+				%local = @imports.exposed(~ctx, ~reg/provider, %operation)
 				; The operation may be supplied by another namespace contributor.
 				&if icmp eq i64 %local, -1 { &continue }
 				; Distinguish providers sharing an LLVM output slot.
-				&if icmp ne i64 ~reg/provider[]/module/data[%local]/candidate, %candidate { &continue }
+				&if icmp ne i64 %local, %candidate { &continue }
+			}
+			; Separate aliases of one physical function by their authored sites.
+			&if icmp eq i8 ~binding/exposed/data[0], '@' {
+				~key: %Str
+				&try @module.key(~ctx/arena, ~binding/exposed, ~key)
+				%target = select i1 %receiver, i64 %candidate, i64 %decl
+				~binding/exposure = @imports.exposure(~ctx, ~reg/provider, ~key, @candidate.origin(~ctx/module, %target))
 			}
 			~binding/site = ~reg/site
-			~binding/provider = ~reg/provider[]/root
+			~binding/provider = ~reg/provider
 			~binding/space = ~reg/namespace
 			&ret true
 		}
@@ -79,7 +85,7 @@ define internal i1 @imports.binding(&ref %Context ~ctx, %Span %use, %Span %produ
 			; Distinguish aliases of a shared declaration.
 			&if @str.equal(~key, ~requested) {
 				~binding/site = %entry
-				~binding/provider = ~current/provider[]/root
+				~binding/provider = ~current/provider
 				&ret true
 			}
 		}
