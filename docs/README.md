@@ -54,6 +54,7 @@ The current native language and CLI references above describe the shipped compil
 | Area | Plans and historical evidence |
 |---|---|
 | Build and testing | [T0–T5 delivery and review gates](testing-plan.md) |
+| Inline tests | [Outcome expectations, test bodies and the xllc test command](inline-tests.md) |
 | External bindings | [X1–X14 registration and libc extraction](extraction.md) |
 | Driver and targets | [Clang migration, Wasm and general target selection](clang-plan.md) |
 | Compiler delivery | [Original milestones](implementation.md), [native delivery and adoption](native-plan.md) |
