@@ -1,0 +1,47 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Resolve the forward result before deciding what the single group means.
+%Host = &alias ptr(%Reply (i64))
+%Context = &struct { host: %Host }
+%Reply = &enum i8 { Panic, Continue }
+%Byte = &alias i8
+%Hook = &alias<T> ptr(%Reply(i64, &ref T))
+%Record = &struct { value: i32 }
+%Identity = &alias<T> T
+
+; A generic result needs its own group. A native suffix stays opaque.
+%Callbacks = &struct {
+	plain: ptr(%Byte(i8)),
+	record: ptr(%Record ()),
+	applied: ptr(%Identity(i8) (i32)),
+	data: ptr(%Identity(i32)),
+	native: ptr(%Record (ptr addrspace(1)))
+}
+
+define internal %Reply @reply(i64 %code) {
+	&ret &Reply::Continue
+}
+
+define internal %Reply @update(i64 %code, &ref i32 ~value) {
+	~value = trunc i64 %code to i32
+	&ret &Reply::Continue
+}
+
+define internal %Byte @echo(i8 %value) {
+	&ret %value
+}
+
+define i32 @main() {
+	%Local = &alias i8
+	~echo: ptr(%Local(i8)) = @echo
+	~context: %Context = zeroinitializer
+	~context/host = @reply
+	%first = ~context/host(0)
+	~value: i32 = 0
+	~hook: %Hook(i32) = @update
+	%second = ~hook(40, ~value)
+	%sum = add i8 %first, %second
+	%byte = ~echo(%sum)
+	&ret add i32 ~value, &(zext i8 %byte to i32)
+}
