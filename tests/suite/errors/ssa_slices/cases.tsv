@@ -1,0 +1,21 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+bare	run	["{xllc}","check","{dir}/bare.xlls","-I","lib={lib}","-I","{bindings}","--json"]
+bare	exit	1
+bare	json	stdout	/diagnostics/0	{"code":"invalid_ssa_operand","location":{"line":6,"column":11},"message":"slice literal does not define an SSA instruction","help":"use a storage binding ~name: T = literal and refer to it as ~name"}
+
+annotated	run	["{xllc}","check","{dir}/annotated.xlls","-I","lib={lib}","-I","{bindings}","--json"]
+annotated	exit	1
+annotated	json	stdout	/diagnostics/0	{"code":"invalid_ssa_operand","location":{"line":6,"column":19},"message":"slice literal does not define an SSA instruction","help":"use a storage binding ~name: T = literal and refer to it as ~name"}
+
+short	run	["{xllc}","check","{dir}/short.xlls","-I","lib={lib}","-I","{bindings}","--json"]
+short	exit	1
+short	json	stdout	/diagnostics/0	{"code":"invalid_ssa_operand","location":{"line":6,"column":11},"message":"slice literal does not define an SSA instruction","help":"use a storage binding ~name: T = literal and refer to it as ~name"}
+
+typed	run	["{xllc}","check","{dir}/typed.xlls","-I","lib={lib}","-I","{bindings}","--json"]
+typed	exit	1
+typed	json	stdout	/diagnostics/0	{"code":"invalid_ssa_operand","location":{"line":6,"column":18}}
+
+storage	run	["{xllc}","check","{dir}/storage.xlls","-I","lib={lib}","-I","{bindings}","--json"]
+storage	exit	0
