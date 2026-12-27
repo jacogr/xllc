@@ -340,7 +340,7 @@ define private i1 @resolve.occurrence(&ref %Type.Parser ~parser, &ref %Module ~m
 		~i = add i64 ~i, 1
 	}
 	; Enter an alias only after resolving every supplied argument.
-	&if icmp ne ptr ~typ/identity, null {
+	&if icmp eq i32 ~typ/kind, &Type::Named {
 		; Struct definitions stop here, even through recursive pointers.
 		&if icmp ne ptr ~typ/identity[]/target, null { &ret @alias.apply(~parser, ~module, ~typ) }
 	}
@@ -349,7 +349,12 @@ define private i1 @resolve.occurrence(&ref %Type.Parser ~parser, &ref %Module ~m
 	; Leave direct pointer and header spellings independent of their arguments.
 	&if and i1 %container, &(or i1 ~changed, &(icmp eq i64 ~typ/llvm/len, 0)) {
 		; The authored child spans still select the original delimiters.
-		&try @type.lower(~parser, ~typ)
+		; Labelled aggregates need fresh separators without the field names.
+		&if icmp ne ptr ~typ/identity, null {
+			&try @typedef.literal(~parser, ~typ)
+		} &else {
+			&try @type.lower(~parser, ~typ)
+		}
 	}
 	; Most types can serve as their own canonical representations.
 	&if ~changed { &ret @alias.wrapper(~parser, ~typ) }
@@ -857,7 +862,6 @@ define private i1 @resolve.projection(&ref %Type.Parser ~parser, &ref %Module ~m
 		; Named embedded fields use the same ordinal table as runtime paths.
 		&try icmp eq i8 %text/data[~pos], '/'
 		&try icmp ne ptr ~typ[]/identity, null
-		&try icmp eq i32 ~typ[]/kind, &Type::Named
 		&try @access.layout(~module, ~parser/diagnostics[], ~typ[], ~source/site)
 		%start = add i64 ~pos, 1
 		~pos = %start

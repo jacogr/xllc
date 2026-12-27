@@ -1,0 +1,60 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Both translators keep the intrinsic's literal ABI across two field views.
+use	run	["python3","{bootstrap}","build","{dir}/use.xlls","-o","first.bc"]
+use	run	["{dis}","first.bc","-o","-"]
+use	contains	stdout	"extractvalue { i64, i1 }"
+use	contains	stdout	"getelementptr { i64, i1 }"
+use	absent	stdout	"%Overflow64 = type"
+use	run	["{lli}","first.bc"]
+use	exit	42
+use	run	["{xllc}","expand","{dir}/use.xlls","-o","use.ll"]
+use	contains	use.ll	"declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)"
+use	contains	use.ll	"call { i64, i1 } @llvm.sadd.with.overflow.i64(i64 19, i64 22)"
+use	contains	use.ll	"extractvalue { i64, i1 } %pair, 1"
+use	contains	use.ll	"getelementptr { i64, i1 }"
+use	absent	use.ll	"%Overflow64"
+use	absent	use.ll	"%Other"
+use	absent	use.ll	"bitcast"
+use	run	["{lli}","use.ll"]
+use	exit	42
+
+# Native declaration coalescing accepts both result and parameter positions.
+compatible	run	["{xllc}","expand","{dir}/compatible.xlls"]
+compatible	count	stdout	1	"declare { i64, i1 } @produce(i64)"
+compatible	count	stdout	1	"declare void @consume({ i64, i1 })"
+
+duplicate	run	["{xllc}","check","{dir}/duplicate.xlls","--json"]
+duplicate	exit	1
+duplicate	json	stdout	/diagnostics/0	{"code":"duplicate_field","data":{"field":"value","first_ordinal":0}}
+duplicate	run	["python3","{bootstrap}","build","{dir}/duplicate.xlls","-o","out.bc"]
+duplicate	exit	1
+duplicate	contains	stderr	"duplicate field name"
+
+mixed	run	["{xllc}","check","{dir}/mixed.xlls","--json"]
+mixed	exit	1
+mixed	json	stdout	/diagnostics/0	{"code":"incomplete_field"}
+mixed	run	["python3","{bootstrap}","build","{dir}/mixed.xlls","-o","out.bc"]
+mixed	exit	1
+mixed	contains	stderr	"expected name: type"
+
+readonly	run	["{xllc}","check","{dir}/readonly.xlls","--json"]
+readonly	exit	1
+readonly	json	stdout	/diagnostics/0	{"code":"readonly_store","data":{"path":"~pair/value"}}
+
+nominal	run	["{xllc}","check","{dir}/nominal.xlls","--json"]
+nominal	exit	1
+nominal	json	stdout	/diagnostics/0	{"code":"conflicting_function_signatures"}
+
+incompatible	run	["{xllc}","check","{dir}/incompatible.xlls","--json"]
+incompatible	exit	1
+incompatible	json	stdout	/diagnostics/0	{"code":"conflicting_function_signatures"}
+
+unlabelled	run	["{xllc}","check","{dir}/unlabelled.xlls","--json"]
+unlabelled	exit	1
+unlabelled	json	stdout	/diagnostics/0	{"code":"invalid_field_base"}
+
+wrong	run	["{xllc}","check","{dir}/wrong.xlls","--json"]
+wrong	exit	1
+wrong	json	stdout	/diagnostics/0	{"code":"unknown_field","data":{"field":"value","available":["sum","carry"]}}

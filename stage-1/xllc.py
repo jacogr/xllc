@@ -192,6 +192,11 @@ class Type(NamedTuple):
 			yield from child.variables(inline)
 
 	@property
+	def field_owner(self):
+		"""Labelled aggregates use the source alias, never their shared literal layout."""
+		return self.source if self.kind == "struct" else self.llvm
+
+	@property
 	def element(self):
 		"""Only managed containers expose a child for storage traversal."""
 		if self.kind in ("pointer", "array") and self.children:
@@ -216,7 +221,18 @@ class Types:
 		if "template" not in item:
 			# Mark only the definition path, never a caller's nested argument list.
 			item["template"] = None
-			target = self.get(item["target"])
+			text = item["target"]
+			if (text.startswith(b"{") and len(pieces(text, 0, len(text))) == 1
+					and any(text[part] == b":" for part in pieces(text, 1, len(text) - 1))):
+				# The alias owns only the labels. Its ABI is the literal field list.
+				if item["layouts"]:
+					raise ValueError("labelled aggregate requires a concrete alias")
+				fields = collect_fields(text, slice(0, len(text)), item["layouts"], self)
+				item["fields"] = fields
+				children = tuple(field["type"] for field in fields.values())
+				target = Type(name, literal_layout(fields), "struct", children)
+			else:
+				target = self.get(text)
 			if set(target.variables()).difference(item["layouts"]):
 				# A template cannot capture undeclared variables from its caller.
 				raise ValueError(f"undeclared alias variable in {name!r}")
@@ -383,25 +399,33 @@ class Types:
 		return Type(text, llvm, "array", (child,), count)
 
 
-def collect_fields(source, item, types):
+def collect_fields(source, body, layouts, types):
 	"""Assign field ordinals in source order without chasing forward references."""
-	body = item["body"]
 	fields = {}
-	layout = []
 	for span in spans(source, body.start + 1, body.stop - 1, b","):
 		# The name and colon precede the entire balanced field type.
 		parts = pieces(source, span.start, span.stop)
 		name = source[parts[0]]
+		if len(parts) < 3 or source[parts[1]] != b":" or any(source[p] == b":" for p in parts[2:]):
+			raise ValueError("expected name: type for each field")
+		if not re.fullmatch(rb"[A-Za-z_]\w*", name):
+			raise ValueError(f"invalid field name {name!r}")
+		if name in fields:
+			raise ValueError(f"duplicate field name {name!r}")
 		info = types.get(source[parts[2].start:span.stop])
-		if set(info.variables()).difference(item["layouts"]):
+		if set(info.variables()).difference(layouts):
 			# An unknown variable is never an erased binding.
 			raise ValueError(f"undeclared field variable in {info.source!r}")
 		if any(info.variables(inline=True)):
 			# The header must have one LLVM layout for every application.
 			raise ValueError(f"variable-size inline field {name!r}")
-		fields[name] = dict(index=len(layout), type=info, span=span)
-		layout.append(info.llvm)
-	item.update(fields=fields, lowered=item["name"] + b" = type { " + b", ".join(layout) + b" }")
+		fields[name] = dict(index=len(fields), type=info, span=span)
+	return fields
+
+
+def literal_layout(fields):
+	"""Use the declared ordinal order for both identified and literal layouts."""
+	return b"{ " + b", ".join(field["type"].llvm for field in fields.values()) + b" }"
 
 
 def integer_extension(typ, attribute):
@@ -647,7 +671,7 @@ def collect_signature(source, item, types, fields):
 				# A final projection contributes no runtime load or index.
 				if step == b"[]" and depth == len(entry) - 1 and info.llvm == b"ptr":
 					break
-				field = fields.get(info.llvm, {}).get(step[1:])
+				field = fields.get(info.field_owner, {}).get(step[1:])
 				if not step.startswith(b"/") or not field:
 					raise ValueError("invalid borrowed source")
 				info = field["type"]
@@ -756,7 +780,9 @@ def collect(source, types):
 			types.template(item["name"])
 		elif item["kind"] == b"&struct":
 			# Keep field lookup independent of the order of named type definitions.
-			collect_fields(source, item, types)
+			item["fields"] = collect_fields(source, item["body"], item["layouts"], types)
+			item["lowered"] = item["name"] + b" = type " + literal_layout(item["fields"])
+		if "fields" in item:
 			fields[item["name"]] = item["fields"]
 	for item in items:
 		# Field tables must include records declared after the selector.
@@ -1244,7 +1270,7 @@ class Function:
 				if not path[part].startswith(b"/"):
 					# Leave this step and the remaining suffix to ordinary storage lowering.
 					break
-				field = self.fields[info.llvm][path[part][1:]]
+				field = self.fields[info.field_owner][path[part][1:]]
 				ordinals.append(str(field["index"]).encode())
 				info = self.types.field_type(info, field["type"])
 			if ordinals:
@@ -1279,7 +1305,7 @@ class Function:
 				if info.source in self.layouts:
 					# Runtime layout pairs do not describe fields.
 					raise ValueError("cannot select a field of an erased value")
-				field = self.fields[info.llvm][step[1:]]
+				field = self.fields[info.field_owner][step[1:]]
 				indices = b"i32 0, i32 " + str(field["index"]).encode()
 				info = self.types.field_type(info, field["type"])
 			else:
