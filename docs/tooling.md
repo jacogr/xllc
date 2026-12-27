@@ -518,6 +518,8 @@ The following examples identify existing conditions. The source location, attach
 | `unknown_binding` | A mutable binding is inactive at this use | `name` (written binding name) |
 | `unknown_function` | A shorthand call has no matching function | `name` (written call target) |
 
+A direct slice literal such as `%wire = &s"abc"` triggers `invalid_ssa_operand` at the literal. Adding a type to the SSA name still leaves a constant where LLVM requires an instruction. To keep the slice in storage, import `%Bytes` from `<lib:slice>`, write `~wire: %Bytes = &s"abc"` and use `&addr(~wire/data[1])` for the second byte. A native instruction can still take a slice literal as an operand.
+
 For a missing or ambiguous lookup, `data.mode` is `symbol`, `refs` or `function`. The message includes the option and the original argument. For example, `inspect input.xlls --refs 'api::@missing' --json` preserves `api::@missing` in `data.query`, including the namespace. A resolved target with no uses still returns a successful empty reference list.
 
 An unreadable root has no source span. Its message starts with `xllc: error[unreadable_source]:`. Usage errors exit with status 2. Source errors exit with status 1.

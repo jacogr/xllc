@@ -87,6 +87,8 @@ Keep each `} &else &if condition {` on one line. Run `make test TEST=errors/cond
 
 Write `&"hello"` or `&s"hello"` for a slice and `&z"hello"` for a terminated pointer. A pointer destination cannot convert a slice. Use `&embed z"file"` for a terminated file pointer. Check generated source and the [installed example](docs/getting-started.md) when changing byte syntax.
 
+For `invalid_ssa_operand` at a slice literal, change both the binding and its uses. With `%Bytes` imported from `<lib:slice>`, write `~wire: %Bytes = &s"abc"` and `&addr(~wire/data[1])`. Run `make test TEST=errors/ssa_slices` for direct assignments and native instruction operands.
+
 Write the LLVM type separately from the operand. Use `&typeof` only with an unevaluated type or value. For a nested instruction, write the result type explicitly, as in `store i32 &(mul i32 %a, %b), ptr %out`.
 
 At module scope, give `&sizeof` and `&alignof` a sized type. For `&sizeof(42)`, inspect `unsized_type` with `build/xllc check tests/suite/errors/literals/numeric-type.xlls --json`. Choose the intended type explicitly. See `tests/suite/errors/literals/layout-types.xlls` for `&sizeof(i32)`, `&alignof(i32)` and valid local value queries.
