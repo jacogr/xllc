@@ -1,0 +1,52 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+forward	run	["{xllc}","check","{dir}/forward.xlls","--json"]
+forward	exit	1
+forward	json	stdout	/diagnostics/0	{"code":"invalid_field_base","help":"supply an explicit labelled type argument or bind the result to a labelled alias"}
+forward	run	["python3","{bootstrap}","build","{dir}/forward.xlls","-o","out.bc"]
+forward	exit	1
+forward	contains	stderr	"explicit labelled type argument"
+
+reverse	run	["{xllc}","check","{dir}/reverse.xlls","--json"]
+reverse	exit	1
+reverse	json	stdout	/diagnostics/0	{"code":"invalid_field_base"}
+reverse	run	["python3","{bootstrap}","build","{dir}/reverse.xlls","-o","out.bc"]
+reverse	exit	1
+reverse	contains	stderr	"no shared field names"
+
+third	run	["{xllc}","check","{dir}/third.xlls","--json"]
+third	exit	1
+third	json	stdout	/diagnostics/0	{"code":"invalid_field_base"}
+third	run	["python3","{bootstrap}","build","{dir}/third.xlls","-o","out.bc"]
+third	exit	1
+third	contains	stderr	"no shared field names"
+
+# The outer item is still selectable. Only first loses its owner.
+nested	run	["{xllc}","check","{dir}/nested.xlls","--json"]
+nested	exit	1
+nested	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":8,"column":17}}
+nested	run	["python3","{bootstrap}","build","{dir}/nested.xlls","-o","out.bc"]
+nested	exit	1
+nested	contains	stderr	"no shared field names"
+
+callback	run	["{xllc}","check","{dir}/callback.xlls","--json"]
+callback	exit	1
+callback	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":14,"column":15}}
+
+recover	run	["python3","{bootstrap}","build","{dir}/recover.xlls","-o","first.bc"]
+recover	run	["{lli}","first.bc"]
+recover	exit	42
+recover	run	["{xllc}","build","{dir}/recover.xlls","-o","native.bc"]
+recover	run	["{lli}","native.bc"]
+recover	exit	42
+
+inspect	run	["{xllc}","inspect","{dir}/recover.xlls","--symbol","@read","--json"]
+inspect	json	stdout	/symbol/return	{"name":"%Overflow","spelling":"%Overflow(i64)","llvm":"{ i64, i1 }","fields":[{"name":"value","ordinal":0,"canonical":"i64","llvm":"i64"},{"name":"overflow","ordinal":1,"canonical":"i1","llvm":"i1"}]}
+inspect	json	stdout	/symbol/parameters/0/type/element	{"name":"%Pair","spelling":"%Pair(i64, i1)","llvm":"{ i64, i1 }"}
+inspect	json	stdout	/symbol/parameters/0/type/element/fields/0	{"name":"first","llvm":"i64"}
+inspect	json	stdout	/symbol/locals/0	{"name":"%p","type":"ptr({i64, i1})","inferred":true}
+inspect	run	["{xllc}","inspect","{dir}/recover.xlls","--symbol","@report","--json"]
+inspect	json	stdout	/symbol/return	{"spelling":"%Report(i32)","llvm":"{ ptr, { i32, i1 }, i8 }"}
+inspect	json	stdout	/symbol/return/fields/0	{"name":"ptr","canonical":"ptr(&const i32)","llvm":"ptr"}
+inspect	json	stdout	/symbol/return/fields/1/fields/0	{"name":"value","canonical":"i32","llvm":"i32"}

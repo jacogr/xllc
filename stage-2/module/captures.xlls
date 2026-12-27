@@ -85,20 +85,12 @@ define private i1 @capture.local(&ref %FunctionEmitter ~work, &ref %Impl ~impl, 
 
 ; Recover the implementation's type arguments without committing any table or adapter.
 define internal i1 @capture.arguments(&ref %FunctionEmitter ~work, &ref %Impl ~impl, &ref %Type ~owner, %Span %site, &ref ptr(%TypeArgument) ~args) {
-	~args = @arena.alloc(~work/arena, ~impl/scope[]/len)
-	; No operand may be inferred from uninitialized evidence.
-	&try icmp ne ptr ~args, null
-	~i: i64 = 0
-	; Fresh captures are independent of any enclosing call's substitutions.
-	&while icmp ult i64 ~i, ~impl/scope[]/len {
-		~args[~i] = zeroinitializer
-		~i = add i64 ~i, 1
-	}
+	&try @type.arguments(~work/arena, ~impl/scope[]/len, ~args)
 	; Structural matching has already checked all repeated variable occurrences.
 	&if !@type.accept(~impl/owner[], ~owner, ~impl/scope, ~args, %site, false) {
 		&ret @resolve.conflict(~work/inputs/diagnostics[], %site, ~impl/site, &s"invalid_reference_argument", &s"implementation would erase protected access", &s"preserve the applied receiver type in the implementation")
 	}
-	~i = 0
+	~i: i64 = 0
 	; Both validation and capture need complete arguments before following bounds.
 	&while icmp ult i64 ~i, ~impl/scope[]/len {
 		; Every validated binder must have complete evidence.

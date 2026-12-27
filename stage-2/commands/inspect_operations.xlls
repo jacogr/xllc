@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import <lib:memory/arena> { @arena.alloc, @arena.create }
+&import <lib:memory/arena> { @arena.create }
 &import <lib:str> { %Str, @str.equal, @str.slice }
 &include "../context.xlls"
 &include "../catalogue/imports.xlls"
@@ -86,19 +86,11 @@ define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, 
 	~env/remaining = &Substitution.MaxNodes
 	~env/site = ~signature/args[]/span
 	%count = ~signature/generics[]/len
-	~env/args = @arena.alloc(~ctx/arena, %count)
-	; Evidence is private to this operation and cannot affect another candidate.
-	&try icmp ne ptr ~env/args, null
-	~i: i64 = 0
-	; Start each slot without evidence from the other operands.
-	&while icmp ult i64 ~i, %count {
-		~env/args[~i] = zeroinitializer
-		~i = add i64 ~i, 1
-	}
+	&try @type.arguments(~ctx/arena, %count, ~env/args)
 	%formal = @receiver.owner(@type.canonical(~signature/args[]/typ))
 	; Partial overlaps can describe a specialization without fixing its types.
 	&if !@type.accept(%formal, ~owner, ~env/scope, ~env/args, ~env/site, false) { &ret true }
-	~i = 0
+	~i: i64 = 0
 	~known: i1 = false
 	; Unbound variables substitute themselves, preserving their original spans.
 	&while icmp ult i64 ~i, %count {

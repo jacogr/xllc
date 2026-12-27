@@ -279,6 +279,10 @@ The result is still `{ i64, i1 }`. Read `%pair/value` and `%pair/overflow` on an
 
 A [generic aggregate alias](../tests/suite/generics/inline/overflow.xlls) can also omit labels, as in `%Raw = &alias<T> { T, i1 }`. Each application must give every inline member a fixed layout. For example, `%Overflow(i32)` lowers directly to `{ i32, i1 }`. An erased function with parameter `T` cannot use `%Overflow(T)` while `T` is unresolved. A field of type `ptr(T)` already has a fixed layout. Generic `&struct` declarations still require one shared layout. Applying an alias creates no specialized function or hidden pointer.
 
+When a generic call infers the same type from several inputs, each aggregate keeps its field names only if every contributing input uses the same declaring alias at that level. For example, `%Pair(i64, i1)` and `%Overflow(i64)` both supply `{ i64, i1 }`. Neither argument order gives that result names, and a third `%Pair(i64, i1)` cannot restore them. In `%Box(%Pair(i64, i1))` and `%Box(%Overflow(i64))`, the shared `%Box` fields remain available.
+
+To [choose a field view](../tests/suite/generics/field-views/recover.xlls), pass an explicit type argument such as `@first<%Overflow(i64)>(%a, %b)`, declare the function result with that alias or bind the result to a typed local. This choice leaves the layout and access checks unchanged. A destination still fills only missing or provisional evidence.
+
 Use `%Slot = &alias(distinct) i32` at module scope to give an integer its own identity in the native compiler. Write a literal integer type as the target. A domain cannot take generic parameters. An ordinary alias such as `%Key = &alias %Slot` keeps the identity of `%Slot`, including for generic inference, pointer annotations and receiver lookup (`@slot.read`). LLVM sees only `i32`. The Python bootstrap accepts the declaration for erasure only.
 
 A fitting integer literal takes its domain from the destination. For a known value, cross one boundary at a time with an explicit operand type.

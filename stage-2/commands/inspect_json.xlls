@@ -22,6 +22,32 @@
 &include "../source/source.xlls"
 &include "../source/span.xlls"
 
+; Keep written arguments and ranges separate from the applied field view.
+; Descend only into inline literals, never the fields of a named struct.
+define private i1 @inspect.json.fields(&ref %Json ~out, &ref %Sources ~files, &ref %Type ~typ) {
+	&if icmp ne i32 ~typ/kind, &Type::Aggregate { &ret true }
+	&if icmp eq ptr ~typ/identity, null { &ret true }
+	&owned ~scratch: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~scratch)
+	&try @json.field.array(~out, &s"fields")
+	~i: i64 = 0
+	; An ordinal indexes the applied children, independent of binder order.
+	&while icmp ult i64 ~i, ~typ/len {
+		&ref ~child: %Type = @type.canonical(~typ/children[~i])
+		&try @json.object(~out)
+		&try @json.field.string(~out, &s"name", ~typ/identity[]/fields[~i]/name)
+		&try @json.field.unsigned(~out, &s"ordinal", ~i)
+		~scratch/len = 0
+		&try @type.describe(~scratch, ~files, ~child, true)
+		&try @json.field.string(~out, &s"canonical", @buffer.view(~scratch))
+		&if icmp ne i64 ~child/llvm/len, 0 { &try @json.field.string(~out, &s"llvm", ~child/llvm) }
+		&try @inspect.json.fields(~out, ~files, ~child)
+		&try @json.end_object(~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(~out)
+}
+
 ; Emit one source occurrence. Recurse only into syntactic children, so a
 ; self-referential named layout cannot cause an unbounded traversal.
 define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref %Module ~module, &ref %Type ~typ) {
@@ -87,6 +113,7 @@ define private i1 @inspect.json.type(&ref %Json ~out, &ref %Sources ~files, &ref
 			&try @json.field.string(~out, &s"llvm", ~typ/llvm)
 		}
 	}
+	&try @inspect.json.fields(~out, ~files, @type.canonical(~typ))
 	; Counts can exceed the precision of a JSON consumer's number type.
 	&if icmp ne ptr ~typ/sequence, null {
 		; Use the resolved decimal digits even for symbolic counts.

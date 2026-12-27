@@ -122,7 +122,7 @@ define internal i1 @type.safe_view(&ref %Diagnostics ~items, &ref %Type ~typ, i1
 ; Keep argument use sites separate from the captured type's declaration span.
 %Layout = &struct { size: %Str, alignment: %Str }
 %TypeArgument = &struct {
-	typ: ptr(%Type), origin: %Span, provisional: i1, qualified: i1, other_qualified: i1, conflict: ptr(%Type), other: %Span, layout: %Layout
+	arena: ptr(%Arena), typ: ptr(%Type), origin: %Span, provisional: i1, qualified: i1, other_qualified: i1, conflict: ptr(%Type), other: %Span, layout: %Layout
 }
 
 ; Reference parameters and storage addresses borrow the same stable object
@@ -740,30 +740,128 @@ define internal %Str @type.normal_count(%Str %digits) {
 	&ret @str.slice(%digits, ~i, %digits/len)
 }
 
+; Every inference context owns its evidence and any reconciled field views.
+define internal i1 @type.arguments(&ref %Arena ~arena, i64 %count, &ref ptr(%TypeArgument) ~args) {
+	~args = @arena.alloc(~arena, %count)
+	&try icmp ne ptr ~args, null
+	~i: i64 = 0
+	&while icmp ult i64 ~i, %count {
+		~args[~i] = zeroinitializer
+		~args[~i]/arena = &addr(~arena)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Exact type equality has already checked every constructor and permission.
+; Copy only paths to disagreements. A missing owner can never be restored.
+define private i1 @type.common(&ref %Arena ~arena, &ref %Type ~left, &ref %Type ~right, &ref ptr(%Type) ~out) {
+	~out = &addr(~left)
+	&if icmp eq ptr ~out, &addr(~right) { &ret true }
+	%literal = icmp eq i32 ~left/kind, &Type::Aggregate
+	%labelled = and i1 %literal, &(icmp ne ptr ~left/identity, null)
+	%drop = and i1 %labelled, &(icmp ne ptr ~left/identity, ~right/identity)
+	~children: ptr(%Type) = ~left/children
+	~i: i64 = 0
+	; Matching outer names do not imply matching nested aliases.
+	&while icmp ult i64 ~i, ~left/len {
+		~child: ptr(%Type)
+		&try @type.common(~arena, ~left/children[~i], ~right/children[~i], ~child)
+		&if icmp ne ptr ~child, &addr(~left/children[~i]) {
+			&if icmp eq ptr ~children, ~left/children {
+				~children = @arena.alloc(~arena, ~left/len)
+				&try icmp ne ptr ~children, null
+				~j: i64 = 0
+				&while icmp ult i64 ~j, ~left/len {
+					~children[~j] = ~left/children[~j]
+					~j = add i64 ~j, 1
+				}
+			}
+			~children[~i] = ~child[]
+		}
+		~i = add i64 ~i, 1
+	}
+	~signature: ptr(%Signature) = ~left/signature
+	&if icmp eq i32 ~left/kind, &Type::Function {
+		&try @signature.common(~arena, ~left/signature[], ~right/signature[], ~signature)
+	}
+	%same = and i1 &(icmp eq ptr ~children, ~left/children), &(icmp eq ptr ~signature, ~left/signature)
+	&if and i1 %same, &(xor i1 %drop, true) { &ret true }
+	~out = @arena.create(~arena)
+	&try icmp ne ptr ~out, null
+	~out[] = ~left
+	~out[]/children = ~children
+	~out[]/signature = ~signature
+	&if %drop { ~out[]/identity = null }
+	&ret true
+}
+
+; Callback slots live outside the child array. Rebase changed expectations
+; on the new parameter storage, preserving the existing calling convention.
+define private i1 @signature.common(&ref %Arena ~arena, &ref %Signature ~left, &ref %Signature ~right, &ref ptr(%Signature) ~out) {
+	~out = &addr(~left)
+	~result: ptr(%Type)
+	%original = @type.canonical(~left/result)
+	&try @type.common(~arena, %original, @type.canonical(~right/result), ~result)
+	~args: ptr(%Parameter) = ~left/args
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~left/count {
+		%source = @type.canonical(~left/args[~i]/typ)
+		~common: ptr(%Type)
+		&try @type.common(~arena, %source, @type.canonical(~right/args[~i]/typ), ~common)
+		&if icmp ne ptr ~common, %source {
+			&if icmp eq ptr ~args, ~left/args {
+				~args = @arena.alloc(~arena, ~left/count)
+				&try icmp ne ptr ~args, null
+				~j: i64 = 0
+				&while icmp ult i64 ~j, ~left/count {
+					~args[~j] = ~left/args[~j]
+					~j = add i64 ~j, 1
+				}
+			}
+			~args[~i]/typ = ~common[]
+			&try @parameter.expect(~arena, ~args[~i], ~args[~i]/span)
+		}
+		~i = add i64 ~i, 1
+	}
+	&if and i1 &(icmp eq ptr ~result, %original), &(icmp eq ptr ~args, ~left/args) { &ret true }
+	~out = @arena.create(~arena)
+	&try icmp ne ptr ~out, null
+	~out[] = ~left
+	~out[]/args = ~args
+	~out[]/result = ~result[]
+	&ret true
+}
+
 ; Direct templates expose variables through invariant positions. Keep the
 ; first candidate and first disagreement until every argument has been seen.
-define internal void @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, %Span %origin, i1 %provisional, i1 %qualified) {
+define internal i1 @type.capture(&ref %TypeArgument ~arg, &ref %Type ~actual, %Span %origin, i1 %provisional, i1 %qualified) {
 	; Established argument evidence supersedes every competing default.
-	&if and i1 ~arg/provisional, &(xor i1 %provisional, true) { ~arg = zeroinitializer }
+	&if and i1 ~arg/provisional, &(xor i1 %provisional, true) {
+		%arena = ~arg/arena
+		~arg = zeroinitializer
+		~arg/arena = %arena
+	}
 	; The entire actual subtree is evidence, including a bare opaque pointer.
 	&if icmp eq ptr ~arg/typ, null {
 		~arg/typ = &addr(~actual)
 		~arg/qualified = %qualified
 		~arg/provisional = %provisional
 		~arg/origin = %origin
-		ret void
+		&ret true
 	}
 	; A weaker literal cannot conflict with a known argument.
-	&if icmp ne i1 ~arg/provisional, %provisional { ret void }
+	&if icmp ne i1 ~arg/provisional, %provisional { &ret true }
 	; Later arguments must not overwrite either side of the first conflict.
-	&if icmp ne ptr ~arg/conflict, null { ret void }
+	&if icmp ne ptr ~arg/conflict, null { &ret true }
 	; Assignment's outer pointer relaxation never applies within a captured type.
 	&if or i1 &(icmp ne i1 ~arg/qualified, %qualified), &(xor i1 &(@type.equal(~arg/typ[], ~actual)), true) {
 		~arg/conflict = &addr(~actual)
 		~arg/other_qualified = %qualified
 		~arg/other = %origin
+		&ret true
 	}
-	ret void
+	&ret @type.common(~arg/arena[], ~arg/typ[], ~actual, ~arg/typ)
 }
 
 ; Compare matching non-variable constructors before visiting their children.
@@ -860,8 +958,7 @@ define private i1 @type.walk(&ref %Type ~left, &ref %Type ~right, ptr(%Generics)
 		&try @generic.owns(~a, ~left/variable[])
 		; A whole subtree must be complete before a variable can capture it.
 		&if ~right/partial { &ret true }
-		@type.capture(~args[~left/variable[]/ordinal], ~right, %origin, %provisional, %qualified)
-		&ret true
+		&ret @type.capture(~args[~left/variable[]/ordinal], ~right, %origin, %provisional, %qualified)
 	}
 	; Distinct constructors cannot represent the same annotation.
 	&try icmp eq i32 ~left/kind, ~right/kind
