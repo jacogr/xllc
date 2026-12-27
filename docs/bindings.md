@@ -9,14 +9,19 @@ The [C track](compiler/native-plan.md#external-bindings) lets a source file name
 
 Use [module roots](#logical-binding-keys) to locate interfaces and [application headers](#registering-application-headers) to link a local library.
 
-The [shared bindings repository](https://github.com/jacogr/xllc-bindings) provides
-`<stdio.h>`, `<llvm/bit>` and `<web/dom>` under one unnamed root.
-Only imported files and their dependencies are loaded. Web applications
-should use `runtime/web.js` from the same revision as the declarations.
+The [shared bindings repository](https://github.com/jacogr/xllc-bindings) has one directory per family. Register only the roots your source and its dependencies use.
+
+| Family | From the compiler checkout | Example import |
+|---|---|---|
+| C and POSIX | `-I vendor/xllc-bindings/bindings/libc` | `&import <stdio.h> { @puts }` |
+| LLVM | `-I llvm=vendor/xllc-bindings/bindings/llvm` | `&import <llvm:bit> { @llvm.ctpop.i64 }` |
+| Web | `-I web=vendor/xllc-bindings/bindings/web` | `&import <web:dom> { @set_text }` |
+
+You can also pass `-I vendor/xllc-bindings/bindings` and use the directory names in the imports, such as `<libc/stdio.h>`, `<llvm/bit>` and `<web/dom>`. Web applications should use `runtime/web.js` from the same revision as the declarations.
 
 ## Installed libc bindings
 
-The [pinned catalogue](https://github.com/jacogr/xllc-bindings/blob/58dc62f3b477ffabee96092533c7d0740557edeb/docs/libc/bindings.md) lists the available functions, constants, records and host differences. The [coverage records](https://github.com/jacogr/xllc-bindings/blob/58dc62f3b477ffabee96092533c7d0740557edeb/docs/libc/libc-coverage.md) describe the checks behind those declarations.
+The [pinned catalogue](https://github.com/jacogr/xllc-bindings/blob/93d89d9c154ee95e6bcb47b5a92a93b76d5e6517/docs/libc/bindings.md) lists the available functions, constants, records and host differences. The [coverage records](https://github.com/jacogr/xllc-bindings/blob/93d89d9c154ee95e6bcb47b5a92a93b76d5e6517/docs/libc/libc-coverage.md) describe the checks behind those declarations.
 
 ### Installation and lookup
 
@@ -24,10 +29,10 @@ The [pinned catalogue](https://github.com/jacogr/xllc-bindings/blob/58dc62f3b477
 
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
-build/stage/opt/xllc/bin/xllc inspect example.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}"
+build/stage/opt/xllc/bin/xllc inspect example.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"
 ```
 
-Both stages start without search directories. Use `-I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}"` from the checkout or supply your own directory. Repeated imports share one physical source and retain their own locations.
+Both stages start without search directories. Use `-I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"` from the checkout or supply your own directory. Repeated imports share one physical source and retain their own locations.
 
 The former `XLLC_BINDINGS_DIR` override has no effect. Neither the executable location nor the working directory supplies implicit headers. The Make variable `BINDINGS_DIR` selects the explicit tree passed by the compiler build.
 
@@ -134,7 +139,7 @@ Native `inspect` validates imports and qualified names after collecting the enti
 ```
 
 ```sh
-build/xllc inspect example.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}"
+build/xllc inspect example.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"
 ```
 
 Quoted paths resolve relative to the file containing the import and need no environment setting. Each physical file supplies its own registrations. Several imports can contribute to one namespace when overlapping exports agree on the physical function and signature.

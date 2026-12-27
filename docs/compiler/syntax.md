@@ -191,7 +191,7 @@ Quoted LLVM text, comments and ampersands at the end of slice payloads are data.
 
 This series followed [the completed storage migration](storage-operands.md#delivery-and-migration) and [callable work](callable-plan.md). The [inventory](https://github.com/jacogr/xllc/pull/695) and [UB5 installed consumer](https://github.com/jacogr/xllc/issues/680) established the baseline.
 
-The Y21 inventory predates the extraction of [libc bindings](../bindings.md). Check the pinned catalogue with `-I vendor/xllc-bindings/bindings`. The [installed consumer](../../tools/verify_package.py) exercises registration independently of the compiler source tree.
+The Y21 inventory predates the extraction of [libc bindings](../bindings.md). Check the pinned catalogue with `-I vendor/xllc-bindings/bindings/libc`. The [installed consumer](../../tools/verify_package.py) exercises registration independently of the compiler source tree.
 
 | Step | Needs | Deliverable |
 |---|---|---|
