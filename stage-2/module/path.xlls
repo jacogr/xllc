@@ -509,6 +509,10 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 		; The root excludes an enclosing &addr, which remains in the IR mapping.
 		&ret @path.pointer_field(~work, ~typ, %root, ~group, %name)
 	}
+	; An inferred literal has names only when every contributor agrees.
+	&if and i1 &(icmp eq i32 ~typ/kind, &Type::Aggregate), &(icmp eq ptr ~typ/identity, null) {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_base", &s"aggregate has no shared field names", &s"supply an explicit labelled type argument or bind the result to a labelled alias")
+	}
 	; Scalar and anonymous types have no managed field table.
 	&if icmp eq ptr ~typ/identity, null {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_base", &s"expected named struct storage", &s"select a field on a &struct object")

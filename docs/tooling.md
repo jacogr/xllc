@@ -482,6 +482,8 @@ Each descriptor has a `kind` and `range`. The `spelling` preserves the occurrenc
 - `array` has an `element`, resolved decimal string `count` and original `count_range`, which may select a symbolic count.
 - `aggregate` retains the inline spelling. Structures have ordered `members` of type descriptors. Packed structures wrap the inner structure as `element`. Vectors have an `element`, `count` and `count_range`.
 
+For a labelled aggregate alias, the descriptor also includes ordered `fields`. Each field has a `name`, zero-based `ordinal`, `canonical` type after substitution and `llvm` when its layout is known. A nested labelled literal has its own `fields`. The source `arguments` and their ranges remain separate. Run `build/xllc inspect tests/suite/generics/field-views/recover.xlls --symbol @read --json` to see the return spelling `%Overflow(i64)`, its LLVM layout `{ i64, i1 }` and the concrete `value` and `overflow` fields.
+
 ## Diagnostics
 
 Stage 1 needs only a short explanation with a source location when available, with fail-fast behaviour. Avoid implementing the native diagnostic renderer in Python.

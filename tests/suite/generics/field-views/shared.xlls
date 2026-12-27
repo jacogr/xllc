@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &alias<A, B> { first: A, second: B }
+%Overflow = &alias<T> { value: T, overflow: i1 }
+%Box = &alias<T> { tag: i32, item: T }
+
+define<T> ptr(T) @first(ptr(T) %p, ptr(T) %q) {
+	&ret %p
+}
+
+define<T> ptr(T) @three(ptr(T) %p, ptr(T) %q, ptr(T) %r) {
+	&ret %p
+}

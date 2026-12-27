@@ -1125,16 +1125,28 @@ def try_site(text):
 	return site
 
 
-def match_type(formal, actual, bindings):
+def common_fields(left, right):
+	"""Intersect field owners on a pair of matching bootstrap types."""
+	if left is right or left.kind != right.kind or len(left.children) != len(right.children):
+		return left
+	children = tuple(common_fields(a, b) for a, b in zip(left.children, right.children))
+	owner = left.owner if left.owner == right.owner else None
+	if owner == left.owner and children == left.children:
+		return left
+	return left._replace(owner=owner, children=children)
+
+
+def match_type(formal, actual, bindings, fixed=()):
 	"""Bind variables at matching positions in consistent bootstrap inputs."""
 	if actual is None:
 		# Unknown operands leave all variables available for later evidence.
 		return
 	if formal.source in bindings:
 		# Capturing a whole subtree requires every component, even during discovery.
-		if not actual.partial:
-			# An opaque pointer is complete, unlike a still unknown pointee variable.
-			bindings[formal.source] = bindings[formal.source] or actual
+		if not actual.partial and formal.source not in fixed:
+			# Equally strong inputs can remove field names but never restore them.
+			prior = bindings[formal.source]
+			bindings[formal.source] = actual if prior is None else common_fields(prior, actual)
 		return
 	if formal.kind == "application" and formal.llvm != actual.llvm:
 		# Different named headers cannot supply one another's arguments.
@@ -1143,7 +1155,7 @@ def match_type(formal, actual, bindings):
 		# An opaque pointer has no children, so it cannot reveal a pointee.
 		for expected, supplied in zip(formal.children, actual.children):
 			# Match corresponding children only, without searching unrelated subtrees.
-			match_type(expected, supplied, bindings)
+			match_type(expected, supplied, bindings, fixed)
 
 
 _memmove = b"@llvm.memmove.p0.p0.i64"
@@ -1270,6 +1282,12 @@ class Function:
 			return b"i64 " + self.emit(b"mul i64 " + value + b", " + stride)
 		return width + b" " + value
 
+	def field(self, info, name):
+		"""Only a declared or agreed alias supplies names for a literal."""
+		if info.kind == "struct" and info.owner is None:
+			raise ValueError("aggregate has no shared field names, use an explicit labelled type argument or binding")
+		return self.fields[info.field_owner][name]
+
 	def resolve(self, path, dest=None, inspect=False, read=False):
 		"""Resolve a typed path to an address or read its value without spilling SSA roots."""
 		parts = pieces(path, 0, len(path))
@@ -1290,7 +1308,7 @@ class Function:
 				if not path[part].startswith(b"/"):
 					# Leave this step and the remaining suffix to ordinary storage lowering.
 					break
-				field = self.fields[info.field_owner][path[part][1:]]
+				field = self.field(info, path[part][1:])
 				ordinals.append(str(field["index"]).encode())
 				info = self.types.field_type(info, field)
 			if ordinals:
@@ -1325,7 +1343,7 @@ class Function:
 				if info.source in self.layouts:
 					# Runtime layout pairs do not describe fields.
 					raise ValueError("cannot select a field of an erased value")
-				field = self.fields[info.field_owner][step[1:]]
+				field = self.field(info, step[1:])
 				indices = b"i32 0, i32 " + str(field["index"]).encode()
 				info = self.types.field_type(info, field)
 			else:
@@ -1636,13 +1654,16 @@ class Function:
 				if fallback is not None:
 					# A nested default must yield to later arguments and destinations.
 					defaults.append((formal, fallback))
-			match_type(signature["result"], expected, bindings)
+			# The destination only supplies evidence missing from the arguments.
+			fixed = {v for v, typ in bindings.items() if typ is not None}
+			match_type(signature["result"], expected, bindings, fixed)
 			if discover:
 				# Project independent evidence before defaults fill any remaining holes.
 				strong = self.types.substitute(signature["result"], bindings, discover=True)
+			fixed.update(v for v, typ in bindings.items() if typ is not None)
 			for formal, default in defaults:
 				# Fill only the still-missing components of the caller's bindings.
-				match_type(formal, default, bindings)
+				match_type(formal, default, bindings, fixed)
 			if discover:
 				# Partial trees stop here. Emission requires a complete layout for each variable.
 				fallback = None

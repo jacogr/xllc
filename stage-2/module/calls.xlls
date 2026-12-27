@@ -1300,16 +1300,7 @@ define private i1 @call.outcome(&ref %FunctionEmitter ~work, &ref %Signature ~si
 define internal i1 @call.environment(&ref %FunctionEmitter ~work, &ref %Substitution ~env, %Span %site) {
 	~env/site = %site
 	~env/remaining = &Substitution.MaxNodes
-	~env/args = @arena.alloc(~work/arena, ~env/scope[]/len)
-	; Every binding and captured subtree must outlive nested calls.
-	&try icmp ne ptr ~env/args, null
-	~i: i64 = 0
-	; Begin with no evidence, even when reusing an arena block.
-	&while icmp ult i64 ~i, ~env/scope[]/len {
-		~env/args[~i] = zeroinitializer
-		~i = add i64 ~i, 1
-	}
-	&ret true
+	&ret @type.arguments(~work/arena, ~env/scope[]/len, ~env/args)
 }
 
 ; Preserve the authored decision before generic projection or cleanup replay.
