@@ -64,22 +64,36 @@ define internal i1 @resolve.extent(&ref %Module ~module, &ref %Diagnostics ~item
 	&ret @diagnostics.error(~items, %site, &s"invalid_symbolic_count", &s"invalid symbolic count", &s"use a nonnegative integer")
 }
 
-; Only a registered generic header gives a parenthesized suffix managed meaning.
-define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
+; A single group after a named pointee is ambiguous until its declaration is visible.
+define private i1 @resolve.application(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ, i1 %pointee) {
 	~parts: %Type.Parts
 	; Recover the original base and group spans without splitting quoted names.
 	&try @type.parts(~parser, ~typ/span, ~parts)
 	~typ/llvm = @lexical.local(@span.bytes(~parser/sources[], ~parts/first[0]))
 	~local: ptr(%LocalAlias) = @alias.local(~parser/aliases, ~parser/arena, ~typ/llvm)
+	~scope: ptr(%Generics) = null
 	; Local aliases already name fully resolved instances, never templates.
+	&if icmp eq ptr ~local, null {
+		~typ/identity = @module.find_type(~module, ~typ/llvm)
+		&if icmp ne ptr ~typ/identity, null { ~scope = ~typ/identity[]/generics }
+	}
+	; A visible non-generic result leaves the group for callback parameters.
+	%known = or i1 &(icmp ne ptr ~local, null), &(icmp ne ptr ~typ/identity, null)
+	&if and i1 %pointee, &(and i1 %known, &(icmp eq ptr ~scope, null)) {
+		; Extended native operands can decline structural parsing.
+		~typ/kind = &Type::Native
+		~typ/identity = null
+		~typ/llvm = @span.bytes(~parser/sources[], ~typ/span)
+		%prior = ~parser/managed
+		~parser/managed = true
+		%parsed = @function.type(~parser, ~parts, ~typ)
+		~parser/managed = %prior
+		&ret %parsed
+	}
 	&if icmp ne ptr ~local, null {
 		&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~local[]/site, &s"unexpected_type_arguments", &s"local alias has no type parameters", &s"remove the parenthesized type list")
 	}
-	~typ/identity = @module.find_type(~module, ~typ/llvm)
-	~scope: ptr(%Generics) = null
-	; Native function type syntax can also start with a named return type.
 	&if icmp ne ptr ~typ/identity, null {
-		~scope = ~typ/identity[]/generics
 		; An ordinary alias cannot consume a supplied type list.
 		&if and i1 &(icmp eq ptr ~scope, null), &(icmp ne ptr ~typ/identity[]/target, null) {
 			&ret @resolve.conflict(~parser/diagnostics[], ~parts/last, ~module/data[~typ/identity[]/decl]/name_span, &s"unexpected_type_arguments", &s"alias has no type parameters", &s"remove the parenthesized type list")
@@ -198,6 +212,11 @@ define private i1 @resolve.callback(&ref %Type.Parser ~parser, &ref %Module ~mod
 ; Resolve a final occurrence bottom up. Named edges terminate at stable records,
 ; so mutually recursive definitions never recursively visit each other's fields.
 define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
+	&ret @resolve.occurrence(~parser, ~module, ~typ, false)
+}
+
+; Only the immediate child of a pointer can reinterpret a single named group.
+define private i1 @resolve.occurrence(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ, i1 %pointee) {
 	; Local queries already point to resolved types. Never resolve a borrowed
 	; subtree again in the scope of its new use.
 	&if icmp ne ptr ~typ/canonical, null { &ret true }
@@ -237,7 +256,8 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 		; Only grouped names defer the choice between native syntax and a header.
 		&if icmp eq i64 ~typ/llvm/len, 0 {
 			; Parse arguments in their original declaration scope.
-			&try @resolve.application(~parser, ~module, ~typ)
+			&try @resolve.application(~parser, ~module, ~typ, %pointee)
+			&if icmp eq i32 ~typ/kind, &Type::Function { &ret @resolve.callback(~parser, ~module, ~typ) }
 		} &else {
 			~local: ptr(%LocalAlias) = @alias.local(~parser/aliases, ~parser/arena, ~typ/llvm)
 			; Preserve the written occurrence and share the resolved target directly.
@@ -293,10 +313,11 @@ define internal i1 @resolve.type(&ref %Type.Parser ~parser, &ref %Module ~module
 	~changed: i1 = false
 	~typ/has_variables = false
 	%inline = or i1 &(icmp ne ptr ~typ/sequence, null), &(icmp eq i32 ~typ/kind, &Type::Aggregate)
+	%pointer = icmp eq i32 ~typ/kind, &Type::Pointer
 	; Erased pointers still need their nested annotations resolved.
 	&while icmp ult i64 ~i, ~typ/len {
 		; Resolve every annotation even when the member ABI is already known.
-		&try @resolve.type(~parser, ~module, ~typ/children[~i])
+		&try @resolve.occurrence(~parser, ~module, ~typ/children[~i], %pointer)
 		; A preserving parameter may only flow into another preserving binder.
 		&if icmp eq i32 ~typ/kind, &Type::Named {
 			&ref ~binder: %Generic = ~typ/identity[]/generics[]/data[~i]
