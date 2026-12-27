@@ -59,6 +59,8 @@ The bootstrap expands one root and its included sources, then invokes Clang once
 
 Run `xllc test FILE|DIR` on library roots without an authored `@main`. Each selected file compiles and links once in a private workspace. Only the root activates its own `&cfg(test)` blocks and `&test` declarations. The command accepts repeated `-I` registrations, optimization levels and host link inputs. Use `--stats` for separate compile, link and execution timings. A `--report PATH` sidecar requires a single file.
 
+Text test results show files under the working directory as relative paths. Files outside it keep their absolute paths. JSON and reports keep the original paths.
+
 Try these examples from the checkout.
 
 ```sh

@@ -12,7 +12,7 @@
 ; Only paths, rendered results and totals survive a root's workspace.
 %TestPlan = &struct {
 	walk: %DirectoryWalk, roots: %StringSet, next: i64, directory: i1,
-	json: i1, out: %Json, selected: i64, passed: i64, failed: i64
+	cwd: %Str, json: i1, out: %Json, selected: i64, passed: i64, failed: i64
 }
 
 ; Dispose canonical names after the index which borrows them.
@@ -42,6 +42,17 @@ define private i1 @tests.remember(&ref %TestPlan ~plan, %DirectoryItem %item) {
 
 ; Leave ordinary files and unreadable arguments to the source loader.
 define internal i1 @tests.discover(&ref %TestPlan ~plan, ptr(&const i8) %source) {
+	; Resolve the physical working directory once for human-readable locations.
+	&if !~plan/json {
+		%cwd = @realpath(&z".", null)
+		; An unavailable directory leaves display paths absolute.
+		&if icmp ne ptr %cwd, null {
+			&defer @free(%cwd)
+			~plan/cwd/data = %cwd
+			~plan/cwd/len = @strlen(%cwd)
+			&try @directory.copy(~plan/walk/names, ~plan/cwd)
+		}
+	}
 	%resolved = @realpath(%source, null)
 	; The normal file diagnostic includes the requested spelling.
 	&if icmp eq ptr %resolved, null { &ret true }

@@ -14,9 +14,13 @@ pass	json	result.json	/command	"test"
 pass	json	result.json	/success	true
 pass	missing	pass
 
-sites	run	["{xllc}","test","{dir}/../test-bodies/sites.xlls","-O2"]
+sites	run	["mkdir","nested"]
+sites	run	["cp","{dir}/../test-bodies/sites.xlls","nested/"]
+sites	run	["{xllc}","test","nested/sites.xlls","-O2"]
 sites	exit	1
-sites	contains	stderr	"sites.xlls:7:2: expected true, actual false"
+sites	contains	stderr	"nested/sites.xlls:5:7: FAIL two edges"
+sites	absent	stderr	"/nested/sites.xlls"
+sites	contains	stderr	"nested/sites.xlls:7:2: expected true, actual false"
 sites	contains	stderr	"sites.xlls:12:15: expected success, actual failure 1"
 sites	contains	stderr	"sites.xlls:17:28: expected 1, actual 0"
 sites	contains	stderr	"expected failure, actual success"
