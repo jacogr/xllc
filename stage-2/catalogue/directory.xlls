@@ -103,7 +103,7 @@ define internal i8 @directory.kind(%Str %path) {
 			&defer @closedir(%dir)
 			; Match the actual leaf without opening a socket, FIFO or device.
 			&while true {
-				~entry: ptr(i8) = @readdir(%dir)
+				~entry: ptr(&const i8) = @readdir(%dir)
 				; A vanished entry and a read failure both prevent classification.
 				&if icmp eq ptr ~entry, null { &ret &DT_UNKNOWN }
 				; realpath and readdir both supply terminated names.
@@ -127,7 +127,7 @@ define internal i1 @directory.children(&ref %DirectoryWalk ~walk, %Str %parent) 
 		; Directory enumeration order must not affect discovery order.
 		&while true {
 			~slot[] = 0
-			~entry: ptr(i8) = @readdir(%dir)
+			~entry: ptr(&const i8) = @readdir(%dir)
 			; Distinguish an exhausted stream from an incomplete traversal.
 			&if icmp eq ptr ~entry, null { &ret icmp eq i32 ~slot[], 0 }
 			~name: %Str
