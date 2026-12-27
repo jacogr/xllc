@@ -89,7 +89,7 @@ Clone with `git clone --recurse-submodules https://github.com/jacogr/xllc.git` o
 From the repository root, build the compiler and add it to your current shell. If you keep the bindings elsewhere, export their absolute path as `BINDINGS_DIR` first.
 
 ```sh
-export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/vendor/ll-libc/bindings}"
+export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/vendor/xllc-bindings/bindings}"
 make build
 export PATH="$PWD/build:$PATH"
 xllc --version
@@ -127,7 +127,7 @@ xllc build sum.xlls -I "$BINDINGS_DIR" -O2 -o sum.o
 | What does this module declare? | `xllc inspect sum.xlls -I "$BINDINGS_DIR"` |
 | What are the locals and outgoing calls in this function? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --symbol @sum` |
 | Where is this function used? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --refs @sum` |
-| Which files does the compiler use? | `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --usage` |
+| Which files does the compiler use? | `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --usage` |
 
 Try the last command from the repository root. Add `--stats` to a build for phase timings, or run `make test` to exercise the compiler and verify that it can rebuild itself.
 

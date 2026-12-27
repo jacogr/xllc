@@ -152,8 +152,8 @@ directory, run the following with the compiler on `PATH`.
 
 ```sh
 xllc test lib/reader.xlls --json
-xllc test lib/memory -I ../ll-libc/bindings --json
-xllc test lib -I ../ll-libc/bindings -O2 --json
+xllc test lib/memory -I ../xllc-bindings/bindings --json
+xllc test lib -I ../xllc-bindings/bindings -O2 --json
 ```
 
 Five Reader cases passed without bindings and two Arena cases passed with

@@ -19,13 +19,13 @@ export LIB_DIR="$work/external library"
 mkdir "$work/source" "$BINDINGS_DIR" "$LIB_DIR"
 # Export both pinned revisions even if the submodule trees have local edits.
 helpers=$(git rev-parse "$revision:vendor/xllc-lib")
-pin=$(git rev-parse "$revision:vendor/ll-libc")
-git archive "$revision" -- . ':(exclude)vendor/ll-libc' ':(exclude)vendor/xllc-lib' | tar xf - -C "$work/source"
+pin=$(git rev-parse "$revision:vendor/xllc-bindings")
+git archive "$revision" -- . ':(exclude)vendor/xllc-bindings' ':(exclude)vendor/xllc-lib' | tar xf - -C "$work/source"
 git -C vendor/xllc-lib archive "$helpers:lib" | tar xf - -C "$LIB_DIR"
-git -C vendor/ll-libc archive "$pin:bindings" | tar xf - -C "$BINDINGS_DIR"
+git -C vendor/xllc-bindings archive "$pin:bindings" | tar xf - -C "$BINDINGS_DIR"
 cd "$work/source"
 test ! -e bindings
-test ! -e vendor/ll-libc
+test ! -e vendor/xllc-bindings
 test ! -e vendor/xllc-lib
 test ! -e build
 # A compiler archive without the dependency should explain both recovery paths.
@@ -97,7 +97,7 @@ cmp "$work/edited.bc" build/xllc.bc
 make test JOBS="$jobs"
 make verify
 test ! -e bindings
-test ! -e vendor/ll-libc
+test ! -e vendor/xllc-bindings
 test ! -e vendor/xllc-lib
 test ! -e build/bindings.xlls
 test ! -e build/bindings.skips

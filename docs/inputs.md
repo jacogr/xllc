@@ -145,8 +145,8 @@ An example input entry for a source also embedded as bytes follows. Source indic
 
 ```sh
 make build
-build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/main.bc --depfile build/main.d
-python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
+build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/main.bc --depfile build/main.d
+python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
 ```
 
 Native and Python `build` each accept one `--depfile PATH` before or after its source and output arguments. By default the first Make rule uses the literal `-o` destination.

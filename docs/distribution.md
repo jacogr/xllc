@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native xllc archives
 
-Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. Supply existing [module directories](bindings.md#logical-binding-keys) with `-I DIR` or `-I name=DIR`. For the libc examples, initialize the matching source revision’s submodule and pass `-I /path/to/xllc/vendor/ll-libc/bindings`. Check the selected paths in `bin/xllc inspect main.xlls -I /path/to/xllc/vendor/ll-libc/bindings --json`.
+Extract the archive for your host and run `bin/xllc --version`. You can move the executable by itself. Supply existing [module directories](bindings.md#logical-binding-keys) with `-I DIR` or `-I name=DIR`. For the libc examples, initialize the matching source revision’s submodule and pass `-I /path/to/xllc/vendor/xllc-bindings/bindings`. Check the selected paths in `bin/xllc inspect main.xlls -I /path/to/xllc/vendor/xllc-bindings/bindings --json`.
 
 ## Nightly downloads
 

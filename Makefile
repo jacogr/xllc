@@ -12,7 +12,7 @@ CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
 # Select the platform once for both the compiler and its reproduction tests.
 HOST_OS := $(shell uname -s)
 XLLC_ROOT := stage-2/xllc.xlls
-BINDINGS_DIR ?= vendor/ll-libc/bindings
+BINDINGS_DIR ?= vendor/xllc-bindings/bindings
 LIB_DIR ?= vendor/xllc-lib/lib
 ifeq ($(HOST_OS),Darwin)
 # Homebrew clang can point at a stale Command Line Tools SDK.

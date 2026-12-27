@@ -9,7 +9,7 @@ description: Write, inspect, debug or review XLLC (.xlls) programs, add XLLC ext
 
 Use the project's compiler and build flags. Check `xllc --version` before adapting examples from a different revision. A source checkout builds `build/xllc` with `make build`. For toolchain prerequisites or a verified binary, see the [project README](https://github.com/jacogr/xllc#build-from-source).
 
-For the compiler itself, `stage-1/xllc.py` bootstraps the native implementation in `stage-2/`. Run `build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/ll-libc/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --usage` from the checkout. The executables under `build/stage-1/` and `build/stage-2/` are successive native builds.
+For the compiler itself, `stage-1/xllc.py` bootstraps the native implementation in `stage-2/`. Run `build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --usage` from the checkout. The executables under `build/stage-1/` and `build/stage-2/` are successive native builds.
 
 ## Start with the program root
 
@@ -68,7 +68,7 @@ xllc build main.xlls -o ./sum-check
 - Keep SSA values in `%name`. Declare mutable storage with `~name: T = value` and update it with `~name = value`. Use `~buf/len` for fields, `~items[~i]` for indexing and `~p[]` for explicit dereference. A dot can be part of a symbol like `@buffer.append`.
 - For `missing_element_annotation` on the first brackets of `%p[][0] = i32 42`, use `ptr(ptr(i32)) %p` if the data is a pointer to an i32 pointer. A typed write supplies only the final element type.
 - Annotate an opaque pointer with `ptr(T)` when the element matters. Pass matching storage directly to `&ref` or `&const` parameters. Use `&addr(~value)` when the pointer itself is required.
-- Select dependencies explicitly with `&import "math.xlls" { @sum }`. For `&import <stdio.h> { @printf }`, supply the external [libc bindings](https://github.com/jacogr/xllc-bindings-libc) with `-I "$BINDINGS_DIR"`. Use `xllc inspect main.xlls -I "$BINDINGS_DIR" --json` and follow `provider_source` into `sources` to check `stdio.h.xlls`. Pass `-I lib=helpers` for `<lib:array>` in `helpers/array.xlls`. For the compiler itself, pass `-I "$BINDINGS_DIR" -I "lib=$LIB_DIR"` with the libc bindings directory and the xllc-lib `lib` directory. Make defaults to `vendor/ll-libc/bindings` and `vendor/xllc-lib/lib`. Each directory must exist. Derive a provider’s key from its relative filename by removing only the final `.xlls`.
+- Select dependencies explicitly with `&import "math.xlls" { @sum }`. For `&import <stdio.h> { @printf }`, supply the external [libc bindings](https://github.com/jacogr/xllc-bindings) with `-I "$BINDINGS_DIR"`. Use `xllc inspect main.xlls -I "$BINDINGS_DIR" --json` and follow `provider_source` into `sources` to check `stdio.h.xlls`. Pass `-I lib=helpers` for `<lib:array>` in `helpers/array.xlls`. For the compiler itself, pass `-I "$BINDINGS_DIR" -I "lib=$LIB_DIR"` with the libc bindings directory and the xllc-lib `lib` directory. Make defaults to `vendor/xllc-bindings/bindings` and `vendor/xllc-lib/lib`. Each directory must exist. Derive a provider’s key from its relative filename by removing only the final `.xlls`.
 - Check the matching revision's [builtins](https://github.com/jacogr/xllc/blob/master/docs/builtins.md) and [language reference](https://github.com/jacogr/xllc/blob/master/docs/language.md) for unfamiliar syntax. Prefer local docs when the installed compiler predates master.
 
 ## Check lifetimes and results

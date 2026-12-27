@@ -10,7 +10,7 @@ This plan supersedes the exact-filename proposal in #1156. See the [language ref
 ## One lookup rule for source modules
 
 ```sh
-xllc build app.xlls -I vendor/ll-libc/bindings -I lib=vendor/xllc-lib/lib -Icodecs=codecs
+xllc build app.xlls -I vendor/xllc-bindings/bindings -I lib=vendor/xllc-lib/lib -Icodecs=codecs
 ```
 
 ```llvm

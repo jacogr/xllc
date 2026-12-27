@@ -20,7 +20,7 @@ import time
 
 compiler_root = Path(os.environ.get("XLLC_ROOT", "stage-2/xllc.xlls"))
 library = os.environ.get("LIB_DIR", "vendor/xllc-lib/lib")
-binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/ll-libc/bindings"), "-I", f"lib={library}")
+binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/xllc-bindings/bindings"), "-I", f"lib={library}")
 
 
 # Keep generation identities independent of the shared executable basename.
