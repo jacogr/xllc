@@ -268,6 +268,15 @@ A module-level `%Word = &alias i32` gives a type another spelling. Use `&alias<T
 
 Module aliases may refer to later declarations. They introduce no LLVM layout or symbol. Type checking, field access and layout queries use the resolved target. A recursive field can point to its named struct as above. An alias chain that returns to itself, even through a pointer, is invalid.
 
+A module alias can label every field of a literal aggregate. The labels belong to that alias and add no LLVM type or conversion.
+
+```llvm
+%Overflow64 = &alias { value: i64, overflow: i1 }
+declare %Overflow64 @llvm.sadd.with.overflow.i64(i64, i64)
+```
+
+The result is still `{ i64, i1 }`. Read `%pair/value` and `%pair/overflow` on an SSA result, or update `~slot/value` in writable storage. Native `extractvalue` uses the same ordinals. Another alias can label those positions differently. An [unlabelled aggregate](../tests/suite/generics/labelled/use.xlls) has no field names, even with an identical layout. Keep all members labelled or all unlabelled. Use `&struct` for a separate nominal type.
+
 Use `%Slot = &alias(distinct) i32` at module scope to give an integer its own identity in the native compiler. Write a literal integer type as the target. A domain cannot take generic parameters. An ordinary alias such as `%Key = &alias %Slot` keeps the identity of `%Slot`, including for generic inference, pointer annotations and receiver lookup (`@slot.read`). LLVM sees only `i32`. The Python bootstrap accepts the declaration for erasure only.
 
 A fitting integer literal takes its domain from the destination. For a known value, cross one boundary at a time with an explicit operand type.

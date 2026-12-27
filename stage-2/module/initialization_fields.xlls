@@ -9,8 +9,7 @@
 ; pointee has fields, and native layouts have no named field inventory.
 define internal ptr(%TypeDef) @initialization.record(&ref %Type ~typ) {
 	%type = @type.canonical(~typ)
-	; An alias can resolve to a non-record type.
-	&if icmp ne i32 %type[]/kind, &Type::Named { &ret null }
+	; Both named structs and labelled literal aggregates carry field owners.
 	%def = %type[]/identity
 	; Anonymous or native types have no managed field table.
 	&if icmp eq ptr %def, null { &ret null }

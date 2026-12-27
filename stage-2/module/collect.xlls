@@ -476,7 +476,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 		~reader: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
 		~reader/managed = true
 		~reader/generics = ~head/generics
-		%parsed = @type.parse(~reader, ~alias/rhs, ~alias/target[])
+		%parsed = @typedef.alias(~reader, ~alias, ~head/body)
 		@type.destroy(~reader)
 		; Only a typed enum also supplies individually selectable members.
 		&if and i1 %parsed, %enum { &ret @literal.typed(~ctx, ~ctx/module/data[%id], ~head/body) }

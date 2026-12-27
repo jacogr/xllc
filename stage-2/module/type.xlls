@@ -47,6 +47,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 
 ; Roots stay inline. Children occupy their final arena slots in source order.
 ; A zero-length llvm slice means pending or not a standalone value type.
+; Identity is nominal for Named. On Aggregate it supplies only the field table.
 &enum Type { Unknown, Native, Pointer, Array, Named, Aggregate, Packed, Vector, Variable, Substitution, Function }
 %Type = &struct {
 	provider: %Span,
@@ -1019,7 +1020,7 @@ define internal i1 @type.protected(&ref %Type ~typ) {
 	&if or i1 ~typ/qualified, &(@type.preserves(~typ)) { &ret true }
 	; A qualified pointer protects its immediate pointee.
 	&if ~typ/readonly { &ret true }
-	; Only a resolved named type can own a managed field table.
+	; Named structs and labelled literals both carry resolved field tables.
 	&if icmp ne ptr ~typ/identity, null {
 		; Recursive records reach a fixed point during interface resolution.
 		&if ~typ/identity[]/protected_fields { &ret true }

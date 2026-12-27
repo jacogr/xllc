@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.alloc }
+&import <lib:buffer> { @buffer.append, @buffer.view }
 &import <lib:str> { %Str, @str.equal }
 &include "../diagnostics/diagnostic.xlls"
 &include "../source/scanner.xlls"
@@ -102,4 +103,53 @@ define internal i1 @typedef.collect(&ref %Type.Parser ~parser, &ref %TypeDef ~de
 	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], @type.interior(%body))
 	&defer @scanner.destroy(~scan)
 	&ret @typedef.fields(~parser, ~def, ~scan)
+}
+
+; A colon at the outer member depth opts the whole literal into field syntax.
+; Leave native aggregates and nested groups on the ordinary type parser.
+define internal i1 @typedef.alias(&ref %Type.Parser ~parser, &ref %TypeDef ~def, %Span %body) {
+	&ref ~target: %Type = ~def/target[]
+	%whole = and i1 &(icmp eq i64 %body/start, ~def/rhs/start), &(icmp eq i64 %body/end, ~def/rhs/end)
+	&if !%whole { &ret @type.parse(~parser, ~def/rhs, ~target) }
+	~parts: %Type.Parts
+	&try @type.parts(~parser, @type.interior(%body), ~parts)
+	~labels: i1 = icmp ne i64 ~parts/extra_colon/end, 0
+	&if icmp uge i64 ~parts/len, 2 {
+		~labels = or i1 ~labels, &(@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s":"))
+	}
+	&if !~labels { &ret @type.parse(~parser, ~def/rhs, ~target) }
+	&if icmp ne ptr ~def/generics, null {
+		&ret @diagnostics.error(~parser/diagnostics[], %body, &s"invalid_alias", &s"labelled aggregate requires a concrete alias", &s"use a concrete field list")
+	}
+	&try @typedef.collect(~parser, ~def, %body)
+	; Only named types compare identities. This aggregate uses the owner for lookup.
+	~target = zeroinitializer
+	~target/kind = &Type::Aggregate
+	~target/span = %body
+	~target/identity = &addr(~def)
+	~target/len = ~def/count
+	~target/children = @arena.alloc(~parser/arena[], ~def/count)
+	&try icmp ne ptr ~target/children, null
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~def/count {
+		~target/children[~i] = ~def/fields[~i]/typ
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; An alias has no identified LLVM type. Strip labels after resolving its members.
+define internal i1 @typedef.literal(&ref %Type.Parser ~parser, &ref %Type ~typ) {
+	~parser/scratch/len = 0
+	&try @buffer.append(~parser/scratch, &s"{ ")
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~typ/len {
+		&if icmp ne i64 ~i, 0 { &try @buffer.append(~parser/scratch, &s", ") }
+		~typ/identity[]/fields[~i]/typ = ~typ/children[~i]
+		&try @buffer.append(~parser/scratch, ~typ/children[~i]/llvm)
+		~i = add i64 ~i, 1
+	}
+	&try @buffer.append(~parser/scratch, &s" }")
+	~typ/llvm = @buffer.view(~parser/scratch)
+	&ret @diagnostics.copy(~parser/arena[], ~typ/llvm)
 }
