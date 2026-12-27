@@ -5,7 +5,7 @@
 &import <lib:memory/heap> { @heap.release }
 &import <lib:memory/arena> { @arena.alloc }
 &import <lib:slice> { @slice.from }
-&import <lib:str> { %Str }
+&import <lib:str> { %Str, @str.equal, @str.slice }
 &import <lib:encoding/json> {
 	%Json, @json.object, @json.end_object, @json.end_array, @json.field.boolean,
 	@json.field.object, @json.field.string, @json.field.unsigned, @json.finish
@@ -218,11 +218,30 @@ define private i1 @tests.value(&ref %Buffer ~out, &ref %TestSite ~site, ptr(i64)
 	&ret true
 }
 
+; Strip only a complete directory prefix, leaving sibling paths absolute.
+define private %Str @tests.display_path(%Str %path, %Str %cwd) {
+	; Missing cwd and short paths cannot identify descendants.
+	&if icmp eq i64 %cwd/len, 0 { &ret %path }
+	&if icmp ule i64 %path/len, %cwd/len { &ret %path }
+	&if !@str.equal(@str.slice(%path, 0, %cwd/len), %cwd) { &ret %path }
+	; The filesystem root already includes the separator.
+	&if icmp eq i64 %cwd/len, 1 { &ret @str.slice(%path, 1, %path/len) }
+	&if icmp ne i8 %path/data[%cwd/len], '/' { &ret %path }
+	&ret @str.slice(%path, &(add i64 %cwd/len, 1), %path/len)
+}
+
+; Use the same path for a case and its failing expression.
+define private i1 @tests.position(&ref %Buffer ~out, &ref %Context ~ctx, i32 %file, %Location %loc) {
+	%id = zext i32 %file to i64
+	%path = @tests.display_path(~ctx/sources/data[%id]/path, ~ctx/tests[]/cwd)
+	&ret @text.path_position(~out, %path, %loc)
+}
+
 ; Use the authored expectation location even if a deferred action changed the value.
 define private i1 @tests.failure(&ref %Buffer ~out, &ref %Context ~ctx, &ref %TestCase ~row) {
 	&ref ~site: %TestSite = &addr(~row/failure[])
 	%loc = @span.location(~ctx/sources, ~site/site)
-	&try @text.position(~out, ~ctx/sources, ~site/site/file, %loc)
+	&try @tests.position(~out, ~ctx, ~site/site/file, %loc)
 	&try @buffer.append(~out, &": ")
 	; A direct rejection has no predicate or live output.
 	&if icmp eq i32 ~site/kind, &TestFailure::Explicit {
@@ -262,7 +281,7 @@ define internal i1 @tests.render(&ref %Context ~ctx, &ref %TestRun ~run) {
 		; The first missing start ends the validated prefix.
 		&if icmp eq i32 ~row/state, &TestState::Pending { &break }
 		%name = ~row/decl[]/name_span
-		&try @text.position(~out, ~ctx/sources, %name/file, @span.location(~ctx/sources, %name))
+		&try @tests.position(~out, ~ctx, %name/file, @span.location(~ctx/sources, %name))
 		; A started test has no trustworthy outcome yet.
 		&if icmp eq i32 ~row/state, &TestState::Started {
 			&try @buffer.append(~out, &": INCOMPLETE ")
