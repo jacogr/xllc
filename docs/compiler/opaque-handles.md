@@ -68,7 +68,7 @@ The pointer is sized. The object behind it has no known layout. Passing, returni
 
 Diagnose managed operations that require that missing layout, including by-value storage, indexing the object, size, alignment and generic layout arguments. Report the operation and declaration and suggest using a handle operation. Preserve native LLVM validation for raw instructions. Erasing an annotation to plain `ptr` can lose handle identity. These annotations convey neither ownership nor lifetime.
 
-Review identity, navigation and bootstrap parity before converting stream positions in `stdio.h`. Preserve the existing lowered ABI. Introduce `%DIR` with [directory bindings](https://github.com/jacogr/xllc/issues/462). The [suggestion tool](https://github.com/jacogr/xllc-bindings/blob/58dc62f3b477ffabee96092533c7d0740557edeb/docs/libc/binding-suggestions.md) can reuse these public names even when an SDK exposes private layouts.
+Review identity, navigation and bootstrap parity before converting stream positions in `stdio.h`. Preserve the existing lowered ABI. Introduce `%DIR` with [directory bindings](https://github.com/jacogr/xllc/issues/462). The [suggestion tool](https://github.com/jacogr/xllc-bindings/blob/93d89d9c154ee95e6bcb47b5a92a93b76d5e6517/docs/libc/binding-suggestions.md) can reuse these public names even when an SDK exposes private layouts.
 
 ## Delivery
 

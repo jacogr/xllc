@@ -89,7 +89,7 @@ The examples in the table are fragments. For complete loops and aggregate access
 
 ## Calling C
 
-From the checkout, read declarations in `vendor/xllc-bindings/bindings/stdio.h.xlls`. Pass `-I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings}"` when inspecting or compiling. Follow `provider_source` in the [import inventory](tooling.md#import-inventory) to confirm the selected file. The host linker supplies the implementation.
+From the checkout, read declarations in `vendor/xllc-bindings/bindings/libc/stdio.h.xlls`. Pass `-I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"` when inspecting or compiling. Follow `provider_source` in the [import inventory](tooling.md#import-inventory) to confirm the selected file. The host linker supplies the implementation.
 
 ```llvm
 &import <stdio.h> { @printf }

@@ -22,7 +22,7 @@ helpers=$(git rev-parse "$revision:vendor/xllc-lib")
 pin=$(git rev-parse "$revision:vendor/xllc-bindings")
 git archive "$revision" -- . ':(exclude)vendor/xllc-bindings' ':(exclude)vendor/xllc-lib' | tar xf - -C "$work/source"
 git -C vendor/xllc-lib archive "$helpers:lib" | tar xf - -C "$LIB_DIR"
-git -C vendor/xllc-bindings archive "$pin:bindings" | tar xf - -C "$BINDINGS_DIR"
+git -C vendor/xllc-bindings archive "$pin:bindings/libc" | tar xf - -C "$BINDINGS_DIR"
 cd "$work/source"
 test ! -e bindings
 test ! -e vendor/xllc-bindings
