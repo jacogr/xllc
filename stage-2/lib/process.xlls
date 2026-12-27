@@ -132,7 +132,7 @@ define private void @process.extras(i32 %limit, i32 %launch, &ref %Array(i32) ~e
 		; Enumerate sparsely allocated descriptors without scanning the entire limit.
 		&while true {
 			~slot[] = 0
-			~entry: ptr(i8) = @readdir(%dir)
+			~entry: ptr(&const i8) = @readdir(%dir)
 			; Refuse a partial descriptor inventory.
 			&if icmp eq ptr ~entry, null {
 				&if icmp ne i32 ~slot[], 0 { @process.fail(~result, &ProcessOp::Descriptor, ~slot[]) }
