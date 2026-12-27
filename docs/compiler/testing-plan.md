@@ -33,7 +33,7 @@ The [previous suite](https://github.com/jacogr/xllc/tree/a37130283a5be13e72a49fd
 - The [clean archive rehearsal](../tooling.md#external-binding-rehearsal) checks missing headers, a changed external catalogue, rebuilding, Make freshness and bitcode identity. It does not cover every previous timestamp, tool replacement, interrupted build, symlink or FIFO fault.
 - [Release verification](../distribution.md) exercises the installed package separately. [Nightly snapshots](../../tests/suite/nightly) cover publication, recovery and retention decisions. Actual upload rollback and benchmark accounting remain outside the suite.
 - The Wasm cases exercise compilation and a failed link plan. A successful Wasm link needs the [external tools](../tooling.md#explicit-targets). The trait context case uses separately compiled modules with the interpreter. Dynamic loading remains outside that case.
-- The [libc repository](https://github.com/jacogr/xllc-bindings-libc) owns catalogue completeness. Compiler cases check registration, activation and representative ABI contracts.
+- The [bindings repository](https://github.com/jacogr/xllc-bindings) owns catalogue completeness. Compiler cases check registration, activation and representative ABI contracts.
 
 Restore a missing behavior with the smallest observable reproduction. For fault injection that genuinely needs a separate tool, describe the defect and assess the tool separately. Do not add a per-test Python escape hatch.
 

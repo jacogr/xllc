@@ -46,7 +46,7 @@ Check the Clang version, then build. To use an external catalogue, export its ab
 
 ```sh
 "$LLVM_BIN/clang" --version
-export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/vendor/ll-libc/bindings}"
+export BINDINGS_DIR="${BINDINGS_DIR:-$PWD/vendor/xllc-bindings/bindings}"
 make build
 build/xllc --version
 ```

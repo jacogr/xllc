@@ -9,7 +9,7 @@ For writing XLLC programs, start with the [user guides and references](../README
 
 ## Build and test
 
-Read [repository conventions](../../AGENTS.md) and [build and test commands](../tooling.md#keep-make-small) first. Use the [benchmark guide](bench.md) to compare changes. For header work, see [coverage](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/libc-coverage.md), [Clang suggestions](https://github.com/jacogr/xllc-bindings-libc/blob/63fba4032c8e957dca7db03f38758150ccec2e83/docs/binding-suggestions.md) and [opaque handles](opaque-handles.md).
+Read [repository conventions](../../AGENTS.md) and [build and test commands](../tooling.md#keep-make-small) first. Use the [benchmark guide](bench.md) to compare changes. For header work, see [coverage](https://github.com/jacogr/xllc-bindings/blob/58dc62f3b477ffabee96092533c7d0740557edeb/docs/libc/libc-coverage.md), [Clang suggestions](https://github.com/jacogr/xllc-bindings/blob/58dc62f3b477ffabee96092533c7d0740557edeb/docs/libc/binding-suggestions.md) and [opaque handles](opaque-handles.md).
 
 The [explicit memory rules](../explicit-memory.md) describe checked, source-directed cleanup. The [ownership contract plan](ownership-contracts.md#delivery-and-review) tracks the next compiler and libc changes.
 
@@ -27,7 +27,7 @@ The bootstrap targets 64-bit hosts. Use UTF-8 source and one composed LLVM modul
 | A | `build/stage-2/xllc` (B) |
 | B | `build/xllc` (shipping compiler) |
 
-All three generations start from `stage-2/xllc.xlls` and use the same two module roots. Make defaults `BINDINGS_DIR` to `vendor/ll-libc/bindings` and `LIB_DIR` to `vendor/xllc-lib/lib`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
+All three generations start from `stage-2/xllc.xlls` and use the same two module roots. Make defaults `BINDINGS_DIR` to `vendor/xllc-bindings/bindings` and `LIB_DIR` to `vendor/xllc-lib/lib`. Run `make verify` to compare existing stage-2 and final bitcode. Compiler sources must stay within the bootstrap subset even when the native compiler accepts more.
 
 ## Implementation notes
 
