@@ -74,7 +74,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 %Emission = &struct { context: ptr(%Context), permanent: ptr(%Arena), files: ptr(%Inputs), module: ptr(%Module), sources: ptr(%Sources), diagnostics: ptr(%Diagnostics) }
 %ModuleEmitter = &struct {
 	asset_count: i64, assets: ptr(%Backing), inputs: %Emission,
-	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1
+	output: %Section, literals: %Section, next_literal: i64, needs_memmove: i1, needs_memset: i1
 }
 ; Retain the original type position even after a lexical alias leaves scope.
 %TypeSite = &struct { span: %Span, next: ptr(%TypeSite) }
@@ -153,7 +153,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	boolean_return: %Span, forwarded: ptr(%BorrowEffect),
 	renewal: ptr(%SlotReplacement), acquisition: %Span, acquired: i1, propagation: %Span, expect: %Expectation, rejection: %Span, guard: i32, guard_call: ptr(%ResolvedCall), guard_error: %Storage, condition: ptr(%Condition), type_sites: ptr(%TypeSite),
 	header: %Section, allocations: %Section, prologue: %Section, body: %Section, literals: %Section,
-	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1
+	pending: ptr(%PendingAsset), layout_state: ptr(i8), flow: %Flow, next_temp: i64, next_label: i64, next_literal: i64, needs_memmove: i1, needs_memset: i1
 }
 
 ; Reject operations which would otherwise print a missing LLVM value type.
@@ -284,6 +284,7 @@ define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEm
 		~work/pending = ~work/pending[]/next
 	}
 	~parent/needs_memmove = or i1 ~parent/needs_memmove, ~work/needs_memmove
+	~parent/needs_memset = or i1 ~parent/needs_memset, ~work/needs_memset
 	~parent/next_literal = ~work/next_literal
 	&ret true
 }

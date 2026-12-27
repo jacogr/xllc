@@ -812,6 +812,57 @@ define private i1 @scalar.transfer(&ref %FunctionEmitter ~work, &ref %Statement 
 	&ret true
 }
 
+; A 1,000-byte heuristic keeps small stores intact. Compare significant
+; digits without narrowing source counts or computing target layouts.
+define private i1 @scalar.large_bytes(&ref %Type ~typ) {
+	&try icmp eq i32 ~typ/kind, &Type::Array
+	&try @str.equal(~typ/children[]/llvm, &s"i8")
+	%count = @type.normal_count(~typ/sequence[]/extent)
+	&ret icmp uge i64 %count/len, 4
+}
+
+; Also recognize flat managed records with integer metadata and a large
+; byte payload. Unknown layouts, pointers and deeper records keep the store.
+define private i1 @scalar.bulk_zero(i1 %annotated, &ref %Type ~typ, %Str %value) {
+	&try %annotated
+	&try icmp eq i32 ~typ/kind, &Type::Array
+	&try @str.equal(%value, &s"zeroinitializer")
+	&if @scalar.large_bytes(~typ) { &ret true }
+	&ref ~element: %Type = @type.canonical(~typ/children[])
+	&try icmp eq i32 ~element/kind, &Type::Named
+	&try icmp ne ptr ~element/identity, null
+	&ref ~def: %TypeDef = ~element/identity[]
+	&if or i1 ~def/native, &(icmp ne ptr ~def/generics, null) { &ret false }
+	&if @str.equal(@type.normal_count(~typ/sequence[]/extent), &s"0") { &ret false }
+	~large: i1 = false
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~def/count {
+		&ref ~field: %Type = @type.canonical(~def/fields[~i]/typ)
+		&if icmp eq i32 ~field/kind, &Type::Array {
+			~large = or i1 ~large, &(@scalar.large_bytes(~field))
+			&try @type.integer(~field/children[]/llvm)
+		} &else {
+			&try @type.integer(~field/llvm)
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret ~large
+}
+
+; Keep the write at the declaration, including each visit to a loop body.
+define private i1 @scalar.zero(&ref %FunctionEmitter ~work, &ref %Storage ~target, %Span %site) {
+	~size: %Str
+	&try @type.layout(~work, ~target/type[], %site, &addr(~size), null, zeroinitializer)
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, &s"call void @llvm.memset.p0.i64(ptr ")
+	&try @buffer.append(~work/scratch, ~target/address)
+	&try @buffer.append(~work/scratch, &s", i8 0, i64 ")
+	&try @buffer.append(~work/scratch, ~size)
+	&try @buffer.append(~work/scratch, &s", i1 false)")
+	~work/needs_memset = true
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
+}
+
 ; Register a declaration only once its initializer has finished successfully.
 define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, i1 %annotated) {
 	~target: %Storage = zeroinitializer
@@ -994,7 +1045,11 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~fields = @borrow.fields(~value)
 			&try @scalar.transfer(~work, ~stmt, ~target)
 			; The final write remains at the original execution point.
-			&try @storage.store(~work, ~target, ~value/value, ~stmt/span)
+			&if @scalar.bulk_zero(%annotated, ~target/type[], ~value/value) {
+				&try @scalar.zero(~work, ~target, ~stmt/span)
+			} &else {
+				&try @storage.store(~work, ~target, ~value/value, ~stmt/span)
+			}
 		}
 	}
 	; A reactivated slot may have gained its root after owner registration.

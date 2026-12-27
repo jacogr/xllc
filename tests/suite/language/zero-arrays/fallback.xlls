@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Native = type { [1024 x i8], i32 }
+%Linked = &struct { bytes: [1024 x i8], link: ptr }
+
+define void @fallback() {
+	~small: [999 x i8] = zeroinitializer
+	~empty: [0 x i8] = zeroinitializer
+	~untouched: [1000 x i8]
+	~later: [1000 x i8]
+	~later = zeroinitializer
+	~native: [2 x %Native] = zeroinitializer
+	~linked: [2 x %Linked] = zeroinitializer
+	~wide: [1000 x i32] = zeroinitializer
+	%raw = alloca [1000 x i8]
+	store [1000 x i8] zeroinitializer, ptr %raw
+	&ret
+}
