@@ -271,11 +271,13 @@ Module aliases may refer to later declarations. They introduce no LLVM layout or
 A module alias can label every field of a literal aggregate. The labels belong to that alias and add no LLVM type or conversion.
 
 ```llvm
-%Overflow64 = &alias { value: i64, overflow: i1 }
-declare %Overflow64 @llvm.sadd.with.overflow.i64(i64, i64)
+%Overflow = &alias<T> { value: T, overflow: i1 }
+declare %Overflow(i64) @llvm.sadd.with.overflow.i64(i64, i64)
 ```
 
 The result is still `{ i64, i1 }`. Read `%pair/value` and `%pair/overflow` on an SSA result, or update `~slot/value` in writable storage. Native `extractvalue` uses the same ordinals. Another alias can label those positions differently. An [unlabelled aggregate](../tests/suite/generics/labelled/use.xlls) has no field names, even with an identical layout. Keep all members labelled or all unlabelled. Use `&struct` for a separate nominal type.
+
+A [generic aggregate alias](../tests/suite/generics/inline/overflow.xlls) can also omit labels, as in `%Raw = &alias<T> { T, i1 }`. Each application must give every inline member a fixed layout. For example, `%Overflow(i32)` lowers directly to `{ i32, i1 }`. An erased function with parameter `T` cannot use `%Overflow(T)` while `T` is unresolved. A field of type `ptr(T)` already has a fixed layout. Generic `&struct` declarations still require one shared layout. Applying an alias creates no specialized function or hidden pointer.
 
 Use `%Slot = &alias(distinct) i32` at module scope to give an integer its own identity in the native compiler. Write a literal integer type as the target. A domain cannot take generic parameters. An ordinary alias such as `%Key = &alias %Slot` keeps the identity of `%Slot`, including for generic inference, pointer annotations and receiver lookup (`@slot.read`). LLVM sees only `i32`. The Python bootstrap accepts the declaration for erasure only.
 

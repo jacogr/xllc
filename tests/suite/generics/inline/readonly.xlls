@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%View = &alias<T: &const> { count: i32, data: ptr(T) }
+define void @bad(%View(&const i8) %v) {
+	%v/data[] = 1
+	&ret
+}

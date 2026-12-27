@@ -22,7 +22,7 @@ Select one executable with `CLANG`, then `LLVM_BIN/clang`, then `clang` on `PATH
 
 Python resolves literal `&embed` paths relative to their containing file during the include walk and records each dependency. Both `&embed "file"` and `&embed s"file"` use slice literals with the exact byte count, including embedded zeros. For [build metadata](../tooling.md#compiler-version), `&embed z"file"` retains the zero-terminated pointer form. Byte queries remain native features.
 
-Both stages support [concrete labelled aggregate aliases](../../tests/suite/generics/labelled/use.xlls) at module scope. The bootstrap uses the alias’s field ordinals for SSA and storage paths and emits the literal LLVM type. Keep a single declaration of each function in bootstrap inputs. The native compiler also checks compatible repeated declarations and enforces readonly access.
+Both stages support [concrete labelled aggregate aliases](../../tests/suite/generics/labelled/use.xlls) and [generic aggregate aliases](../../tests/suite/generics/inline/nested.xlls) at module scope. A template may mention an inline variable until application supplies its fixed layout. The bootstrap uses the alias’s field ordinals for SSA and storage paths and emits the literal LLVM type. Keep a single declaration of each function in bootstrap inputs. The native compiler also checks compatible repeated declarations and enforces readonly access.
 
 In aggregate initializers, mark closed managed types explicitly with `&typeof(%Alias)` or `&typeof(%Span(i8))`. Python substitutes their LLVM representation and preserves unmarked LLVM function types. Only the native compiler discovers value types from function-local inputs. See the [constant inventory](../../tests/suite/assets/table.xlls).
 

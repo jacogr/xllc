@@ -351,6 +351,12 @@ define private i1 @resolve.occurrence(&ref %Type.Parser ~parser, &ref %Module ~m
 		; The authored child spans still select the original delimiters.
 		; Labelled aggregates need fresh separators without the field names.
 		&if icmp ne ptr ~typ/identity, null {
+			; The declaration retains its own resolved fields across applications.
+			~i = 0
+			&while icmp ult i64 ~i, ~typ/len {
+				~typ/identity[]/fields[~i]/typ = ~typ/children[~i]
+				~i = add i64 ~i, 1
+			}
 			&try @typedef.literal(~parser, ~typ)
 		} &else {
 			&try @type.lower(~parser, ~typ)
@@ -879,7 +885,11 @@ define private i1 @resolve.projection(&ref %Type.Parser ~parser, &ref %Module ~m
 		~tail[][]/field = %field
 		~tail[][]/next = null
 		~tail = &addr(~tail[][]/next)
-		~typ = &addr(%field[]/typ)
+		&if icmp eq i32 ~typ[]/kind, &Type::Aggregate {
+			~typ = &addr(~typ[]/children[%field[]/ordinal])
+		} &else {
+			~typ = &addr(%field[]/typ)
+		}
 	}
 	&ret true
 }

@@ -1,0 +1,44 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+overflow	run	["python3","{bootstrap}","build","{dir}/overflow.xlls","-o","first.bc"]
+overflow	run	["{dis}","first.bc","-o","-"]
+overflow	contains	stdout	"extractvalue { i8, i1 }"
+overflow	contains	stdout	"getelementptr { i64, i1 }"
+overflow	run	["{lli}","first.bc"]
+overflow	exit	42
+overflow	run	["{xllc}","expand","{dir}/overflow.xlls","-o","overflow.ll"]
+overflow	contains	overflow.ll	"declare { i8, i1 } @llvm.sadd.with.overflow.i8(i8, i8)"
+overflow	contains	overflow.ll	"declare { i32, i1 } @llvm.uadd.with.overflow.i32(i32, i32)"
+overflow	contains	overflow.ll	"declare { i64, i1 } @llvm.sadd.with.overflow.i64(i64, i64)"
+overflow	absent	overflow.ll	"%Overflow"
+overflow	absent	overflow.ll	"%Raw"
+overflow	run	["{lli}","overflow.ll"]
+overflow	exit	42
+
+nested	run	["python3","{bootstrap}","build","{dir}/nested.xlls","-o","first.bc"]
+nested	run	["{lli}","first.bc"]
+nested	exit	42
+nested	run	["{xllc}","expand","{dir}/nested.xlls","-o","nested.ll"]
+nested	contains	nested.ll	"alloca { i8, { i32, i16, i32 }, [2 x i32], ptr }"
+nested	contains	nested.ll	"declare void @pass({ ptr },"
+nested	run	["{lli}","nested.ll"]
+nested	exit	42
+
+readonly	run	["{xllc}","check","{dir}/readonly.xlls","--json"]
+readonly	exit	1
+readonly	json	stdout	/diagnostics/0	{"code":"readonly_store","data":{"path":"%v/data[]"}}
+
+dynamic	run	["{xllc}","check","{dir}/dynamic.xlls","--json"]
+dynamic	exit	1
+dynamic	json	stdout	/diagnostics/0	{"code":"dynamic_member"}
+dynamic	run	["python3","{bootstrap}","build","{dir}/dynamic.xlls","-o","out.bc"]
+dynamic	exit	1
+dynamic	contains	stderr	"member requires a fixed layout"
+
+erased	run	["{xllc}","check","{dir}/erased.xlls","--json"]
+erased	exit	1
+erased	json	stdout	/diagnostics/0	{"code":"dynamic_member"}
+erased	run	["python3","{bootstrap}","build","{dir}/erased.xlls","-o","out.bc"]
+erased	exit	1
+erased	contains	stderr	"member requires a fixed layout"
