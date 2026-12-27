@@ -109,6 +109,17 @@ The fragment contains only the definition, ending at its closing brace. It can r
 
 Keep extended instructions on separate logical lines. Nested operands materialize left to right with a limit of 64 active materialization calls. Conditionals, loops and `&scope` bodies share a native nesting limit of 64. Use explicit LLVM for variadics and unsupported ABI attributes. When optimizing layout-dependent IR, use [host-aware code generation](driver.md#output-and-tool-selection).
 
+### Navigate between source and focused IR
+
+```sh
+build/xllc expand tests/suite/modules/navigation/symbols/reader.xlls --function @explicit --mappings --report build/explicit.json -o build/explicit.ll
+```
+
+Use `--mappings` once with both `--function` and `--report`. The [report](driver.md#version-2-command-reports) gains source mappings while the fragment stays byte-identical. Match each row’s `source` to an input’s `source` field to find the file.
+
+- From IR, find the row whose `output_range` contains the byte. For `exact`, add the displacement within the row to the start of `range`. For `generated`, use the whole source range. In this example IR byte 31 points to source bytes `[314,332)`. The synthetic separator `[67,69)` has no origin.
+- From source, collect all rows for that file whose `range` overlaps the selection. Translate the overlap by displacement for exact rows and keep the whole `output_range` for generated rows. A single call can supply several pieces of IR. Use the IR itself to follow branch targets and data flow.
+
 ## Explicit targets
 
 Use `--target=TRIPLE` once on a source command or supply a [root triple](inputs.md#host-guards). Omit both for native defaults. The CLI uses the same name syntax as exact guards and rejects `--target=native`. For example, `build/xllc build tests/suite/callbacks/callable_types.xlls --target=x86_64-linux-gnu -o build/linux-profile.o` selects `x86_64-unknown-linux-gnu` for a relocatable object.

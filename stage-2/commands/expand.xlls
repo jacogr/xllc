@@ -70,5 +70,11 @@ define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
 		~ok = @expand.publish(~ctx/diagnostics, %path, %bytes)
 	}
 	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/publish)
+	; Transfer only the published fragment's run table. The frozen emission
+	; counters retain its length and final byte boundary for serialization.
+	&if and i1 ~ok, ~ctx/report/mappings {
+		~ctx/report/runs = ~out/output/data
+		~out/output/data = null
+	}
 	&ret ~ok
 }
