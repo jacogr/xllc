@@ -6,6 +6,7 @@
 &import <lib:memory/arena> { %Arena, %Arena.Block }
 &import <lib:str> { %Str }
 &include "module/module.xlls"
+&include "module/section.xlls"
 
 ; Only reports retain committed function data and tool metadata.
 %FunctionStats = &struct {
@@ -30,7 +31,7 @@
 	plan: %BuildPlan,
 	enabled: i1, path: ptr(i8), command: ptr(i8), source: ptr(&const i8), output: ptr(i8),
 	complete: i1, stage: %Str, data: ptr(%FunctionStats), len: i64, cap: i64, failed: i1,
-	compile: %Invocation, link: %Invocation
+	compile: %Invocation, link: %Invocation, mappings: i1, runs: ptr(%Mapping)
 }
 
 ; Aggregate fields are owned numbers. No source or worker pointers survive cleanup.

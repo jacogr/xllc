@@ -349,6 +349,31 @@ define private i1 @machine.stats(&ref %Json ~out, &ref %Context ~ctx, &ref %Snap
 	&ret @json.end_object(~out)
 }
 
+; Each run ends at the next start, including when that next run is synthetic.
+define private i1 @machine.mappings(&ref %Json ~out, ptr(%Mapping) %runs, &ref %EmissionStats ~stats) {
+	&try @json.field.array(~out, &s"mappings")
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~stats/mappings {
+		&ref ~run: %Mapping = %runs[~i]
+		~i = add i64 ~i, 1
+		; Separators and empty source sites own no authored bytes.
+		&if icmp eq i32 ~run/kind, &Mapping::Synthetic { &continue }
+		&if icmp eq i64 ~run/site/start, ~run/site/end { &continue }
+		~range: %Span = zeroinitializer
+		~range/start = ~run/offset
+		~range/end = ~stats/output
+		&if icmp ult i64 ~i, ~stats/mappings { ~range/end = %runs[~i]/offset }
+		%kind = select i1 &(icmp eq i32 ~run/kind, &Mapping::Exact), &typeof(%Str) &s"exact", &typeof(%Str) &s"generated"
+		&try @json.object(~out)
+		&try @json.range(~out, &s"output_range", ~range)
+		&try @json.field.string(~out, &s"kind", %kind)
+		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~run/site/file to i64))
+		&try @json.range(~out, &s"range", ~run/site)
+		&try @json.end_object(~out)
+	}
+	&ret @json.end_array(~out)
+}
+
 ; A function record corresponds to one committed definition.
 define private i1 @machine.function(&ref %Json ~out, &ref %Sources ~files, &ref %FunctionStats ~row) {
 	; Structural fields never depend on worker timing.
@@ -520,6 +545,10 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 		}
 		; Empty expansions still carry an empty array.
 		&try @json.end_array(~out)
+	}
+	; Failed publication and ordinary reports never own a mapping table.
+	&if icmp ne ptr ~run/runs, null {
+		&try @machine.mappings(~out, ~run/runs, ~ctx/snapshot[]/emission)
 	}
 	; Finalize only a balanced envelope.
 	&try @json.end_object(~out)

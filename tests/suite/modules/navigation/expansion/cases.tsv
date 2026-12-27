@@ -90,3 +90,34 @@ hard-link	run	["ln","input.xlls","alias.ll"]
 hard-link	run	["{xllc}","expand","input.xlls","--function","@native","-o","alias.ll"]
 hard-link	eq	alias.ll	"define i32 @native() { ret i32 77 }"
 hard-link	same	input.xlls	{dir}/selection.xlls
+
+# A focused include uses the provider source ID and rebases output to zero.
+included	run	["{xllc}","expand","{dir}/included.xlls","--mappings","--function","@native","--report","map.json"]
+included	eq	stdout	"define i32 @native() { ret i32 77 }"
+included	json	map.json	/inputs/1/source	1
+included	json	map.json	/mappings	[{"output_range":[0,35],"kind":"exact","source":1,"range":[302,337]}]
+
+# Generated fragments share a call site. The newline and tab at [67,69) have no origin.
+mapped	run	["{xllc}","expand","{dir}/../symbols/reader.xlls","--function","@explicit","--report","plain.json","-o","plain.ll"]
+mapped	absent	plain.json	"\"mappings\":["
+mapped	run	["{xllc}","expand","{dir}/../symbols/reader.xlls","--function","@explicit","--report","map.json","--mappings"]
+mapped	same	plain.ll	stdout
+mapped	json	map.json	/mappings	[{"output_range":[0,21],"kind":"exact","source":0,"range":[275,296]},{"output_range":[21,24],"kind":"generated","source":0,"range":[296,302]},{"output_range":[24,31]},{"output_range":[31,60],"range":[314,332]},{"output_range":[60,66],"range":[329,331]},{"output_range":[66,67],"range":[314,332]},{"output_range":[69,77],"range":[309,332]},{"output_range":[77,84],"range":[314,332]},{"output_range":[84,86],"kind":"exact","range":[332,334]}]
+
+# Never attach mappings to an unpublished fragment.
+failed-map	run	["{xllc}","expand","{dir}/selection.xlls","--function","@bad","--mappings","--report","failure.json"]
+failed-map	exit	1
+failed-map	eq	stdout	""
+failed-map	absent	failure.json	"\"mappings\":["
+
+no-selection	run	["{xllc}","expand","{dir}/selection.xlls","--mappings","--report","report.json"]
+no-selection	exit	2
+no-selection	contains	stderr	"error[invalid_mappings]"
+
+no-report	run	["{xllc}","expand","{dir}/selection.xlls","--function","@native","--mappings"]
+no-report	exit	2
+no-report	contains	stderr	"error[invalid_mappings]"
+
+duplicate-map	run	["{xllc}","expand","{dir}/selection.xlls","--function","@native","--mappings","--mappings","--report","report.json"]
+duplicate-map	exit	2
+duplicate-map	contains	stderr	"error[invalid_mappings]"
