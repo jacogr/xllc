@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "memory.xlls" { @llvm.memset.p0.i64 }
+
+define i8 @last() {
+	~buf: [1000 x i8] = zeroinitializer
+	&ret ~buf[999]
+}

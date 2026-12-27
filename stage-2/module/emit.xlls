@@ -1055,6 +1055,12 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			&try @section.synthetic(~out/output, &s"\0Adeclare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1 immarg)\0A")
 		}
 	}
+	; Reuse an authored declaration or a selected intrinsic import.
+	&if ~out/needs_memset {
+		&if icmp eq i64 &(@module.lookup(~ctx/module/physical, &s"@llvm.memset.p0.i64")), -1 {
+			&try @section.synthetic(~out/output, &s"\0Adeclare void @llvm.memset.p0.i64(ptr, i8, i64, i1 immarg)\0A")
+		}
+	}
 	; All function bodies have now selected their required implementation tables.
 	&try @adapter.emit(~out/output, ~ctx/module)
 	; Materialize committed snapshots once, after all definitions succeeded.

@@ -1,0 +1,29 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+edges	run	["{xllc}","expand","{dir}/edges.xlls","-o","out.ll"]
+edges	count	out.ll	1	"declare void @llvm.memset.p0.i64("
+edges	count	out.ll	2	"call void @llvm.memset.p0.i64(ptr "
+edges	contains	out.ll	"i8 0, i64 ptrtoint (ptr getelementptr ([1000 x i8], ptr null, i32 1) to i64), i1 false)"
+edges	contains	out.ll	"i8 0, i64 ptrtoint (ptr getelementptr ([21 x %Page], ptr null, i32 1) to i64), i1 false)"
+edges	absent	out.ll	"store ["
+edges	run	["{lli}","out.ll"]
+edges	exit	42
+
+fallback	run	["{xllc}","expand","{dir}/fallback.xlls","-o","out.ll"]
+fallback	absent	out.ll	"@llvm.memset"
+fallback	contains	out.ll	"store [999 x i8] zeroinitializer"
+fallback	contains	out.ll	"store [0 x i8] zeroinitializer"
+fallback	contains	out.ll	"store [2 x %Native] zeroinitializer"
+fallback	contains	out.ll	"store [2 x %Linked] zeroinitializer"
+fallback	contains	out.ll	"store [1000 x i32] zeroinitializer"
+# Only the later assignment and the raw store write a 1,000-byte value.
+fallback	count	out.ll	2	"store [1000 x i8] zeroinitializer"
+fallback	contains	out.ll	"store [1000 x i8] zeroinitializer, ptr %raw"
+fallback	run	["{opt}","-passes=verify","-disable-output","out.ll"]
+
+imported	run	["{xllc}","expand","{dir}/imported.xlls","-o","out.ll"]
+imported	count	out.ll	1	"declare void @llvm.memset.p0.i64("
+imported	contains	out.ll	"declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
+imported	count	out.ll	1	"call void @llvm.memset.p0.i64("
+imported	run	["{opt}","-passes=verify","-disable-output","out.ll"]
