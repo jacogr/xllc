@@ -178,6 +178,7 @@ class Type(NamedTuple):
 	count: Optional[int] = None
 	simple: bool = True
 	partial: bool = False
+	owner: Optional[bytes] = None
 
 	def variables(self, inline=False):
 		"""Find variable leaves, optionally following only layout-dependent edges."""
@@ -194,7 +195,15 @@ class Type(NamedTuple):
 	@property
 	def field_owner(self):
 		"""Labelled aggregates use the source alias, never their shared literal layout."""
-		return self.source if self.kind == "struct" else self.llvm
+		return self.owner if self.kind == "struct" else self.llvm
+
+	def pending_member(self):
+		"""Even a pointer annotation must have a valid aggregate at each nested application."""
+		if self.kind in ("struct", "array", "vector"):
+			# Check each inline edge once, including nested array strides.
+			if any(re.fullmatch(rb"[A-Z]\w*", child.source) for child in self.children):
+				return True
+		return any(child.pending_member() for child in self.children)
 
 	@property
 	def element(self):
@@ -214,6 +223,7 @@ class Types:
 		self.cache = {}
 		self.constructors = {}
 		self.aliases = {}
+		self.preparing = False
 
 	def template(self, name):
 		"""Resolve each alias definition once, stopping at named struct identity."""
@@ -221,21 +231,22 @@ class Types:
 		if "template" not in item:
 			# Mark only the definition path, never a caller's nested argument list.
 			item["template"] = None
+			outer = self.preparing
+			self.preparing = bool(item["layouts"])
 			text = item["target"]
 			if (text.startswith(b"{") and len(pieces(text, 0, len(text))) == 1
 					and any(text[part] == b":" for part in pieces(text, 1, len(text) - 1))):
 				# The alias owns only the labels. Its ABI is the literal field list.
-				if item["layouts"]:
-					raise ValueError("labelled aggregate requires a concrete alias")
 				fields = collect_fields(text, slice(0, len(text)), item["layouts"], self)
 				item["fields"] = fields
 				children = tuple(field["type"] for field in fields.values())
-				target = Type(name, literal_layout(fields), "struct", children)
+				target = Type(name, literal_layout(children), "struct", children, owner=name)
 			else:
 				target = self.get(text)
 			if set(target.variables()).difference(item["layouts"]):
 				# A template cannot capture undeclared variables from its caller.
 				raise ValueError(f"undeclared alias variable in {name!r}")
+			self.preparing = outer
 			item["template"] = target
 		if item["template"] is None:
 			# A repeated definition remains a cycle even through pointers.
@@ -247,7 +258,11 @@ class Types:
 		if text not in self.cache:
 			# Only syntax depends on the spelling, never the parameter mode.
 			self.cache[text] = self.parse(text)
-		return self.cache[text]
+		info = self.cache[text]
+		# A spelling cached inside a template can recur in an erased signature.
+		if not self.preparing and info.children and info.pending_member():
+			raise ValueError(f"member requires a fixed layout in {text!r}")
+		return info
 
 	def type_argument(self, text):
 		"""Keep the element layout while native checking enforces its access."""
@@ -263,20 +278,20 @@ class Types:
 	def pointer(self, child):
 		"""Create an address annotation directly from the selected storage type."""
 		text = b"ptr(" + child.source + b")"
-		if text not in self.cache:
-			# Reuse the resolved child without scanning a synthesized spelling.
-			self.cache[text] = Type(text, b"ptr", "pointer", (child,))
-		return self.cache[text]
+		# Substituted children carry their own field views, independent of spelling.
+		return Type(text, b"ptr", "pointer", (child,))
 
 	def field_type(self, receiver, field):
 		"""Instantiate a field without changing the shared declaration or caller."""
+		if receiver.kind == "struct":
+			return receiver.children[field["index"]]
 		names = self.constructors.get(receiver.llvm)
 		if not names:
 			# Ordinary records have no variable positions to resolve.
-			return field
+			return field["type"]
 		bindings = dict.fromkeys(names)
 		bindings.update(zip(names, receiver.children))
-		return self.substitute(field, bindings)
+		return self.substitute(field["type"], bindings)
 
 	def substitute(self, info, bindings, discover=False):
 		"""Apply one simultaneous substitution to the managed field or result."""
@@ -308,15 +323,18 @@ class Types:
 		if None in children:
 			# An unknown inline layout under a pointer erases the pointee as a whole.
 			return None
-		inner = b", ".join(child.source for child in children)
+		# Build the physical layout bottom-up. Re-parsing source would lose
+		# the field owner of a nested alias or treat fields as binder arguments.
+		children = tuple(children)
 		if info.kind == "application":
-			# Retain the constructor while replacing only its arguments.
-			return self.get(info.llvm + b"(" + inner + b")")
+			source = info.llvm + b"(" + b", ".join(child.source for child in children) + b")"
+			return info._replace(source=source, children=children)
+		if info.kind == "struct":
+			return info._replace(llvm=literal_layout(children), children=children)
+		prefix = info.source[:1]
 		if info.count is not None:
-			# Fixed arrays and vectors retain their extent, including zero.
-			inner = str(info.count).encode() + b" x " + inner
-		# Rebuild the original wrapper around the already substituted caller types.
-		return self.get(info.source[:1] + inner + info.source[-1:])
+			prefix += str(info.count).encode() + b" x "
+		return info._replace(llvm=prefix + children[0].llvm + info.source[-1:], children=children)
 
 	def parse(self, text):
 		"""Lower balanced wrappers once while retaining ordered source children."""
@@ -353,7 +371,9 @@ class Types:
 				raise ValueError(f"wrong type argument count for {base!r}")
 			if base in self.aliases:
 				# Resolve caller arguments before entering the definition.
-				return self.substitute(self.template(base), dict(zip(self.constructors[base], args)))
+				target = self.substitute(self.template(base), dict(zip(self.constructors[base], args)))
+				# Keep the applied spelling separate from the shared field table.
+				return target._replace(source=text) if target.owner == base else target
 			return Type(text, base, "application", args)
 		if len(parts) != 1 or text == b"...":
 			# Native attributes and variadic tails remain unavailable for shorthand.
@@ -416,16 +436,16 @@ def collect_fields(source, body, layouts, types):
 		if set(info.variables()).difference(layouts):
 			# An unknown variable is never an erased binding.
 			raise ValueError(f"undeclared field variable in {info.source!r}")
-		if any(info.variables(inline=True)):
+		if not types.preparing and any(info.variables(inline=True)):
 			# The header must have one LLVM layout for every application.
 			raise ValueError(f"variable-size inline field {name!r}")
 		fields[name] = dict(index=len(fields), type=info, span=span)
 	return fields
 
 
-def literal_layout(fields):
+def literal_layout(children):
 	"""Use the declared ordinal order for both identified and literal layouts."""
-	return b"{ " + b", ".join(field["type"].llvm for field in fields.values()) + b" }"
+	return b"{ " + b", ".join(child.llvm for child in children) + b" }"
 
 
 def integer_extension(typ, attribute):
@@ -674,7 +694,7 @@ def collect_signature(source, item, types, fields):
 				field = fields.get(info.field_owner, {}).get(step[1:])
 				if not step.startswith(b"/") or not field:
 					raise ValueError("invalid borrowed source")
-				info = field["type"]
+				info = types.field_type(info, field)
 		item["borrowed"] = tuple(paths or [(0,)])
 	if args:
 		# Remove only the final separator, preserving surrounding comments.
@@ -781,7 +801,7 @@ def collect(source, types):
 		elif item["kind"] == b"&struct":
 			# Keep field lookup independent of the order of named type definitions.
 			item["fields"] = collect_fields(source, item["body"], item["layouts"], types)
-			item["lowered"] = item["name"] + b" = type " + literal_layout(item["fields"])
+			item["lowered"] = item["name"] + b" = type " + literal_layout(field["type"] for field in item["fields"].values())
 		if "fields" in item:
 			fields[item["name"]] = item["fields"]
 	for item in items:
@@ -1272,7 +1292,7 @@ class Function:
 					break
 				field = self.fields[info.field_owner][path[part][1:]]
 				ordinals.append(str(field["index"]).encode())
-				info = self.types.field_type(info, field["type"])
+				info = self.types.field_type(info, field)
 			if ordinals:
 				# The suffix starts at an already materialized pointer, just like %p[].
 				steps = steps[len(ordinals):]
@@ -1307,7 +1327,7 @@ class Function:
 					raise ValueError("cannot select a field of an erased value")
 				field = self.fields[info.field_owner][step[1:]]
 				indices = b"i32 0, i32 " + str(field["index"]).encode()
-				info = self.types.field_type(info, field["type"])
+				info = self.types.field_type(info, field)
 			else:
 				# Arrays require the leading object index. Views and pointers do not.
 				if not info.element:

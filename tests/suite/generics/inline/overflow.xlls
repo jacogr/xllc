@@ -1,0 +1,23 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Overflow = &alias<T> { value: T, overflow: i1 }
+%Raw = &alias<T> { T, i1 }
+
+declare %Overflow(i8) @llvm.sadd.with.overflow.i8(i8, i8)
+declare %Raw(i32) @llvm.uadd.with.overflow.i32(i32, i32)
+declare %Overflow(i64) @llvm.sadd.with.overflow.i64(i64, i64)
+
+define i32 @main() {
+	%small = @llvm.sadd.with.overflow.i8(127, 1)
+	%medium = @llvm.uadd.with.overflow.i32(20, 21)
+	%large = @llvm.sadd.with.overflow.i64(40, 1)
+	&if !%small/overflow { &ret 1 }
+	&if icmp ne i8 %small/value, -128 { &ret 2 }
+	%sum = extractvalue { i32, i1 } %medium, 0
+	&if icmp ne i32 %sum, 41 { &ret 3 }
+	~slot: %Overflow(i64) = %large
+	&if ~slot/overflow { &ret 4 }
+	~slot/value = add i64 ~slot/value, 1
+	&ret trunc i64 ~slot/value to i32
+}

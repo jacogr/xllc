@@ -9,7 +9,7 @@
 &include "typedef.xlls"
 
 ; Entries correspond to the callee's binders. Actual types belong to the caller.
-%Substitution = &struct { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), site: %Span, remaining: i64, explicit: i1, preview: i1, defaults: i1 }
+%Substitution = &struct { scope: ptr(%Generics), args: ptr(%TypeArgument), header: ptr(%Type), alias_parser: ptr(%Type.Parser), site: %Span, remaining: i64, explicit: i1, preview: i1, defaults: i1 }
 
 &const Substitution.MaxDepth = 64
 &const Substitution.MaxNodes = 65536
@@ -141,6 +141,10 @@ define private i1 @substitution.copy(ptr(%Arena) %arena, ptr(%Diagnostics) %item
 		~out/partial = or i1 ~out/partial, ~out/children[~i]/partial
 		~out/has_variables = or i1 ~out/has_variables, ~out/children[~i]/has_variables
 		~i = add i64 ~i, 1
+	}
+	; Only alias templates can contain a pending inline layout.
+	&if and i1 &(icmp ne ptr ~env/alias_parser, null), &(icmp eq i64 ~source/llvm/len, 0) {
+		&ret @typedef.literal(~env/alias_parser[], ~out)
 	}
 	&ret true
 }

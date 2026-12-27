@@ -355,6 +355,11 @@ define internal i1 @type.substitute(&ref %FunctionEmitter ~work, &ref %Substitut
 ; Select a field through the same simultaneous substitution as a call result.
 define internal i1 @type.field(&ref %FunctionEmitter ~work, &ref %Type ~header, &ref %Field ~field, %Span %site, &ref ptr(%Type) ~out) {
 	~env: %Substitution = zeroinitializer
+	; Aggregate children are already substituted in field order, not binder order.
+	&if icmp eq i32 ~header/kind, &Type::Aggregate {
+		~out = @type.canonical(~header/children[~field/ordinal])
+		&ret true
+	}
 	~env/scope = ~header/identity[]/generics
 	~env/header = &addr(~header)
 	~env/site = %site

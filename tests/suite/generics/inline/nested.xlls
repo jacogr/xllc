@@ -1,0 +1,23 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &alias<A, B> { first: B, second: A, again: B }
+%Packet = &alias<T> { tag: i8, pair: %Pair(i16, T), items: [2 x T], address: ptr(&const T) }
+%View = &alias<T> { address: ptr(T) }
+declare<T> void @pass(%View(T))
+
+; The selected B is itself a pointer only after application.
+declare &borrowed(~v/first[]) ptr(i32) @borrow(&const %Pair(i8, ptr(i32)) ~v)
+
+define i32 @main() {
+	~n: i32 = 19
+	~p: %Packet(i32) = zeroinitializer
+	~p/address = &addr(~n)
+	~p/pair/first = 21
+	~p/pair/second = 7
+	~p/pair/again = 2
+	~p/items[1] = ~p/address[]
+	&if icmp ne i16 ~p/pair/second, 7 { &ret 1 }
+	%part = add i32 ~p/pair/first, ~p/pair/again
+	&ret add i32 %part, ~p/items[1]
+}

@@ -151,7 +151,7 @@ define internal ptr(%Type) @type.address(&ref %Arena ~arena, &ref %Type ~object,
 ; Local &typeof queries borrow the active emitter for the duration of parsing.
 %Type.Parser = &struct {
 	sources: ptr(%Sources), diagnostics: ptr(%Diagnostics), arena: ptr(%Arena),
-	generics: ptr(%Generics), managed: i1, alias_depth: i64, scratch: %Buffer,
+	generics: ptr(%Generics), managed: i1, alias_template: i1, alias_depth: i64, scratch: %Buffer,
 	local: ptr(%FunctionEmitter), lookup: ptr, aliases: ptr(%LocalAliases), alias_target: i1, substitution: i1
 }
 
@@ -361,7 +361,8 @@ define internal i1 @type.object(&ref %Diagnostics ~items, &ref %Type ~typ, %Span
 define internal i1 @type.fixed_member(&ref %Type.Parser ~parser, &ref %Type ~typ) {
 	; A function alias cannot supply an inline field or element.
 	&try @type.object(~parser/diagnostics[], ~typ, ~typ/span)
-	; Pointer annotations may still mention variables behind the pointer.
+	; Alias templates have no storage until applied. Structs still need one layout.
+	&if ~parser/alias_template { &ret true }
 	&if @type.runtime_sized(~typ) {
 		&ret @diagnostics.error(~parser/diagnostics[], ~typ/span, &s"dynamic_member", &s"member requires a fixed layout", &s"use ptr(T) to store a pointer to a variable-sized object")
 	}

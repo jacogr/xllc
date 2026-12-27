@@ -27,11 +27,14 @@ define internal i1 @alias.prepare(&ref %Type.Parser ~parser, &ref %Module ~modul
 	}
 	~def/state = &Alias::Resolving
 	%outer = ~parser/generics
+	%template = ~parser/alias_template
+	~parser/alias_template = icmp ne ptr ~def/generics, null
 	~parser/generics = ~def/generics
 	~parser/alias_depth = add i64 ~parser/alias_depth, 1
 	%ok = @resolve.type(~parser, ~module, ~def/target[])
 	~parser/alias_depth = sub i64 ~parser/alias_depth, 1
 	~parser/generics = %outer
+	~parser/alias_template = %template
 	; Do not expose a failed target to a later use.
 	&try %ok
 	&ref ~target: %Type = @type.canonical(~def/target[])
@@ -67,6 +70,7 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 	}
 	~env: %Substitution = zeroinitializer
 	~env/scope = ~def/generics
+	~env/alias_parser = &addr(~parser)
 	~env/header = &addr(~typ)
 	~env/site = ~typ/span
 	~env/remaining = &Substitution.MaxNodes

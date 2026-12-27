@@ -109,6 +109,7 @@ define internal i1 @typedef.collect(&ref %Type.Parser ~parser, &ref %TypeDef ~de
 ; Leave native aggregates and nested groups on the ordinary type parser.
 define internal i1 @typedef.alias(&ref %Type.Parser ~parser, &ref %TypeDef ~def, %Span %body) {
 	&ref ~target: %Type = ~def/target[]
+	~parser/alias_template = icmp ne ptr ~def/generics, null
 	%whole = and i1 &(icmp eq i64 %body/start, ~def/rhs/start), &(icmp eq i64 %body/end, ~def/rhs/end)
 	&if !%whole { &ret @type.parse(~parser, ~def/rhs, ~target) }
 	~parts: %Type.Parts
@@ -118,9 +119,6 @@ define internal i1 @typedef.alias(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 		~labels = or i1 ~labels, &(@str.equal(@span.bytes(~parser/sources[], ~parts/first[1]), &s":"))
 	}
 	&if !~labels { &ret @type.parse(~parser, ~def/rhs, ~target) }
-	&if icmp ne ptr ~def/generics, null {
-		&ret @diagnostics.error(~parser/diagnostics[], %body, &s"invalid_alias", &s"labelled aggregate requires a concrete alias", &s"use a concrete field list")
-	}
 	&try @typedef.collect(~parser, ~def, %body)
 	; Only named types compare identities. This aggregate uses the owner for lookup.
 	~target = zeroinitializer
@@ -138,18 +136,38 @@ define internal i1 @typedef.alias(&ref %Type.Parser ~parser, &ref %TypeDef ~def,
 	&ret true
 }
 
-; An alias has no identified LLVM type. Strip labels after resolving its members.
+; Rebuild from child layouts, never their spans (which may belong to a caller).
 define internal i1 @typedef.literal(&ref %Type.Parser ~parser, &ref %Type ~typ) {
+	~open: %Str = &s"<"
+	~close: %Str = &s">"
+	&if icmp eq i32 ~typ/kind, &Type::Aggregate {
+		~open = &s"{ "
+		~close = &s" }"
+	} &else &if icmp eq i32 ~typ/kind, &Type::Array {
+		~open = &s"["
+		~close = &s"]"
+	}
 	~parser/scratch/len = 0
-	&try @buffer.append(~parser/scratch, &s"{ ")
+	&try @buffer.append(~parser/scratch, ~open)
+	&if icmp ne ptr ~typ/sequence, null {
+		&if ~typ/scalable { &try @buffer.append(~parser/scratch, &s"vscale x ") }
+		&try @buffer.append(~parser/scratch, ~typ/sequence[]/extent)
+		&try @buffer.append(~parser/scratch, &s" x ")
+	}
 	~i: i64 = 0
 	&while icmp ult i64 ~i, ~typ/len {
+		&ref ~child: %Type = ~typ/children[~i]
+		&try @type.fixed_member(~parser, ~child)
+		; An enclosing template will supply the remaining arguments.
+		&if icmp eq i64 ~child/llvm/len, 0 {
+			~typ/llvm = zeroinitializer
+			&ret true
+		}
 		&if icmp ne i64 ~i, 0 { &try @buffer.append(~parser/scratch, &s", ") }
-		~typ/identity[]/fields[~i]/typ = ~typ/children[~i]
-		&try @buffer.append(~parser/scratch, ~typ/children[~i]/llvm)
+		&try @buffer.append(~parser/scratch, ~child/llvm)
 		~i = add i64 ~i, 1
 	}
-	&try @buffer.append(~parser/scratch, &s" }")
+	&try @buffer.append(~parser/scratch, ~close)
 	~typ/llvm = @buffer.view(~parser/scratch)
 	&ret @diagnostics.copy(~parser/arena[], ~typ/llvm)
 }
