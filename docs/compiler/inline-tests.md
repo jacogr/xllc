@@ -11,11 +11,17 @@ Libraries and applications share one native command. Keep compiler rejection cas
 
 ## CLI contract
 
+From the compiler checkout, put the built compiler on `PATH` and enter the
+pinned library. Reader and Writer import the LLVM bit module through endian.
+Arena uses libc. Register both roots when testing the whole directory.
+
 ```sh
-xllc test lib/reader.xlls
-xllc test lib/
-xllc test lib/ --filter "truncated" --json
-xllc test lib/buffer.xlls -I "$BINDINGS_DIR" -O2
+export PATH="$PWD/build:$PATH"
+cd vendor/xllc-lib
+xllc test lib/reader.xlls -I llvm=../xllc-bindings/bindings/llvm --json
+xllc test lib/reader.xlls -I llvm=../xllc-bindings/bindings/llvm --filter "short read" --json
+xllc test lib/memory -I ../xllc-bindings/bindings/libc --json
+xllc test lib -I ../xllc-bindings/bindings/libc -I llvm=../xllc-bindings/bindings/llvm -O2 --json
 ```
 
 Select one file or recursively discover physical `.xlls` roots in stable path order. Apply the filter to test descriptions before building. Use file and declaration location as identity so equal descriptions in different files remain distinguishable. Skip roots with no selected tests. Report an empty selection explicitly. An entirely empty selection exits nonzero, including with `--json`.
@@ -147,16 +153,10 @@ The [JAM readiness review](https://github.com/jacogr/xllc/issues/1118) requires 
 [Library revision 3a9d8644](https://github.com/jacogr/xllc-lib/pull/52)
 ran on [verified nightly 0.0.261226.0951-b798406](https://github.com/jacogr/xllc/actions/runs/51930724041).
 [Library CI](https://github.com/jacogr/xllc-lib/actions/runs/51931728888)
-passed on macOS arm64, Linux arm64 and Linux x86-64. From the pinned library
-directory, run the following with the compiler on `PATH`.
+passed on macOS arm64, Linux arm64 and Linux x86-64. See the
+[current commands](#cli-contract) for the roots required today.
 
-```sh
-xllc test lib/reader.xlls --json
-xllc test lib/memory -I ../xllc-bindings/bindings/libc --json
-xllc test lib -I ../xllc-bindings/bindings/libc -O2 --json
-```
-
-Five Reader cases passed without bindings and two Arena cases passed with
+In the pilot, five Reader cases passed without bindings and two Arena cases passed with
 libc. The optimized directory run passed all seven. The short-read case
 checks optional absence, typed truncation code zero and cursor rollback.
 Temporarily changing the little-endian 16-bit expectation to `0x9280`
