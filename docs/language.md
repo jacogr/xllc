@@ -144,7 +144,9 @@ result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = [ "&owned" [ "(" "success" ")" ] ] type (local | mutable)
             | ("&ref" [ "(" ("out" | "invalidate" [ "=" "success" ]) ")" ] | "&const" | "&owned" "&ref") type mutable
-declaration = mutable (":" type [ "=" (rhs | arrayInit) ] | "=" rhs) | "&owned" (mutable | local) [ ":" type ] "=" rhs
+declaration = mutable (":" type [ slotAlign ] [ "=" (rhs | arrayInit) ] | "=" rhs)
+            | "&owned" (mutable [ ":" type [ slotAlign ] ] | local [ ":" type ]) "=" rhs
+slotAlign   = "align" decimal
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
 reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
@@ -198,6 +200,9 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 ```
 
 - `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
+- In Stage 2, `~thread: %Thread align 64 = zeroinitializer` and `~data: [4096 x i8] align 32` request a minimum byte alignment for one entry slot. Use a decimal power of two from 1 through 64. A weaker request keeps the natural alignment. This also works for explicitly typed `&owned` mutable locals. Inferred bindings, references, SSA values and runtime-sized generic locals cannot request slot alignment.
+- Use the default host layout or a registered target profile. Supported types are `i1`, `i8`, `i16`, `i32`, `i64`, `i128`, `float`, `double`, ordinary pointers, fixed arrays and non-generic `&struct` records of these types. The compiler rejects unknown layouts and bounds the alignment check to 1,024 type visits, counting repeated fields separately and visiting an array element type once.
+- Slot alignment leaves the type, `&sizeof`, `&alignof`, element stride and access through aliases unchanged. A record returned by value carries no slot alignment guarantee to its caller. Use explicit LLVM `alloca` for direct control in raw IR.
 - A local declared with an explicit fixed-array type `[N x T]` accepts exactly N values in brackets. For example, `~args: [3 x %Str] = [%a, %b, %c]` stores each value once, from left to right, as if by successive indexed assignments with expected type `%Str`. The new name stays hidden until the last store. Lists can span lines and contain comments, nested calls and one trailing comma. An array element can itself use a list. Each element follows the same ownership checks as an indexed store, so neither an SSA owner nor its borrowed address view can be copied into an array. Only a zero-length array accepts `[]`.
 - Omit element types in this shorthand. A fully typed LLVM aggregate such as `[i32 1, i32 2]` remains a single value. Mixing the two forms is an error. The shorthand is limited to declarations. For later assignments, use indexed stores or copy an entire array.
 - If no `~x` is visible, `~x = rhs` declares a slot with the type of the initializer. For example, `~word = ~record/word` copies the field with its declared type. Resolve and evaluate the initializer once before making the binding visible. If the initializer has no known type or literal default, use an annotation such as `~x: i32 = %raw`. Later uses cannot supply a missing type.

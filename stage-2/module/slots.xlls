@@ -1,7 +1,12 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import <lib:str> { %Str }
+&import <lib:str> { %Str, @str.equal }
+&import <lib:encoding/decimal> { @decimal.u64 }
+&include "../diagnostics/diagnostic.xlls"
+&include "../source/input.xlls"
+&include "../source/profile.xlls"
+&include "module.xlls"
 &include "access.xlls"
 &import <lib:buffer> { @buffer.append, @buffer.view }
 &include "../source/span.xlls"
@@ -32,13 +37,93 @@ define private i1 @slot.emit(&ref %FunctionEmitter ~work, %Span %site, &ref %Str
 	&ret @section.generated(~work/allocations, @buffer.view(~work/scratch), %site)
 }
 
+; Only the ABI minimum matters here. Do not compute offsets, sizes or strides.
+; Bound the walk even for cycles and repeated by-value subgraphs.
+define private i64 @slot.floor(&ref %Type ~source, i64 %pointer, &ref i64 ~budget) {
+	&if icmp eq i64 ~budget, 0 { &ret 0 }
+	~budget = sub i64 ~budget, 1
+	&ref ~typ: %Type = @type.canonical(~source)
+	&if icmp eq i32 ~typ/kind, &Type::Pointer { &ret %pointer }
+	&if icmp eq i32 ~typ/kind, &Type::Native {
+		%name = ~typ/llvm
+		&if or i1 &(@str.equal(%name, &"i1")), &(@str.equal(%name, &"i8")) { &ret 1 }
+		&if @str.equal(%name, &"i16") { &ret 2 }
+		&if or i1 &(@str.equal(%name, &"i32")), &(@str.equal(%name, &"float")) { &ret 4 }
+		&if or i1 &(@str.equal(%name, &"i64")), &(@str.equal(%name, &"double")) { &ret 8 }
+		&if @str.equal(%name, &"i128") { &ret 16 }
+		&ret 0
+	}
+	; Even an empty array contributes the alignment of its element.
+	&if icmp eq i32 ~typ/kind, &Type::Array { &ret @slot.floor(~typ/children[0], %pointer, ~budget) }
+	&if icmp ne i32 ~typ/kind, &Type::Named { &ret 0 }
+	&ref ~def: %TypeDef = ~typ/identity[]
+	&if or i1 ~def/native, &(icmp ne ptr ~def/generics, null) { &ret 0 }
+	~floor: i64 = 1
+	~i: i64 = 0
+	; Registered profiles align an unpacked record to its strictest field.
+	&while icmp ult i64 ~i, ~def/count {
+		%field = @slot.floor(~def/fields[~i]/typ, %pointer, ~budget)
+		&if icmp eq i64 %field, 0 { &ret 0 }
+		&if icmp ugt i64 %field, ~floor { ~floor = %field }
+		~i = add i64 ~i, 1
+	}
+	&ret ~floor
+}
+
+; Parse the decimal suffix without ever accumulating more than three digits of value.
+define private i64 @slot.request(%Str %text) {
+	~value: i64 = 0
+	~i: i64 = 0
+	&while icmp ult i64 ~i, %text/len {
+		%digit = sub i8 %text/data[~i], '0'
+		&if icmp uge i8 %digit, 10 { &ret 0 }
+		~value = add i64 &(mul i64 ~value, 10), &(zext i8 %digit to i64)
+		&if icmp ugt i64 ~value, 64 { &ret 0 }
+		~i = add i64 ~i, 1
+	}
+	&if icmp ne i64 &(and i64 ~value, &(sub i64 ~value, 1)), 0 { &ret 0 }
+	&ret ~value
+}
+
+; Explicit LLVM alloca alignment replaces the default, so prove a safe floor first.
+define private i1 @slot.aligned(&ref %FunctionEmitter ~work, %Span %site, %Span %suffix, &ref %Storage ~out) {
+	%request = @slot.request(@span.bytes(~work/inputs/sources[], %suffix))
+	&if icmp eq i64 %request, 0 {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %suffix, &"invalid_slot_alignment", &"invalid local alignment", &"use a decimal power of two from 1 through 64 bytes")
+	}
+	&ref ~target: %TargetProfile = &addr(~work/inputs/files[]/target)
+	%implicit = icmp eq i64 ~target/triple/len, 0
+	%authored = icmp ne i64 ~work/inputs/module[]/layout_site/end, 0
+	&if select i1 %implicit, i1 %authored, i1 &(icmp eq i64 ~target/layout/len, 0) {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %suffix, &"unsupported_slot_alignment", &"unknown target alignment", &"use the default host layout or a registered target profile")
+	}
+	%pointer = select i1 &(@str.equal(~target/pointer_width, &"32")), i64 4, i64 8
+	~budget: i64 = 1024
+	%floor = @slot.floor(~out/type[], %pointer, ~budget)
+	&if icmp eq i64 %floor, 0 {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %suffix, &"unsupported_slot_alignment", &"cannot establish natural local alignment", &"omit align or use a supported fixed scalar, array or managed record")
+	}
+	%alignment = select i1 &(icmp ult i64 %request, %floor), i64 %floor, i64 %request
+	~digits: [20 x i8]
+	%start = @decimal.u64(~digits, %alignment)
+	~text: %Str
+	~text/data = &addr(~digits[%start])
+	~text/len = sub i64 20, %start
+	&ret @slot.emit(~work, %site, ~out/address, &" = alloca ", ~out/type[]/llvm, &", align ", ~text)
+}
+
 ; Allocate one writable object per declaration and invocation. The caller
 ; supplies a nonzero power-of-two alignment and a stack-sized padded extent.
 define internal i1 @storage.allocate(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out) {
+	&ret @storage.local(~work, ~typ, %site, ~out, zeroinitializer)
+}
+
+define internal i1 @storage.local(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, %Span %site, &ref %Storage ~out, %Span ~alignment) {
 	~out/readonly = false
 	~out/type = @type.canonical(~typ[])
 	; Reject an unsized object before emitting its stack allocation.
 	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~out/type[], %site)
+	&if icmp ne i64 ~alignment/end, 0 { &ret @slot.aligned(~work, %site, ~alignment, ~out) }
 	; LLVM supplies the ABI alignment for every fixed representation.
 	&if !@type.runtime_sized(~out/type[]) {
 		&ret @slot.emit(~work, %site, ~out/address, &s" = alloca ", ~out/type[]/llvm, zeroinitializer, zeroinitializer)

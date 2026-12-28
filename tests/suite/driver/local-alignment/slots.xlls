@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Thread = &struct { n: i64 }
+%Wide = &struct { n: i8, pad: [0 x i128] }
+declare void @observe(ptr, i64, i64)
+
+define %Thread @create() {
+	~result: %Thread = zeroinitializer
+	~result/n = 41
+	&ret ~result
+}
+
+define<T> void @frame() {
+	~thread: %Thread align 16 = @create()
+	~thread/n = add i64 ~thread/n, 1
+	@observe(&addr(~thread), 16, ~thread/n)
+	&ret
+}
+
+define void @probe() {
+	@frame<i32>()
+	~zero: %Thread align 64 = zeroinitializer
+	@observe(&addr(~zero), 64, ~zero/n)
+	~data: [4096 x i8] align 32
+	~data[1] = 7
+	@observe(&addr(~data), 32, &(zext i8 ~data[1] to i64))
+	~wide: %Wide align 2 = zeroinitializer
+	@observe(&addr(~wide), 16, &alignof(%Thread))
+	%raw = alloca i64, align 32
+	store i64 ~zero/n, ptr %raw, align 8
+	@observe(%raw, 32, &sizeof(%Thread))
+	&ret
+}
+
+define void @owner() {
+	&owned ~item: %Thread align 16 = zeroinitializer
+	@observe(&addr(~item), 16, ~item/n)
+	&disown ~item
+	&ret
+}
