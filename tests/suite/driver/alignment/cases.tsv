@@ -1,0 +1,67 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+addresses	run	["{clang}","-c","{dir}/observe.c","-o","observe.o"]
+addresses	run	["{xllc}","build","{dir}/automatic.xlls","-O0","--link-input","observe.o","-o","debug"]
+addresses	run	["./debug"]
+addresses	exit	42
+addresses	run	["{xllc}","build","{dir}/automatic.xlls","-O3","--link-input","observe.o","-o","release"]
+addresses	run	["./release"]
+addresses	exit	42
+
+implicit	run	["{xllc}","expand","{dir}/automatic.xlls","--report","profile.json"]
+implicit	json	profile.json	/target	{"triple":"","layout":""}
+implicit	count	stdout	1	"target datalayout = "
+implicit	contains	stdout	"i128:128"
+implicit	absent	stdout	"target triple"
+implicit	run	["{xllc}","build","{dir}/automatic.xlls","-O0","-o","native.ll"]
+implicit	contains	native.ll	"alloca %Marker, align 16"
+implicit	contains	native.ll	"alloca i128, align 16"
+implicit	contains	native.ll	"alloca [2 x %Nested], align 16"
+implicit	contains	native.ll	"store i128 42, ptr %xllc.1, align 16"
+implicit	contains	native.ll	"load i128, ptr %xllc.arg.0, align 16"
+
+opaque	run	["{xllc}","expand","{dir}/automatic.xlls","--target=custom-V1"]
+opaque	absent	stdout	"target datalayout"
+
+arm64-apple-macosx27.0.0	run	["{xllc}","build","{dir}/automatic.xlls","--target=arm64-apple-macosx27.0.0","-O0","-o","target.ll"]
+arm64-apple-macosx27.0.0	contains	target.ll	"alloca %Marker, align 16"
+arm64-apple-macosx27.0.0	contains	target.ll	"alloca [2 x %Nested], align 16"
+arm64-apple-macosx27.0.0	run	["{xllc}","build","{dir}/automatic.xlls","--target=arm64-apple-macosx27.0.0","-O3","-o","target.ll"]
+arm64-apple-macosx27.0.0	contains	target.ll	"alloca %Marker, align 16"
+arm64-apple-macosx27.0.0	contains	target.ll	"alloca [2 x %Nested], align 16"
+
+x86_64-linux-gnu	run	["{xllc}","build","{dir}/automatic.xlls","--target=x86_64-linux-gnu","-O0","-o","target.ll"]
+x86_64-linux-gnu	contains	target.ll	"alloca %Marker, align 16"
+x86_64-linux-gnu	contains	target.ll	"alloca [2 x %Nested], align 16"
+x86_64-linux-gnu	run	["{xllc}","build","{dir}/automatic.xlls","--target=x86_64-linux-gnu","-O3","-o","target.ll"]
+x86_64-linux-gnu	contains	target.ll	"alloca %Marker, align 16"
+x86_64-linux-gnu	contains	target.ll	"alloca [2 x %Nested], align 16"
+
+aarch64-linux-gnu	run	["{xllc}","build","{dir}/automatic.xlls","--target=aarch64-linux-gnu","-O0","-o","target.ll"]
+aarch64-linux-gnu	contains	target.ll	"alloca %Marker, align 16"
+aarch64-linux-gnu	contains	target.ll	"alloca [2 x %Nested], align 16"
+aarch64-linux-gnu	run	["{xllc}","build","{dir}/automatic.xlls","--target=aarch64-linux-gnu","-O3","-o","target.ll"]
+aarch64-linux-gnu	contains	target.ll	"alloca %Marker, align 16"
+aarch64-linux-gnu	contains	target.ll	"alloca [2 x %Nested], align 16"
+
+roundtrip	run	["{xllc}","expand","{dir}/automatic.xlls","-o","module.ll"]
+roundtrip	run	["{xllc}","expand","module.ll"]
+roundtrip	same	stdout	module.ll
+roundtrip	run	["{xllc}","build","module.ll","-o","rebuilt.ll"]
+roundtrip	contains	rebuilt.ll	"alloca %Marker, align 16"
+roundtrip	run	["{xllc}","check","module.ll","--target=custom-V1","--json"]
+roundtrip	exit	1
+roundtrip	json	stdout	/diagnostics/0/code	"unsupported_target_directive"
+
+raw	run	["{xllc}","expand","{dir}/raw.xlls"]
+raw	same	stdout	{dir}/raw.xlls
+
+mismatch	run	["{xllc}","check","{dir}/mismatch.xlls","--json"]
+mismatch	exit	1
+mismatch	json	stdout	/diagnostics/0	{"code":"unsupported_target_directive","location":{"line":4}}
+
+authored	run	["{xllc}","expand","{dir}/authored.xlls"]
+authored	count	stdout	1	"target datalayout = "
+authored	contains	stdout	"i8:8:32-i16:16:32-i64:64-i128:128"
+authored	contains	stdout	"target triple = \"aarch64-linux-gnu\""
