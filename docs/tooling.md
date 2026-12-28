@@ -630,13 +630,13 @@ Git source archives omit submodule contents. Extract the
 beside the compiler archive. Keep the entire `lib` directory intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
-Extract the [bindings archive](https://github.com/jacogr/xllc-bindings/archive/a1ac6fa74421c9dae8a54ab4b01db743571b25d9.tar.gz)
+Extract the [bindings archive](https://github.com/jacogr/xllc-bindings/archive/40a12abdf2fdf4cc2d38eb4f5981b6c13c537c78.tar.gz)
 separately. Set the version to the compiler commit's UTC author date and short SHA.
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
 export LIB_DIR="$PWD/../xllc-lib-db1ed6e80d2fb3b65c787fc9cc3ee348bd3d1400/lib"
-export BINDINGS_DIR="$PWD/../xllc-bindings-a1ac6fa74421c9dae8a54ab4b01db743571b25d9/bindings/libc"
+export BINDINGS_DIR="$PWD/../xllc-bindings-40a12abdf2fdf4cc2d38eb4f5981b6c13c537c78/bindings/libc"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build
 make verify
