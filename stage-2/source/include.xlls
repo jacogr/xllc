@@ -409,22 +409,139 @@ define private i1 @include.embed(%Inclusion %walk, &ref %Scanner ~scan, %Str %ba
 	&ret @diagnostics.error(%walk/items, ~use, &s"invalid_embed_path", &s"invalid embed path", &s"use &embed \22relative/path\22 with an optional s or z prefix on the string")
 }
 
-; Observe body tokens during the existing statement walk, before later includes.
-define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~test) {
-	~test = false
+; Disambiguate a control body from a literal LLVM aggregate only when a
+; guard occurs inside nested braces. Inspect the containing statement head.
+define private i1 @include.control(%Inclusion %walk, %Span ~prefix) {
+	~scan = @scanner.init(%walk/files, %walk/items, ~prefix)
+	&defer @scanner.destroy(~scan)
+	~scan/structural = true
+	~head: %Span = zeroinitializer
+	&while icmp ult i64 ~scan/pos, ~scan/end {
+		~item: %Span
+		&try @scanner.statement(~scan, ~item)
+		&if icmp ne i64 ~item/start, ~item/end { ~head = ~item }
+	}
+	&try icmp ne i64 ~head/start, ~head/end
+	%text = @span.bytes(%walk/files, ~head)
+	~pos: i64 = 0
+	&if @include.take(%text, ~pos, &"&if") { &ret true }
+	&if @include.take(%text, ~pos, &"&while") { &ret true }
+	&ret @include.take(%text, ~pos, &"&scope")
+}
+
+; A guard starts immediately inside a block or after a complete statement.
+; A comma or assignment continues the previous item even across blank lines.
+define private i1 @include.boundary(%Inclusion %walk, &ref %Scanner ~scan, %Span ~site, i64 %previous, i64 %start, i1 %test, i64 %outer) {
+	&try icmp ugt i64 ~scan/depth, %outer
+	&try icmp eq i8 ~scan/stack[%outer]/expected, '}'
+	; A split function header leaves the opening brace at the start of this item.
+	&if and i1 &(icmp eq i64 %outer, 0), &(xor i1 %test, true) {
+		&if icmp ne i8 ~scan/data[~site/start], '{' {
+			~site/end = ~scan/stack[0]/span/start
+			%header = @span.bytes(%walk/files, ~site)
+			~pos: i64 = 0
+			&try @include.take(%header, ~pos, &"define")
+			&try icmp ne i64 &(@str.find_byte(%header, ')')), -1
+		}
+	}
+	~i: i64 = add i64 %outer, 1
+	&while icmp ult i64 ~i, ~scan/depth {
+		&try icmp eq i8 ~scan/stack[~i]/expected, '}'
+		~prefix: %Span = ~scan/stack[~i]/span
+		~prefix/end = ~prefix/start
+		~prefix/start = ~scan/stack[&(sub i64 ~i, 1)]/span/end
+		&try @include.control(%walk, ~prefix)
+		~i = add i64 ~i, 1
+	}
+	%parent = sub i64 ~scan/depth, 1
+	&if icmp eq i64 %previous, ~scan/stack[%parent]/span/end { &ret true }
+	%last = ~scan/data[&(sub i64 %previous, 1)]
+	&try icmp eq i64 &(@str.find_byte(&",=", %last)), -1
+	~gap: %Str
+	~gap/data = &addr(~scan/data[%previous])
+	~gap/len = sub i64 %start, %previous
+	&ret icmp ne i64 &(@str.find_byte(~gap, '\0A')), -1
+}
+
+; Consume exactly one body guard on the loader's cursor. Active statements
+; use the usual embed walk. Inactive ones only balance quotes and delimiters.
+define private i1 @include.body(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~test, i64 %level, %Span ~guard, i64 %previous, i64 %enclosing) {
+	&if !@include.boundary(%walk, ~scan, ~site, %previous, ~guard/start, ~test, %enclosing) {
+		&ret @diagnostics.error(%walk/items, ~guard, &"invalid_body_guard", &"guard must start a statement", &"guard complete statements inside a function or test")
+	}
+	&if icmp uge i64 %level, 64 {
+		&ret @diagnostics.error(%walk/items, ~guard, &"guard_nesting_limit", &"guard nesting limit", &"nest at most 64 guards")
+	}
+	%id = zext i32 ~scan/file to i64
+	%bytes = %walk/files[]/data[%id]/bytes
+	~pos: i64 = ~scan/pos
+	~active: i1
+	~unavailable: i1
+	&if !@include.predicate(%bytes, ~pos, %walk/testing, %walk/inputs, ~active, ~unavailable) {
+		&ret @diagnostics.error(%walk/items, ~guard, &"invalid_body_guard", &"invalid body guard", &"use one predicate such as &cfg(define = \22trace\22)")
+	}
+	~guard/end = ~pos
+	&if ~unavailable {
+		&ret @diagnostics.error(%walk/items, ~guard, &"unavailable_target_property", &"selected target has no known value for this guard", &"use an exact target guard or select a known profile")
+	}
+	&if !@include.take(%bytes, ~pos, &"{") {
+		&ret @diagnostics.error(%walk/items, ~guard, &"invalid_body_guard", &"expected a braced body guard", &"put the opening brace on the guard line")
+	}
+	%outer = ~scan/depth
+	~scan/pos = sub i64 ~pos, 1
+	~brace: %Token
+	&try @scanner.next(~scan, ~brace)
+	~site/end = ~pos
+	&if ~active {
+		&try @source.mask(%walk/files[]/data[%id], ~guard/start, ~pos)
+		&try @include.statement(%walk, ~scan, %base, ~site, ~test, &(add i64 %level, 1), %outer)
+		&ret @source.mask(%walk/files[]/data[%id], &(sub i64 ~site/end, 1), ~site/end)
+	}
+	~scan/structural = true
+	&while icmp ugt i64 ~scan/depth, %outer {
+		&try @scanner.next(~scan, ~brace)
+	}
 	~scan/structural = false
-	~site/file = ~scan/file
-	~site/start = ~scan/end
-	~site/end = ~scan/end
+	~site/end = ~scan/pos
+	&ret @source.mask(%walk/files[]/data[%id], ~guard/start, ~site/end)
+}
+
+; Observe body tokens during the existing statement walk, before later includes.
+define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~test, i64 %level, i64 %outer) {
+	&if icmp eq i64 %outer, 0 {
+		~test = false
+		~scan/structural = false
+		~site/file = ~scan/file
+		~site/start = ~scan/end
+		~site/end = ~scan/end
+	}
+	~after: i1 = false
 	~token: %Token
 	~directive: i1 = false
 	~closed: i1 = false
 	; Keep the scanner's statement boundaries and original fragment bytes.
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
+		%previous = ~site/end
 		&try @scanner.step(~scan, false, ~site, ~token)
 		; A separator or physical EOF completes the statement.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; A guard may finish just before the enclosing block closes.
+		&if and i1 &(icmp ne i64 %outer, 0), &(icmp eq i64 ~scan/depth, %outer) {
+			&if icmp ne i64 &(@str.find_byte(&",=", ~scan/data[&(sub i64 %previous, 1)])), -1 {
+				&ret @diagnostics.error(%walk/items, ~token/span, &"invalid_body_guard", &"unfinished guarded statement", &"finish the statement before the closing brace")
+			}
+			&ret true
+		}
+		&if ~after {
+			~after = false
+			&if icmp ne i8 ~scan/data[~token/span/start], '}' {
+				%gap = @str.slice(%walk/files[]/data[&(zext i32 ~scan/file to i64)]/bytes, %previous, ~token/span/start)
+				&if or i1 &(icmp eq i64 &(@str.find_byte(%gap, '\0A')), -1), &(@str.equal(@span.bytes(%walk/files, ~token/span), &"&else")) {
+					&ret @diagnostics.error(%walk/items, ~token/span, &"invalid_body_guard", &"unexpected text after guard", &"end the statement after the closing brace")
+				}
+			}
+		}
 		; A second group or an else cannot extend a completed guard block.
 		&if ~closed {
 			&if ~test {
@@ -469,10 +586,18 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		}
 		; Invalid or inactive directives cannot trigger embedded reads.
 		&if ~directive { &continue }
+		; Discovery only needs balanced bodies. The selected walk evaluates guards.
+		&if icmp ne ptr %walk/matched, null {
+			&if icmp ne i64 ~scan/depth, 0 { ~scan/structural = true }
+			&continue
+		}
+		&if @str.equal(%word, &"&cfg") {
+			&try @include.body(%walk, ~scan, %base, ~site, ~test, %level, ~token/span, %previous, %outer)
+			~after = true
+			&continue
+		}
 		; Longer extension names have independent meanings.
 		&if @str.equal(%word, &s"&embed") {
-			; Discovery must never perform asset I/O, even inside active declarations.
-			&if icmp ne ptr %walk/matched, null { &continue }
 			; Advance the statement through the consumed operand.
 			&try @include.embed(%walk, ~scan, %base, ~token/span)
 			~site/end = ~scan/pos
@@ -497,7 +622,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 	&while true {
 		; Structural errors already carry the scanner's original source spans.
 		~test: i1
-		&try @include.statement(%walk, ~scan, %base, ~site, ~test)
+		&try @include.statement(%walk, ~scan, %base, ~site, ~test, %depth, 0)
 		; At EOF retain the entire raw suffix, including a final comment.
 		&if icmp eq i64 ~site/start, ~site/end {
 			&ret @fragments.append(%walk/parts, ~scan/file, ~start, ~scan/end)

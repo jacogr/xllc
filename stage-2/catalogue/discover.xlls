@@ -27,7 +27,11 @@ define internal i1 @imports.observe(&ref %Context ~ctx, &ref %Scanner ~scan, %Sp
 		; The completed statement parser handles leading directives.
 		&if icmp eq i64 ~site/start, %start { &ret true }
 		; Reject a nested directive without inspecting the surrounding body.
-		&if @str.equal(@span.bytes(~ctx/sources, ~site), &s"&import") {
+		%directive = @span.bytes(~ctx/sources, ~site)
+		&if @str.equal(%directive, &"&include") {
+			&ret @diagnostics.error(~ctx/diagnostics, ~site, &"invalid_include", &"misplaced include", &"put &include on its own line at module scope")
+		}
+		&if @str.equal(%directive, &s"&import") {
 			&ret @diagnostics.error(~ctx/diagnostics, ~site, &s"invalid_import", &s"misplaced import", &s"put &import on its own line at module scope")
 		}
 		&ret true

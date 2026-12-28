@@ -171,7 +171,7 @@ For example, `xllc check main.xlls -Dtrace --define=Trace -Dtrace --report run.j
 records `"defines":["trace","Trace"]`. The report and retained `build.json`
 list distinct names in first-seen order, or `[]` when none were supplied.
 Definitions do not create constants, substitute text or pass options to Clang.
-Use [`&cfg(define = "trace")`](inputs.md#host-guards) to select module declarations.
+Use [`&cfg(define = "trace")`](inputs.md#host-guards) to select module declarations or [body statements](inputs.md#guarded-statements).
 `-Dtest` does not enable test mode.
 
 ### Version 2 command reports
