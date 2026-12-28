@@ -17,6 +17,8 @@ The [architecture](architecture.md) describes the two passes. [Native implementa
 
 The [native compile flags guide](compile-flags.md) covers command-line definitions, guard predicates and function-body selection.
 
+The [native alignment plan](alignment.md) covers stack storage, explicit alignment and library allocation.
+
 ## Bootstrap contract
 
 The bootstrap targets 64-bit hosts. Use UTF-8 source and one composed LLVM module. Slice lengths use `i64`.
