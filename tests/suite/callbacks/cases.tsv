@@ -52,3 +52,14 @@ named_results	exit	42
 result_arity	run	["{xllc}","check","{dir}/result_arity.xlls","--json"]
 result_arity	exit	1
 result_arity	json	stdout	/diagnostics/0	{"code":"wrong_type_arity","location":{"range":[223,228]},"related":{"location":{"range":[158,164]}}}
+
+pointer_result	run	["{xllc}","inspect","{dir}/pointer_result.xlls","--symbol","@start","--json"]
+pointer_result	json	stdout	/symbol/parameters/0/type/element	{"kind":"function","variadic":false,"return":{"kind":"pointer"},"parameters":[{"type":{"kind":"pointer"}}]}
+pointer_result	json	stdout	/symbol/parameters/1/type/element	{"kind":"pointer","element":{"kind":"pointer"}}
+pointer_result	run	["{xllc}","build","{dir}/pointer_result.xlls","-o","program.bc"]
+pointer_result	run	["{lli}","program.bc"]
+pointer_result	exit	42
+
+wrong_worker	run	["{xllc}","check","{dir}/wrong_worker.xlls","--json"]
+wrong_worker	exit	1
+wrong_worker	json	stdout	/diagnostics/0	{"code":"incompatible_callback","related":{"message":"required callback return type"}}

@@ -364,6 +364,8 @@ Repeated declarations compare the result, the ordered parameter types and passin
 
 Scalar and aggregate results can precede a parameter group directly. An annotated pointer result takes a second group, as in `ptr(i8) (i32)`. A single `ptr(T)` still describes a pointer to `T`, and `%Box(T)` retains its existing application rules.
 
+Inside a pointer annotation, separate a bare `ptr` result from the parameter list with whitespace. For example, `ptr(ptr (ptr))` points to a function taking and returning an opaque pointer. Removing the space gives `ptr(ptr(ptr))`, three nested data pointers.
+
 Inside a pointer annotation, the visible declaration determines how to read a single group after a [named result](../tests/suite/callbacks/named_results.xlls). For a non-generic alias, enum or record, `ptr(%Reply(i64))` describes a callback taking `i64` and returning `%Reply`. Spaces before the group make no difference. For a generic `%Box`, `ptr(%Box(i32))` points to the applied type. Write `ptr(%Box(i32) (i64))` for a callback returning that type.
 
 ### Generic callback aliases

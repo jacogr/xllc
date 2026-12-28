@@ -344,7 +344,8 @@ define private i1 @type.child(&ref %Type.Parser ~parser, &ref %Type ~out, %Span 
 	; Never descend with a null output pointer.
 	&try icmp ne ptr ~out/children, null
 	; Collect the child's dependency before erasing a pointer annotation.
-	&try @type.parse(~parser, %range, ~out/children[])
+	%pointee = icmp eq i32 ~out/kind, &Type::Pointer
+	&try @type.parse_context(~parser, %range, ~out/children[], %pointee)
 	~out/has_variables = ~out/children[]/has_variables
 	&ret true
 }
@@ -547,6 +548,11 @@ define internal i1 @type.marker(%Str %word) {
 ; Parse a root in its final storage. Reference permission applies only to
 ; this occurrence. Unrecognized native spellings remain available to LLVM.
 define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Type ~out) {
+	&ret @type.parse_context(~parser, %range, ~out, false)
+}
+
+; Only a direct pointee can use a separated ptr result to introduce a callback.
+define private i1 @type.parse_context(&ref %Type.Parser ~parser, %Span %range, &ref %Type ~out, i1 %pointee) {
 	~out = zeroinitializer
 	~parts: %Type.Parts
 	; Keep a trimmed type span while preserving internal syntax verbatim.
@@ -612,6 +618,14 @@ define internal i1 @type.parse(&ref %Type.Parser ~parser, %Span %range, &ref %Ty
 			%annotated = @function.grouped_result(%first)
 			%second = @span.bytes(~parser/sources[], ~parts/first[1])
 			%grouped = and i1 %annotated, &(icmp eq i8 %second/data[0], '(')
+			; A gap separates a bare ptr result from its parameters in
+			; ptr(ptr (ptr)). Adjacent ptr(ptr(ptr)) retains all three layers.
+			&if and i1 %pointee, &(icmp eq i64 ~parts/len, 2) {
+				; Leave ordinary pointer annotations and named groups alone.
+				&if and i1 &(@str.equal(%first, &s"ptr")), &(icmp ult i64 ~parts/first[0]/end, ~parts/last/start) {
+					&ret @function.type(~parser, ~parts, ~out)
+				}
+			}
 			; A second group can follow an annotated pointer or applied result.
 			&if select i1 &(icmp eq i64 ~parts/len, 2), i1 %plain, i1 %grouped {
 				&ret @function.type(~parser, ~parts, ~out)
