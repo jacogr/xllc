@@ -1,0 +1,29 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @accept(ptr(i32 ()))
+
+; A non-default convention stays ineligible even with a recognized suffix.
+define private fastcc i32 @fast() align 16 { ret i32 0 }
+; The alignment exception must not cover an additional attribute.
+define private i32 @extra() nounwind align 32 { ret i32 0 }
+; A different result still fails signature matching.
+define private i64 @wide() align 64 { ret i64 0 }
+
+; Reject the calling convention.
+define void @check.fast() {
+	@accept(@fast)
+	&ret
+}
+
+; Reject the additional attribute.
+define void @check.extra() {
+	@accept(@extra)
+	&ret
+}
+
+; Reject the result mismatch.
+define void @check.wide() {
+	@accept(@wide)
+	&ret
+}

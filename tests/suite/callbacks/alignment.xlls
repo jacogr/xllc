@@ -1,0 +1,25 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Thread = &struct { base: i32 }
+%Target = &alias i32
+%Handler = &alias ptr(%Target (&ref %Thread, %Target))
+
+; Function alignment affects placement and leaves the handler ABI intact.
+define private %Target @add(&ref %Thread ~t, %Target %pos) align 32 {
+	&ret add i32 ~t/base, %pos
+}
+
+; Returning an address exercises the checked callback contract.
+define internal %Handler @handler() {
+	&ret @add
+}
+
+; Invoke the same handler directly and through the returned function pointer.
+define i32 @main() {
+	~t: %Thread = zeroinitializer
+	~t/base = 20
+	%fn = @handler()
+	%first = @add(~t, 2)
+	&ret %fn(~t, %first)
+}

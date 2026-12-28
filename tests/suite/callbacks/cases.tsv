@@ -63,3 +63,15 @@ pointer_result	exit	42
 wrong_worker	run	["{xllc}","check","{dir}/wrong_worker.xlls","--json"]
 wrong_worker	exit	1
 wrong_worker	json	stdout	/diagnostics/0	{"code":"incompatible_callback","related":{"message":"required callback return type"}}
+
+alignment	run	["{xllc}","expand","{dir}/alignment.xlls"]
+alignment	contains	stdout	") align 32 {"
+alignment	run	["{xllc}","build","{dir}/alignment.xlls","-o","program.bc"]
+alignment	run	["{lli}","program.bc"]
+alignment	exit	42
+
+alignment_errors	run	["{xllc}","check","{dir}/alignment_errors.xlls","--json"]
+alignment_errors	exit	1
+alignment_errors	json	stdout	/diagnostics/0	{"code":"incompatible_callback","location":{"line":15}}
+alignment_errors	json	stdout	/diagnostics/1	{"code":"incompatible_callback","location":{"line":21}}
+alignment_errors	json	stdout	/diagnostics/2	{"code":"incompatible_callback","related":{"message":"required callback return type"}}
