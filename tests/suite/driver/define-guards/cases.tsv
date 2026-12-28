@@ -1,0 +1,60 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+enabled	run	["{xllc}","build","{dir}/main.xlls","-Dtest","--define=_Trace2","-o","main.bc","--depfile","main.d"]
+enabled	contains	main.d	"enabled.xlls"
+enabled	absent	main.d	"fallback.xlls"
+enabled	run	["{lli}","main.bc"]
+enabled	exit	42
+
+fallback	run	["{xllc}","build","{dir}/main.xlls","-Dtest","-o","main.bc","--depfile","main.d"]
+fallback	contains	main.d	"fallback.xlls"
+fallback	absent	main.d	"enabled.xlls"
+fallback	run	["{lli}","main.bc"]
+fallback	exit	17
+
+# Discovery and execution see the same names. Only the root sees bare test.
+selected	run	["{xllc}","test","{dir}/main.xlls","-Dtest","-D_Trace2","-Dsuite","--filter","selected","--json"]
+selected	json	stdout	/summary	{"selected":1,"passed":1}
+
+normalized	run	["{xllc}","expand","{dir}/target.xlls","--target=x86_64-unknown-linux-gnu"]
+normalized	absent	stdout	"@other"
+normalized	contains	stdout	"@wide"
+normalized	run	["{xllc}","expand","{dir}/target.xlls"]
+normalized	contains	stdout	"@other"
+normalized	run	["{xllc}","expand","{dir}/target.xlls","--target=wasm32-unknown-unknown"]
+normalized	absent	stdout	"@wide"
+normalized	absent	stdout	"@non_wasm"
+normalized	absent	stdout	"@non_32"
+normalized	run	["{xllc}","expand","{dir}/target.xlls","--target=aarch64-apple-macos14.4"]
+normalized	absent	stdout	"@wide"
+normalized	contains	stdout	"@non_wasm"
+normalized	contains	stdout	"@non_32"
+
+opaque	run	["{xllc}","expand","{dir}/target.xlls","--target=custom-V1"]
+opaque	exit	1
+opaque	contains	stderr	"error[unavailable_target_property]"
+
+path	run	["{xllc}","expand","{dir}/path.xlls"]
+path	exit	1
+path	contains	stderr	"error[invalid_include_path]"
+
+split	run	["{xllc}","expand","{dir}/split.xlls"]
+split	exit	1
+split	contains	stderr	"error[invalid_include_guard]"
+
+double	run	["{xllc}","expand","{dir}/double.xlls"]
+double	exit	1
+double	contains	stderr	"error[invalid_include_guard]"
+
+name	run	["{xllc}","expand","{dir}/name.xlls"]
+name	exit	1
+name	contains	stderr	"error[invalid_include_guard]"
+
+os	run	["{xllc}","expand","{dir}/os.xlls"]
+os	exit	1
+os	contains	stderr	"error[invalid_include_guard]"
+
+multiple	run	["{xllc}","expand","{dir}/multiple.xlls"]
+multiple	exit	1
+multiple	contains	stderr	"error[invalid_include_guard]"

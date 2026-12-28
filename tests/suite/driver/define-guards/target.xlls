@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&cfg(target != "x86_64-linux-gnu") { @other = constant i32 1 }
+&cfg(os != "darwin") {
+	&cfg(arch!="wasm32") { @wide = constant i32 1 }
+}
+&cfg(arch != "wasm32") { @non_wasm = constant i32 1 }
+&cfg(pointer_width != "32") { @non_32 = constant i32 1 }

@@ -8,7 +8,7 @@
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.view }
 &include "../lib/file.xlls"
-&import <lib:collections/index> { %Index, @index.destroy, @index.insert }
+&import <lib:collections/index> { %Index, @index.destroy, @index.find, @index.insert }
 &include "roots.xlls"
 &include "profile.xlls"
 &include "scanner.xlls"
@@ -105,92 +105,83 @@ define private i1 @include.take(%Str %line, &ref i64 ~pos, %Str %token) {
 	&ret true
 }
 
-; Consume a quoted triple without treating opaque names as registered ABIs.
-define private i1 @include.target_value(%Str %line, &ref i64 ~pos, &ref %Str ~value, &ref %Buffer ~normalized) {
+; Keep the two bytes of != adjacent, even when the value is separated by spaces.
+define private i1 @include.comparison(%Str %line, &ref i64 ~pos, &ref i1 ~negate, &ref %Str ~value) {
+	~negate = @include.take(%line, ~pos, &"!=")
+	&if !~negate { &try @include.take(%line, ~pos, &"=") }
 	&try @include.take(%line, ~pos, &"\22")
 	%start = ~pos
 	%remaining = @str.slice(%line, %start, %line/len)
 	%length = @str.find_byte(%remaining, '"')
 	; Bound the entire spelling before checking its alphabet.
 	&try icmp ne i64 %length, -1
-	%name = @str.slice(%remaining, 0, %length)
-	&try @profile.valid(%name)
-	~profile: %TargetProfile
-	&try @profile.resolve(~profile, %name, ~normalized)
-	~value = ~profile/triple
+	~value = @str.slice(%remaining, 0, %length)
 	~pos = add i64 &(add i64 %start, %length), 1
 	&ret true
 }
 
-; Select the test root or one target property, then parse the shared suffix.
-define private i1 @include.guard(%Str %line, i1 %testing, &ref %TargetProfile ~target, &ref %Str ~directive, &ref i1 ~active, &ref i1 ~unavailable) {
-	; A direct loader caller may have no CLI to initialize the native profile.
-	@profile.default(~target)
-	~pos: i64 = 4
+; Parse one predicate independently of the statement it guards.
+define private i1 @include.predicate(%Str %line, &ref i64 ~pos, i1 %testing, &ref %Inputs ~inputs, &ref i1 ~active, &ref i1 ~unavailable) {
 	&try @include.take(%line, ~pos, &"(")
-	~expected: %Str
+	~unavailable = false
+	; Bare test depends only on the current root.
+	&if @include.take(%line, ~pos, &"test") {
+		~active = %testing
+		&ret @include.take(%line, ~pos, &")")
+	}
+	~negate: i1
 	~value: %Str
+	&if @include.take(%line, ~pos, &"define") {
+		&try @include.comparison(%line, ~pos, ~negate, ~value)
+		&try @definition.valid(~value)
+		&try @include.take(%line, ~pos, &")")
+		; Direct loader callers without a CLI have an empty definition set.
+		~active = ~negate
+		&if icmp ne ptr ~inputs/defines, null {
+			%found = @index.find(~inputs/defines[]/index, ~value)
+			~active = xor i1 ~negate, &(icmp sge i64 %found, 0)
+		}
+		&ret true
+	}
+	@profile.default(~inputs/target)
+	~expected: %Str
 	&owned ~normalized: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~normalized)
-	; The bare predicate has no value or target-profile dependency.
-	&if @include.take(%line, ~pos, &"test") {
-		~unavailable = false
-		~active = %testing
-		&ret @include.suffix(%line, ~pos, ~directive)
-	}
 	%exact = @include.take(%line, ~pos, &"target")
-	; Restrict each selector to its own vocabulary.
+	; Validate each vocabulary before negating a comparison.
 	&if %exact {
-		~expected = ~target/triple
-		&try @include.take(%line, ~pos, &"=")
-		&try @include.target_value(%line, ~pos, ~value, ~normalized)
+		~expected = ~inputs/target/triple
+		&try @include.comparison(%line, ~pos, ~negate, ~value)
+		&try @profile.valid(~value)
+		~profile: %TargetProfile
+		&try @profile.resolve(~profile, ~value, ~normalized)
+		~value = ~profile/triple
 	} &else &if @include.take(%line, ~pos, &"os") {
-		~expected = ~target/os
-		&try @include.take(%line, ~pos, &"=")
-		; Freestanding Wasm has no host OS.
-		&if @include.take(%line, ~pos, &"\22darwin\22") {
-			~value = &"darwin"
-		} &else &if @include.take(%line, ~pos, &"\22linux\22") {
-			~value = &"linux"
-		} &else {
-			&try @include.take(%line, ~pos, &"\22unknown\22")
-			~value = &"unknown"
-		}
+		~expected = ~inputs/target/os
+		&try @include.comparison(%line, ~pos, ~negate, ~value)
+		&try or i1 &(@str.equal(~value, &"darwin")), &(or i1 &(@str.equal(~value, &"linux")), &(@str.equal(~value, &"unknown")))
 	} &else &if @include.take(%line, ~pos, &"arch") {
-		~expected = ~target/arch
-		&try @include.take(%line, ~pos, &"=")
-		; Use LLVM's architecture spelling on both Darwin and Linux.
-		&if @include.take(%line, ~pos, &"\22aarch64\22") {
-			~value = &"aarch64"
-		} &else &if @include.take(%line, ~pos, &"\22x86_64\22") {
-			~value = &"x86_64"
-		} &else {
-			&try @include.take(%line, ~pos, &"\22wasm32\22")
-			~value = &"wasm32"
-		}
+		~expected = ~inputs/target/arch
+		&try @include.comparison(%line, ~pos, ~negate, ~value)
+		&try or i1 &(@str.equal(~value, &"aarch64")), &(or i1 &(@str.equal(~value, &"x86_64")), &(@str.equal(~value, &"wasm32")))
 	} &else {
-		; Pointer widths are quoted strings like the other selector values.
 		&try @include.take(%line, ~pos, &"pointer_width")
-		~expected = ~target/pointer_width
-		&try @include.take(%line, ~pos, &"=")
-		&if @include.take(%line, ~pos, &"\2232\22") {
-			~value = &"32"
-		} &else {
-			&try @include.take(%line, ~pos, &"\2264\22")
-			~value = &"64"
-		}
+		~expected = ~inputs/target/pointer_width
+		&try @include.comparison(%line, ~pos, ~negate, ~value)
+		&try or i1 &(@str.equal(~value, &"32")), &(@str.equal(~value, &"64"))
 	}
-	; The empty native triple matches no exact name. Missing properties on an
-	; opaque profile are unknown, so a comparison cannot decide the branch.
+	&try @include.take(%line, ~pos, &")")
+	; Implicit native matches no explicit triple. Unknown properties cannot be negated.
 	~unavailable = and i1 &(xor i1 %exact, true), &(icmp eq i64 ~expected/len, 0)
-	~active = @str.equal(~expected, ~value)
-	&ret @include.suffix(%line, ~pos, ~directive)
+	&if ~unavailable { &ret true }
+	~active = xor i1 ~negate, &(@str.equal(~expected, ~value))
+	&ret true
 }
 
-; Both target and test guards admit one braced block or one inline include.
-define private i1 @include.suffix(%Str %line, i64 ~pos, &ref %Str ~directive) {
-	; No additional tests or arguments may follow the value.
-	&try @include.take(%line, ~pos, &s")")
+; A module guard admits one braced block or one inline include.
+define private i1 @include.guard(%Str %line, i1 %testing, &ref %Inputs ~inputs, &ref %Str ~directive, &ref i1 ~active, &ref i1 ~unavailable) {
+	~pos: i64 = 4
+	&try @include.predicate(%line, ~pos, %testing, ~inputs, ~active, ~unavailable)
 	; A balanced block occupies the remainder of this statement.
 	&if @include.take(%line, ~pos, &s"{") {
 		~directive = @str.slice(%line, &(sub i64 ~pos, 1), %line/len)
@@ -537,8 +528,8 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		&if @include.guarded(%line) {
 			~unavailable: i1
 			; The entire original statement anchors the correction.
-			&if !@include.guard(%line, %walk/testing, %walk/inputs[]/target, ~directive, ~active, ~unavailable) {
-				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select test, target, os, arch or pointer_width with &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
+			&if !@include.guard(%line, %walk/testing, %walk/inputs, ~directive, ~active, ~unavailable) {
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select test or compare define, target, os, arch or pointer_width with = or != in &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
 			}
 			; Only evaluated guards require a known property. Point at the selector.
 			&if ~unavailable {
@@ -549,7 +540,7 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 			&if icmp eq i8 ~directive/data[0], '{' {
 				; Bound recursive selection even for well-balanced input.
 				&if icmp uge i64 %depth, 64 {
-					&ret @diagnostics.error(%walk/items, ~site, &s"guard_nesting_limit", &s"guard nesting limit", &s"nest at most 64 OS guards")
+					&ret @diagnostics.error(%walk/items, ~site, &s"guard_nesting_limit", &s"guard nesting limit", &s"nest at most 64 guards")
 				}
 				; Separate the pending prefix from the discarded selector.
 				&try @fragments.append(%walk/parts, ~scan/file, ~start, ~site/start)
