@@ -9,7 +9,7 @@
 define private i1 @rejected() {
 	~items: ptr(%Record) = null
 	~empty: ptr([0 x i8]) = null
-	~wide: ptr(<4 x i32>) = null
+	~wide: ptr(<32 x i32>) = null
 	; Reject zero count, zero stride, excessive alignment and byte overflow.
 	&try !@heap.zero(~items, 0)
 	&try !@heap.zero(~empty, 1)

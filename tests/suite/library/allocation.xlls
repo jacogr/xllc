@@ -55,9 +55,9 @@ define private i1 @pilot.arena(&ref %Arena ~arena) {
 	; The empty layout must not publish null over a valid result.
 	&try @pilot.unchanged(&addr(~arena), &addr(~arg), %old, %head, %used)
 	; Ensure the host vector really does exceed the supported alignment.
-	&try icmp ugt i64 &alignof(<4 x i32>), 8
+	&try icmp ugt i64 &alignof(<32 x i32>), 64
 	; Refuse the over-aligned layout before attempting to allocate.
-	~wide: ptr(<4 x i32>) = @arena.create(~arena)
+	~wide: ptr(<32 x i32>) = @arena.create(~arena)
 	&try icmp eq ptr ~wide, null
 	; Check the over-aligned failure independently of the overflow path.
 	&try @pilot.unchanged(&addr(~arena), &addr(~arg), %old, %head, %used)
@@ -89,7 +89,7 @@ define private i1 @pilot.reject(&ref %Bindings ~bindings, i64 %extra) {
 	; Do not proceed to the next failure with changed metadata.
 	&try @pilot.same(&addr(~bindings), %old, %cap)
 	; Alignment must be checked even if no realloc would be needed.
-	&try !call i1 @array.reserve(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 ~bindings/len, i64 %extra, i64 &sizeof(<4 x i32>), i64 &alignof(<4 x i32>))
+	&try !call i1 @array.reserve(ptr &addr(~bindings/data), ptr &addr(~bindings/cap), i64 ~bindings/len, i64 %extra, i64 &sizeof(<32 x i32>), i64 &alignof(<32 x i32>))
 	&ret @pilot.same(&addr(~bindings), %old, %cap)
 }
 

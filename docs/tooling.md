@@ -626,7 +626,7 @@ Set `BINDINGS_DIR` to the directory containing `stdio.h.xlls`, now
 `vendor/xllc-bindings/bindings/libc`. The compiler only needs the libc family.
 
 Git source archives omit submodule contents. Extract the
-[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/db1ed6e80d2fb3b65c787fc9cc3ee348bd3d1400.tar.gz)
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/ddbbb36a0a3fd96350508ed6b3c593df7e0a933a.tar.gz)
 beside the compiler archive. Keep the entire `lib` directory intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
@@ -635,7 +635,7 @@ separately. Set the version to the compiler commit's UTC author date and short S
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
-export LIB_DIR="$PWD/../xllc-lib-db1ed6e80d2fb3b65c787fc9cc3ee348bd3d1400/lib"
+export LIB_DIR="$PWD/../xllc-lib-ddbbb36a0a3fd96350508ed6b3c593df7e0a933a/lib"
 export BINDINGS_DIR="$PWD/../xllc-bindings-40a12abdf2fdf4cc2d38eb4f5981b6c13c537c78/bindings/libc"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
 make build

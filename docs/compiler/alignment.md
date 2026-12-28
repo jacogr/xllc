@@ -65,12 +65,12 @@ native LLVM consumers. Review the evidence before library adoption.
 
 ## Allocate and grow aligned collections
 
-[AL4](https://github.com/jacogr/xllc-lib/issues/65) follows AL3 and a
-verified compiler nightly. The current arena and growable array reject
-alignments above eight bytes. Keep that protection until each path can
-honor the requested alignment. Check base addresses, padding arithmetic,
-block changes, element stride and matching release operations. On failed
-growth retain the original pointer, capacity and live elements.
+[AL4](https://github.com/jacogr/xllc-lib/pull/66) supports typed allocation
+through 64-byte alignment. Requests above eight bytes use padding in the
+arena and aligned allocation for heap storage and growable arrays. Ordinary
+allocations retain their existing paths.
 
-Verify the library on Darwin and Linux before updating the compiler pin.
-Review allocation costs and run the compiler bootstrap and full suite.
+Wide array growth allocates before copying the live prefix and freeing the
+old storage. Both allocations coexist during the copy. Failed growth leaves
+the original pointer, capacity and live elements intact. The compiler
+fixtures exercise rejection above 64 bytes with a 128-byte vector.

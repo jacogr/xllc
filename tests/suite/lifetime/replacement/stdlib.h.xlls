@@ -6,3 +6,4 @@ declare ptr @probe(ptr, i64)
 declare void @drop(ptr)
 @realloc = &alias @probe
 @free = &alias @drop
+declare ptr @aligned_alloc(i64, i64)
