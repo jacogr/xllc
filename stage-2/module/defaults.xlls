@@ -95,6 +95,8 @@ define private i1 @default.slice(&ref %FunctionEmitter ~work, &ref %Type ~expect
 		&if icmp ne i64 ~record[]/len, 2 { &ret true }
 		~match = and i1 &(@type.compatible(~record[]/children[0], ~shape/children[0])), &(@type.compatible(~record[]/children[1], ~shape/children[1]))
 	} &else &if icmp eq i32 ~record[]/kind, &Type::Named {
+		; A two-element LLVM constant cannot supply a physical alignment member.
+		&if icmp ne i64 ~expected/identity[]/minimum, 0 { &ret true }
 		; Only a record with both pointer and count can receive the initializer.
 		&if icmp ne i64 ~expected/identity[]/count, 2 { &ret true }
 		~i: i64 = 0

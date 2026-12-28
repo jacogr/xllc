@@ -136,7 +136,7 @@ member      = upperName [ "=" decimal ]
 symbol      = upperName { "." upperName }
 constantUse = "&" (symbol | upperName "::" upperName)
 qualified   = name "::" global
-typeDef     = namedType "=" "&struct" "{" fields "}"
+typeDef     = namedType "=" "&struct" [ alignment ] "{" fields "}"
 fields      = [ field { "," field } [ "," ] ]
 field       = name ":" type
 result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
@@ -144,9 +144,9 @@ result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = [ "&owned" [ "(" "success" ")" ] ] type (local | mutable)
             | ("&ref" [ "(" ("out" | "invalidate" [ "=" "success" ]) ")" ] | "&const" | "&owned" "&ref") type mutable
-declaration = mutable (":" type [ slotAlign ] [ "=" (rhs | arrayInit) ] | "=" rhs)
-            | "&owned" (mutable [ ":" type [ slotAlign ] ] | local [ ":" type ]) "=" rhs
-slotAlign   = "align" decimal
+declaration = mutable (":" type [ alignment ] [ "=" (rhs | arrayInit) ] | "=" rhs)
+            | "&owned" (mutable [ ":" type [ alignment ] ] | local [ ":" type ]) "=" rhs
+alignment   = "align" decimal
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
 reference   = ("&ref" | "&const") mutable [ ":" type ] "=" operand
@@ -248,6 +248,12 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 ```
 
 A `&struct` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
+
+In Stage 2, `%Counter = &struct align 64 { value: i64 }` sets a minimum for every instance. Use a decimal power of two from 1 through 64 with the default host layout or a registered target profile. Write the clause after any type parameters. A stricter field still determines the natural alignment. Here `&sizeof(%Counter)` and `&alignof(%Counter)` both yield 64. Array elements are 64 bytes apart and a containing record pads a preceding byte to place the counter at offset 64. Erased generic calls pass the same size and alignment. Use a local request such as `~counter: %Counter align 64` on an ordinary record instead when only one stack address needs the stronger alignment.
+
+LLVM sees `%Counter = type { i64, [0 x <64 x i8>] }`. The zero-length array adds alignment without adding elements. Named fields, their indices and inspection omit this final member. Use `zeroinitializer` and assign `~counter/value` normally. A positional LLVM constant requires the full physical type, as in `@seed = global %Counter { i64 40, [0 x <64 x i8>] zeroinitializer }`. A two-element byte literal cannot initialize an aligned record directly.
+
+By-value callers and callees must agree on this LLVM representation. Rebuild consumers when adding or changing the clause. Equal size and alignment alone do not guarantee C calling convention compatibility. Foreign storage must satisfy the full type alignment. The current library arena and growable array reject element alignments above eight bytes.
 
 Attach a list of type parameters directly to `define`, `declare`, `&struct`, `&alias` or `&impl`. Each name is a single ASCII capital letter from `A` to `Z`, unique within the declaration. For example, `%Array = &struct<T> { data: ptr(T) }` declares a fixed generic header. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
 

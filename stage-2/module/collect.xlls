@@ -9,6 +9,7 @@
 &include "../diagnostics/diagnostic.xlls"
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
+&include "alignment.xlls"
 &include "diagnostics.xlls"
 &include "functions.xlls"
 &include "globals.xlls"
@@ -492,8 +493,7 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	; Other raw LLVM text remains outside the managed field parser.
 	&if !@str.equal(%keyword, &s"&struct") { &ret true }
 	%braces = icmp eq i64 ~head/body/end, ~head/full/end
-	%valid = and i1 %equals, &(and i1 %braces, &(icmp eq i64 ~head/count, 4))
-	; A managed type has exactly four units including the balanced field group.
+	%valid = and i1 %equals, %braces
 	&if !%valid {
 		&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"invalid_type_definition", &s"invalid type definition", &s"use %Name = &struct { fields }")
 	}
@@ -502,10 +502,27 @@ define private i1 @collect.publish(&ref %Context ~ctx, &ref %Head ~head) {
 	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
 	~parser/managed = true
 	~parser/generics = ~head/generics
-	~ctx/module/data[%id]/type_def[]/generics = ~head/generics
-	%ok = @typedef.collect(~parser, ~ctx/module/data[%id]/type_def[], ~head/body)
-	@type.destroy(~parser)
-	&ret %ok
+	&defer @type.destroy(~parser)
+	&ref ~record: %TypeDef = ~ctx/module/data[%id]/type_def[]
+	~record/generics = ~head/generics
+	; Only an optional align clause can intervene between binders and fields.
+	&if icmp ne i64 ~head/count, 4 {
+		~gap: %Span = ~head/body
+		~gap/start = ~head/first[2]/end
+		&if icmp ne ptr ~head/generics, null { ~gap/start = ~head/generics[]/site/end }
+		~gap/end = ~head/body/start
+		~parts: %Type.Parts
+		&try @type.parts(~parser, ~gap, ~parts)
+		&if !@str.equal(@span.bytes(~ctx/sources, ~parts/first[0]), &"align") {
+			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &"invalid_type_definition", &"invalid type definition", &"use %Name = &struct align N { fields }")
+		}
+		~record/alignment = ~parts/last
+		~record/minimum = @alignment.request(@span.bytes(~ctx/sources, ~parts/last))
+		&if or i1 &(icmp ne i64 ~parts/len, 2), &(icmp eq i64 ~record/minimum, 0) {
+			&ret @diagnostics.error(~ctx/diagnostics, ~parts/span, &"invalid_record_alignment", &"invalid record alignment", &"use align followed by a decimal power of two from 1 through 64 bytes")
+		}
+	}
+	&ret @typedef.collect(~parser, ~record, ~head/body)
 }
 
 ; Recognize incomplete native prefixes across physical line boundaries.

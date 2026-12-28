@@ -241,7 +241,25 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 
 ; Lower each managed field in declaration order without rebuilding the braces.
 define private i1 @edits.layout(&ref %Edits ~edits, &ref %TypeDef ~def, %Span ~site, i8 %byte) {
-	; Only the directive changes in the original named type header.
+	; Append an alignment-only member after every source field. The closing
+	; brace follows any preserved comments and the optional comma edit.
+	&if icmp ne i64 ~def/alignment/end, 0 {
+		&if icmp eq i64 ~site/end, ~edits/list_end {
+			&try @edits.replace(~edits, ~site, zeroinitializer)
+			&if icmp ne i64 ~def/count, 0 { &try @section.generated(~edits/out[], &", ", ~def/alignment) }
+			&try @section.generated(~edits/out[], &"[0 x <", ~def/alignment)
+			&try @section.generated(~edits/out[], @span.bytes(~edits/files[], ~def/alignment), ~def/alignment)
+			&try @section.generated(~edits/out[], &" x i8>]", ~def/alignment)
+			&ret @section.generated(~edits/out[], &"}", ~site)
+		}
+		; Erase the two tokens independently to preserve intervening trivia.
+		&if icmp ult i64 ~site/start, ~edits/list_start {
+			&if or i1 &(icmp eq i64 ~site/start, ~def/alignment/start), &(@str.equal(@span.bytes(~edits/files[], ~site), &"align")) {
+				&ret @edits.replace(~edits, ~site, zeroinitializer)
+			}
+		}
+	}
+	; Keep ordinary named type headers unchanged apart from the directive.
 	&if and i1 &(icmp eq i8 %byte, '&'), &(icmp ult i64 ~site/start, ~edits/list_start) {
 		; Symbolic references elsewhere use the ordinary operand walk.
 		&if @str.equal(@span.bytes(~edits/files[], ~site), &s"&struct") {
