@@ -727,7 +727,15 @@ Run `make test TEST=selfhost KEEP=1`. The three shipping generations expand the 
 
 On pull requests and master pushes, the Linux x86-64 `CI / Build / Verify` job runs `make STATS=1` from checkout and then `make verify`. Both native compilations print statistics when they run. The separate verification step compares `build/stage-2/xllc.bc` and `build/xllc.bc` without modifying either. Keep fixture runs and all test groups in `CI / Test`.
 
-Master pushes start Verify, Release and Test independently. Each `CI / Build / Release / <platform>` job runs `make package STATS=1 FINAL_FLAGS=-O3` on Linux x86-64, Linux arm64 or Darwin arm64. Only the final executable gets the extra flags. Changing `FINAL_FLAGS` invalidates the build settings. Each job runs the [relocated consumer](distribution.md#verify-a-master-build) in archive and downloaded modes before uploading its package. Package verification waits only for the release matrix.
+### Release archives
+
+Master pushes start Verify, Release and Test independently. The Release jobs build the archives that Nightly publishes. Linux arm64 and Darwin arm64 use `make package STATS=1 FINAL_FLAGS=-O3`. Linux x86-64 uses GNU ld and verifies that the final ELF declares x86-64-v3 as its highest required ISA level before upload.
+
+```sh
+make package STATS=1 FINAL_FLAGS="-O3 -march=x86-64-v3 -mtune=generic -fuse-ld=bfd -Wl,-z,x86-64-v3"
+```
+
+This sets the Linux x86-64 compiler's CPU baseline independently of the runner CPU. Only the final executable gets the extra flags. Changing `FINAL_FLAGS` invalidates the build settings. Each job runs the [relocated consumer](distribution.md#verify-a-master-build) in archive and downloaded modes before uploading its package. Package verification waits only for the release matrix.
 
 The Linux x86-64, Linux arm64 and Darwin arm64 Test jobs each run the full compiler suite with a separate binding directory in an independent checkout. The native Ubuntu 26.04 jobs use the preinstalled LLVM 21. Darwin arm64 Test, Release and nightly verification install Homebrew `llvm@22`. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only `Build / Verify`.
 

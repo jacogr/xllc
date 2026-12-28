@@ -36,12 +36,15 @@ jobs:
         include:
           - platform: linux-x86_64
             runner: ubuntu-26.04
+            final_flags: -O3 -march=x86-64-v3 -mtune=generic -fuse-ld=bfd -Wl,-z,x86-64-v3
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: linux-arm64
             runner: ubuntu-26.04-arm
+            final_flags: -O3
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: darwin-arm64
             runner: macos-26
+            final_flags: -O3
             llvm_bin: /opt/homebrew/opt/llvm@22/bin
     runs-on: ${{ matrix.runner }}
     env:
@@ -59,7 +62,15 @@ jobs:
           uname -sm
           "$LLVM_BIN/clang" --version
       - name: Build and package the optimized compiler
-        run: make package STATS=1 FINAL_FLAGS=-O3 2>&1
+        env:
+          FINAL_FLAGS: ${{ matrix.final_flags }}
+        run: make package STATS=1 FINAL_FLAGS="$FINAL_FLAGS" 2>&1
+      - name: Require x86-64-v3 on the Linux release compiler
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          # The package verifier below compares the archived executable byte for byte.
+          "$LLVM_BIN/llvm-readelf" --notes build/xllc | tee build/isa-notes.txt
+          grep -Eq 'x86 ISA needed: .*x86-64-v3$' build/isa-notes.txt
       - name: Verify the package and run the relocated consumer
         run: |
           python3 tools/verify_package.py "$GITHUB_SHA" --platform "${{ matrix.platform }}"
