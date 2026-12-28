@@ -44,7 +44,7 @@ define private i1 @pilot.append(&ref %Pilot.Bindings ~items, ptr %push, ptr %app
 		&try call i1 %push(ptr &addr(~items), ptr &addr(~items/data[1]))
 	}
 	; Inject an unsupported alignment through the raw ABI with the real stride.
-	&try !call i1 %append(ptr &addr(~items), ptr &addr(~items/data[1]), i64 &sizeof(%Binding), i64 16)
+	&try !call i1 %append(ptr &addr(~items), ptr &addr(~items/data[1]), i64 &sizeof(%Binding), i64 128)
 	; Failure must preserve ownership and every published element.
 	&try icmp eq ptr ~items/data, %data
 	; Capacity must not be committed on rejection.

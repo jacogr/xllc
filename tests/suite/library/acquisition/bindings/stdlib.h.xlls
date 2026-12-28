@@ -2,6 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 declare &owned(failure = null) ptr @reject(i64, i64)
+declare ptr @aligned_alloc(i64, i64)
 @calloc = &alias @reject
 declare ptr @realloc(ptr, i64)
 declare void @free(&owned ptr)
