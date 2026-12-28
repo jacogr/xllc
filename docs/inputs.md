@@ -50,6 +50,24 @@ is also inactive outside a selected root, even without an enclosing guard.
 Both compilers check delimiter balance before skipping inactive bodies.
 Their imports, includes and embedded files never enter the dependency graph.
 
+The native compiler checks membership in the invocation's
+[definition set](driver.md#compile-definitions) with `define`.
+For example, `-Dtrace` selects the include below. Omitting it selects
+the fallback. The same case-sensitive names apply in imports and includes.
+
+```llvm
+&cfg(define = "trace") &include "trace.xlls"
+&cfg(define != "trace") {
+  define void @trace() { ret void }
+}
+```
+
+Use `=` or `!=` with `define`, `os`, `arch`, `pointer_width` or `target`.
+Both operators validate the quoted value before comparison. Definition names
+must match `[A-Za-z_][A-Za-z0-9_]*`. An absent name satisfies `!=`.
+The bare `test` predicate takes no operator and is independent of `-Dtest`.
+The Python bootstrap accepts only bare `test` and target property equality.
+
 Use one selector per target guard with a quoted value. Nest blocks to combine
 tests. Invalid selector names and values produce an error. For example,
 `&cfg(arch = "wasm32")` selects Wasm on either host. Both native OS
@@ -71,6 +89,8 @@ vendor in a supported Linux GNU or musl spelling means `unknown`. An explicit
 `pc` stays distinct. On Apple ARM64, `aarch64-apple-macos14.4` matches
 `arm64-apple-macosx14.4.0`. There are no wildcard or version comparisons.
 Implicit native selection and the Python bootstrap match no exact target.
+Consequently a native invocation without an explicit triple satisfies
+`target !=` for every valid triple.
 
 Opaque profiles support exact guards. Evaluating `os`, `arch` or
 `pointer_width` on one produces `unavailable_target_property` at the guard.
