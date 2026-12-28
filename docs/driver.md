@@ -140,6 +140,7 @@ An illustrative failed report, abbreviated to show the envelope, follows.
   "version": 2,
   "command": "build",
   "source": "main.xlls",
+  "defines": [],
   "output": "main",
   "emit": "exe",
   "optimization": "O2",
@@ -157,6 +158,20 @@ An illustrative failed report, abbreviated to show the envelope, follows.
 ```
 
 Include [inputs and completeness](inputs.md#reports-and-make), existing structured diagnostics and available stats. Omit inapplicable stages and fields. Record ordered argv and working directory, redirections, duration and the actual process outcome (exit code, signal or failed operation and errno). Record retained stderr paths instead of embedding raw byte streams. Treat reports as potentially sensitive because paths and arguments may include private data. Keep result metadata alive after releasing process buffers. Use the same stats object for hand-written and machine summaries. Group numeric fields under `sources`, `declarations`, `expansion`, `memory` and `timing_ns`. The report includes a `functions` array of structural records when expansion ran.
+
+### Compile definitions
+
+Native `inspect`, `expand`, `check`, `build` and `test` accept repeatable
+`-Dname` and `--define=name` options. Each name must match the ASCII pattern
+`[A-Za-z_][A-Za-z0-9_]*`. Supply the name in the same argument, without
+a value. Names are case-sensitive and apply to the entire invocation,
+including dependencies and all selected test roots.
+
+For example, `xllc check main.xlls -Dtrace --define=Trace -Dtrace --report run.json`
+records `"defines":["trace","Trace"]`. The report and retained `build.json`
+list distinct names in first-seen order, or `[]` when none were supplied.
+Definitions do not create constants, substitute text or pass options to Clang.
+`-Dtest` does not enable test mode.
 
 ### Version 2 command reports
 

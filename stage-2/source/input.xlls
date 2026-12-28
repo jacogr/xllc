@@ -81,7 +81,23 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 %ImportRoot = &struct { name: %Str, directory: %Str, canonical: %Str }
 ; Physical paths borrow input allocations. Module keys borrow immutable source bytes.
 %Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index,
-	roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
+	defines: ptr(%StringSet), roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
+}
+
+; Compile definitions use ASCII identifiers in both argv and source guards.
+define internal i1 @definition.valid(%Str %name) {
+	~i: i64 = 0
+	&while icmp ult i64 ~i, %name/len {
+		%c = %name/data[~i]
+		%letter = icmp ult i8 &(sub i8 &(or i8 %c, 32), 'a'), 26
+		; Digits may follow the initial letter or underscore.
+		&if !&(or i1 %letter, &(icmp eq i8 %c, '_')) {
+			&try icmp ne i64 ~i, 0
+			&try icmp ult i8 &(sub i8 %c, '0'), 10
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret icmp ne i64 ~i, 0
 }
 
 ; Record every use independently of the first request and first inclusion.

@@ -432,6 +432,14 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&try @json.field.string(~out, &s"source", @machine.string(~run/source))
 	; Usage errors never reach the report renderer.
 	&try @machine.profile(~out, ~ctx/inputs/target)
+	; Report the effective names once each, in first occurrence order.
+	&try @json.field.array(~out, &"defines")
+	~flag: i64 = 0
+	&while icmp ult i64 ~flag, ~ctx/inputs/defines[]/items/len {
+		&try @json.string(~out, ~ctx/inputs/defines[]/items/data[~flag])
+		~flag = add i64 ~flag, 1
+	}
+	&try @json.end_array(~out)
 	; Build records the derived destination even without an explicit path.
 	&if icmp ne ptr ~run/output, null {
 		; Retain the requested destination even when publication fails.

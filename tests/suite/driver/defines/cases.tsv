@@ -1,0 +1,53 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The saved and external reports share first-seen names. Neither child sees the flags.
+ordered	run	["{xllc}","build","-Dz9","{dir}/../answer.v1.xlls","--define=_","--define=z9","-DZ9","-D__a2","--save-temps","--verbose","--report","result.json","-o","app"]
+ordered	json	result.json	/defines	["z9","_","Z9","__a2"]
+ordered	contains	stderr	"\"stage\":\"compile\""
+ordered	contains	stderr	"\"stage\":\"link\""
+ordered	absent	stderr	"-Dz9"
+ordered	absent	stderr	"--define="
+ordered	run	["find",".","-name","build.json","-exec","cat","{}","+"]
+ordered	same	stdout	result.json
+ordered	run	["{xllc}","check","{dir}/../answer.v1.xlls","--report","fresh.json"]
+ordered	json	fresh.json	/defines	[]
+ordered	eq	stdout	""
+
+# Literal output operands are never definitions.
+operand	run	["{xllc}","expand","{dir}/../answer.v1.xlls","-o","-Dfile","--report","expand.json","--define=ok"]
+operand	json	expand.json	/defines	["ok"]
+operand	contains	-Dfile	"define i32 @main()"
+
+test-file	run	["{xllc}","test","{dir}/../../inline/selection/filter.xlls","--filter","literal","-Dtest","--json","--report","test.json"]
+test-file	json	test.json	/defines	["test"]
+test-file	json	stdout	/summary	{"selected":1,"passed":1}
+
+empty	run	["{xllc}","inspect","missing.xlls","--json","-D"]
+empty	exit	2
+empty	json	stdout	/diagnostics/0	{"code":"invalid_define","data":{"option":"-D"}}
+empty	contains	stdout	"-Dname or --define=name"
+empty	run	["{xllc}","test","missing.xlls","--define="]
+empty	exit	2
+empty	contains	stderr	"invalid_define"
+empty	run	["{xllc}","build","--define","missing.xlls"]
+empty	exit	2
+empty	contains	stderr	"invalid_define"
+
+invalid	run	["{xllc}","check","-D1name","--json"]
+invalid	exit	2
+invalid	json	stdout	/diagnostics/0	{"code":"invalid_define","data":{"option":"-D1name"}}
+invalid	run	["{xllc}","expand","-Dx-y"]
+invalid	exit	2
+invalid	contains	stderr	"[A-Za-z_][A-Za-z0-9_]*"
+invalid	run	["{xllc}","inspect","--define=café","--json"]
+invalid	exit	2
+invalid	json	stdout	/diagnostics/0/code	"invalid_define"
+invalid	run	["{xllc}","build","--define=flag=1"]
+invalid	exit	2
+invalid	contains	stderr	"without a value"
+
+# A definition named test cannot activate the root's missing test-only include.
+ordinary	run	["{xllc}","inspect","{dir}/../../inline/selection/roots/empty.xlls","--json","-Dtest","--report","inspect.json"]
+ordinary	json	stdout	/success	true
+ordinary	json	inspect.json	/defines	["test"]

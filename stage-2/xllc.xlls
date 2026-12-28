@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:collections/string_set> { %StringSet, @string_set.destroy }
 &import <lib:encoding/json> { %Json, @json.destroy }
 &import <lib:buffer> { @buffer.view }
 &import <lib:memory/arena> { @arena.alloc }
@@ -35,9 +36,10 @@ define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
 }
 
 ; Borrow the process arguments for the duration of this invocation.
-define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %tests) {
+define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %tests, ptr(%StringSet) %defines) {
 	~ctx: %Context = zeroinitializer
 	~ctx/tests = %tests
+	~ctx/inputs/defines = %defines
 	~snapshot: %Snapshot
 	%status = @cli.run(~ctx, %argc, %argv, ~snapshot)
 	; Stop before human reporting or invocation cleanup.
@@ -68,9 +70,12 @@ define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %test
 
 ; One compacted argument vector and one live root at a time.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	; Each root borrows the same ordered set. The argv bytes outlive every report.
+	~defines: %StringSet = zeroinitializer
+	&defer @string_set.destroy(~defines)
 	; All other commands consume the original argv once.
-	&if icmp slt i32 %argc, 2 { &ret @command.root(%argc, %argv, null) }
-	&if icmp ne i32 &(@strcmp(%argv[1], &z"test")), 0 { &ret @command.root(%argc, %argv, null) }
+	&if icmp slt i32 %argc, 2 { &ret @command.root(%argc, %argv, null, &addr(~defines)) }
+	&if icmp ne i32 &(@strcmp(%argv[1], &z"test")), 0 { &ret @command.root(%argc, %argv, null, &addr(~defines)) }
 	~plan: %TestPlan = zeroinitializer
 	&defer @tests.destroy(~plan)
 	%count = zext i32 %argc to i64
@@ -83,7 +88,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&while true {
 		%before = ~plan/next
 		@memcpy(%args, %argv, &(mul i64 %count, &sizeof(ptr)))
-		%status = @command.root(%argc, %args, &addr(~plan))
+		%status = @command.root(%argc, %args, &addr(~plan), &addr(~defines))
 		; Invalid options apply to the entire selection.
 		&if icmp eq i32 %status, &Status.Usage { &ret %status }
 		; Later successful executions cannot hide a prior error.
