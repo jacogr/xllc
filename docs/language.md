@@ -424,6 +424,8 @@ define internal i32 @read(ptr(&const i32) %p) {
 
 Arguments flow from the contract into the implementation. Results flow back. Only an explicit borrow promises live storage. A contract offering `&ref i32` can feed `&const i32` or `ptr(&const i32)`. A contract offering `ptr(i32)` cannot feed a borrow, even if the pointer is nonnull. An opaque pointer cannot supply a more specific element type. Writable nested slots keep their exact child types. Ordinary direct-call borrowing is unchanged.
 
+An ordinary function definition can end its header with a standalone decimal alignment, as in [`define private %Target @add(&ref %Thread ~t, %Target %pos) align 32 {`](../tests/suite/callbacks/alignment.xlls). The native compiler preserves the alignment for LLVM and checks direct calls and callback addresses against the same signature. Other calling conventions and additional attributes still require their own ABI support.
+
 A data address, hidden generic operands, ownership transfers, status results or incompatible ABI details cannot silently replace a plain signature. The `incompatible_callback` diagnostic reports the expected and actual contracts and relates the address to its declaration. See [the callback storage rules](compiler/callable-plan.md#callback-storage-guarantees) and [the executable examples](../tests/suite/callbacks/callback_contracts.xlls).
 
 ### Annotation propagation and compatibility

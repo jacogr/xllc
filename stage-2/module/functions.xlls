@@ -929,6 +929,19 @@ define private i1 @function.wasm_interface(&ref %Type.Parser ~parser, &ref %Type
 	&ret @function.wasm_attribute(~parser, ~parts, 3, &"\22wasm-import-module\22")
 }
 
+; A standalone alignment changes code placement without changing the call ABI.
+define private i1 @function.plain_suffix(&ref %Type.Parser ~parser, &ref %Type.Parts ~suffix, i1 %definition) {
+	; Empty suffixes are the common case for declarations and definitions.
+	&if icmp eq i64 ~suffix/len, 0 { &ret true }
+	; Keep attributes on declarations out of prototype coalescing.
+	&try %definition
+	&try icmp eq i64 ~suffix/len, 2
+	&try @str.equal(@span.bytes(~parser/sources[], ~suffix/first[0]), &s"align")
+	; Require a complete decimal token. LLVM validates the alignment value.
+	%value = @span.bytes(~parser/sources[], ~suffix/last)
+	&ret icmp eq i64 &(@type.digits(%value)), %value/len
+}
+
 ; Complete a lexical function record without looking inside its body.
 define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~fn, %Span ~header, %Span %name, i1 %wasm) {
 	%text = @span.bytes(~parser/sources[], %name)
@@ -942,7 +955,7 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	; Exclude whitespace and comments after the parameter list.
 	&try @type.parts(~parser, ~header, ~suffix)
 	; Unhandled trailing attributes may affect call lowering.
-	%plain = icmp eq i64 ~suffix/len, 0
+	%plain = @function.plain_suffix(~parser, ~suffix, ~fn/definition)
 	&if xor i1 %plain, true {
 		; An interface attribute cannot repair an unsupported calling convention.
 		&if and i1 %wasm, ~fn/eligible {
