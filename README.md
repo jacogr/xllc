@@ -63,7 +63,7 @@ LLVM can promote these locals to SSA during optimization. Run `xllc expand sum.x
 
 </details>
 
-Download a [verified nightly](docs/distribution.md#nightly-downloads) for Linux x86-64, Linux arm64 or Apple silicon.
+Download a [verified nightly](docs/distribution.md#nightly-downloads) for Linux x86-64 (v3 or newer), Linux arm64 or Apple silicon.
 
 ## Build from source
 

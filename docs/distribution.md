@@ -9,6 +9,8 @@ Extract the archive for your host and run `bin/xllc --version`. You can move the
 
 ## Nightly downloads
 
+The `linux-x86_64` nightly compiler requires **x86-64-v3** or newer. This requirement applies to the compiler executable only. Your programs use the selected Clang toolchain and your own [compiler and linker arguments](driver.md#forwarding-arguments-and-inspecting-invocations). For an older host, build xllc from source with a compatible toolchain and system libraries.
+
 Read [version.txt](https://github.com/jacogr/xllc/releases/download/nightly/version.txt) once per downstream build. It contains the full version, for example `0.0.261223.0811-3318284`. Use that value for both the release tag and filenames so a publication during the download cannot mix versions. The rolling `nightly` tag anchors the pointer file. Its Git commit does not track the latest compiler.
 
 Run this example in an empty directory. Choose `linux-x86_64`, `linux-arm64` or `darwin-arm64` and use the matching host tools.
