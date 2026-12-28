@@ -1,0 +1,26 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Marker = &struct { n: i64, pad: [0 x i128] }
+%Nested = &struct { tag: i8, marker: %Marker }
+declare void @observe(ptr, ptr, i64)
+
+; Retain the original two escaping locals independently of the array checks.
+define void @probe() {
+	~gap: i64 = 0
+	~m: %Marker = zeroinitializer
+	@observe(&addr(~gap), &addr(~m), &alignof(%Marker))
+	&ret
+}
+
+define void @elements() {
+	~wide: i128 = 42
+	~rows: [2 x %Nested] = zeroinitializer
+	@observe(&addr(~rows), &addr(~wide), &alignof(i128))
+	@observe(&addr(~wide), &addr(~rows), &alignof([2 x %Nested]))
+	@observe(&addr(~wide), &addr(~rows[1]), &alignof(%Nested))
+	@observe(&addr(~wide), &addr(~rows[1]/marker), &alignof(%Marker))
+	&ret
+}
+
+define i128 @read_wide(&ref i128 ~value) { &ret ~value }

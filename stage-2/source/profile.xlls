@@ -13,6 +13,17 @@
 ; Empty native triple and layout leave the existing LLVM pipeline in control.
 %TargetProfile = &struct { triple: %Str, os: %Str, arch: %Str, pointer_width: %Str, layout: %Str }
 
+ ; Share the registered ABI without inventing a host deployment triple.
+define private %Str @profile.native_layout(i1 %darwin, i1 %arm) {
+	&if %darwin { &ret &"e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32" }
+	&ret select i1 %arm,
+		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32",
+		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"}
+
+define internal %Str @profile.host_layout() {
+	&ret @profile.native_layout(&(icmp eq i32 &System.IsDarwin, 1), &(icmp eq i32 &NativeArm, 1))
+}
+
 ; A zero-initialized input graph defaults to the supported 64-bit native host.
 define internal void @profile.default(&ref %TargetProfile ~target) {
 	; An opaque explicit triple has no OS and must never inherit host properties.
@@ -166,7 +177,7 @@ define internal i1 @profile.resolve(&ref %TargetProfile ~target, %Str %name, &re
 		~target/os = &"darwin"
 		~target/arch = &"aarch64"
 		~target/pointer_width = &"64"
-		~target/layout = &"e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32"
+		~target/layout = @profile.native_layout(true, true)
 		&ret true
 	}
 	; Only the two supported Linux architectures admit vendor abbreviation.
@@ -191,8 +202,6 @@ define internal i1 @profile.resolve(&ref %TargetProfile ~target, %Str %name, &re
 	~target/os = &"linux"
 	~target/arch = %arch
 	~target/pointer_width = &"64"
-	~target/layout = select i1 %arm,
-		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32",
-		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+	~target/layout = @profile.native_layout(false, %arm)
 	&ret true
 }

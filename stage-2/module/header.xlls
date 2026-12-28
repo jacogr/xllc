@@ -152,7 +152,12 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 	&if !~ctx/compiling { &ret true }
 	; An authored opaque layout cannot be checked against a static ABI.
 	&if and i1 &(icmp ne i64 ~layout/end, 0), &(icmp eq i64 ~target/layout/len, 0) {
-		&ret @header.unverified(~ctx, ~layout)
+		; An implicit expansion can be read back with its exact host layout.
+		; Keep the selection implicit and never apply this exception to opaque triples.
+		&if icmp ne i64 ~target/triple/len, 0 { &ret @header.unverified(~ctx, ~layout) }
+		~native: %Str
+		&try @header.value(~ctx, ~layout, ~native)
+		&if !@str.equal(~native, @profile.host_layout()) { &ret @header.unverified(~ctx, ~layout) }
 	}
 	; A module suffix cannot silently turn implicit native code into Wasm.
 	&if @str.equal(~ctx/report/plan/emit, &"wasm") {

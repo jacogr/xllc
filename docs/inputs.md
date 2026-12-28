@@ -30,6 +30,11 @@ XLLC directive, ends selection. In a standalone LLVM header the last triple
 and last layout count independently. A filename or layout alone never selects
 a target. Inactive branches contribute no target directives.
 
+An implicit native expansion can carry the registered host data layout
+without a triple. Check and build accept that exact layout in an intact
+initial root header. A different layout, a late layout or an opaque triple
+with a layout still fails validation. See [explicit targets](tooling.md#explicit-targets).
+
 Inspect and expand accept opaque triples without inheriting host properties.
 Check and non-linking build pass the normalized triple to Clang. A target
 without a registered layout can compile only without an authored layout.

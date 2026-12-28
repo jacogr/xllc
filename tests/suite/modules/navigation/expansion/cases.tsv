@@ -13,9 +13,9 @@ literal	eq	stdout	""
 literal	eq	out.ll	"define ptr @lit() { ret ptr @.xllc.str.1 }"
 literal	json	report.json	/functions	[{"name":"@lit","location":{"range":[276,280]},"output_range":[0,42],"literal_bytes":66}]
 
-# The second definition starts at zero when emitted alone.
-ranges	run	["{xllc}","expand","{dir}/../symbols/reader.xlls","-o","module.ll","--report","module.json"]
-ranges	json	module.json	/functions	[{"name":"@receiver","output_range":[186,272]},{"name":"@explicit","output_range":[273,359]}]
+# Fix the header length across hosts. The second definition starts at zero when emitted alone.
+ranges	run	["{xllc}","expand","{dir}/../symbols/reader.xlls","--target=x86_64-linux-gnu","-o","module.ll","--report","module.json"]
+ranges	json	module.json	/functions	[{"name":"@receiver","output_range":[331,417]},{"name":"@explicit","output_range":[418,504]}]
 ranges	count	module.ll	2	"call i32 @box.read(ptr %p)"
 ranges	run	["{xllc}","expand","{dir}/../symbols/reader.xlls","--function","@explicit","--report","fragment.json"]
 ranges	eq	stdout	"define i32 @explicit(ptr %p) { %xllc.1 = call i32 @box.read(ptr %p)\n\tret i32 %xllc.1 }"

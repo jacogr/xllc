@@ -36,6 +36,13 @@ define internal void @collect.observe(&ref %Context ~ctx, &ref %Head ~head, &ref
 	&if icmp ne i64 %token/split, 0 {
 		~byte = ~scan/data[&(add i64 %token/split, &(@scanner.separator(~scan, %token/split)))]
 	}
+	; Storage names and extension words require lowering. Quoted LLVM names,
+	; strings and comments cannot opt a passthrough module into a host layout.
+	&if icmp eq i32 %token/kind, &Token::Word {
+		&if or i1 &(icmp eq i8 ~byte, '~'), &(icmp eq i8 ~byte, '&') {
+			~ctx/module/needs_layout = true
+		}
+	}
 	; Even a body containing only a qualified address needs operand rewriting.
 	&if icmp ne i64 %token/split, 0 { ~head/facts/candidate = true }
 	; A type-prefixed RHS can be the sole extension of an otherwise native body.
@@ -678,14 +685,6 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 	&if icmp eq i64 ~literal/end, 0 { &ret true }
 	~site/end = ~literal/end
 	~scan/pos = ~look/pos
-	; A late directive cannot retarget an implicit host compilation.
-	&if and i1 ~ctx/compiling, &(icmp eq i64 ~ctx/inputs/target/triple/len, 0) {
-		&ret @diagnostics.error(~ctx/diagnostics, ~site, &"unsupported_target_directive", &"cannot validate authored LLVM target for native compilation", &"remove the triple or datalayout, or use expand to preserve it")
-	}
-	; Late and dependent layouts need the same ABI evidence as the root header.
-	&if and i1 ~ctx/compiling, &(xor i1 ~triple, true) {
-		&if icmp eq i64 ~ctx/inputs/target/layout/len, 0 { &ret @header.unverified(~ctx, ~literal) }
-	}
 	; In an intact root, discovery validated only the last value of each kind.
 	; Record the actual sites here and keep every original byte in its fragment.
 	&if icmp ule i64 ~site/end, %prefix {
@@ -698,6 +697,14 @@ define private i1 @collect.target(&ref %Context ~ctx, &ref %Scanner ~scan, %Span
 			~ctx/module/layout_site = ~site
 		}
 		&ret true
+	}
+	; A late directive cannot retarget an implicit host compilation.
+	&if and i1 ~ctx/compiling, &(icmp eq i64 ~ctx/inputs/target/triple/len, 0) {
+		&ret @diagnostics.error(~ctx/diagnostics, ~site, &"unsupported_target_directive", &"cannot validate authored LLVM target for native compilation", &"remove the triple or datalayout, or use expand to preserve it")
+	}
+	; Late and dependent layouts need the same ABI evidence as the root header.
+	&if and i1 ~ctx/compiling, &(xor i1 ~triple, true) {
+		&if icmp eq i64 ~ctx/inputs/target/layout/len, 0 { &ret @header.unverified(~ctx, ~literal) }
 	}
 	; Each kind owns a separate duplicate location.
 	&if ~triple { &ret @collect.target_value(~ctx, ~site, ~literal, true, ~ctx/module/triple_site) }
