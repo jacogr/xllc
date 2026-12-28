@@ -2,6 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 define i32 @f() {
+	; A preceding guard cannot hide a later incomplete return.
+	&cfg(define = "off") { %unused = add i32 1, 2 }
 	ret i32
 	&cfg(define != "off") { 42 }
 }

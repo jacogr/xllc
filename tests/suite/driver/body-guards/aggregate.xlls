@@ -2,6 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 define {i32, i32} @f() {
+	; A nested operand cannot reuse the preceding statement boundary.
+	&cfg(define != "off") { %unused = add i32 1, 2 }
 	ret {i32, i32} {
 		&cfg(test) { i32 1, }
 		i32 2, i32 3
