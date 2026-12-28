@@ -43,7 +43,7 @@
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &struct {
-	span: %Span, first: %Span, second: %Span, equal: %Span, rhs: %Span,
+	span: %Span, first: %Span, second: %Span, alignment: %Span, equal: %Span, rhs: %Span,
 	slot_end: i64, release: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
@@ -448,6 +448,20 @@ define private i1 @scalar.type(&ref %FunctionEmitter ~work, &ref %Statement ~stm
 	~range/start = ~stmt/second/end
 	; A declaration without an initializer ends with its type.
 	&if icmp ne i64 ~stmt/equal/end, 0 { ~range/end = ~stmt/equal/start }
+	; A suffix belongs to the allocation, never the source type.
+	&if icmp ugt i64 ~stmt/alignment/start, ~range/start {
+		~suffix: %Span = ~stmt/alignment
+		~suffix/start = ~suffix/end
+		~suffix/end = ~range/end
+		~range/end = ~stmt/alignment/start
+		~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+		~parts: %Type.Parts
+		&try @type.parts(~parser, ~suffix, ~parts)
+		&if icmp ne i64 ~parts/len, 1 {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~stmt/alignment, &"invalid_slot_alignment", &"expected one local alignment", &"write align followed by a decimal power of two from 1 through 64")
+		}
+		~stmt/alignment = ~parts/last
+	}
 	&ret @annotation.type(~work, ~range, ~typ)
 }
 
@@ -913,7 +927,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Only this full initializer may deliver an implicitly owned result.
 		~work/acquisition = ~stmt/rhs
 		; Only the slot moves ahead of the parameter prologue.
-		&try @storage.allocate(~work, ~target/type, ~stmt/span, ~target)
+		&try @storage.local(~work, ~target/type, ~stmt/span, ~target, ~stmt/alignment)
 	} &else {
 		; Every store requires a complete assignment.
 		&if icmp eq i64 ~stmt/equal/end, 0 { &ret @emit.unsupported(~work/inputs/diagnostics[], ~stmt/span) }
@@ -1311,6 +1325,13 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; An isolated mutable name supplies neither a declaration nor an assignment.
 	&if icmp eq i64 ~stmt/second/end, 0 { &ret @emit.unsupported(~scan/diagnostics[], ~stmt/span) }
 	%colon = icmp eq i8 ~scan/data[~stmt/second/start], ':'
+	; Only typed mutable declarations allocate a local slot.
+	&if icmp ne i64 ~stmt/alignment/end, 0 {
+		%slot = and i1 %colon, &(icmp eq i8 %name/data[0], '~')
+		&if or i1 ~stmt/reference, &(xor i1 %slot, true) {
+			&ret @diagnostics.error(~scan/diagnostics[], ~stmt/alignment, &"invalid_slot_alignment", &"alignment requires a typed mutable slot", &"write ~name: T align N or omit align")
+		}
+	}
 	; Array type annotations do not denote indexed destinations.
 	&if %colon { ~stmt/slot_end = 0 }
 	; Capture the destination before unwrapping a potentially consuming RHS.
@@ -1523,6 +1544,17 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		&if and i1 &(icmp eq i8 %byte, '='), &(icmp eq i64 ~scan/depth, 0) {
 			; The destination span excludes trivia before the assignment.
 			&if @str.equal(~previous, &s"]") { ~stmt/slot_end = %prior }
+		}
+		; Only a declaration can have an alignment suffix. Keep LLVM instructions,
+		; field names and a generic parameter named align out of this path.
+		&if and i1 &(icmp eq i8 %byte, 'a'), &(icmp eq i64 ~scan/depth, 0) {
+			%lhs = and i1 &(icmp eq i64 ~stmt/equal/end, 0), &(icmp eq i64 ~stmt/alignment/end, 0)
+			&if and i1 %lhs, &(@str.equal(%text, &"align")) {
+				%prefixed_slot = or i1 ~stmt/owned, ~stmt/reference
+				%mutable = icmp eq i8 ~scan/data[~stmt/first/start], '~'
+				%skip = or i1 &(@str.equal(~previous, &":")), &(@str.equal(~previous, &"/"))
+				&if and i1 &(or i1 %prefixed_slot, %mutable), &(xor i1 %skip, true) { ~stmt/alignment = ~token/span }
+			}
 		}
 		~previous = %text
 		; An SSA callback or receiver needs staging only in managed call position.

@@ -1,0 +1,66 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+addresses	run	["{clang}","-c","{dir}/observe.c","-o","observe.o"]
+addresses	run	["{xllc}","build","{dir}/slots.xlls","-O0","--link-input","observe.o","-o","debug"]
+addresses	run	["./debug"]
+addresses	exit	42
+addresses	run	["{xllc}","build","{dir}/slots.xlls","-O3","--link-input","observe.o","-o","release"]
+addresses	run	["./release"]
+addresses	exit	42
+
+lowering	run	["{xllc}","expand","{dir}/slots.xlls"]
+lowering	contains	stdout	"%Thread = type { i64 }"
+lowering	count	stdout	1	"call %Thread @create()"
+lowering	count	stdout	2	"alloca %Thread, align 16"
+lowering	count	stdout	1	"alloca %Thread, align 64"
+lowering	count	stdout	1	"store %Thread %"
+lowering	absent	stdout	"llvm.memcpy"
+lowering	contains	stdout	"alloca [4096 x i8], align 32"
+lowering	absent	stdout	"store [4096 x i8]"
+lowering	contains	stdout	"alloca %Wide, align 16"
+lowering	contains	stdout	"%raw = alloca i64, align 32"
+lowering	contains	stdout	"ptr %raw, align 8"
+lowering	run	["{xllc}","build","{dir}/slots.xlls","-O0","-o","slots.ll"]
+lowering	contains	slots.ll	"alloca %Thread, align 64"
+lowering	contains	slots.ll	"alloca %Wide, align 16"
+
+opaque	run	["{xllc}","check","{dir}/slots.xlls","--target=custom-V1","--json"]
+opaque	exit	1
+opaque	json	stdout	/diagnostics/0/code	"unsupported_slot_alignment"
+
+zero	run	["{xllc}","check","{dir}/zero.xlls","--json"]
+zero	exit	1
+zero	json	stdout	/diagnostics/0/code	"invalid_slot_alignment"
+
+odd	run	["{xllc}","check","{dir}/odd.xlls","--json"]
+odd	exit	1
+odd	json	stdout	/diagnostics/0/code	"invalid_slot_alignment"
+
+large	run	["{xllc}","check","{dir}/large.xlls","--json"]
+large	exit	1
+large	json	stdout	/diagnostics/0/code	"invalid_slot_alignment"
+
+negative	run	["{xllc}","check","{dir}/negative.xlls","--json"]
+negative	exit	1
+negative	json	stdout	/diagnostics/0/code	"invalid_slot_alignment"
+
+hex	run	["{xllc}","check","{dir}/hex.xlls","--json"]
+hex	exit	1
+hex	json	stdout	/diagnostics/0/code	"invalid_slot_alignment"
+
+borrow	run	["{xllc}","check","{dir}/borrow.xlls","--json"]
+borrow	exit	1
+borrow	json	stdout	/diagnostics/0/code	"invalid_slot_alignment"
+
+infer	run	["{xllc}","check","{dir}/infer.xlls","--json"]
+infer	exit	1
+infer	json	stdout	/diagnostics/0/code	"invalid_slot_alignment"
+
+dynamic	run	["{xllc}","check","{dir}/dynamic.xlls","--json"]
+dynamic	exit	1
+dynamic	json	stdout	/diagnostics/0/code	"unsupported_slot_alignment"
+
+vector	run	["{xllc}","check","{dir}/vector.xlls","--json"]
+vector	exit	1
+vector	json	stdout	/diagnostics/0/code	"unsupported_slot_alignment"
