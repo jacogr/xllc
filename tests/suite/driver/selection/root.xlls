@@ -1,0 +1,32 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "api.xlls" { @fast, @slow }
+
+define i32 @run() {
+	&cfg(define = "fast") { %answer = @fast() }
+	&cfg(define != "fast") { %answer = @slow() }
+	&cfg(define = "owner") {
+		&owned ~r: %R = zeroinitializer
+		~r = zeroinitializer
+	}
+	&cfg(define = "broken") {
+		%bad = &"inactive-literal"
+		%data = &embed "missing.bin"
+		@undefined()
+	}
+	&ret %answer
+}
+
+&cfg(test) {
+	&cfg(pointer_width = "64") {
+		&cfg(define = "fast") {
+			&test "fast root" { &try icmp eq i32 &(@run()), 42 }
+		}
+		&cfg(define != "fast") {
+			&test "slow root" { &try icmp eq i32 &(@run()), 17 }
+		}
+	}
+}
+
+%R = &struct { n: i32 }

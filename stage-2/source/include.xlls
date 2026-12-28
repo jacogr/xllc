@@ -454,27 +454,30 @@ define private i1 @include.complete(%Inclusion %walk, %Span %range) {
 
 ; A guard starts immediately inside a block or after a complete statement.
 ; A comma or assignment continues the previous item even across blank lines.
-define private i1 @include.boundary(%Inclusion %walk, &ref %Scanner ~scan, %Span ~site, i64 %previous, i64 %start, i1 %test, i64 %outer) {
+define private i1 @include.boundary(%Inclusion %walk, &ref %Scanner ~scan, %Span ~site, i64 %previous, i64 %start, i1 %test, i64 %outer, i64 %resume) {
 	&try icmp ugt i64 ~scan/depth, %outer
-	&try icmp eq i8 ~scan/stack[%outer]/expected, '}'
-	; A split function header leaves the opening brace at the start of this item.
-	&if and i1 &(icmp eq i64 %outer, 0), &(xor i1 %test, true) {
-		&if icmp ne i8 ~scan/data[~site/start], '{' {
-			~site/end = ~scan/stack[0]/span/start
-			%header = @span.bytes(%walk/files, ~site)
-			~pos: i64 = 0
-			&try @include.take(%header, ~pos, &"define")
-			&try icmp ne i64 &(@str.find_byte(%header, ')')), -1
+	; A completed sibling already established the same enclosing blocks.
+	&if icmp eq i64 %resume, 0 {
+		&try icmp eq i8 ~scan/stack[%outer]/expected, '}'
+		; A split function header leaves the opening brace at the start of this item.
+		&if and i1 &(icmp eq i64 %outer, 0), &(xor i1 %test, true) {
+			&if icmp ne i8 ~scan/data[~site/start], '{' {
+				~site/end = ~scan/stack[0]/span/start
+				%header = @span.bytes(%walk/files, ~site)
+				~pos: i64 = 0
+				&try @include.take(%header, ~pos, &"define")
+				&try icmp ne i64 &(@str.find_byte(%header, ')')), -1
+			}
 		}
-	}
-	~i: i64 = add i64 %outer, 1
-	&while icmp ult i64 ~i, ~scan/depth {
-		&try icmp eq i8 ~scan/stack[~i]/expected, '}'
-		~prefix: %Span = ~scan/stack[~i]/span
-		~prefix/end = ~prefix/start
-		~prefix/start = ~scan/stack[&(sub i64 ~i, 1)]/span/end
-		&try @include.control(%walk, ~prefix)
-		~i = add i64 ~i, 1
+		~i: i64 = add i64 %outer, 1
+		&while icmp ult i64 ~i, ~scan/depth {
+			&try icmp eq i8 ~scan/stack[~i]/expected, '}'
+			~prefix: %Span = ~scan/stack[~i]/span
+			~prefix/end = ~prefix/start
+			~prefix/start = ~scan/stack[&(sub i64 ~i, 1)]/span/end
+			&try @include.control(%walk, ~prefix)
+			~i = add i64 ~i, 1
+		}
 	}
 	%parent = sub i64 ~scan/depth, 1
 	&if icmp eq i64 %previous, ~scan/stack[%parent]/span/end { &ret true }
@@ -484,15 +487,15 @@ define private i1 @include.boundary(%Inclusion %walk, &ref %Scanner ~scan, %Span
 	~gap/data = &addr(~scan/data[%previous])
 	~gap/len = sub i64 %start, %previous
 	&try icmp ne i64 &(@str.find_byte(~gap, '\0A')), -1
-	~site/start = ~scan/stack[%parent]/span/end
+	~site/start = select i1 &(icmp ne i64 %resume, 0), i64 %resume, i64 ~scan/stack[%parent]/span/end
 	~site/end = %start
 	&ret @include.complete(%walk, ~site)
 }
 
 ; Consume exactly one body guard on the loader's cursor. Active statements
 ; use the usual embed walk. Inactive ones only balance quotes and delimiters.
-define private i1 @include.body(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~test, i64 %level, %Span ~guard, i64 %previous, i64 %enclosing) {
-	&if !@include.boundary(%walk, ~scan, ~site, %previous, ~guard/start, ~test, %enclosing) {
+define private i1 @include.body(%Inclusion %walk, &ref %Scanner ~scan, %Str %base, &ref %Span ~site, &ref i1 ~test, i64 %level, %Span ~guard, i64 %previous, i64 %enclosing, i64 %resume) {
+	&if !@include.boundary(%walk, ~scan, ~site, %previous, ~guard/start, ~test, %enclosing, %resume) {
 		&ret @diagnostics.error(%walk/items, ~guard, &"invalid_body_guard", &"guard must start a statement", &"guard complete statements inside a function or test")
 	}
 	&if icmp uge i64 %level, 64 {
@@ -548,6 +551,7 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 	}
 	~after: i1 = false
 	~guarded: i64 = 0
+	~resume: i64 = 0
 	~arm: i1 = false
 	~token: %Token
 	~directive: i1 = false
@@ -588,6 +592,7 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 				}
 			}
 			~guarded = ~scan/depth
+			~resume = 0
 			~after = true
 			~arm = icmp ugt i64 ~guarded, %outer
 		}
@@ -641,7 +646,10 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 			&continue
 		}
 		&if @str.equal(%word, &"&cfg") {
-			&try @include.body(%walk, ~scan, %base, ~site, ~test, %level, ~token/span, %previous, %outer)
+			; Never resume inside a different control arm or across a nested group.
+			%sibling = select i1 &(icmp eq i64 ~scan/depth, ~guarded), i64 ~resume, i64 0
+			&try @include.body(%walk, ~scan, %base, ~site, ~test, %level, ~token/span, %previous, %outer, %sibling)
+			~resume = ~site/end
 			~after = true
 			~arm = false
 			~guarded = ~scan/depth

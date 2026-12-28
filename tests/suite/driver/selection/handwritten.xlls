@@ -1,0 +1,18 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "record.xlls"
+
+define i32 @main() {
+	~trace: i32 = 0
+	~i: i32 = 0
+	&while true {
+		&defer @record(~trace, 2)
+		%digit = add i32 ~i, 1
+		@record(~trace, %digit)
+		~i = add i32 ~i, 3
+		&if icmp eq i32 ~i, 3 { &continue }
+		&break
+	}
+	&ret select i1 &(icmp eq i32 ~trace, 1242), i32 42, i32 1
+}

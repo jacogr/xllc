@@ -172,7 +172,9 @@ records `"defines":["trace","Trace"]`. The report and retained `build.json`
 list distinct names in first-seen order, or `[]` when none were supplied.
 Definitions do not create constants, substitute text or pass options to Clang.
 Use [`&cfg(define = "trace")`](inputs.md#host-guards) to select module declarations or [body statements](inputs.md#guarded-statements).
-`-Dtest` does not enable test mode.
+`-Dtest` does not enable test mode. Include the definition set in your build
+settings. Changing a flag can change generated code even when every path in
+the depfile stays the same.
 
 ### Version 2 command reports
 
