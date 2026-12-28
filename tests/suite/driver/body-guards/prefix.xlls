@@ -1,0 +1,8 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @f() prefix { i32 } {
+	&cfg(define != "off") { i32 42 }
+} {
+	ret i32 1
+}

@@ -1,0 +1,110 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+branches	run	["{xllc}","build","{dir}/main.xlls","-Dfast","-o","fast.bc"]
+branches	run	["{lli}","fast.bc"]
+branches	exit	42
+branches	run	["{xllc}","build","{dir}/main.xlls","-Dtest","-o","slow.bc"]
+branches	run	["{lli}","slow.bc"]
+branches	exit	17
+
+filtered	run	["{xllc}","test","{dir}/selected.xlls","--filter","primary","-Dtrace","--json"]
+filtered	json	stdout	/summary	{"selected":1,"passed":1}
+filtered	run	["{xllc}","test","{dir}/selected.xlls","--filter","unmatched","--json"]
+filtered	exit	1
+filtered	contains	stderr	"error[invalid_body_guard]"
+
+native	run	["{xllc}","expand","{dir}/raw.xlls","--target=x86_64-unknown-linux-gnu"]
+native	contains	stdout	"ret i32 42"
+native	absent	stdout	"ret i32 17"
+native	contains	stdout	"; &cfg(ignored) {"
+native	run	["{xllc}","expand","{dir}/raw.xlls","--target=custom-V1"]
+native	contains	stdout	"ret i32 17"
+native	absent	stdout	"ret i32 42"
+
+opaque	run	["{xllc}","expand","{dir}/main.xlls","--target=custom-V1"]
+opaque	exit	1
+opaque	contains	stderr	"error[unavailable_target_property]"
+
+split	run	["{xllc}","inspect","{dir}/split.xlls","--json"]
+split	exit	1
+split	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+operand	run	["{xllc}","inspect","{dir}/operand.xlls","--json"]
+operand	exit	1
+operand	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+trailing	run	["{xllc}","inspect","{dir}/trailing.xlls","--json"]
+trailing	exit	1
+trailing	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+arm	run	["{xllc}","inspect","{dir}/arm.xlls","--json"]
+arm	exit	1
+arm	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+brace	run	["{xllc}","inspect","{dir}/brace.xlls","--json"]
+brace	exit	1
+brace	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+inline	run	["{xllc}","inspect","{dir}/inline.xlls","--json"]
+inline	exit	1
+inline	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+broken	run	["{xllc}","inspect","{dir}/broken.xlls","--json"]
+broken	exit	1
+broken	json	stdout	/diagnostics/0/code	"mismatched_closing_delimiter"
+
+quote	run	["{xllc}","inspect","{dir}/quote.xlls","--json"]
+quote	exit	1
+quote	json	stdout	/diagnostics/0/code	"unterminated_quoted_text"
+
+include	run	["{xllc}","inspect","{dir}/include.xlls","--json"]
+include	exit	1
+include	json	stdout	/diagnostics/0/code	"invalid_include"
+
+import	run	["{xllc}","inspect","{dir}/import.xlls","--json"]
+import	exit	1
+import	json	stdout	/diagnostics/0/code	"invalid_import"
+
+aggregate	run	["{xllc}","inspect","{dir}/aggregate.xlls","--json"]
+aggregate	exit	1
+aggregate	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+condition	run	["{xllc}","check","{dir}/condition.xlls","--json"]
+condition	exit	1
+condition	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+condition	run	["{xllc}","check","{dir}/condition.xlls","-Doff","--json"]
+condition	exit	1
+condition	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+prefix	run	["{xllc}","check","{dir}/prefix.xlls","--json"]
+prefix	exit	1
+prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+prefix	run	["{xllc}","check","{dir}/prefix.xlls","-Doff","--json"]
+prefix	exit	1
+prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+split-prefix	run	["{xllc}","check","{dir}/split-prefix.xlls","--json"]
+split-prefix	exit	1
+split-prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+split-prefix	run	["{xllc}","check","{dir}/split-prefix.xlls","-Doff","--json"]
+split-prefix	exit	1
+split-prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+return	run	["{xllc}","check","{dir}/return.xlls","--json"]
+return	exit	1
+return	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+return	run	["{xllc}","check","{dir}/return.xlls","-Doff","--json"]
+return	exit	1
+return	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+partial	run	["{xllc}","check","{dir}/partial.xlls","--json"]
+partial	exit	1
+partial	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+neighbor	run	["{xllc}","check","{dir}/neighbor.xlls","--json"]
+neighbor	run	["{xllc}","check","{dir}/neighbor.xlls","-Doff","--json"]
+
+unchanged	run	["{xllc}","expand","{dir}/unchanged.xlls"]
+unchanged	same	stdout	{dir}/unchanged.xlls
+unchanged	run	["{xllc}","check","{dir}/unchanged.xlls"]

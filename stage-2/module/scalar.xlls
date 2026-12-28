@@ -1388,33 +1388,6 @@ define private i1 @scalar.label(&ref %Scanner ~scan, %Span ~site, i8 %byte) {
 	&ret or i1 &(@scanner.word(%byte)), &(icmp eq i8 %byte, '"')
 }
 
-; Native returns can span physical lines without a comma or equals sign.
-; Count a balanced type or operand once at its closing delimiter.
-&enum ReturnPart { Complete, Type, Value, Suffix, Expression }
-define private i32 @scalar.return_part(&ref %Scanner ~scan, i32 %part, %Str %word, i32 %kind) {
-	; A void return ends with its type alone.
-	&if icmp eq i32 %part, &ReturnPart::Type {
-		; Void has no following operand.
-		&if @str.equal(%word, &s"void") { &ret &ReturnPart::Complete }
-		; A target extension type includes a parenthesized type description.
-		&if @str.equal(%word, &s"target") { &ret &ReturnPart::Suffix }
-		&ret &ReturnPart::Value
-	}
-	; The type suffix and a constant expression both end at their outer close.
-	&if icmp eq i32 %part, &ReturnPart::Suffix { &ret &ReturnPart::Value }
-	; A constant expression may have flags before the grouped operands.
-	&if icmp eq i32 %part, &ReturnPart::Expression {
-		; Keep the group with the opcode across comments and newlines.
-		&if icmp eq i32 %kind, &Token::Close { &ret &ReturnPart::Complete }
-		&ret %part
-	}
-	; Pointer address spaces extend the type before its actual value.
-	&if @str.equal(%word, &s"addrspace") { &ret &ReturnPart::Suffix }
-	; A parenthesized constant expression is one native return operand.
-	&if @operand.constant(~scan, %word, true) { &ret &ReturnPart::Expression }
-	&ret &ReturnPart::Complete
-}
-
 ; Observe each significant token while the shared scanner finds logical lines.
 define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, &ref %Statement ~stmt, &ref i1 ~native, &ref i1 ~result) {
 	~stmt = zeroinitializer
@@ -1750,7 +1723,7 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 				%possible = and i1 &(icmp eq i32 ~returning, &ReturnPart::Value), &(icmp ne i32 &(@call.boolean_outcome(%word)), &CleanupWhen::Failure)
 				&if or i1 %void, %possible { @output.check(~work, ~token/span) }
 			}
-			~returning = @scalar.return_part(~scan, ~returning, %word, ~token/kind)
+			~returning = @scanner.return_part(~scan, ~returning, %word, ~token/kind)
 		}
 		; A removed directive cannot create new SSA definitions.
 		&if @str.equal(%word, &s"&unpack") {

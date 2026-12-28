@@ -1,0 +1,20 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @main() {
+	&cfg(define = "fast") {
+		&cfg(pointer_width = "64") { %x = add i32 40, 2 }
+	}
+	&cfg(define != "fast") { %x = add i32 15, 2 }
+	&cfg(test) {
+		&cfg(bogus) { &fail }
+		%bad = &embed "missing.bin"
+	}
+	&while true {
+		&if true {
+			&cfg(arch != "wasm32") { &break }
+		}
+		&ret 1
+	}
+	&ret %x
+}

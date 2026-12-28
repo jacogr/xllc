@@ -36,20 +36,22 @@ define private i1 @text.starts_character(i8 %byte) {
 define internal i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, %Span %span, i64 %line) {
 	%id = zext i32 %span/file to i64
 	&ref ~src: %Source = ~files/data[%id]
+	~original: %Str = ~src/bytes
+	&if icmp ne ptr ~src/selected, null { ~original/data = ~src/original }
 	%start = ~src/starts[&(sub i64 %line, 1)]
-	~end: i64 = ~src/bytes/len
+	~end: i64 = ~original/len
 	; A following line supplies the offset just after this line's LF.
 	&if icmp ult i64 %line, ~src/lines {
 		~end = sub i64 ~src/starts[%line], 1
 		; Avoid looking behind an empty line.
 		&if icmp ugt i64 ~end, %start {
 			; Suppress CR only as part of CRLF.
-			&if icmp eq i8 ~src/bytes/data[&(sub i64 ~end, 1)], '\0D' {
+			&if icmp eq i8 ~original/data[&(sub i64 ~end, 1)], '\0D' {
 				~end = sub i64 ~end, 1
 			}
 		}
 	}
-	%source = @str.slice(~src/bytes, %start, ~end)
+	%source = @str.slice(~original, %start, ~end)
 	; Copy source bytes literally even if the line itself contains placeholders.
 	&try icmp eq i32 &(@fmt.write1(~out, &s"  | {}\0A  | ", %source)), &Fmt::Ok
 	~i: i64 = %start
@@ -57,7 +59,7 @@ define internal i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, %Span 
 	&while icmp ult i64 ~i, %span/start {
 		; Clamp positions inside CRLF to the end of visible content.
 		&if icmp uge i64 ~i, ~end { &break }
-		%byte = ~src/bytes/data[~i]
+		%byte = ~original/data[~i]
 		; Emit padding only at the start of each character.
 		&if @text.starts_character(%byte) {
 			%tab = icmp eq i8 %byte, '\09'
@@ -74,7 +76,7 @@ define internal i1 @text.excerpt(&ref %Buffer ~out, &ref %Sources ~files, %Span 
 		; A multiline range continues beyond this excerpt.
 		&if icmp uge i64 ~i, ~end { &break }
 		; The first caret already covers the rest of its UTF-8 sequence.
-		&if @text.starts_character(~src/bytes/data[~i]) {
+		&if @text.starts_character(~original/data[~i]) {
 			; Mark each additional character on the primary line once.
 			&try @buffer.append_byte(~out, '^')
 		}

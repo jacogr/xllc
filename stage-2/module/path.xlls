@@ -7,7 +7,7 @@
 &include "access.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
-&include "../source/scanner.xlls"
+&include "../source/continuation.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
 &include "defaults.xlls"
@@ -28,37 +28,6 @@
 ; Only the last selection may use an independent element type. A write
 ; carries its unevaluated RHS so known paths keep ordinary assignment rules.
 %Path.Context = &struct { element: ptr(%Type), write: ptr(%Span), discover: i1 }
-
-; Inspect the next byte without consuming the surrounding instruction.
-define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
-	~pos: i64 = ~scan/pos
-	; Horizontal trivia never separates a base from its index.
-	&while icmp ult i64 ~pos, ~scan/end {
-		%byte = ~scan/data[~pos]
-		; Newlines inside balanced operands are still part of the expression.
-		&if or i1 %bounded, &(icmp ne i64 ~scan/depth, 0) {
-			; Ignore punctuation in a trailing comment within a group.
-			&if icmp eq i8 %byte, ';' {
-				; Resume at LF or the end of the bounded range.
-				&while icmp ult i64 ~pos, ~scan/end {
-					; The next iteration consumes the newline.
-					&if icmp eq i8 ~scan/data[~pos], '\0A' { &break }
-					~pos = add i64 ~pos, 1
-				}
-				&continue
-			}
-			; A group owns the next physical line.
-			&if icmp eq i8 %byte, '\0A' {
-				~pos = add i64 ~pos, 1
-				&continue
-			}
-		}
-		; Stop at the next significant byte or a statement boundary.
-		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 { &ret %byte }
-		~pos = add i64 ~pos, 1
-	}
-	&ret 0
-}
 
 ; A dot can belong to an LLVM name. Only these suffixes start an SSA path.
 define internal i1 @path.ssa_suffix(i8 %byte) {

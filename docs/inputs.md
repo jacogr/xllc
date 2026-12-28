@@ -111,7 +111,39 @@ Use a block for complete module statements. Active declarations belong to the en
 }
 ```
 
-Both loaders balance delimiters outside comments and literals. They skip nested predicates, symbols and all file access inside inactive blocks. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies. Selection supports up to 64 nested blocks per source. Function-local guards and else branches are unsupported.
+Both loaders balance delimiters outside comments and literals. They skip nested predicates, symbols and all file access inside inactive blocks. An inactive visit cannot suppress a later active include. Only active files enter inspection, reports and generated dependencies. Selection supports up to 64 nested blocks per source. Guards have no `&else`. Use a second guard with the opposite comparison.
+
+### Guarded statements
+
+In the native compiler, a braced guard can also select complete statements
+inside a function or a selected `&test` body. The same predicates apply.
+Put the opening brace on the guard line. Start at a statement boundary,
+outside operands and aggregates. Finish the group before starting another
+statement on a new line. Imports and includes remain at module level.
+
+```llvm
+define i32 @step(i32 %n) {
+  &cfg(define = "fast") { %next = add i32 %n, 2 }
+  &cfg(define != "fast") { %next = add i32 %n, 1 }
+  &ret %next
+}
+```
+
+With `-Dfast`, `@step` adds two. Without it, the function adds one.
+Each invocation sees a single definition of `%next`. A guard adds no
+branch or lexical scope. A selected `&break` exits the enclosing loop
+and a selected `&defer` runs when the enclosing scope exits. Use `&scope`
+when a separate lifetime is needed.
+
+Guard boundaries are lexical. Keep entire instructions inside or outside
+the guard, including continued operands, return values and aggregate data.
+The loader checks statement separators, enclosing groups and native return
+continuations. LLVM checks the validity of the selected native IR.
+
+Selection precedes embedded file reads and name resolution. Skipped text
+must still have balanced delimiters and terminated quotes. Diagnostics keep
+the original line and byte positions. Embedding the source itself reads the
+original file. The Python bootstrap does not support statement guards.
 
 Use the same root for all commands, tests and generations. The compiler shares one [platform wrapper](../stage-2/lib/platform.xlls) and selects the physical errno accessor in the header. Keep the SDK flags and unsupported-host checks. Record host identity in Make settings independently of the shared filename. Verify Python and native parity, standalone include fixtures and clean and incremental self-reproduction on macOS and Linux/glibc.
 

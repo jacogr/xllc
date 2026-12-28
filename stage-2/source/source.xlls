@@ -2,15 +2,16 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/index> { %Index, @index.destroy }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.destroy, @buffer.take }
 &import <lib:array> { @array.reserve }
 &import <lib:memory/heap> { @heap.release }
 &import <lib:str> { %Str }
 &include "../lib/file.xlls"
 &include "input.xlls"
 
-; Borrow stable input views and own line starts and export slots. The site records the
+; Borrow the original input and allocate a selected view only for body guards. The site records the
 ; first source inclusion, which can differ from the first input request.
-%Source = &struct { input: i64, path: %Str, bytes: %Str, starts: ptr(i64), lines: i64, site: %Span, scanned: i1, imported: i1, exports: %Index }
+%Source = &struct { input: i64, path: %Str, bytes: %Str, original: ptr(&const i8), selected: ptr(i8), starts: ptr(i64), lines: i64, site: %Span, scanned: i1, imported: i1, exports: %Index }
 ; Each active directive owns a half-open site. Its file is the source ID.
 &enum SourceEdge { Include, Import }
 %SourceEdge = &struct { site: %Span, target: i32, kind: i32 }
@@ -102,12 +103,33 @@ define internal i32 @sources.load(&ref %Sources ~files, &ref %Inputs ~inputs, %S
 	&ret @sources.register(~files, ~inputs, ~input, %site, ~id)
 }
 
-; Discard line indexes and borrowed views before releasing the input owner.
+; Only the loader writes the selected view. Its allocation never moves, even
+; when a later include grows the source inventory. Keep physical line offsets.
+define internal i1 @source.mask(&ref %Source ~src, i64 ~pos, i64 %end) {
+	&if icmp eq ptr ~src/selected, null {
+		~copy: %Buffer = zeroinitializer
+		&defer @buffer.destroy(~copy)
+		&try @buffer.append(~copy, ~src/bytes)
+		~src/original = ~src/bytes/data
+		~src/bytes = @buffer.take(~copy, ~src/selected)
+	}
+	&while icmp ult i64 ~pos, %end {
+		%byte = ~src/selected[~pos]
+		&if and i1 &(icmp ne i8 %byte, '\0D'), &(icmp ne i8 %byte, '\0A') {
+			~src/selected[~pos] = ' '
+		}
+		~pos = add i64 ~pos, 1
+	}
+	&ret true
+}
+
+; Discard selected views and line indexes before releasing the input owner.
 define internal void @sources.destroy(&ref %Sources ~files) {
 	; Only published descriptors own complete line indexes.
 	&while icmp ne i64 ~files/len, 0 {
 		~files/len = sub i64 ~files/len, 1
 		@index.destroy(~files/data[~files/len]/exports)
+		@heap.release(~files/data[~files/len]/selected)
 		@heap.release(~files/data[~files/len]/starts)
 	}
 	@heap.release(~files/edges/data)
