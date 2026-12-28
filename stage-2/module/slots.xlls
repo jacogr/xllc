@@ -8,6 +8,7 @@
 &include "../source/profile.xlls"
 &include "module.xlls"
 &include "access.xlls"
+&include "alignment.xlls"
 &import <lib:buffer> { @buffer.append, @buffer.view }
 &include "../source/span.xlls"
 &include "bindings.xlls"
@@ -59,6 +60,8 @@ define private i64 @slot.floor(&ref %Type ~source, i64 %pointer, &ref i64 ~budge
 	&ref ~def: %TypeDef = ~typ/identity[]
 	&if or i1 ~def/native, &(icmp ne ptr ~def/generics, null) { &ret 0 }
 	~floor: i64 = 1
+	; An explicit local request cannot weaken the record or a containing type.
+	&if icmp ne i64 ~def/alignment/end, 0 { ~floor = ~def/minimum }
 	~i: i64 = 0
 	; Registered profiles align an unpacked record to its strictest field.
 	&while icmp ult i64 ~i, ~def/count {
@@ -70,31 +73,14 @@ define private i64 @slot.floor(&ref %Type ~source, i64 %pointer, &ref i64 ~budge
 	&ret ~floor
 }
 
-; Parse the decimal suffix without ever accumulating more than three digits of value.
-define private i64 @slot.request(%Str %text) {
-	~value: i64 = 0
-	~i: i64 = 0
-	&while icmp ult i64 ~i, %text/len {
-		%digit = sub i8 %text/data[~i], '0'
-		&if icmp uge i8 %digit, 10 { &ret 0 }
-		~value = add i64 &(mul i64 ~value, 10), &(zext i8 %digit to i64)
-		&if icmp ugt i64 ~value, 64 { &ret 0 }
-		~i = add i64 ~i, 1
-	}
-	&if icmp ne i64 &(and i64 ~value, &(sub i64 ~value, 1)), 0 { &ret 0 }
-	&ret ~value
-}
-
 ; Explicit LLVM alloca alignment replaces the default, so prove a safe floor first.
 define private i1 @slot.aligned(&ref %FunctionEmitter ~work, %Span %site, %Span %suffix, &ref %Storage ~out) {
-	%request = @slot.request(@span.bytes(~work/inputs/sources[], %suffix))
+	%request = @alignment.request(@span.bytes(~work/inputs/sources[], %suffix))
 	&if icmp eq i64 %request, 0 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %suffix, &"invalid_slot_alignment", &"invalid local alignment", &"use a decimal power of two from 1 through 64 bytes")
 	}
 	&ref ~target: %TargetProfile = &addr(~work/inputs/files[]/target)
-	%implicit = icmp eq i64 ~target/triple/len, 0
-	%authored = icmp ne i64 ~work/inputs/module[]/layout_site/end, 0
-	&if select i1 %implicit, i1 %authored, i1 &(icmp eq i64 ~target/layout/len, 0) {
+	&if !@alignment.known(~target, ~work/inputs/module[]) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %suffix, &"unsupported_slot_alignment", &"unknown target alignment", &"use the default host layout or a registered target profile")
 	}
 	%pointer = select i1 &(@str.equal(~target/pointer_width, &"32")), i64 4, i64 8

@@ -61,7 +61,7 @@ define internal i1 @generic.owns(ptr(%Generics) ~scope, &ref %Generic ~variable)
 ; Native definitions have identity and source syntax but no managed fields.
 %TypeDef = &struct {
 	decl: i64, domain: %Str, generics: ptr(%Generics), native: i1, state: i32, target: ptr(%Type), rhs: %Span,
-	fields: ptr(%Field), count: i64, protected_fields: i1
+	alignment: %Span, minimum: i64, fields: ptr(%Field), count: i64, protected_fields: i1
 }
 
 ; Authored occurrences keep their own identity. Replacements are alias-free.

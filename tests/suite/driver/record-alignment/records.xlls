@@ -1,0 +1,34 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Counter = &struct align 64 { value: i64 }
+%Outer = &struct { tag: i8, counter: %Counter }
+%Natural = &struct align 2 { n: i64, }
+%Empty = &struct align 16 {}
+@seed = global %Counter { i64 40, [0 x <64 x i8>] zeroinitializer }
+@zeros = global [2 x %Counter] zeroinitializer
+
+declare void @observe(ptr, ptr, ptr, ptr, ptr, i64, i64)
+declare void @layout(ptr, i64, i64)
+
+define<T> void @erased(&ref T ~source) {
+	~copy: T = ~source
+	@layout(&addr(~copy), &sizeof(T), &alignof(T))
+	&ret
+}
+
+define %Counter @increment(%Counter %input) {
+	~next: %Counter = %input
+	~next/value = add i64 ~next/value, 1
+	&ret ~next
+}
+
+define void @probe() {
+	~rows: [2 x %Counter] align 8 = zeroinitializer
+	~rows[1] = @increment(%Counter { i64 41, [0 x <64 x i8>] zeroinitializer })
+	~outer: %Outer = zeroinitializer
+	~outer/counter = ~rows[1]
+	@erased(~outer/counter)
+	@observe(@seed, &addr(~rows), &addr(~rows[1]), &addr(~outer), &addr(~outer/counter), &sizeof(%Outer), &alignof(%Natural))
+	&ret
+}

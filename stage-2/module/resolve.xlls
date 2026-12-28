@@ -5,6 +5,7 @@
 &import <lib:memory/arena> { @arena.alloc, @arena.create }
 &import <lib:str> { %Str, @str.equal, @str.slice }
 &include "access.xlls"
+&include "alignment.xlls"
 &include "../context.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &include "../source/scanner.xlls"
@@ -921,6 +922,7 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 	; Resolve forward byte references before named array counts.
 	&try @resolve.lengths(~parser, ~module, ~files)
 	~i: i64 = 0
+	%known_layout = @alignment.known(~files/target, ~module)
 	; Declaration order makes the earlier interface available for comparison.
 	&while icmp ult i64 ~i, ~module/len {
 		; Stop before consumers can borrow a partially resolved module.
@@ -931,6 +933,13 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 	~i = 0
 	&while icmp ult i64 ~i, ~module/len {
 		&ref ~item: %Decl = ~module/data[~i]
+		; All target directives are known, including ones after this record.
+		&if and i1 &(xor i1 %known_layout, true), &(icmp ne ptr ~item/type_def, null) {
+			%alignment = ~item/type_def[]/alignment
+			&if icmp ne i64 %alignment/end, 0 {
+				&ret @diagnostics.error(~parser/diagnostics[], %alignment, &"unsupported_record_alignment", &"unknown target alignment", &"use the default host layout or a registered target profile")
+			}
+		}
 		; Methods can name concrete sources after their Self parameter.
 		&if icmp ne ptr ~item/trait, null {
 			~j: i64 = 0
