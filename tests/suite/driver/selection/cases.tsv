@@ -1,0 +1,71 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+enabled	run	["{xllc}","inspect","{dir}/root.xlls","-Dfast","--usage","--json"]
+enabled	json	stdout	/usage	[{"kind":"selective","name":"@fast","provider_source":1},{"kind":"direct","name":"@extra","target_source":2}]
+enabled	run	["{xllc}","inspect","{dir}/root.xlls","-Dfast","--refs","@fast","--json"]
+enabled	json	stdout	/references	[{"kind":"call","range":[177,182]}]
+enabled	run	["{xllc}","inspect","{dir}/root.xlls","-Dfast","--refs","@run","--tests","--json"]
+enabled	json	stdout	/references	[{"kind":"call","range":[552,556]}]
+enabled	run	["{xllc}","expand","{dir}/root.xlls","-Dfast"]
+enabled	contains	stdout	"call i32 @fast()"
+enabled	absent	stdout	"call i32 @slow()"
+enabled	absent	stdout	"inactive-literal"
+enabled	run	["{xllc}","check","{dir}/root.xlls","-Dfast","--json"]
+enabled	json	stdout	/diagnostics	[]
+enabled	run	["{xllc}","build","{dir}/root.xlls","-Dfast","-o","run.bc","--depfile","run.d","--report","run.json"]
+enabled	contains	run.d	"/extra.xlls"
+enabled	absent	run.d	"missing.bin"
+enabled	json	run.json	/defines	["fast"]
+enabled	json	run.json	/inputs	[{"source":0},{"source":1},{"source":2}]
+enabled	run	["{xllc}","test","{dir}/root.xlls","--define=fast","--json"]
+enabled	json	stdout	/cases	[{"description":"fast root","status":"passed"}]
+
+default	run	["{xllc}","inspect","{dir}/root.xlls","--usage","--json"]
+default	json	stdout	/usage	[{"kind":"selective","name":"@slow","provider_source":1}]
+default	run	["{xllc}","inspect","{dir}/root.xlls","--refs","@fast","--json"]
+default	json	stdout	/references	[]
+default	run	["{xllc}","inspect","{dir}/root.xlls","--refs","@run","--tests","--json"]
+default	json	stdout	/references	[{"kind":"call","range":[639,643]}]
+default	run	["{xllc}","expand","{dir}/root.xlls"]
+default	contains	stdout	"call i32 @slow()"
+default	absent	stdout	"call i32 @fast()"
+default	absent	stdout	"inactive-literal"
+default	run	["{xllc}","check","{dir}/root.xlls","--json"]
+default	json	stdout	/diagnostics	[]
+default	run	["{xllc}","build","{dir}/root.xlls","-o","run.bc","--depfile","run.d","--report","run.json"]
+default	contains	run.d	"/api.xlls"
+default	absent	run.d	"/extra.xlls"
+default	absent	run.d	"missing.bin"
+default	json	run.json	/defines	[]
+default	json	run.json	/inputs	[{"source":0},{"source":1}]
+default	run	["{xllc}","test","{dir}/root.xlls","--json"]
+default	json	stdout	/cases	[{"description":"slow root","status":"passed"}]
+
+# Activating each dormant failure demonstrates that a successful check skipped it.
+errors	run	["{xllc}","check","{dir}/root.xlls","-Downer","--json"]
+errors	exit	1
+errors	json	stdout	/diagnostics/0/code	"live_owner_assignment"
+errors	run	["{xllc}","check","{dir}/root.xlls","-Dbroken","--json"]
+errors	exit	1
+errors	json	stdout	/diagnostics/0/code	"unreadable_source"
+errors	run	["{xllc}","check","{dir}/offset.xlls","--json"]
+errors	exit	1
+errors	json	stdout	/diagnostics/0	{"code":"unknown_function","location":{"line":8,"column":7,"range":[157,164]}}
+
+# Read both modules on stdin so LLVM prints the same module identifier.
+# Verify alone preserves branches and cleanup calls while normalizing whitespace.
+cleanup	run	["{xllc}","expand","{dir}/loop.xlls","-Denabled","-o","selected.ll"]
+cleanup	run	["{xllc}","expand","{dir}/handwritten.xlls","-o","plain.ll"]
+cleanup	run	["{opt}","-passes=verify","-S","-","-o","actual.ll"]
+cleanup	stdin-file	selected.ll
+cleanup	run	["{opt}","-passes=verify","-S","-","-o","expected.ll"]
+cleanup	stdin-file	plain.ll
+cleanup	same	actual.ll	expected.ll
+cleanup	run	["{lli}","selected.ll"]
+cleanup	exit	42
+
+self	run	["{xllc}","expand","{dir}/self.xlls","--report","self.json"]
+self	json	self.json	/inputs	[{"source":0,"embedded":true,"bytes":171,"hash":"d43e792a7983b614"}]
+self	count	stdout	1	"&cfg(test) { @original_marker() }"
+self	contains	stdout	"[172 x i8]"

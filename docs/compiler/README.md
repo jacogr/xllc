@@ -15,7 +15,7 @@ The [explicit memory rules](../explicit-memory.md) describe checked, source-dire
 
 The [architecture](architecture.md) describes the two passes. [Native implementation](native.md) covers type matching, layout and lowering. [Inspection internals](inspect.md) describes the original declaration and diagnostic design. [Cleanup and ownership](ownership.md) records experimental native work and its limits.
 
-The [native compile flags plan](compile-flags.md) covers command-line definitions, guard predicates and function-body selection.
+The [native compile flags guide](compile-flags.md) covers command-line definitions, guard predicates and function-body selection.
 
 ## Bootstrap contract
 

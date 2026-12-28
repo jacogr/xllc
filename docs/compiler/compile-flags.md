@@ -5,9 +5,10 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Native compile flags and statement selection
 
-This is the stage-2 implementation plan. See [source selection](../inputs.md#host-guards)
-for the shipped syntax. The Python bootstrap keeps its existing guards. Keep
-the compiler's own sources within that bootstrap subset.
+Stage 2 selects [module items and statements](../inputs.md#host-guards)
+using [command-line definitions](../driver.md#compile-definitions).
+The Python bootstrap retains its existing target equality and bare test
+guards. The compiler's own sources must stay within that subset.
 
 ## Using a flag
 
@@ -59,11 +60,13 @@ The flags select source before either compiler pass.
 
 ## Statement boundaries
 
-At module level, retain braced groups and guarded inline includes.
-Within functions and selected test bodies, allow braced groups of complete
-statements. Start the guard at a statement boundary and put its opening
-brace on the same line. Reject split instructions, trailing tokens and
-attached `&else` arms. Imports and includes remain module-level constructs.
+Module guards accept braced groups and inline includes. Functions and
+selected test bodies accept braced groups of complete statements.
+Start the guard at a statement boundary and put its opening brace on the
+same line. Keep instructions whole. The loader checks statement
+separators, enclosing groups and native return continuations. It rejects
+trailing tokens and attached `&else` arms. LLVM validates the selected IR.
+Imports and includes remain module-level constructs.
 
 An active guard contributes its statements to the enclosing scope. A
 guard introduces no labels, branches, lifetime boundary or cleanup.
@@ -79,23 +82,25 @@ line, byte column and range.
 
 ## Loader design
 
-Reuse the structural scanner and one predicate evaluator. Select body
-guards before the loader visits embedded paths and before pass 1 gathers
-body facts. Preserve test filtering and module-level selection. Keep the
-emitter unaware of guards.
+[The loader](../../stage-2/source/include.xlls) evaluates module and body
+predicates with the same parser. Test discovery scans balanced bodies
+without loading assets. The selected walk skips inactive text before
+visiting embedded paths, collecting references or gathering body facts.
+The emitter sees ordinary statements.
 
-Prefer a working copy on the first body guard that needs masking. In the
-selected source view, replace disabled regions and enabled guard wrappers
-with spaces, retaining every CR and LF and the exact byte count. Preserve
-token separation. Keep ordinary sources on the existing borrowed path.
-Retain original input bytes for diagnostics, hashes and embedding, including
-when a file serves as both source and data. Release working copies with the
-source inventory, including on errors.
+[Each source](../../stage-2/source/source.xlls) borrows its input until the
+first body guard needs masking. That source then owns one working copy.
+The loader replaces inactive regions and active wrappers with spaces,
+preserving every CR and LF, byte count and token separation. Diagnostics,
+hashes and embedded data use the original bytes. Source destruction frees
+the copy on success or failure.
+
+For adjacent guards in one block, the loader checks return continuation
+from the end of the last complete guard. Closing the containing block
+clears that position. Entering a different group requires its own boundary
+check. Nested control and aggregate checks can still revisit earlier text.
 
 ## Delivery and review
-
-Merge each step after review. Update command help and the user references
-as the corresponding behavior ships.
 
 | Step | Depends on | Review focus |
 | --- | --- | --- |
@@ -104,8 +109,8 @@ as the corresponding behavior ships.
 | [CFG3](https://github.com/jacogr/xllc/issues/1239) | CFG2 | Body selection, original spans, ownership, nested control flow and inactive input handling |
 | [CFG4](https://github.com/jacogr/xllc/issues/1240) | CFG3 | Cross-command fixture coverage, IR equivalence, dependency and inspection parity, normal-build cost |
 
-Use declarative fixtures. Compare the selected function with handwritten
-IR for the same statements. Include negative controls for malformed guards
-and structural errors, plus an inactive missing asset and an unchanged
-native input. At the final review, run the full suite, verify the bootstrap
-fixpoint and compare compiler bitcode and build statistics at a fixed version.
+Run `make test TEST=driver/selection` to compare inspection, execution,
+reports and dependencies with definitions enabled and disabled. The cleanup
+case compares selected and handwritten modules after LLVM verification and
+printing, then executes the selected IR. `make test TEST=driver/body-guards`
+covers structural errors, split operands and unguarded byte passthrough.
