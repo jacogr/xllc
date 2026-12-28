@@ -11,7 +11,7 @@
 &import <lib:collections/index> { %Index, @index.destroy, @index.find, @index.insert }
 &include "roots.xlls"
 &include "profile.xlls"
-&include "scanner.xlls"
+&include "continuation.xlls"
 &include "source.xlls"
 &include "span.xlls"
 &import <stdlib.h> { @free, @realpath }
@@ -429,6 +429,29 @@ define private i1 @include.control(%Inclusion %walk, %Span ~prefix) {
 	&ret @include.take(%text, ~pos, &"&scope")
 }
 
+; Check both edges of an active wrapper. A raw return can still require
+; its type or value across a physical newline, even without trailing punctuation.
+define private i1 @include.complete(%Inclusion %walk, %Span %range) {
+	~scan = @scanner.init(%walk/files, %walk/items, %range)
+	&defer @scanner.destroy(~scan)
+	~scan/structural = true
+	~part: i32 = &ReturnPart::Complete
+	~token: %Token
+	~item: %Span = zeroinitializer
+	&while icmp ult i64 ~scan/pos, ~scan/end {
+		&try @scanner.step(~scan, false, ~item, ~token)
+		&if icmp eq i32 ~token/kind, &Token::Eof { &continue }
+		&if icmp ne i64 ~scan/depth, 0 { &continue }
+		%word = @span.bytes(%walk/files, ~token/span)
+		&if @str.equal(%word, &"ret") {
+			~part = &ReturnPart::Type
+		} &else &if icmp ne i32 ~part, &ReturnPart::Complete {
+			~part = @scanner.return_part(~scan, ~part, %word, ~token/kind)
+		}
+	}
+	&ret icmp eq i32 ~part, &ReturnPart::Complete
+}
+
 ; A guard starts immediately inside a block or after a complete statement.
 ; A comma or assignment continues the previous item even across blank lines.
 define private i1 @include.boundary(%Inclusion %walk, &ref %Scanner ~scan, %Span ~site, i64 %previous, i64 %start, i1 %test, i64 %outer) {
@@ -460,7 +483,10 @@ define private i1 @include.boundary(%Inclusion %walk, &ref %Scanner ~scan, %Span
 	~gap: %Str
 	~gap/data = &addr(~scan/data[%previous])
 	~gap/len = sub i64 %start, %previous
-	&ret icmp ne i64 &(@str.find_byte(~gap, '\0A')), -1
+	&try icmp ne i64 &(@str.find_byte(~gap, '\0A')), -1
+	~site/start = ~scan/stack[%parent]/span/end
+	~site/end = %start
+	&ret @include.complete(%walk, ~site)
 }
 
 ; Consume exactly one body guard on the loader's cursor. Active statements
@@ -495,7 +521,12 @@ define private i1 @include.body(%Inclusion %walk, &ref %Scanner ~scan, %Str %bas
 	&if ~active {
 		&try @source.mask(%walk/files[]/data[%id], ~guard/start, ~pos)
 		&try @include.statement(%walk, ~scan, %base, ~site, ~test, &(add i64 %level, 1), %outer)
-		&ret @source.mask(%walk/files[]/data[%id], &(sub i64 ~site/end, 1), ~site/end)
+		~guard/start = ~pos
+		~guard/end = sub i64 ~site/end, 1
+		&if !@include.complete(%walk, ~guard) {
+			&ret @diagnostics.error(%walk/items, ~guard, &"invalid_body_guard", &"unfinished guarded return", &"put the entire return inside the guard")
+		}
+		&ret @source.mask(%walk/files[]/data[%id], ~guard/end, ~site/end)
 	}
 	~scan/structural = true
 	&while icmp ugt i64 ~scan/depth, %outer {
@@ -516,6 +547,8 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		~site/end = ~scan/end
 	}
 	~after: i1 = false
+	~guarded: i64 = 0
+	~arm: i1 = false
 	~token: %Token
 	~directive: i1 = false
 	~closed: i1 = false
@@ -535,12 +568,28 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		}
 		&if ~after {
 			~after = false
-			&if icmp ne i8 ~scan/data[~token/span/start], '}' {
+			%otherwise = @str.equal(@span.bytes(%walk/files, ~token/span), &"&else")
+			%allowed = and i1 ~arm, %otherwise
+			&if and i1 &(xor i1 %allowed, true), &(icmp ne i8 ~scan/data[~token/span/start], '}') {
 				%gap = @str.slice(%walk/files[]/data[&(zext i32 ~scan/file to i64)]/bytes, %previous, ~token/span/start)
-				&if or i1 &(icmp eq i64 &(@str.find_byte(%gap, '\0A')), -1), &(@str.equal(@span.bytes(%walk/files, ~token/span), &"&else")) {
+				%continuation = or i1 %otherwise, &(icmp eq i8 ~scan/data[~token/span/start], ',')
+				&if or i1 &(icmp eq i64 &(@str.find_byte(%gap, '\0A')), -1), %continuation {
 					&ret @diagnostics.error(%walk/items, ~token/span, &"invalid_body_guard", &"unexpected text after guard", &"end the statement after the closing brace")
 				}
 			}
+		}
+		; Every group containing a guard must itself end a statement.
+		; A comma or another opener exposes an aggregate or prefix operand.
+		&if icmp ult i64 ~scan/depth, ~guarded {
+			; The real function body may start after comments and blank lines.
+			&if icmp eq i64 ~scan/depth, 0 {
+				&if icmp eq i8 &(@path.follow(~scan, true)), '{' {
+					&ret @diagnostics.error(%walk/items, ~token/span, &"invalid_body_guard", &"guard inside function header", &"guard complete statements inside the function body")
+				}
+			}
+			~guarded = ~scan/depth
+			~after = true
+			~arm = icmp ugt i64 ~guarded, %outer
 		}
 		; A second group or an else cannot extend a completed guard block.
 		&if ~closed {
@@ -594,6 +643,8 @@ define private i1 @include.statement(%Inclusion %walk, &ref %Scanner ~scan, %Str
 		&if @str.equal(%word, &"&cfg") {
 			&try @include.body(%walk, ~scan, %base, ~site, ~test, %level, ~token/span, %previous, %outer)
 			~after = true
+			~arm = false
+			~guarded = ~scan/depth
 			&continue
 		}
 		; Longer extension names have independent meanings.

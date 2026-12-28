@@ -135,6 +135,11 @@ branch or lexical scope. A selected `&break` exits the enclosing loop
 and a selected `&defer` runs when the enclosing scope exits. Use `&scope`
 when a separate lifetime is needed.
 
+Guard boundaries are lexical. Keep entire instructions inside or outside
+the guard, including continued operands, return values and aggregate data.
+The loader checks statement separators, enclosing groups and native return
+continuations. LLVM checks the validity of the selected native IR.
+
 Selection precedes embedded file reads and name resolution. Skipped text
 must still have balanced delimiters and terminated quotes. Diagnostics keep
 the original line and byte positions. Embedding the source itself reads the

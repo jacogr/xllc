@@ -1,0 +1,134 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
+&include "scanner.xlls"
+
+; Match complete words in a space-separated vocabulary, never a sigil name.
+define internal i1 @operand.member(%Str %word, %Str %names) {
+	; Empty predecessors have no opcode or attribute meaning.
+	&if icmp eq i64 %word/len, 0 { &ret false }
+	; Quoted identifiers, numbers and punctuation cannot introduce an opcode.
+	&if icmp uge i8 &(sub i8 %word/data[0], 'a'), 26 { &ret false }
+	~start: i64 = 0
+	; Each candidate ends at the next separator or the end of the vocabulary.
+	&while icmp ult i64 ~start, %names/len {
+		%rest = @str.slice(%names, ~start, %names/len)
+		%width = @str.find_byte(%rest, ' ')
+		; The last candidate has no trailing separator.
+		&if icmp eq i64 %width, -1 { &ret @str.equal(%word, %rest) }
+		%end = add i64 ~start, %width
+		; A complete match identifies the keyword independent of nearby trivia.
+		&if @str.equal(%word, @str.slice(%names, ~start, %end)) { &ret true }
+		~start = add i64 %end, 1
+	}
+	&ret false
+}
+
+; A constant expression wraps the operands in parentheses after any flags.
+; Only look ahead at the current statement, without moving the real cursor.
+define internal i1 @operand.constant(&ref %Scanner ~scan, %Str %word, i1 %bounded) {
+	; Ordinary calls and memory instructions cannot be constant expressions.
+	&if !@operand.member(%word, &s"getelementptr bitcast addrspacecast inttoptr ptrtoint trunc zext sext add sub mul shl lshr ashr and or xor icmp fcmp select extractelement insertelement shufflevector") { &ret false }
+	~pos: i64 = ~scan/pos
+	; Flags between a GEP opcode and its operand group are part of the expression.
+	&while icmp ult i64 ~pos, ~scan/end {
+		%byte = ~scan/data[~pos]
+		; A grouped operand list distinguishes the expression from an instruction.
+		&if icmp eq i8 %byte, '(' { &ret true }
+		; A bounded expression may span lines even when rescanned without its outer group.
+		&if %bounded {
+			; A comment may contain misleading parentheses or modifier names.
+			&if icmp eq i8 %byte, ';' {
+				; Leave LF for the same continuation rule as a blank line.
+				&while icmp ult i64 ~pos, ~scan/end {
+					; A final comment can also end at the scan boundary.
+					&if icmp eq i8 ~scan/data[~pos], '\0A' { &break }
+					~pos = add i64 ~pos, 1
+				}
+				&continue
+			}
+			; The enclosing range already excludes any subsequent logical line.
+			&if icmp eq i8 %byte, '\0A' {
+				~pos = add i64 ~pos, 1
+				&continue
+			}
+		}
+		; Skip horizontal trivia within the logical line.
+		&if icmp ne i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 {
+			~pos = add i64 ~pos, 1
+			&continue
+		}
+		%start = ~pos
+		; Read one complete modifier without swallowing the next delimiter.
+		&while icmp ult i64 ~pos, ~scan/end {
+			; The first non-word byte belongs to the next unit.
+			&if !@scanner.word(~scan/data[~pos]) { &break }
+			~pos = add i64 ~pos, 1
+		}
+		~flag: %Str
+		~flag/data = &addr(~scan/data[%start])
+		~flag/len = sub i64 ~pos, %start
+		; A type, delimiter or newline cannot introduce a constant-expression flag.
+		&if !@operand.member(~flag, &s"inbounds nusw nuw nsw exact disjoint samesign") { &ret false }
+	}
+	&ret false
+}
+
+; Native returns can span physical lines without a comma or equals sign.
+; Count a balanced type or operand once at its closing delimiter.
+&enum ReturnPart { Complete, Type, Value, Suffix, Expression }
+define internal i32 @scanner.return_part(&ref %Scanner ~scan, i32 %part, %Str %word, i32 %kind) {
+	; A void return ends with its type alone.
+	&if icmp eq i32 %part, &ReturnPart::Type {
+		; Void has no following operand.
+		&if @str.equal(%word, &s"void") { &ret &ReturnPart::Complete }
+		; A target extension type includes a parenthesized type description.
+		&if @str.equal(%word, &s"target") { &ret &ReturnPart::Suffix }
+		&ret &ReturnPart::Value
+	}
+	; The type suffix and a constant expression both end at their outer close.
+	&if icmp eq i32 %part, &ReturnPart::Suffix { &ret &ReturnPart::Value }
+	; A constant expression may have flags before the grouped operands.
+	&if icmp eq i32 %part, &ReturnPart::Expression {
+		; Keep the group with the opcode across comments and newlines.
+		&if icmp eq i32 %kind, &Token::Close { &ret &ReturnPart::Complete }
+		&ret %part
+	}
+	; Pointer address spaces extend the type before its actual value.
+	&if @str.equal(%word, &s"addrspace") { &ret &ReturnPart::Suffix }
+	; A parenthesized constant expression is one native return operand.
+	&if @operand.constant(~scan, %word, true) { &ret &ReturnPart::Expression }
+	&ret &ReturnPart::Complete
+}
+
+; Inspect the next byte without consuming the surrounding instruction.
+define internal i8 @path.follow(&ref %Scanner ~scan, i1 %bounded) {
+	~pos: i64 = ~scan/pos
+	; Horizontal trivia never separates a base from its index.
+	&while icmp ult i64 ~pos, ~scan/end {
+		%byte = ~scan/data[~pos]
+		; Newlines inside balanced operands are still part of the expression.
+		&if or i1 %bounded, &(icmp ne i64 ~scan/depth, 0) {
+			; Ignore punctuation in a trailing comment within a group.
+			&if icmp eq i8 %byte, ';' {
+				; Resume at LF or the end of the bounded range.
+				&while icmp ult i64 ~pos, ~scan/end {
+					; The next iteration consumes the newline.
+					&if icmp eq i8 ~scan/data[~pos], '\0A' { &break }
+					~pos = add i64 ~pos, 1
+				}
+				&continue
+			}
+			; A group owns the next physical line.
+			&if icmp eq i8 %byte, '\0A' {
+				~pos = add i64 ~pos, 1
+				&continue
+			}
+		}
+		; Stop at the next significant byte or a statement boundary.
+		&if icmp eq i64 &(@str.find_byte(&s" \09\0D\0B\0C", %byte)), -1 { &ret %byte }
+		~pos = add i64 ~pos, 1
+	}
+	&ret 0
+}

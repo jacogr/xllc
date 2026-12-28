@@ -69,3 +69,42 @@ import	json	stdout	/diagnostics/0/code	"invalid_import"
 aggregate	run	["{xllc}","inspect","{dir}/aggregate.xlls","--json"]
 aggregate	exit	1
 aggregate	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+condition	run	["{xllc}","check","{dir}/condition.xlls","--json"]
+condition	exit	1
+condition	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+condition	run	["{xllc}","check","{dir}/condition.xlls","-Doff","--json"]
+condition	exit	1
+condition	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+prefix	run	["{xllc}","check","{dir}/prefix.xlls","--json"]
+prefix	exit	1
+prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+prefix	run	["{xllc}","check","{dir}/prefix.xlls","-Doff","--json"]
+prefix	exit	1
+prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+split-prefix	run	["{xllc}","check","{dir}/split-prefix.xlls","--json"]
+split-prefix	exit	1
+split-prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+split-prefix	run	["{xllc}","check","{dir}/split-prefix.xlls","-Doff","--json"]
+split-prefix	exit	1
+split-prefix	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+return	run	["{xllc}","check","{dir}/return.xlls","--json"]
+return	exit	1
+return	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+return	run	["{xllc}","check","{dir}/return.xlls","-Doff","--json"]
+return	exit	1
+return	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+partial	run	["{xllc}","check","{dir}/partial.xlls","--json"]
+partial	exit	1
+partial	json	stdout	/diagnostics/0/code	"invalid_body_guard"
+
+neighbor	run	["{xllc}","check","{dir}/neighbor.xlls","--json"]
+neighbor	run	["{xllc}","check","{dir}/neighbor.xlls","-Doff","--json"]
+
+unchanged	run	["{xllc}","expand","{dir}/unchanged.xlls"]
+unchanged	same	stdout	{dir}/unchanged.xlls
+unchanged	run	["{xllc}","check","{dir}/unchanged.xlls"]
