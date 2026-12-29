@@ -49,6 +49,16 @@ define private i1 @trait.same(&ref %Generics ~a, &ref %Generics ~b) {
 define private i1 @signature.parameter(&ref %Parameter ~from, &ref %Parameter ~to, ptr(%Generics) ~a, ptr(%Generics) ~b, ptr(%Type) ~owner, ptr(%Type) ~scalar, i32 %check) {
 	; Even a directional callback match must preserve fixed operand extensions.
 	&try @str.equal(~from/extension, ~to/extension)
+	; A live borrowed object supplies nonnull, but no disjointness,
+	; explicit byte extent or stronger alignment. Never infer these from ptr.
+	&if icmp eq i32 %check, &SignatureCheck::Directional {
+		&if icmp ne i64 ~to/contracts/len, 0 {
+			&try icmp eq i32 ~from/passing, &Passing::Reference
+			&try @str.equal(~to/contracts, &"nonnull")
+		}
+	} &else {
+		&try @str.equal(~from/contracts, ~to/contracts)
+	}
 	; Callback and trait conversions must preserve backing guarantees.
 	&try icmp eq i32 ~from/invalidation, ~to/invalidation
 	; A writable address alone cannot promise completion on success.
@@ -278,6 +288,11 @@ define internal i1 @signature.describe(&ref %Buffer ~out, &ref %Sources ~files, 
 		}
 		; Nested callback pointers recurse through their own signatures.
 		&try @type.describe(~out, ~files, ~arg/typ, %canonical)
+		; Report the actual preconditions when a callback cannot supply them.
+		&if icmp ne i64 ~arg/contracts/len, 0 {
+			&try @buffer.append_byte(~out, ' ')
+			&try @buffer.append(~out, ~arg/contracts)
+		}
 		; Retain the attribute after its own parameter type.
 		&if icmp ne i64 ~arg/extension/len, 0 {
 			&try @buffer.append_byte(~out, ' ')

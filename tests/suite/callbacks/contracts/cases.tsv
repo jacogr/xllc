@@ -1,0 +1,44 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+handler	run	["{xllc}","inspect","{dir}/handler.xlls","--symbol","@thread.literal","--json"]
+handler	json	stdout	/symbol/parameters/0	{"mode":"&ref","attributes":"nonnull","abi":"ptr","type":{"name":"%Thread"}}
+handler	run	["{xllc}","expand","{dir}/handler.xlls"]
+handler	contains	stdout	"define private i32 @thread.literal(ptr nonnull %xllc.arg.0, i32 %pos) align 16 {"
+handler	contains	stdout	"ret ptr @thread.literal"
+handler	contains	stdout	"call i32 @thread.literal(ptr %xllc.1, i32 2)"
+handler	contains	stdout	"call i32 %f(ptr %xllc.1, i32 %first)"
+handler	count	stdout	1	"nonnull"
+handler	run	["{xllc}","build","{dir}/handler.xlls","-O0","-o","out.bc"]
+handler	run	["{lli}","out.bc"]
+handler	exit	42
+handler	run	["{xllc}","build","{dir}/handler.xlls","-O3","-o","out.bc"]
+handler	run	["{lli}","out.bc"]
+handler	exit	42
+
+direct	run	["{xllc}","expand","{dir}/direct.xlls"]
+direct	contains	stdout	"@read(ptr noalias nonnull dereferenceable(4) align 16 %p) nounwind"
+direct	contains	stdout	"@borrow(ptr align 16 dereferenceable(4) nonnull noalias %xllc.arg.0)"
+direct	contains	stdout	"call i32 @read(ptr %xllc.1)"
+direct	contains	stdout	"call i32 @borrow(ptr %xllc.1)"
+direct	run	["{xllc}","build","{dir}/direct.xlls","-O0","-o","out.bc"]
+direct	run	["{lli}","out.bc"]
+direct	exit	42
+direct	run	["{xllc}","build","{dir}/direct.xlls","-O3","-o","out.bc"]
+direct	run	["{lli}","out.bc"]
+direct	exit	42
+
+negative	run	["{xllc}","check","{dir}/negative.xlls","--json"]
+negative	exit	1
+negative	count	stdout	7	"incompatible_callback"
+negative	json	stdout	/diagnostics/0/data	{"parameter":0,"actual":"i32 (&ref i32 noalias)"}
+negative	json	stdout	/diagnostics/1/data	{"parameter":0,"actual":"i32 (&ref i32 dereferenceable(16))"}
+negative	json	stdout	/diagnostics/2/data	{"parameter":0,"actual":"i32 (&ref i32 nonnull align 32)"}
+negative	json	stdout	/diagnostics/3/data	{"parameter":0,"actual":"i32 (ptr(i32) nonnull)"}
+negative	json	stdout	/diagnostics/4/data/actual	"i32 (ptr byval(i32))"
+negative	json	stdout	/diagnostics/5/data/actual	"i32 (ptr inreg)"
+negative	json	stdout	/diagnostics/6/data/actual	"void (ptr sret(i32))"
+
+conflict	run	["{xllc}","check","{dir}/conflict.xlls","--json"]
+conflict	exit	1
+conflict	json	stdout	/diagnostics/0/code	"conflicting_function_signatures"

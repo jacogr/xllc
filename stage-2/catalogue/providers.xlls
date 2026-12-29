@@ -37,7 +37,7 @@ define internal i1 @providers.same(&ref %Decl ~left, &ref %Decl ~right) {
 	; Never read a global or type record as a signature.
 	&try icmp eq i32 ~right/kind, &Decl::Function
 	; Unmodelled conventions and attributes cannot establish an exact ABI.
-	&try and i1 ~left/function[]/signature/plain_signature, ~right/function[]/signature/plain_signature
+	&try and i1 &(@signature.reusable(~left/function[]/signature)), &(@signature.reusable(~right/function[]/signature))
 	; Do not discard linkage differences when merging separate declarations.
 	&try @str.equal(~left/function[]/linkage, ~right/function[]/linkage)
 	&ret @signature.equal(~left/function[]/signature, ~right/function[]/signature)

@@ -1,0 +1,19 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Read = &alias ptr(i32 (&ref i32))
+declare i32 @exclusive(&ref i32 noalias)
+declare i32 @extent(&ref i32 dereferenceable(16))
+declare i32 @aligned(&ref i32 nonnull align 32)
+declare i32 @required(ptr(i32) nonnull)
+declare i32 @copy(ptr byval(i32))
+declare i32 @reg(ptr inreg)
+declare void @result(ptr sret(i32))
+
+define %Read @a() { &ret @exclusive }
+define %Read @b() { &ret @extent }
+define %Read @c() { &ret @aligned }
+define ptr(i32 (ptr(i32))) @d() { &ret @required }
+define %Read @e() { &ret @copy }
+define %Read @f() { &ret @reg }
+define ptr(void (&ref i32)) @g() { &ret @result }

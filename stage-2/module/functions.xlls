@@ -21,7 +21,7 @@
 &enum InvalidateWhen { None, Always, Success }
 %Parameter = &struct {
 	span: %Span, name_span: %Span, name: %Str, mode: i32, passing: i32, invalidation: i32,
-	typ: %Type, abi: %Str, extension: %Str, expected: ptr(%Type)
+	typ: %Type, abi: %Str, extension: %Str, contracts: %Str, expected: ptr(%Type)
 }
 ; Ownership is part of the source contract even for a by-value ABI.
 define internal i1 @parameter.transfers(i32 %mode) {
@@ -42,7 +42,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 %Signature = &struct {
 	result: %Type, error_type: ptr(%Type), return_span: %Span, parameters: %Span, sentinel: %Str, abi: %Str, extension: %Str,
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32, borrowed: ptr(%BorrowSource),
-	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1, optimized: i1
+	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1, optimized: i1, contracted: i1
 }
 ; A trait owns ordered signatures. Implementations retain exact physical targets.
 %Method = &struct {
@@ -531,6 +531,50 @@ define internal i1 @function.interface(&ref %Type.Parser ~parser, &ref %Paramete
 	&ret @parameter.expect(~parser/arena[], ~arg, ~arg/typ/span)
 }
 
+; A complete pointer contract fits six units: nonnull, noalias, align N
+; and dereferenceable(N). Keep the source spelling for exact comparisons.
+define private i1 @function.contracts(&ref %Type.Parser ~parser, %Span %attrs, &ref %Parameter ~arg) {
+	~parts: %Type.Parts
+	&try @type.parts(~parser, %attrs, ~parts)
+	; Retain unsupported attributes too so the diagnostic names the obstacle.
+	~arg/contracts = @span.bytes(~parser/sources[], ~parts/span)
+	&try icmp ule i64 ~parts/len, 6
+	~seen: i32 = 0
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~parts/len {
+		%word = @span.bytes(~parser/sources[], ~parts/first[~i])
+		~i = add i64 ~i, 1
+		~bit: i32
+		&if @str.equal(%word, &"nonnull") {
+			~bit = 1
+		} &else &if @str.equal(%word, &"noalias") {
+			~bit = 2
+		} &else {
+			%group = @str.equal(%word, &"dereferenceable")
+			&try or i1 %group, &(@str.equal(%word, &"align"))
+			~bit = select i1 %group, i32 4, i32 8
+			&try icmp ult i64 ~i, ~parts/len
+			~operand: %Span = ~parts/first[~i]
+			~i = add i64 ~i, 1
+			; Require the complete numeric operand. LLVM validates the value.
+			&if %group {
+				%text = @span.bytes(~parser/sources[], ~operand)
+				&try icmp eq i8 %text/data[0], '('
+				~inner: %Type.Parts
+				&try @type.parts(~parser, @type.interior(~operand), ~inner)
+				&try icmp eq i64 ~inner/len, 1
+				~operand = ~inner/last
+			}
+			%value = @span.bytes(~parser/sources[], ~operand)
+			&try icmp eq i64 &(@type.digits(%value)), %value/len
+		}
+		; Reject duplicate promises even when written in a different order.
+		&try icmp eq i32 &(and i32 ~seen, ~bit), 0
+		~seen = or i32 ~seen, ~bit
+	}
+	&ret true
+}
+
 ; Native attributes may contain nested types, but a top-level binding or
 ; directive between the type and final name indicates a malformed parameter.
 define private i1 @function.attributes(&ref %Scanner ~scan) {
@@ -739,16 +783,6 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 	}
 	; Unconsumed attributes can change the ABI of an otherwise simple type.
 	&if icmp ne i64 ~index, ~parts/len {
-		; An ordinary scalar can have one attribute before its optional name.
-		%ordinary = icmp eq i32 ~arg/mode, &Parameter::Ordinary
-		%single = icmp eq i64 &(add i64 ~index, 1), ~parts/len
-		%attribute = @span.bytes(~parser/sources[], ~parts/first[1])
-		&if and i1 &(and i1 %ordinary, %single), &(@function.extension(%base, %attribute)) {
-			~arg/extension = %attribute
-			~fn/extended = true
-		} &else {
-			~fn/eligible = false
-		}
 		~attrs: %Span = %span
 		~attrs/start = ~range/end
 		; Exclude the one permitted final binding from the attribute region.
@@ -757,6 +791,28 @@ define private i1 @function.parameter(&ref %Type.Parser ~parser, &ref %Function 
 		&defer @scanner.destroy(~scan)
 		; Never publish a signature that silently dropped another binding.
 		&try @function.attributes(~scan)
+		; An ordinary scalar can have one attribute before its optional name.
+		%ordinary = icmp eq i32 ~arg/mode, &Parameter::Ordinary
+		%single = icmp eq i64 &(add i64 ~index, 1), ~parts/len
+		%attribute = @span.bytes(~parser/sources[], ~parts/first[1])
+		&if and i1 &(and i1 %ordinary, %single), &(@function.extension(%base, %attribute)) {
+			~arg/extension = %attribute
+			~fn/extended = true
+		} &else {
+			; Only an ordinary pointer or plain borrowed address can opt in.
+			%pointer = and i1 %ordinary, &(@str.equal(%base, &"ptr"))
+			%borrow = or i1 %input, &(icmp eq i32 ~arg/mode, &Parameter::Reference)
+			%plain = and i1 %borrow, &(icmp eq i32 ~arg/invalidation, &InvalidateWhen::None)
+			&if or i1 %pointer, %plain {
+				&if @function.contracts(~parser, ~attrs, ~arg) {
+					~fn/signature/contracted = true
+				} &else {
+					~fn/eligible = false
+				}
+			} &else {
+				~fn/eligible = false
+			}
+		}
 	}
 	~parser/managed = icmp ne i32 ~arg/mode, &Parameter::Ordinary
 	; Resolve the parameter object independently of its passing mode.
@@ -891,7 +947,7 @@ define internal i1 @function.type(&ref %Type.Parser ~parser, &ref %Type.Parts ~p
 	; Unmodeled attributes and address spaces retain the native spelling.
 	&if !~fn/eligible { &ret true }
 	; Function pointer types do not encode declaration attributes.
-	&if ~fn/extended { &ret true }
+	&if or i1 ~fn/extended, ~fn/signature/contracted { &ret true }
 	~fn/signature/plain_signature = true
 	~fn/signature/ordinary_abi = xor i1 ~fn/signature/variadic, true
 	~out/signature = @arena.create(~parser/arena[])
@@ -998,7 +1054,7 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 		&try @function.borrow_sources(~parser, ~fn/signature)
 	}
 	; Limit extensions to direct fixed interfaces without hidden conventions.
-	&if ~fn/extended {
+	&if or i1 ~fn/extended, ~fn/signature/contracted {
 		%indirect = or i1 ~fn/method, ~fn/signature/variadic
 		%managed = or i1 ~fn/signature/owned, &(icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary)
 		%hidden = or i1 %managed, &(icmp ne ptr ~fn/signature/generics, null)
@@ -1011,6 +1067,11 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	~fn/signature/ordinary_abi = and i1 ~fn/eligible, &(xor i1 ~fn/signature/variadic, true)
 	~fn/eligible = and i1 ~fn/signature/ordinary_abi, %named
 	&ret %ok
+}
+
+; Direct call eligibility cannot authorize removing a physical contract.
+define internal i1 @signature.reusable(&ref %Signature ~signature) {
+	&ret and i1 ~signature/plain_signature, &(xor i1 ~signature/contracted, true)
 }
 
 ; Name the source binding mode independently of its erased call operand.

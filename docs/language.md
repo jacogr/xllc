@@ -435,6 +435,16 @@ define internal i32 @read(ptr(&const i32) %p) {
 
 Arguments flow from the contract into the implementation. Results flow back. Only an explicit borrow promises live storage. A contract offering `&ref i32` can feed `&const i32` or `ptr(&const i32)`. A contract offering `ptr(i32)` cannot feed a borrow, even if the pointer is nonnull. An opaque pointer cannot supply a more specific element type. Writable nested slots keep their exact child types. Ordinary direct-call borrowing is unchanged.
 
+Stage 2 preserves explicit pointer attributes between a parameter type and its binding. For example, [the handler fixture](../tests/suite/callbacks/contracts/handler.xlls) passes `&ref %Thread nonnull ~t` as `ptr nonnull`. Only the authored parameter carries the promise. A bare borrow stays a plain pointer in LLVM, and generated call arguments receive no inferred attributes.
+
+| Implementation parameter | Direct shorthand | Checked callback |
+| --- | --- | --- |
+| Ordinary pointer, `&ref` or `&const` with `nonnull` | Caller must supply a non-null address | Requires a compatible live borrow in the callback contract |
+| Same with `noalias`, `dereferenceable(N)` or `align N` | Caller must uphold every written promise | Rejected even with a borrow |
+| `byval`, `sret`, `inreg` or unknown attributes | Use a native call | Use a compatible wrapper |
+
+Each supported attribute may appear once in any order. Numeric operands are decimal and LLVM validates their values. Use ordinary fixed signatures and plain borrows without additional effects. The compiler does not prove direct callers meet these obligations. A live borrow alone cannot establish disjoint access, an explicit byte extent or an alignment promise. A callback accepting a possibly null pointer cannot target a `nonnull` parameter. These attributes do not extend function pointer type syntax or authorize prototype coalescing.
+
 Stage 2 accepts `memory(...)`, `nounwind`, `alwaysinline`, `noinline`, `cold`, `hot` and decimal `align N` together after the parameter list of an otherwise callable definition. For example, [a deferred save](../tests/suite/callbacks/attributes/save.xlls) can declare `memory(argmem: readwrite) nounwind`. Direct shorthand, receiver calls, deferred calls and checked callback addresses use the same classification. The definition retains the authored text. Generated calls add none of these attributes. LLVM validates the combination and the author must uphold its promises.
 
 These optimization attributes do not enable shorthand on declarations or permit merging an attributed definition with a plain prototype. Attribute groups such as `#0`, other unsupported suffixes and non-default calling conventions still require a native LLVM call or a wrapper. The separate Wasm import and export forms retain their exact attribute lists.

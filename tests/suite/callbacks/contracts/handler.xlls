@@ -1,0 +1,22 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Thread = &struct { base: i32 }
+%Target = &alias i32
+%Handler = &alias ptr(%Target (&ref %Thread, %Target))
+
+define private %Target @thread.literal(&ref %Thread nonnull ~t, %Target %pos) align 16 {
+	&ret add i32 ~t/base, %pos
+}
+
+define internal %Handler @handler() {
+	&ret @thread.literal
+}
+
+define i32 @main() {
+	~t: %Thread = zeroinitializer
+	~t/base = 20
+	%f = @handler()
+	%first = @thread.literal(~t, 2)
+	&ret %f(~t, %first)
+}
