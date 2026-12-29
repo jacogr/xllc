@@ -5,6 +5,7 @@
 &import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal }
+&include "../source/continuation.xlls"
 &include "../source/scanner.xlls"
 &include "../source/source.xlls"
 &include "../source/span.xlls"
@@ -41,7 +42,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 %Signature = &struct {
 	result: %Type, error_type: ptr(%Type), return_span: %Span, parameters: %Span, sentinel: %Str, abi: %Str, extension: %Str,
 	generics: ptr(%Generics), args: ptr(%Parameter), count: i64, outcome: i32, borrowed: ptr(%BorrowSource),
-	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1
+	owned: i1, indirect: i1, variadic: i1, plain_signature: i1, ordinary_abi: i1, optimized: i1
 }
 ; A trait owns ordered signatures. Implementations retain exact physical targets.
 %Method = &struct {
@@ -929,17 +930,46 @@ define private i1 @function.wasm_interface(&ref %Type.Parser ~parser, &ref %Type
 	&ret @function.wasm_attribute(~parser, ~parts, 3, &"\22wasm-import-module\22")
 }
 
-; A standalone alignment changes code placement without changing the call ABI.
-define private i1 @function.plain_suffix(&ref %Type.Parser ~parser, &ref %Type.Parts ~suffix, i1 %definition) {
-	; Empty suffixes are the common case for declarations and definitions.
-	&if icmp eq i64 ~suffix/len, 0 { &ret true }
-	; Keep attributes on declarations out of prototype coalescing.
-	&try %definition
-	&try icmp eq i64 ~suffix/len, 2
-	&try @str.equal(@span.bytes(~parser/sources[], ~suffix/first[0]), &s"align")
-	; Require a complete decimal token. LLVM validates the alignment value.
-	%value = @span.bytes(~parser/sources[], ~suffix/last)
-	&ret icmp eq i64 &(@type.digits(%value)), %value/len
+; Classify definition attributes without copying them onto call instructions.
+; Scan beyond the fixed type prefix and consume each operand with its keyword.
+define private i1 @function.plain_suffix(&ref %Type.Parser ~parser, %Span %range, &ref %Function ~fn) {
+	~scan = @scanner.init(~parser/sources[], ~parser/diagnostics[], %range)
+	&defer @scanner.destroy(~scan)
+	~token: %Token
+	~memory: i1 = false
+	~alignment: i1 = false
+	~optimized: i1 = false
+	&while true {
+		&try @scanner.next(~scan, ~token)
+		&if icmp eq i32 ~token/kind, &Token::Eof {
+			&if or i1 ~memory, ~alignment { &ret false }
+			~fn/signature/optimized = ~optimized
+			&ret true
+		}
+		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
+		&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
+		; Declarations retain the exact prototype and Wasm rules.
+		&try ~fn/definition
+		%word = @span.bytes(~parser/sources[], ~token/span)
+		&if ~memory {
+			&try @str.equal(%word, &"(")
+			~memory = false
+			; The scanner balances the group. LLVM checks the effects inside.
+			&while icmp ne i64 ~scan/depth, 0 {
+				&try @scanner.next(~scan, ~token)
+			}
+		} &else &if ~alignment {
+			&try icmp eq i64 &(@type.digits(%word)), %word/len
+			~alignment = false
+		} &else &if @str.equal(%word, &"align") {
+			~alignment = true
+		} &else {
+			~optimized = true
+			~memory = @str.equal(%word, &"memory")
+			&if !~memory { &try @operand.member(%word, &"nounwind alwaysinline noinline cold hot") }
+		}
+	}
+	&ret false
 }
 
 ; Complete a lexical function record without looking inside its body.
@@ -951,14 +981,12 @@ define internal i1 @function.collect(&ref %Type.Parser ~parser, &ref %Function ~
 	; Linkage and result modifiers precede the name.
 	&try @function.result(~parser, ~fn, ~header, %name)
 	~header/start = ~fn/signature/parameters/end
-	~suffix: %Type.Parts
-	; Exclude whitespace and comments after the parameter list.
-	&try @type.parts(~parser, ~header, ~suffix)
-	; Unhandled trailing attributes may affect call lowering.
-	%plain = @function.plain_suffix(~parser, ~suffix, ~fn/definition)
+	%plain = @function.plain_suffix(~parser, ~header, ~fn)
 	&if xor i1 %plain, true {
 		; An interface attribute cannot repair an unsupported calling convention.
 		&if and i1 %wasm, ~fn/eligible {
+			~suffix: %Type.Parts
+			&try @type.parts(~parser, ~header, ~suffix)
 			~fn/eligible = @function.wasm_interface(~parser, ~suffix, ~fn/definition)
 		} &else {
 			~fn/eligible = false

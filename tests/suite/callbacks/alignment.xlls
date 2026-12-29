@@ -6,7 +6,7 @@
 %Handler = &alias ptr(%Target (&ref %Thread, %Target))
 
 ; Function alignment affects placement and leaves the handler ABI intact.
-define private %Target @add(&ref %Thread ~t, %Target %pos) align 32 {
+define private %Target @add(&ref %Thread ~t, %Target %pos) nounwind align 32 {
 	&ret add i32 ~t/base, %pos
 }
 

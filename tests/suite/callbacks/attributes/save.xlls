@@ -1,0 +1,32 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Thread = &struct { saved: i32 }
+%Save = &alias ptr(void (&ref %Thread))
+
+define private void @thread.save(&ref %Thread ~t) memory(argmem: readwrite) nounwind {
+	~t/saved = add i32 ~t/saved, 7
+	&ret
+}
+
+define internal %Save @handler() alwaysinline hot nounwind memory(none) align 32 {
+	&ret @thread.save
+}
+
+define internal void @later(&ref %Thread ~t) cold noinline {
+	&defer @thread.save(~t)
+	~t/saved = 7
+	&ret
+}
+
+define i32 @main() {
+	~t: %Thread = zeroinitializer
+	@later(~t)
+	&if icmp ne i32 ~t/saved, 14 { &ret 1 }
+	@thread.save(~t)
+	~t.save()
+	%save = @handler()
+	%save(~t)
+	call void @thread.save(ptr &addr(~t))
+	&ret ~t/saved
+}
