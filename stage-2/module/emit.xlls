@@ -771,7 +771,7 @@ define private i1 @emit.reused(&ref %Module ~module, &ref %Decl ~item) {
 	; Owners retain their authored position.
 	&try icmp ne i64 %owner, ~item/candidate
 	; Unsupported calling conventions and attributes remain native text.
-	&try ~fn/signature/plain_signature
+	&try @signature.reusable(~fn/signature)
 	; A numbered slot cannot disappear without changing subsequent numbering.
 	&try icmp uge i8 &(sub i8 ~item/name/data[1], '0'), 10
 	; An empty quoted name also consumes an unnamed slot.
@@ -781,7 +781,7 @@ define private i1 @emit.reused(&ref %Module ~module, &ref %Decl ~item) {
 	&ref ~target: %Decl = ~module/data[%owner]
 	&ref ~other: %Function = &addr(~target/function[])
 	; Both headers must have a known calling convention.
-	&try ~other/signature/plain_signature
+	&try @signature.reusable(~other/signature)
 	; Keep differing linkage visible to LLVM.
 	&try @str.equal(~other/linkage, &s"external")
 	&ret @signature.equal(~fn/signature, ~other/signature)

@@ -307,6 +307,10 @@ define private i1 @inspect.json.signature(&ref %Json ~out, &ref %Sources ~files,
 		}
 		; The passing mode stays writable independently of the effect.
 		&try @json.field.string(~out, &s"mode", @parameter.mode(~arg/mode))
+		; Keep authored pointer promises separate from the borrow mode.
+		&if icmp ne i64 ~arg/contracts/len, 0 {
+			&try @json.field.string(~out, &"attributes", ~arg/contracts)
+		}
 		; Omit the field for ordinary references.
 		&if icmp ne i32 ~arg/invalidation, &InvalidateWhen::None {
 			%effect = select i1 &(icmp eq i32 ~arg/invalidation, &InvalidateWhen::Success), &typeof(%Str) &s"success", &typeof(%Str) &s"always"
