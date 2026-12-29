@@ -1,0 +1,20 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Reading both escaping objects keeps the original copy observable.
+define i32 @compare(&const [109116 x i8] ~src, &const [109116 x i8] ~dst) noinline {
+	&if icmp eq ptr &addr(~src), &addr(~dst) { &ret 1 }
+	&if icmp ne i8 ~src[0], 7 { &ret 2 }
+	&if icmp ne i8 ~dst[0], 11 { &ret 3 }
+	&ret zext i8 ~dst[109115] to i32
+}
+
+define i32 @main() {
+	~src: [109116 x i8] = zeroinitializer
+	~src[0] = 7
+	~src[109115] = 42
+	~dst: [109116 x i8] = ~src
+	~dst = ~dst
+	~dst[0] = 11
+	&ret @compare(~src, ~dst)
+}

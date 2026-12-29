@@ -1,0 +1,36 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+copies	run	["{xllc}","expand","{dir}/copies.xlls"]
+copies	count	stdout	1	"declare void @llvm.memmove.p0.p0.i64("
+copies	count	stdout	2	"call void @llvm.memmove.p0.p0.i64("
+copies	count	stdout	1	"call void @llvm.memset.p0.i64("
+copies	absent	stdout	"load [109116 x i8]"
+copies	absent	stdout	"store [109116 x i8]"
+copies	run	["{xllc}","build","{dir}/copies.xlls","-O0","-o","out.bc"]
+copies	run	["{lli}","out.bc"]
+copies	exit	42
+copies	run	["{xllc}","build","{dir}/copies.xlls","-O3","-o","out.bc"]
+copies	run	["{lli}","out.bc"]
+copies	exit	42
+
+overlap	run	["{xllc}","expand","{dir}/overlap.xlls","-o","out.ll"]
+overlap	count	out.ll	1	"declare void @llvm.memmove.p0.p0.i64("
+overlap	count	out.ll	2	"call void @llvm.memmove.p0.p0.i64("
+overlap	count	out.ll	2	"call i64 @index("
+overlap	absent	out.ll	"load [1000 x i8]"
+overlap	run	["{lli}","out.ll"]
+overlap	exit	42
+
+fallback	run	["{xllc}","expand","{dir}/fallback.xlls","-o","out.ll"]
+fallback	absent	out.ll	"@llvm.memmove"
+fallback	contains	out.ll	"load [999 x i8]"
+fallback	contains	out.ll	"load [1000 x i32]"
+fallback	contains	out.ll	"store [1000 x i8] %ssa"
+fallback	contains	out.ll	"%raw = load [1000 x i8]"
+fallback	contains	out.ll	"store [1000 x i8] %raw"
+fallback	run	["{opt}","-passes=verify","-disable-output","out.ll"]
+
+mismatch	run	["{xllc}","check","{dir}/mismatch.xlls","--json"]
+mismatch	exit	1
+mismatch	json	stdout	/diagnostics/0/code	"storage_type_mismatch"

@@ -180,6 +180,10 @@ define private i1 @storage.pointer(&ref %FunctionEmitter ~work, &ref %Storage ~o
 
 ; Reserve the requested destination for the last GEP or the final load.
 define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, %Str %dest, &ref %Value ~out, ptr(%Type) %expected) {
+	&ret @storage.source(~work, ~site, %address, %dest, ~out, %expected, null)
+}
+
+define internal i1 @storage.source(&ref %FunctionEmitter ~work, %Span ~site, i1 %address, %Str %dest, &ref %Value ~out, ptr(%Type) %expected, ptr(%Storage) ~copy) {
 	~object: %Storage
 	~direct: ptr(%Value) = null
 	; Only value reads may finish directly at an SSA field.
@@ -228,7 +232,26 @@ define internal i1 @storage.read(&ref %FunctionEmitter ~work, %Span ~site, i1 %a
 		; Preserve indirect aliases even when the pointer itself is untracked.
 		&try @origin.address(~work, ~object, &(icmp ne i64 %dest/len, 0), ~out/origin)
 	}
+	; Only a matching addressable source can bypass its final SSA load.
+	&if icmp ne ptr ~copy, null {
+		&if @type.equal(%expected[], ~object/type[]) {
+			&try @storage.loadable(~work, ~object, ~site, ~out)
+			~copy[] = ~object
+			&ret true
+		}
+	}
 	&ret @storage.finish(~work, ~object, ~site, %address, %dest, ~out)
+}
+
+define private i1 @storage.loadable(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~site, &ref %Value ~out) {
+	; A reference may expose an opaque handle only by address.
+	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~object/type[], ~site)
+	; Reading an entire tracked value would silently duplicate its resource.
+	&try @owner.copy(~work, ~object/address, ~site)
+	; An erased object is addressable but cannot supply an SSA load.
+	&try @emitter.direct(~work, ~object/type[], ~site)
+	~out/type = ~object/type
+	&ret true
 }
 
 ; Materialize a captured object without repeating its path or indices.
@@ -244,13 +267,7 @@ define internal i1 @storage.finish(&ref %FunctionEmitter ~work, &ref %Storage ~o
 		&if @str.equal(~object/address, %dest) { &ret true }
 		~element = ~out/type[]/children
 	} &else {
-		; A reference may expose an opaque handle only by address.
-		&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~object/type[], ~site)
-		; Reading an entire tracked value would silently duplicate its resource.
-		&try @owner.copy(~work, ~object/address, ~site)
-		; An erased object is addressable but cannot supply an SSA load.
-		&try @emitter.direct(~work, ~object/type[], ~site)
-		~out/type = ~object/type
+		&try @storage.loadable(~work, ~object, ~site, ~out)
 	}
 	~out/value = %dest
 	; Every operand occurrence gets a fresh result, even for the same object.
