@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The last token is beyond the fixed six-unit prefix.
+define private void @extra() nounwind cold noinline memory(none) align 32 #0 {
+	ret void
+}
+attributes #0 = { uwtable }
+
+define void @caller() {
+	@extra()
+	&ret
+}

@@ -176,6 +176,8 @@ define private i1 @signature.compare(&ref %Signature ~required, &ref %Signature 
 
 ; Repeated headers require identical source contracts modulo binder names.
 define internal i1 @signature.equal(&ref %Signature ~left, &ref %Signature ~right) {
+	; Callable definition attributes do not authorize prototype coalescing.
+	&try icmp eq i1 ~left/optimized, ~right/optimized
 	&ret @signature.compare(~left, ~right, ~left/generics, null, null, &SignatureCheck::Exact, null)
 }
 

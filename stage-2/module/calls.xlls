@@ -1572,7 +1572,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 	}
 	; Raw ABI calls still require explicit LLVM argument and result types.
 	&if !~allowed {
-		&ret @call.error(~work, ~head, ~decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI")
+		&ret @call.error(~work, ~head, ~decl, &s"ineligible_call", &s"cannot reproduce this call interface in shorthand", &s"use a native LLVM call with its full ABI or a wrapper without unsupported attributes")
 	}
 	&ref ~env: %Substitution = ~call/env
 	~env/scope = ~signature/generics

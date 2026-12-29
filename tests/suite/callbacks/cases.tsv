@@ -65,7 +65,7 @@ wrong_worker	exit	1
 wrong_worker	json	stdout	/diagnostics/0	{"code":"incompatible_callback","related":{"message":"required callback return type"}}
 
 alignment	run	["{xllc}","expand","{dir}/alignment.xlls"]
-alignment	contains	stdout	") align 32 {"
+alignment	contains	stdout	") nounwind align 32 {"
 alignment	run	["{xllc}","build","{dir}/alignment.xlls","-o","program.bc"]
 alignment	run	["{lli}","program.bc"]
 alignment	exit	42

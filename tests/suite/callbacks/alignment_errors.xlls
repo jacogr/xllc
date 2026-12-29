@@ -5,8 +5,8 @@ declare void @accept(ptr(i32 ()))
 
 ; A non-default convention stays ineligible even with a recognized suffix.
 define private fastcc i32 @fast() align 16 { ret i32 0 }
-; The alignment exception must not cover an additional attribute.
-define private i32 @extra() nounwind align 32 { ret i32 0 }
+; An unknown suffix after supported attributes remains ineligible.
+define private i32 @extra() nounwind align 32 uwtable { ret i32 0 }
 ; A different result still fails signature matching.
 define private i64 @wide() align 64 { ret i64 0 }
 

@@ -1,0 +1,27 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+save	run	["{xllc}","expand","{dir}/save.xlls"]
+save	contains	stdout	"@thread.save(ptr %xllc.arg.0) memory(argmem: readwrite) nounwind {"
+save	contains	stdout	"@handler() alwaysinline hot nounwind memory(none) align 32 {"
+save	contains	stdout	"@later(ptr %xllc.arg.0) cold noinline {"
+save	count	stdout	1	"call void @thread.save(ptr %xllc.arg.0)\n"
+save	count	stdout	3	"call void @thread.save(ptr %xllc.1)\n"
+save	contains	stdout	"call void %save(ptr %xllc.1)\n"
+save	run	["{xllc}","inspect","{dir}/save.xlls","--symbol","%Thread","--json"]
+save	json	stdout	/symbol/operations/0	{"name":"@thread.save","eligible":true}
+save	run	["{xllc}","build","{dir}/save.xlls","-O0","-o","save.bc"]
+save	run	["{lli}","save.bc"]
+save	exit	42
+save	run	["{xllc}","build","{dir}/save.xlls","-O3","-o","save.bc"]
+save	run	["{lli}","save.bc"]
+save	exit	42
+
+unsupported	run	["{xllc}","check","{dir}/unsupported.xlls","--json"]
+unsupported	exit	1
+unsupported	json	stdout	/diagnostics/0/code	"ineligible_call"
+unsupported	contains	stdout	"wrapper without unsupported attributes"
+
+prototype	run	["{xllc}","check","{dir}/prototype.xlls","--json"]
+prototype	exit	1
+prototype	json	stdout	/diagnostics/0/code	"conflicting_function_signatures"
