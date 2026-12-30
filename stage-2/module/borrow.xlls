@@ -591,6 +591,8 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 		} &else &if or i1 &(icmp eq i32 %kind, &BorrowAction::OutputStart), &(icmp eq i32 %kind, &BorrowAction::OutputReady) {
 			; Execute output changes at this exit in operand order.
 			@output.change(~work, ~event[]/path, &(icmp eq i32 %kind, &BorrowAction::OutputReady))
+		} &else &if icmp eq i32 %kind, &BorrowAction::ZeroField {
+			@borrow.store(~work, ~event[]/path, null, null)
 		} &else &if icmp eq i32 %kind, &BorrowAction::Escape {
 			; The selected exit supplies the current initialization state.
 			@initialization.apply(~work, ~event[]/path)
