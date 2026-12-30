@@ -50,6 +50,7 @@ Append `.xlls` once to the complete nonempty relative suffix. Thus `<stdio.h>` r
 
 - Place the directive on its own physical line at module scope between complete constructs. Allow surrounding whitespace and a trailing `;` comment. Text in comments and strings is inert. A file cannot supply part of a function or declaration.
 - Prefix an include or a braced group of module statements with a [target guard](inputs.md#host-guards) such as `&cfg(target = "x86_64-linux-musl")`, `&cfg(os = "darwin")`, `&cfg(arch = "wasm32")` or `&cfg(pointer_width = "32")` on the same line. An inactive inline include still requires a valid directive. An inactive block requires only lexical balance. Active blocks keep the surrounding scope.
+- In native source, `&cfg(feature = "__AVX2__")` checks [Clang macro presence](inputs.md#host-guards). Use `!=` to select the fallback.
 - In native functions and selected tests, use [guarded statements](inputs.md#guarded-statements) such as `&cfg(define = "trace") { @trace() }`. The selected statements share the enclosing scope.
 - Use `&cfg(test)` for test-only declarations or includes. The bare predicate is true only in a selected test root. Ordinary commands and bootstrap skip balanced module-level `&test "description" { … }` blocks, including those outside guards. See [source selection](inputs.md#host-guards).
 - For physical includes, write a nonempty relative UTF-8 path in double quotes. Spaces, `.` and `..` are allowed. Read the path literally without escapes or interpolation. Resolve it from the containing file's directory, independent of the working directory. Supply the exact filename, including any suffix. Plain `.ll` files work too. Quoted paths use no search paths, globs or implicit extensions.
@@ -124,10 +125,12 @@ include     = [ targetGuard ] "&include" ( quotedRelativePath | modulePath )
 modulePath  = "<" [ rootName ":" ] relativeModuleName ">"
 guardBlock  = targetGuard "{" { moduleStatement } "}"
 targetGuard = "&cfg" "(" selector ")"
-selector    = "target" "=" quotedTargetName
-            | "os" "=" ( '"darwin"' | '"linux"' | '"unknown"' )
-            | "arch" "=" ( '"aarch64"' | '"x86_64"' | '"wasm32"' )
-            | "pointer_width" "=" ( '"32"' | '"64"' )
+selector    = "test" | ( "feature" | "define" ) comparison quotedIdentifier
+            | "target" comparison quotedTargetName
+            | "os" comparison ( '"darwin"' | '"linux"' | '"unknown"' )
+            | "arch" comparison ( '"aarch64"' | '"x86_64"' | '"wasm32"' )
+            | "pointer_width" comparison ( '"32"' | '"64"' )
+comparison  = "=" | "!="
 constant    = "&const" symbol "=" (decimal | decimalFloat | "true" | "false" | character | bytes | byteLength)
 bytes       = "&" [ "s" | "z" ] quotedString | "&embed" [ "s" | "z" ] quotedRelativePath
 byteLength  = "&countof" "(" (bytes | "&" symbol) ")"

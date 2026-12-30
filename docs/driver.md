@@ -15,6 +15,33 @@ The [compiler checkout](tooling.md#compiler-checkout) supplies its three roots t
 
 The shared compiler root selects the [host implementation](compiler/architecture.md#v1-host-selection). Reuse module preparation and mapped expansion. Both commands feed expanded IR to [Clang](tooling.md#clang-ir-verification) through the [shared IR stream](../stage-2/ir_stream.xlls). Check runs Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -Xclang -emit-llvm-only -o -`. O0 bitcode uses the same invocation without the final `-Xclang -emit-llvm-only` pair. Other builds use the selected optimization level and product with the same IR reader. Preserve all stderr until translation and optional retention. Parse only recognized location prefixes and severity. Translate through the final output mapping, retain the original LLVM message and mark unmapped generated locations explicitly. Keep unlocated verifier text whole without inventing a source position. Distinguish launch and system failures, signals and ordinary rejected IR. Keep stable symbolic codes and structured facts. Recognize tool line and byte column positions, checking range before searching the output map. Test line boundaries, tabs, UTF-8, CRLF, EOF and generated instructions. Include attempted executable and configuration in tool failures. Parser and verifier rejections use `llvm_rejected_ir` or `llvm_generated_ir`. Backend and linker failures record the failing stage and selected executable. A successful check is silent. JSON uses the same diagnostic data and exit status. Publish verified bitcode only after complete tool success and successful stream finalization.
 
+## Target feature cache
+
+After selecting the root target, native `inspect`, `expand`, `check`, `build`
+and `test` look up `.xllc-cache/features/<fingerprint>.txt` under the current
+working directory. On a miss they run `clang -dM -E -x c /dev/null` with
+the selected target, applicable SDK and ordered machine options. This happens
+even for source without [feature guards](inputs.md#host-guards). Help, version
+and the Python bootstrap skip discovery.
+
+The fingerprint includes host defaults for an implicit target, the selected
+driver spelling, its search path for a bare name, and the query arguments.
+Pass the same `--clang-arg=-m...` options to each command, for example
+`--clang-arg=-march=native`. Existing build output restrictions still apply.
+XLLC definitions, optimization levels and link flags do not select features.
+The inventory contains raw predefined macros followed by a completion marker.
+A missing marker triggers a fresh query. Explicit targets that must clear
+Apple environment variables use `/usr/bin/env -u` for the probe alone. Use only a trusted working
+directory and toolchain. Remove `.xllc-cache` after replacing a toolchain
+in place, changing implicit SDK settings or moving a native build to another
+CPU. This checkout’s `make clean` also removes the cache.
+
+A successful query publishes a complete file by atomic rename. Concurrent
+cold commands can each probe. A read-only directory permits in-memory use.
+Failed queries leave no new entry. Commands that never evaluate a feature
+guard can continue without an inventory. Compilation and linking still run
+as usual. The setup query is outside the compile and link invocation list.
+
 ## Output and tool selection
 
 The [native build planner](../stage-2/commands/driver.xlls) selects the output kind, optimization level and host driver. All six formats support all six optimization levels. The default executable build compiles one object and links it in a second Clang invocation.

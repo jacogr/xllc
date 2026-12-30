@@ -118,7 +118,7 @@ define private i1 @clang.emit(&ref %Context ~ctx, &ref %Section ~ir, i32 %fd, i1
 		}
 	}
 	; Environment changes must precede driver selection and fork.
-	&if !@clang.environment(~ctx) {
+	&if !@clang.environment(~ctx, null) {
 		&ret @stage.error(~ctx/diagnostics, &"tool_environment_failed", &"cannot clear Darwin SDK or deployment settings", &"check the compiler process environment")
 	}
 	; Finish selecting the driver and its SDK before recording an invocation.

@@ -1,0 +1,168 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.view, @buffer.reset }
+&import <lib:memory/arena> { @arena.alloc }
+&import <lib:str> { %Str, @str.equal, @str.slice, @str.hash, @str.find_byte }
+&import <stdio.h> { @tmpfile, @fileno, @fclose, @fseek, &SEEK_SET }
+&import <stdlib.h> { @getenv }
+&import <sys/stat.h> { &S_IFDIR, &S_IFREG }
+&import <unistd.h> { @readlink }
+&include "clang.xlls"
+&include "forward.xlls"
+&include "../source/roots.xlls"
+
+; mode_t is narrower on Darwin. The host compiler owns the cache.
+&cfg(os = "darwin") {
+	declare i32 @mkdir(ptr, i16 zeroext)
+}
+&cfg(os = "linux") {
+	declare i32 @mkdir(ptr, i32)
+}
+
+; Check after creation so concurrent creators can share the directory.
+define private i1 @features.directory(ptr(i8) %path) {
+	~byte: i8
+	&try icmp slt i64 &(@readlink(%path, &addr(~byte), 1)), 0
+	&if !@roots.kind(%path, &S_IFDIR) { @mkdir(%path, 448) }
+	&ret @roots.kind(%path, &S_IFDIR)
+}
+
+; Keep argument boundaries in the fingerprint, even for empty values.
+define private i1 @features.part(&ref %Buffer ~key, %Str %part) {
+	&try @buffer.append(~key, %part)
+	&ret @buffer.append_byte(~key, 0)
+}
+
+; Use the selected driver, normalized target and ordered machine options.
+define private i1 @features.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, &ref i64 ~hash) {
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; A later compile must retry selection from an empty buffer on allocation failure.
+	&if !@clang.select(~ctx) {
+		@buffer.reset(~plan/clang)
+		&ret false
+	}
+	~tool/argv = &addr(~tool/local[0])
+	; Explicit targets may need env and seven -u pairs before the usual arguments.
+	&if or i1 &(icmp ne i64 ~plan/flagCount, 0), &(icmp ne i64 ~ctx/inputs/target/triple/len, 0) {
+		~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/flagCount, 27))
+		&try icmp ne ptr ~tool/argv, null
+	}
+	&try @clang.environment(~ctx, &addr(~tool))
+	@clang.arg(~tool, ~plan/clang/data)
+	&try @clang.platform(~ctx, ~tool, false)
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~plan/flagCount {
+		%arg = ~plan/flags[~i]
+		; Exclude output, optimization and unrelated frontend arguments.
+		&if @forward.starts(@machine.string(%arg), &"-m") { @clang.arg(~tool, %arg) }
+		~i = add i64 ~i, 1
+	}
+	@clang.arg(~tool, &z"-dM")
+	@clang.arg(~tool, &z"-E")
+	@clang.arg(~tool, &z"-x")
+	@clang.arg(~tool, &z"c")
+	@clang.arg(~tool, &z"/dev/null")
+	~tool/argv[~tool/count] = null
+	~key: %Buffer = zeroinitializer
+	&defer @buffer.reset(~key)
+	@profile.default(~ctx/inputs/target)
+	&try @features.part(~key, ~ctx/inputs/target/os)
+	&try @features.part(~key, ~ctx/inputs/target/arch)
+	; An unqualified executable depends on the search path.
+	&if icmp eq i64 &(@str.find_byte(@buffer.view(~plan/clang), '/')), -1 {
+		%path = @getenv(&z"PATH")
+		&if icmp ne ptr %path, null { &try @features.part(~key, @machine.string(%path)) }
+	}
+	~i = 0
+	&while icmp ult i64 ~i, ~tool/count {
+		&try @features.part(~key, @machine.string(~tool/argv[~i]))
+		~i = add i64 ~i, 1
+	}
+	~hash = @str.hash(@buffer.view(~key))
+	&ret true
+}
+
+; Reject partial lines and unrelated tool output before treating absence as fact.
+define private i1 @features.valid(%Str %text) {
+	&try icmp ne i64 %text/len, 0
+	&try icmp eq i8 %text/data[&(sub i64 %text/len, 1)], 10
+	&ret @features.has(%text, &"__clang__")
+}
+
+; Capture diagnostics privately. Only an evaluated feature needs this probe.
+define private i1 @features.query(ptr(ptr) %argv, &ref %Buffer ~bytes) {
+	%file = @tmpfile()
+	&try icmp ne ptr %file, null
+	&defer @fclose(%file)
+	%fd = @fileno(%file)
+	&try icmp sge i32 %fd, 0
+	~result: %Process.Result = zeroinitializer
+	&defer @buffer.reset(~result/stderr)
+	@process.run(%argv, %fd, %fd, ~result)
+	&try icmp eq i32 ~result/kind, &Process::Exited
+	&try icmp eq i32 ~result/code, 0
+	&try icmp eq i32 &(@fseek(%file, 0, &SEEK_SET)), 0
+	&try icmp eq i32 &(@file.read_stream(%file, ~bytes)), &File::Ok
+	&ret @features.valid(@buffer.view(~bytes))
+}
+
+; Require the final record even if a truncated dump ends at a valid macro.
+define private i1 @features.complete(&ref %Buffer ~bytes, %Str %marker) {
+	&try icmp uge i64 ~bytes/len, %marker/len
+	%end = sub i64 ~bytes/len, %marker/len
+	&try @str.equal(@str.slice(@buffer.view(~bytes), %end, ~bytes/len), %marker)
+	~bytes/len = %end
+	&ret @features.valid(@buffer.view(~bytes))
+}
+
+; A read-only working directory still permits a successful in-memory query.
+define private i1 @features.load(&ref %Features ~cache, ptr(ptr) %argv) {
+	~marker: %Str = &"# xllc complete\0A"
+	~name: %Buffer = zeroinitializer
+	&defer @buffer.reset(~name)
+	&try @buffer.append(~name, &".xllc-cache/features/")
+	&try @buffer.append_decimal(~name, ~cache/key)
+	&try @buffer.append(~name, &".txt\00")
+	~disk: i1 = @features.directory(&z".xllc-cache")
+	&if ~disk { ~disk = @features.directory(&z".xllc-cache/features") }
+	&if ~disk {
+		~byte: i8
+		~disk = icmp slt i64 &(@readlink(~name/data, &addr(~byte), 1)), 0
+		&if ~disk {
+			&if @roots.kind(~name/data, &S_IFREG) {
+				&if icmp eq i32 &(@file.read(~name/data, ~cache/bytes)), &File::Ok {
+					&if @features.complete(~cache/bytes, ~marker) { &ret true }
+				}
+				~cache/bytes/len = 0
+			}
+		}
+	}
+	&try @features.query(%argv, ~cache/bytes)
+	; Publish only a complete successful dump via a sibling temporary.
+	&if ~disk {
+		%end = ~cache/bytes/len
+		&if @buffer.append(~cache/bytes, ~marker) {
+			@sidecar.replace(~name/data, @buffer.view(~cache/bytes))
+			~cache/bytes/len = %end
+		}
+	}
+	&ret true
+}
+
+; Never reuse a previous root's inventory after a failed target switch.
+define internal void @features.prepare(&ref %Context ~ctx) {
+	&if icmp eq ptr ~ctx/inputs/features, null { &ret }
+	&ref ~cache: %Features = ~ctx/inputs/features[]
+	~tool: %Invocation = zeroinitializer
+	~key: i64
+	&if !@features.arguments(~ctx, ~tool, ~key) {
+		~cache/bytes/len = 0
+		&ret
+	}
+	&if and i1 &(icmp eq i64 ~cache/key, ~key), &(icmp ne i64 ~cache/bytes/len, 0) { &ret }
+	~cache/key = ~key
+	~cache/bytes/len = 0
+	&if !@features.load(~cache, ~tool/argv) { ~cache/bytes/len = 0 }
+	&ret
+}

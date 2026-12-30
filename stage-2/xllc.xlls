@@ -3,7 +3,7 @@
 
 &import <lib:collections/string_set> { %StringSet, @string_set.destroy }
 &import <lib:encoding/json> { %Json, @json.destroy }
-&import <lib:buffer> { @buffer.view }
+&import <lib:buffer> { @buffer.view, @buffer.reset }
 &import <lib:memory/arena> { @arena.alloc }
 &import <string.h> { @memcpy, @strcmp }
 &include "lib/platform.xlls"
@@ -36,11 +36,12 @@ define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
 }
 
 ; Borrow the process arguments for the duration of this invocation.
-define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %tests, ptr(%StringSet) %defines, ptr(%Project) %project) {
+define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %tests, ptr(%StringSet) %defines, ptr(%Project) %project, ptr(%Features) %features) {
 	~ctx: %Context = zeroinitializer
 	~ctx/project = %project
 	~ctx/tests = %tests
 	~ctx/inputs/defines = %defines
+	~ctx/inputs/features = %features
 	~snapshot: %Snapshot
 	%status = @cli.run(~ctx, %argc, %argv, ~snapshot)
 	; Stop before human reporting or invocation cleanup.
@@ -74,11 +75,13 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Each root borrows the same ordered set. The argv bytes outlive every report.
 	~project: %Project = zeroinitializer
 	&defer @project.destroy(~project)
+	~features: %Features = zeroinitializer
+	&defer @buffer.reset(~features/bytes)
 	~defines: %StringSet = zeroinitializer
 	&defer @string_set.destroy(~defines)
 	; All other commands consume the original argv once.
-	&if icmp slt i32 %argc, 2 { &ret @command.root(%argc, %argv, null, &addr(~defines), &addr(~project)) }
-	&if icmp ne i32 &(@strcmp(%argv[1], &z"test")), 0 { &ret @command.root(%argc, %argv, null, &addr(~defines), &addr(~project)) }
+	&if icmp slt i32 %argc, 2 { &ret @command.root(%argc, %argv, null, &addr(~defines), &addr(~project), &addr(~features)) }
+	&if icmp ne i32 &(@strcmp(%argv[1], &z"test")), 0 { &ret @command.root(%argc, %argv, null, &addr(~defines), &addr(~project), &addr(~features)) }
 	~plan: %TestPlan = zeroinitializer
 	&defer @tests.destroy(~plan)
 	%count = zext i32 %argc to i64
@@ -91,7 +94,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&while true {
 		%before = ~plan/next
 		@memcpy(%args, %argv, &(mul i64 %count, &sizeof(ptr)))
-		%status = @command.root(%argc, %args, &addr(~plan), &addr(~defines), &addr(~project))
+		%status = @command.root(%argc, %args, &addr(~plan), &addr(~defines), &addr(~project), &addr(~features))
 		; Invalid options apply to the entire selection.
 		&if icmp eq i32 %status, &Status.Usage { &ret %status }
 		; Later successful executions cannot hide a prior error.

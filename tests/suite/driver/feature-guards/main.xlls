@@ -1,0 +1,16 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&cfg(feature = "__clang__") {
+	define i32 @answer() {
+		&cfg(feature != "__clang_") {
+			&ret 42
+		}
+	}
+}
+&cfg(feature = "__clang_") &include "missing.xlls"
+&cfg(feature = "__AVX2__") {
+	declare void @has_avx2()
+}
+&test "compiler feature" { &try icmp eq i32 &(@answer()), 42 }
+&cfg(feature = "__wasm32__") { declare void @wasm_feature() }

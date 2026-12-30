@@ -7,6 +7,7 @@
 &include "../source/include.xlls"
 &include "collect.xlls"
 &include "header.xlls"
+&include "../commands/features.xlls"
 &include "resolve.xlls"
 
 ; Load the root before following active dependencies.
@@ -24,6 +25,8 @@ define private i1 @module.load(&ref %Context ~ctx, %Str %path, &ref i64 ~prefix)
 	; Make requires the requested root before any optional prerequisite.
 	&try @include.source(~walk, zeroinitializer, zeroinitializer, %path, &SourceEdge::Include, ~id)
 	&try @header.select(~ctx, ~id, ~prefix)
+	; Warm even unguarded roots. Only an evaluated feature requires a result.
+	@features.prepare(~ctx)
 	; A directory candidate or filtered file may have no active declarations.
 	&if icmp ne ptr ~ctx/tests, null {
 		&if or i1 ~ctx/tests[]/directory, &(icmp ne ptr ~ctx/filter/data, null) {

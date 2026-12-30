@@ -45,7 +45,7 @@ To repair selection or finish cleanup alone, check `maintenance_only` on **Run w
 
 ## Host requirements
 
-The installed executable runs `inspect`, `expand`, `--version` and `--help` without Clang. It needs no Python, Make or standalone LLVM utilities.
+The installed executable runs `--version` and `--help` without Clang. Inspection and expansion attempt [feature discovery](driver.md#target-feature-cache) and can continue without Clang unless an evaluated feature needs an uncached inventory. It needs no Python, Make or standalone LLVM utilities.
 
 For `check` and `build`, install upstream Clang 21 or later or the verified Apple Clang build `clang-2100.4.1.1`. The compiler checks the frontend identity during compilation. An unsupported or unrecognized frontend cannot publish output. Set `CLANG` to one executable, set `LLVM_BIN` to its directory or put `clang` on `PATH`, in that order of precedence. Executables add a separate link step.
 

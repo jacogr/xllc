@@ -80,6 +80,29 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 	&ret true
 }
 
+; Preserve validated options in argv order for compilation and feature selection.
+define internal i32 @driver.flag(&ref %Context ~ctx, ptr(i8) ~arg, i64 %limit) {
+	&ref ~run: %RunReport = ~ctx/report
+	%word = @machine.string(~arg)
+	%value = @str.slice(%word, 12, %word/len)
+	; Reject attempts to replace xllc's selected phase or files before loading inputs.
+	&if !@forward.allowed(%value, false) {
+		&ret @cli.usage(~ctx, &s"invalid_clang_arg", &s"expected one self-contained Clang option preserving the build phase and files")
+	}
+	; One slot per command argument bounds even a fully repeated option list.
+	&if icmp eq ptr ~run/plan/flags, null {
+		~run/plan/flags = @arena.alloc(~ctx/arena, %limit)
+		; The driver must never silently omit an option on allocation failure.
+		&if icmp eq ptr ~run/plan/flags, null {
+			@stage.error(~ctx/diagnostics, &s"tool_arguments_failed", &s"cannot store Clang arguments", &s"check available memory")
+			&ret &Status.Failure
+		}
+	}
+	~run/plan/flags[~run/plan/flagCount] = &addr(~arg[12])
+	~run/plan/flagCount = add i64 ~run/plan/flagCount, 1
+	&ret &Status.Success
+}
+
 ; Parse build-only arguments after common report and depfile flags are removed.
 define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %argv) {
 	&ref ~run: %RunReport = ~ctx/report
@@ -120,22 +143,8 @@ define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %arg
 		}
 		; The equals form protects embedded spaces and values that look like xllc options.
 		&if @forward.starts(%word, &s"--clang-arg=") {
-			%value = @str.slice(%word, 12, %word/len)
-			; Reject attempts to replace xllc's selected phase or files before loading inputs.
-			&if !@forward.allowed(%value, false) {
-				&ret @cli.usage(~ctx, &s"invalid_clang_arg", &s"expected one self-contained Clang option preserving the build phase and files")
-			}
-			; One slot per command argument bounds even a fully repeated option list.
-			&if icmp eq ptr ~run/plan/flags, null {
-				~run/plan/flags = @arena.alloc(~ctx/arena, %limit)
-				; The driver must never silently omit an option on allocation failure.
-				&if icmp eq ptr ~run/plan/flags, null {
-					@stage.error(~ctx/diagnostics, &s"tool_arguments_failed", &s"cannot store Clang arguments", &s"check available memory")
-					&ret &Status.Failure
-				}
-			}
-			~run/plan/flags[~run/plan/flagCount] = &addr(~arg[12])
-			~run/plan/flagCount = add i64 ~run/plan/flagCount, 1
+			%status = @driver.flag(~ctx, ~arg, %limit)
+			&if icmp ne i32 %status, &Status.Success { &ret %status }
 			&continue
 		}
 		; A link item contributes exactly one argument, without splitting or sorting.

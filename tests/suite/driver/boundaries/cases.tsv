@@ -37,7 +37,8 @@ saved-expand	missing	app.bc
 saved-expand	run	["find",".","-name","build.json","-exec","cat","{}","+"]
 saved-expand	json	stdout		{"failed_stage":"expand","diagnostics":[{"code":"storage_type_mismatch"}],"invocations":[]}
 saved-expand	run	["find",".","-type","f","-print"]
-saved-expand	count	stdout	1	"\n"
+saved-expand	contains	stdout	".xllc-cache/features/"
+saved-expand	count	stdout	2	"\n"
 saved-expand	contains	stdout	"/build.json\n"
 
 # Retain the rejected IR and raw verifier output without promoting the object.

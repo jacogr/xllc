@@ -156,7 +156,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc build input.xlls -O2 -o build/output.s` | Generate optimized host assembly |
 | `xllc build input.xlls -O2 -o build/output.o` | Generate a relocatable host object for external linking |
 | `xllc check input.xlls` | Expand and verify through LLVM, silent on success, no persistent output |
-| `xllc expand input.xlls` | Write readable LLVM IR to stdout without requiring LLVM tools. Support `-o build/output.ll` |
+| `xllc expand input.xlls` | Write readable LLVM IR to stdout. Support `-o build/output.ll` |
 | `xllc expand input.xlls --function @name` | Lower one definition to stdout or `-o FILE` |
 | `xllc inspect input.xlls` | List constants, enums, types, fields, source globals, functions and external declarations from the declaration scan |
 | `xllc check input.xlls --json` | Emit a machine-readable diagnostic report and retain the normal exit status |
@@ -191,9 +191,15 @@ Use `--mappings` once with both `--function` and `--report`. The [report](driver
 
 ## Explicit targets
 
+Native source commands warm the [target feature cache](driver.md#target-feature-cache)
+even without guards. Use `--clang-arg=-m...` consistently across commands.
+Only evaluated `feature` guards require a successful inventory lookup during
+inspection or expansion.
+
+
 Use `--target=TRIPLE` once on a source command or supply a [root triple](inputs.md#host-guards). Omit both for native defaults. The CLI uses the same name syntax as exact guards and rejects `--target=native`. For example, `build/xllc build tests/suite/callbacks/callable_types.xlls --target=x86_64-linux-gnu -o build/linux-profile.o` selects `x86_64-unknown-linux-gnu` for a relocatable object.
 
-For ARM64 macOS, check and build require version 11 or later. Inspection and expansion can still select older versions. Check and build use the normalized triple for both LLVM IR and Clang. Clang reports unsupported backends through `clang_failed` without a separate probe. Unexpected triple overrides produce `target_mismatch`. Forwarded platform overrides and `--clang-arg=-w` on explicit targets are rejected because blanket suppression can hide retargeting. Use `--emit=obj` for foreign output. Executables require a [compatible native profile](driver.md#output-and-tool-selection).
+For ARM64 macOS, check and build require version 11 or later. Inspection and expansion can still select older versions. Check and build use the normalized triple for both LLVM IR and Clang. Clang reports unsupported backends through `clang_failed` during compilation. Unexpected triple overrides produce `target_mismatch`. Forwarded platform overrides and `--clang-arg=-w` on explicit targets are rejected because blanket suppression can hide retargeting. Use `--emit=obj` for foreign output. Executables require a [compatible native profile](driver.md#output-and-tool-selection).
 
 Use `build/xllc inspect tests/suite/callbacks/callable_types.xlls --target=wasm32-unknown-unknown --report build/wasm-profile.json --json` to inspect a module under the [Wasm guards](inputs.md#host-guards). The version 2 sidecar includes a `target` object with string fields `triple`, `os`, `arch`, `pointer_width` and `layout`. Implicit native selection leaves `triple` and `layout` empty in the report. Full native expansion of modules with storage names or extension words supplies the registered host data layout before LLVM reads the IR. This gives allocations, loads and stores their ABI alignment without selecting an explicit triple. Plain LLVM input keeps its original bytes. The [initial root header](inputs.md#host-guards) can also select a target before any guard runs. The static Wasm layout uses the LLVM 21+ ABI with 128-bit alignment for `i128`. Inspection needs no backend probe, SDK or configuration file.
 
@@ -338,7 +344,7 @@ Use `xllc build input.xlls --emit=asm` to write `input.s` or `xllc build input.x
 
 ## Native bitcode builds
 
-Use `xllc build input.xlls -O2 -o output.bc` for optimized bitcode or `xllc build input.xlls -o output.ll` for target-aware LLVM text. Both run Clang on verified bitcode. Use `expand` for raw LLVM without external tools.
+Use `xllc build input.xlls -O2 -o output.bc` for optimized bitcode or `xllc build input.xlls -o output.ll` for target-aware LLVM text. Both run Clang on verified bitcode. Use `expand` for raw LLVM before verification.
 
 Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. Alternatively, use `xllc build input.xlls --emit=bc` to write `input.bc` in the working directory. Without a format or destination the planner selects an executable. See [output and tool selection](driver.md#output-and-tool-selection) for suffixes, optimization levels and Clang configuration. Tools write to private staging files. The driver renames the final artifact after all stages succeed and the file is synchronized and closed. A failed build preserves any earlier output. Use [`--save-temps`](driver.md#saved-workspaces) to retain intermediates, raw per-stage stderr and a full `build.json` report on success or failure. The driver prints the workspace path to stderr. Adding `--report PATH` also writes the same report bytes to that destination. The driver rejects destinations that resolve to any source, embedded input or explicit link input.
 
@@ -414,7 +420,7 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 
 ### Cross-file usage and import suggestions
 
-Run `xllc inspect stage-2/xllc.xlls --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no Clang or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
+Run `xllc inspect stage-2/xllc.xlls --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and skips IR verification and linking. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
 
 On success the additional `usage` array groups observations by requesting `source`, authored `candidate`, optional enum member, provenance `kind` and import binding. Each group retains the earliest half-open byte `range` in the requester. The target’s `name`, `target_source` and `target_range` identify its original declaration or member. When present, `declaration` indexes `declarations` and `member` indexes that declaration’s members. A namespace provider can share another occurrence’s LLVM definition and have no separate declaration row. Its candidate ID still identifies the selected contract within this compilation.
 
