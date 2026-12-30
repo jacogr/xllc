@@ -76,3 +76,28 @@ define void @unknown_only(&ref %Store ~s) {
 	@opaque(~s)
 	&ret
 }
+
+; The second trip reaches the same exit with different backing.
+define void @again(&ref %Store ~s, i1 %flag) {
+	~a: i8 = 0
+	~s/data = &addr(~a)
+	~done = %flag
+	&while true {
+		&if ~done { &ret }
+		~s/data = null
+		~done = true
+	}
+	unreachable
+}
+
+define ptr(i8) @again_value(i1 %flag) {
+	~a: i8 = 0
+	~p = &addr(~a)
+	~done = %flag
+	&while true {
+		&if ~done { &ret ~p }
+		~p = null
+		~done = true
+	}
+	unreachable
+}

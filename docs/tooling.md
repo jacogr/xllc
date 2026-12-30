@@ -274,7 +274,8 @@ use or returned operand. The related location identifies the acquisition.
 For `borrow_escape`, `data.confidence` is `definite` when the same origin
 is established on every tracked path reaching this exit. A `possible`
 finding keeps a witness from one path, for example a loop that may run
-zero times. For publication the related location marks a surviving write.
+zero times. An exit inside a loop is also possible because later iterations
+can reach it with different backing. For publication the related location marks a surviving write.
 Filtered cleanup outcomes and opaque writes can weaken confidence.
 Unknown helper outputs alone supply no witness. Silence does not establish
 safety. See the [join examples](../tests/suite/lifetime/borrow-confidence/paths.xlls).
