@@ -1,0 +1,79 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.append, @buffer.append_byte, @buffer.view }
+&import <lib:encoding/json> { %Json, @json.object, @json.end_object, @json.end_array, @json.field.array, @json.field.string }
+&import <lib:str> { %Str, @str.equal, @str.slice }
+&include "../context.xlls"
+&include "../lib/file.xlls"
+
+; The discovered spelling anchors relative paths even for a symlink.
+define private %Str @inspect.config(&ref %Context ~ctx) {
+	&if icmp eq ptr ~ctx/project, null { &ret &"" }
+	&ref ~project: %Project = ~ctx/project[]
+	&if icmp eq i64 ~project/files/len, 0 { &ret &"" }
+	&ret @str.slice(@buffer.view(~project/name), 0, &(sub i64 ~project/name/len, 1))
+}
+
+define private %Str @inspect.origin(%ImportRoot %root) {
+	&if %root/configured { &ret &"config" }
+	&ret &"cli"
+}
+
+; Read the merged mappings in probe order without resolving the paths again.
+define internal i1 @inspect.roots.json(&ref %Json ~out, &ref %Context ~ctx) {
+	%config = @inspect.config(~ctx)
+	&if icmp ne i64 %config/len, 0 { &try @json.field.string(~out, &"config", %config) }
+	; Invalid options or configuration must never expose partial mappings.
+	&if !~ctx/roots_ready { &ret true }
+	&try @json.field.array(~out, &"roots")
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~ctx/inputs/roots/len {
+		%root = ~ctx/inputs/roots/data[~i]
+		&try @json.object(~out)
+		&try @json.field.string(~out, &"name", %root/name)
+		&try @json.field.string(~out, &"path", %root/canonical)
+		&try @json.field.string(~out, &"origin", @inspect.origin(%root))
+		&try @json.end_object(~out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(~out)
+}
+
+define internal i1 @inspect.roots.text(&ref %Buffer ~out, &ref %Context ~ctx) {
+	%config = @inspect.config(~ctx)
+	&if icmp ne i64 %config/len, 0 {
+		&try @buffer.append(~out, &"config ")
+		&try @buffer.append(~out, %config)
+		&try @buffer.append_byte(~out, '\0A')
+	}
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~ctx/inputs/roots/len {
+		%root = ~ctx/inputs/roots/data[~i]
+		&try @buffer.append(~out, &"root ")
+		&try @buffer.append(~out, @inspect.origin(%root))
+		&try @buffer.append_byte(~out, ' ')
+		&if icmp ne i64 %root/name/len, 0 {
+			&try @buffer.append(~out, %root/name)
+			&try @buffer.append_byte(~out, '=')
+		}
+		&try @buffer.append(~out, %root/canonical)
+		&try @buffer.append_byte(~out, '\0A')
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Keep stdout empty on lookup errors and let the normal diagnostic renderer
+; retain the authored location, search attempts and exit status.
+define internal void @inspect.roots.failure(&ref %Context ~ctx) {
+	&if icmp eq i64 ~ctx/diagnostics/len, 0 { &ret }
+	%code = ~ctx/diagnostics/data[0]/code
+	%missing = or i1 &(@str.equal(%code, &"unknown_module_root")), &(@str.equal(%code, &"missing_module"))
+	&if or i1 %missing, &(@str.equal(%code, &"ambiguous_module")) {
+		~out: %Buffer = zeroinitializer
+		&defer @buffer.destroy(~out)
+		&if @inspect.roots.text(~out, ~ctx) { @file.write_all(2, @buffer.view(~out)) }
+	}
+	&ret
+}

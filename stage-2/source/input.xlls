@@ -78,7 +78,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 %EmbedUse = &struct { site: %Span, input: i64, terminated: i1 }
 %Embeds = &struct { data: ptr(%EmbedUse), len: i64, cap: i64 }
 ; Borrow terminated argv suffixes and keep canonical directories in the request arena.
-%ImportRoot = &struct { name: %Str, directory: %Str, canonical: %Str }
+%ImportRoot = &struct { name: %Str, directory: %Str, canonical: %Str, configured: i1 }
 ; Physical paths borrow input allocations. Module keys borrow immutable source bytes.
 %Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index,
 	defines: ptr(%StringSet), roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
