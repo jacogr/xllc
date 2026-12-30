@@ -59,6 +59,43 @@ The bootstrap expands one root and its included sources, then invokes Clang once
 
 Native source commands discover [`xllc.jsonc`](inputs.md#project-roots) from the working directory. Use `--no-config` for a reproducible invocation with explicit roots. Run `make test TEST=modules/project` for discovery, overrides and diagnostics. Ordinary fixtures use a test launcher that supplies `--no-config` so ambient files cannot change reports or depfiles. Use `{raw_xllc}` to exercise discovery directly in a private case directory.
 
+### Inspect import roots
+
+Run `xllc inspect input.xlls` to see the selected [project file](inputs.md#project-roots) and effective directories before the source inventory. Each `root` line gives its origin and an optional `name=` prefix followed by the canonical directory. On a missing or ambiguous module, the same context precedes the diagnostic on stderr. Successful `--symbol` and `--refs` text stays focused on the query.
+
+With `--json`, read two top-level fields, including in focused queries.
+
+- `config` is the absolute path where the compiler found `xllc.jsonc`. A symlink retains its discovered spelling because that directory anchors relative roots. The field is absent with `--no-config` or when no configuration was loaded.
+- `roots` lists the effective mappings once in lookup order. Each object has a `name` (empty for unnamed directories), a canonical `path` and an `origin` of `cli` or `config`. An empty array means no mappings. Failed source lookups retain this array. Errors before root validation finishes omit it.
+
+From a built checkout, run these examples in a scratch directory. The first, fourth and last inspections intentionally fail.
+
+```sh
+compiler="$PWD/build/xllc"
+fixtures="$PWD/tests/suite/modules/roots"
+work=$(mktemp -d "$PWD/build/roots.XXXXXX")
+(
+    cd "$work" || exit 1
+    cp -R "$fixtures/lib" providers
+    cp "$fixtures/../project/valid.jsonc" xllc.jsonc
+    ln -s providers lib
+
+    "$compiler" inspect "$fixtures/missing-import.xlls" --json
+    "$compiler" inspect "$fixtures/namespace.xlls"
+    "$compiler" inspect "$fixtures/namespace.xlls" -I "lib=$fixtures/lib" --json
+    "$compiler" inspect "$fixtures/namespace.xlls" --no-config --json
+
+    mkdir other
+    cp providers/shared.xlls providers/array.xlls
+    cp providers/array.xlls other/array.xlls
+    "$compiler" inspect "$fixtures/unnamed.xlls" -I other --json
+)
+```
+
+1. For `unknown_module_root`, compare `diagnostics[0].data.root` with the names in `roots`. The requested `Lib_1-a` differs from `lib`.
+2. Compare the next two inspections. The first resolves `lib` through the symlink to `providers`. The explicit `-I` replaces that named entry with the fixture directory and changes its origin to `cli`. The unnamed configured directory remains. With `--no-config` both configured entries disappear.
+3. For `ambiguous_module`, compare the two paths in the diagnostic with the unnamed entries. Both `other` and `providers` contain a distinct `array.xlls`. Reordering them cannot select a winner.
+
 ### Run inline tests
 
 Run `xllc test FILE|DIR` on library roots without an authored `@main`. Each selected file compiles and links once in a private workspace. Only the root activates its own `&cfg(test)` blocks and `&test` declarations. The command accepts repeated `-I` registrations, optimization levels and host link inputs. Use `--stats` for separate compile, link and execution timings. A `--report PATH` sidecar requires a single file.
@@ -289,12 +326,13 @@ For [typed failure](language.md#typed-failure), `outcome` remains `fallible`. `e
 
 Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
 
-The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources`, `edges` and `declarations`, plus `imports` when the module registers a catalogue. A failure omits the entire inventory. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
+The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources`, `edges` and `declarations`, plus `imports` when the module registers a catalogue. Failures omit the source and declaration inventory. [Import roots](#inspect-import-roots) remain available after root validation. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
 
 ```json
 {
   "success": true,
   "diagnostics": [],
+  "roots": [],
   "sources": ["/work/input.xlls"],
   "edges": [],
   "declarations": [

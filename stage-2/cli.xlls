@@ -99,6 +99,7 @@ define private i32 @cli.report_input(&ref %Context ~ctx, i32 %argc, ptr(ptr) %ar
 	}
 	; Every accepted inspection mode follows the source.
 	&if !@project.apply(~ctx) { &ret &Status.Failure }
+	~ctx/roots_ready = true
 	&if !@module.prepare(~ctx, @machine.string(%argv[2])) { &ret &Status.Failure }
 	&ret &Status.Success
 }

@@ -76,6 +76,7 @@ define private i1 @project.root(&ref %Inputs ~files, &ref %Diagnostics ~items, %
 		&ret @diagnostics.error(~items, %site, &"invalid_import_root", &"NUL in root operand", &"remove the embedded NUL")
 	}
 	~root: %ImportRoot = @roots.parse(%arg)
+	~root/configured = true
 	&if icmp ne i64 ~root/name/len, 0 { &try @directory.copy(~files/requests/aliases, ~root/name) }
 	~path: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~path)

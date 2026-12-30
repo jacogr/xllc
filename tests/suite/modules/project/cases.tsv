@@ -131,3 +131,76 @@ protect	run	["ln","xllc.jsonc","hard.ll"]
 protect	run	["{raw_xllc}","expand","{dir}/../../driver/answer.v1.xlls","-o","hard.ll"]
 protect	contains	hard.ll	"define i32 @main"
 protect	same	xllc.jsonc	{dir}/empty.jsonc
+
+# One resolved inventory per inspection, even for focused JSON and symlinked roots.
+inspect	run	["ln","-s","{dir}/valid.jsonc","xllc.jsonc"]
+inspect	run	["cp","-R","{dir}/../roots/lib","providers"]
+inspect	run	["ln","-s","providers","lib"]
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls"]
+inspect	count	stdout	1	"root config /"
+inspect	count	stdout	1	"/xllc.jsonc"
+inspect	count	stdout	1	"root config lib="
+inspect	count	stdout	2	"/providers\n"
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--json"]
+inspect	count	stdout	1	"\"config\":"
+inspect	contains	stdout	"/xllc.jsonc\""
+inspect	count	stdout	1	"\"roots\":"
+inspect	json	stdout	/roots	[{"name":"lib","origin":"config"},{"name":"","origin":"config"}]
+inspect	count	stdout	2	"/providers\""
+inspect	json	stdout	/imports/0	{"provider_source":1,"range":[85,115]}
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--symbol","@main"]
+inspect	contains	stdout	"define external @main"
+inspect	absent	stdout	"root config"
+inspect	absent	stdout	"xllc.jsonc"
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--refs","@main"]
+inspect	absent	stdout	"root config"
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--symbol","@main","-Ilib={dir}/../roots/lib","--json"]
+inspect	json	stdout	/roots	[{"name":"lib","origin":"cli"},{"name":"","origin":"config"}]
+inspect	contains	stdout	"/roots/lib\",\"origin\":\"cli\""
+inspect	json	stdout	/symbol	{"name":"@main","source":0}
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","-Ilib=providers","-Ilib=lib","-Ilib","--usage","--json"]
+inspect	json	stdout	/roots	[{"name":"lib","origin":"cli"},{"name":"","origin":"cli"}]
+inspect	count	stdout	1	"/xllc.jsonc"
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--no-config","-Ilib=providers","--json"]
+inspect	absent	stdout	"\"config\":"
+inspect	json	stdout	/roots	[{"name":"lib","origin":"cli"}]
+inspect	run	["{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--no-config","--json"]
+inspect	exit	1
+inspect	absent	stdout	"\"config\":"
+inspect	json	stdout	/roots	[]
+inspect	json	stdout	/diagnostics/0	{"code":"unknown_module_root","data":{"root":"lib"}}
+
+# Failed lookups keep resolved roots, without exposing incomplete declarations.
+lookup	run	["cp","{dir}/valid.jsonc","xllc.jsonc"]
+lookup	run	["mkdir","lib","other"]
+lookup	run	["{raw_xllc}","inspect","{dir}/../roots/missing-import.xlls","--json"]
+lookup	exit	1
+lookup	json	stdout	/diagnostics/0	{"code":"unknown_module_root","location":{"range":[93,112]},"data":{"root":"Lib_1-a"}}
+lookup	json	stdout	/roots	[{"name":"lib","origin":"config"},{"name":"","origin":"config"}]
+lookup	absent	stdout	"\"declarations\":"
+lookup	run	["cp","{dir}/../roots/lib/shared.xlls","lib/array.xlls"]
+lookup	run	["cp","lib/array.xlls","other/array.xlls"]
+lookup	run	["{raw_xllc}","inspect","{dir}/../roots/unnamed.xlls","-Iother","--json"]
+lookup	exit	1
+lookup	json	stdout	/roots	[{"name":"","origin":"cli"},{"name":"lib","origin":"config"},{"name":"","origin":"config"}]
+lookup	json	stdout	/diagnostics/0	{"code":"ambiguous_module"}
+lookup	eq	stderr	""
+lookup	run	["{raw_xllc}","inspect","{dir}/../roots/unnamed.xlls","-Iother"]
+lookup	exit	1
+lookup	eq	stdout	""
+lookup	count	stderr	1	"root cli /"
+lookup	count	stderr	1	"root config /"
+lookup	contains	stderr	"error[ambiguous_module]"
+
+# A failed configuration exposes its path without claiming a partial root list.
+partial	run	["cp","{dir}/missing.jsonc","xllc.jsonc"]
+partial	run	["{raw_xllc}","inspect","missing.xlls","-Ilib=.","--json"]
+partial	exit	1
+partial	contains	stdout	"\"config\":\"/"
+partial	absent	stdout	"\"roots\":"
+partial	json	stdout	/diagnostics/0	{"code":"invalid_import_root","location":{"line":3}}
+partial	run	["cp","{dir}/empty.jsonc","xllc.jsonc"]
+partial	run	["{raw_xllc}","inspect","missing.xlls","-Ilib=.","--json"]
+partial	exit	1
+partial	json	stdout	/roots	[{"name":"lib","origin":"cli"}]
+partial	json	stdout	/diagnostics/0	{"code":"unreadable_source"}
