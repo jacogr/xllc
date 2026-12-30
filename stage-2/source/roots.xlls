@@ -129,7 +129,11 @@ define private i1 @roots.invalid(&ref %Diagnostics ~items, %Str %arg, &ref %Impo
 	~item/primary = %site
 	~item/code = &"invalid_import_root"
 	~item/message = @buffer.view(~message)
-	~item/help = &"pass an existing directory with -I DIR or -I name=DIR"
+	&if ~item/unlocated {
+		~item/help = &"pass an existing directory with -I DIR or -I name=DIR"
+	} &else {
+		~item/help = &"fix the directory in xllc.jsonc (relative paths start beside that file) or use --no-config with explicit -I roots"
+	}
 	@diagnostic.string(~item, &"path", ~root/directory)
 	; Unnamed roots have no logical prefix.
 	&if icmp ne i64 ~root/name/len, 0 { @diagnostic.string(~item, &"root", ~root/name) }

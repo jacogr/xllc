@@ -94,7 +94,7 @@ schema	json	stdout	/diagnostics/0	{"code":"invalid_import_root","location":{"lin
 schema	run	["cp","{dir}/missing.jsonc","xllc.jsonc"]
 schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
 schema	exit	1
-schema	json	stdout	/diagnostics/0	{"code":"invalid_import_root","location":{"line":3}}
+schema	json	stdout	/diagnostics/0	{"code":"invalid_import_root","location":{"line":3},"help":"fix the directory in xllc.jsonc (relative paths start beside that file) or use --no-config with explicit -I roots"}
 schema	run	["cp","{dir}/conflict.jsonc","xllc.jsonc"]
 schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
 schema	exit	1
@@ -116,3 +116,18 @@ alias	run	["env","-C","nested","{raw_xllc}","inspect","{dir}/../roots/namespace.
 alias	exit	1
 alias	json	stdout	/diagnostics/0	{"code":"unreadable_source"}
 alias	contains	stdout	"/nested/xllc.jsonc"
+
+# Ordinary expansion must preserve the discovered file through aliases.
+protect	run	["cp","{dir}/empty.jsonc","xllc.jsonc"]
+protect	run	["{raw_xllc}","expand","{dir}/../../driver/answer.v1.xlls","-o","./xllc.jsonc"]
+protect	exit	1
+protect	contains	stderr	"error[output_is_source]"
+protect	same	xllc.jsonc	{dir}/empty.jsonc
+protect	run	["ln","-s","xllc.jsonc","alias.ll"]
+protect	run	["{raw_xllc}","expand","{dir}/../../driver/answer.v1.xlls","-o","alias.ll"]
+protect	exit	1
+protect	same	xllc.jsonc	{dir}/empty.jsonc
+protect	run	["ln","xllc.jsonc","hard.ll"]
+protect	run	["{raw_xllc}","expand","{dir}/../../driver/answer.v1.xlls","-o","hard.ll"]
+protect	contains	hard.ll	"define i32 @main"
+protect	same	xllc.jsonc	{dir}/empty.jsonc
