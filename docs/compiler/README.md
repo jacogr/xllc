@@ -19,6 +19,8 @@ The [native compile flags guide](compile-flags.md) covers command-line definitio
 
 The [native alignment plan](alignment.md) covers stack storage, explicit alignment and library allocation.
 
+The [native diagnostics plan](diagnostics-plan.md) covers caller-owned fields, cleanup order and the review required before surfacing findings in `check`.
+
 ## Bootstrap contract
 
 The bootstrap targets 64-bit hosts. Use UTF-8 source and one composed LLVM module. Slice lengths use `i64`.
