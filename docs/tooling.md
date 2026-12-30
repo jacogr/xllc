@@ -284,6 +284,35 @@ A deferred operation can invalidate a result after the return operand was
 evaluated. In `@publication`, the secondary location identifies the deferred
 mutation. In `@length`, the return already holds an independent scalar.
 
+### Trace a caller field back to its storage
+
+Use the [publication examples](../tests/suite/lifetime/borrow-publication/fields.xlls)
+to follow a `borrow_escape` from the exit to the write and the local backing.
+
+```sh
+src=tests/suite/lifetime/borrow-publication/fields.xlls
+build/xllc inspect "$src" --symbol @nested
+build/xllc inspect "$src" --symbol @nested --json --report build/nested.json
+build/xllc check "$src" --json --report build/fields.json
+```
+
+At line 12 the function returns with a view in `~s/header/bytes`. Follow
+the first note to the write on line 11 and the second to `~b` on line 9.
+The local array expires on return. Use caller-owned backing or replace
+the field before the exit.
+
+In `symbol.findings`, read `location.range` for the exit, `related.location.range`
+for the write and `secondary.location.range` for the backing declaration.
+These are half-open byte ranges in the indicated source file. The same
+record appears in the focused report’s `findings`. In the whole-file
+report, match `data.function`, `data.value` and `data.source` to distinguish
+other exits and fields. Successful check JSON has no advisory list.
+
+Repeat both inspections with `@conditional`. The write to `~s/spare` only
+happens on one arm, so the text says “may retain” and `data.confidence`
+is `possible`. In `@replaced`, both destinations are overwritten before
+return. The focused text has no finding and the JSON omits the list.
+
 For statically named fields, borrowed-view findings identify the full
 destination in `data.value` and the original backing owner in `data.source`.
 For example, after a shallow copy, `~copy/item/message` can still depend on
