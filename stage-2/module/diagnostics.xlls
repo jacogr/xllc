@@ -37,6 +37,30 @@ define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Sp
 	&ret false
 }
 
+; Two bodies need distinct physical names even if their signatures agree.
+define internal i1 @resolve.definitions(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %name, i1 %mismatch) {
+	~item: %Diagnostic = zeroinitializer
+	~item/primary = %later
+	~item/related = %first
+	~item/note = &s"first definition here"
+	@diagnostic.string(~item, &s"name", %name)
+	; Preserve the code selected by the original signature check.
+	&if %mismatch {
+		~item/code = &s"conflicting_function_signatures"
+		~item/message = &s"conflicting function signatures"
+	} &else {
+		~item/code = &s"duplicate_function_definition"
+		~item/message = &s"duplicate function definition"
+	}
+	~item/help = &s"keep one body or rename one physical LLVM symbol and update its uses"
+	; File-local visibility does not create separate output modules.
+	&if icmp ne i32 %later/file, %first/file {
+		~item/help = &s"rename one physical LLVM symbol and update its uses. Even private definitions from selective imports share one LLVM namespace"
+	}
+	@diagnostics.add(~items, ~item)
+	&ret false
+}
+
 ; Stop at the first unimplemented construct instead of publishing extended IR.
 define internal i1 @emit.unsupported(&ref %Diagnostics ~items, %Span %site) {
 	&ret @diagnostics.error(~items, %site, &s"unsupported_extension", &s"native expansion does not yet support this extension", &s"remove the unsupported syntax or use ordinary LLVM here")
