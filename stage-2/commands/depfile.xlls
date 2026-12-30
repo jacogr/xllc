@@ -195,6 +195,13 @@ define internal i1 @depfile.publish(&ref %Context ~ctx, ptr %name, ptr %output) 
 	; Override only the primary rule's spelling. Commit and rollback still use %output.
 	%override = ~ctx/inputs/requests/dep_target
 	%target = select i1 &(icmp eq ptr %override, null), ptr %output, ptr %override
+	; Append discovery after source traversal so the mandatory root remains first.
+	&if icmp ne ptr ~ctx/project, null {
+		&ref ~project: %Project = ~ctx/project[]
+		&if icmp ne i64 ~project/files/len, 0 {
+			&try @requests.keep(~ctx/inputs/requests, ~project/name, ~project/files/data[0]/path, false)
+		}
+	}
 	; Never stage a partial rule or an ambiguous Make word.
 	&if @depfile.render(~ctx/inputs/requests/paths, @machine.string(%target), ~rule, ~fallback) {
 		%dest = @machine.string(%path)

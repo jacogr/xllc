@@ -191,7 +191,7 @@ invalid-json	missing	result.json
 
 named-json	run	["{xllc}","check","{dir}/main.xlls","--json","-Ilib=absent-dir"]
 named-json	exit	1
-named-json	json	stdout	/diagnostics	[{"code":"invalid_import_root","data":{"root":"lib","path":"absent-dir"}}]
+named-json	json	stdout	/diagnostics	[{"code":"invalid_import_root","help":"pass an existing directory with -I DIR or -I name=DIR","data":{"root":"lib","path":"absent-dir"}}]
 named-json	eq	stderr	""
 
 conflict-json	run	["{xllc}","inspect","{dir}/main.xlls","-Ilib={dir}","-I","lib={dir}/lib","--json"]

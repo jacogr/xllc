@@ -7,6 +7,29 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 OS guards, input ownership, command reports and both build depfile writers are implemented. Native compilation discovers literal assets in pass 1 and emits shared backing globals. Native named byte constants share that storage. Length queries are planned. Keep the existing source IDs, scanner and independently navigable diagnostics. The input inventory covers files actually read by the front end. Track explicit link objects and archives separately by path without loading their bytes. System libraries, implicit SDK inputs and tool binaries are outside this inventory.
 
+## Project roots
+
+Native `inspect`, `expand`, `check`, `build` and `test` start in the invocation working directory and search its parents for `xllc.jsonc`. The nearest file supplies the whole configuration, even for sources elsewhere. An unreadable or invalid entry stops the search. A directory test shares one snapshot across all roots. Use `--no-config` to skip discovery. Without a file, only explicit roots apply. Help, version and the Python bootstrap skip discovery.
+
+```jsonc
+{
+    // One string per -I operand
+    "roots": [
+        "lib=vendor/xllc-lib/lib",
+        "vendor/xllc-bindings/bindings/libc",
+        "llvm=vendor/xllc-bindings/bindings/llvm",
+    ],
+}
+```
+
+The UTF-8 object accepts line and block comments and a single trailing comma after a nonempty list of elements or members. Both `{}` and `{"roots":[]}` supply no roots. The optional `roots` key can appear once. Unknown keys, other value types, NUL bytes and decoded NULs are errors. Paths are literal after JSON decoding. Relative paths start at the directory containing the discovered file, including for a symlink. CLI paths still start at the working directory.
+
+The compiler validates both layers using the [`-I` rules](bindings.md#installation-and-lookup) before applying overrides. Every directory must exist. If `xllc.jsonc` contains `lib=missing`, even a valid `-I lib=../alt` fails until you fix the configured path or use `--no-config -I lib=../alt`. Equivalent canonical directories coalesce under the same name. Conflicting named directories within either layer fail even when overridden. An explicit name replaces the configured mapping. Unnamed directories combine across layers and distinct matches remain ambiguous. Quoted includes, imports and embedded assets keep their containing-file semantics.
+
+With a loaded configuration, `expand -o` rejects the configuration path and symlinks to it. Replacing an existing regular file uses a sibling rename so writing to another hard link leaves the configuration intact.
+
+The loaded file appears first in report `inputs` with its canonical path, size and hash. Successful parsing leaves source zero for the command root. Configuration errors use the file's line, byte column and half-open byte range in diagnostics. Make prerequisites keep the source root first and include the loaded configuration and any symlink spelling. Creating a nearer configuration requires rerunning the command to refresh the graph.
+
 ## Host guards
 
 [F0](https://github.com/jacogr/xllc/issues/225) replaces the [V1 host selection](compiler/architecture.md#v1-host-selection) with a single `stage-2/xllc.xlls` root. For a project with separate platform files, put guarded includes before the common includes.
@@ -202,15 +225,15 @@ An example input entry for a source also embedded as bytes follows. Source indic
 
 ```sh
 make build
-build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/main.bc --depfile build/main.d
-python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -o build/a.bc --depfile build/a.d
+build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" -o build/main.bc --depfile build/main.d
+python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" -o build/a.bc --depfile build/a.d
 ```
 
 Native and Python `build` each accept one `--depfile PATH` before or after its source and output arguments. By default the first Make rule uses the literal `-o` destination.
 
 Native `build` also accepts one `--dep-target TARGET` with `--depfile PATH` in either order. Pass one nonempty, unescaped Make word as a single argument. The compiler escapes it as the primary rule's target. It never opens the logical target or uses it for collision checks. Publication, rollback and reports still use the real paths. The prerequisite list and empty fallback rules stay the same.
 
-Native builds record the main root first. In `stats.sources`, `module_roots` counts distinct mappings, `module_requests` counts active angled requests, `module_resolutions` counts unique successful lookups and `module_hits` counts lookups served from the successful spelling cache. Canonical files appear once in discovery order. A symlinked root keeps its requested spelling first, followed by its canonical path. Other distinct symlink spellings follow the canonical inputs visited so far, in encounter order. Relative includes use the canonical containing directory. Preserve a directory symlink followed by `..` because collapsing that pair can change the referent. Pure dot aliases without links add no extra entry. Inactive guards contribute nothing. Both compilers record embedded inputs in this inventory. Native executable builds append explicit `--link-input` paths to Make prerequisites after the source walk, retaining symlink spellings. Reports list distinct canonical paths separately in `link_inputs` in first argument order, even when a file already appeared as an embedded asset. Link entries omit payload bytes and hashes. A repeated file contributes one canonical dependency and remains in every requested position in the link command. The driver leaves library discovery through `-L` and `-l` to Clang.
+Native depfiles record the main root first. In `stats.sources`, `module_roots` counts distinct mappings, `module_requests` counts active angled requests, `module_resolutions` counts unique successful lookups and `module_hits` counts lookups served from the successful spelling cache. Canonical files appear once in discovery order. A symlinked root keeps its requested spelling first, followed by its canonical path. Other distinct symlink spellings follow the canonical inputs visited so far, in encounter order. Relative includes use the canonical containing directory. Preserve a directory symlink followed by `..` because collapsing that pair can change the referent. Pure dot aliases without links add no extra entry. Inactive guards contribute nothing. Both compilers record embedded inputs in this inventory. Native executable builds append explicit `--link-input` paths to Make prerequisites after the source walk, retaining symlink spellings. Reports list distinct canonical paths separately in `link_inputs` in first argument order, even when a file already appeared as an embedded asset. Link entries omit payload bytes and hashes. A repeated file contributes one canonical dependency and remains in every requested position in the link command. The driver leaves library discovery through `-L` and `-l` to Clang.
 
 Both compilers record the nearest existing parent directory of each missing competitor. For example, when `a/sys/stat.h.xlls` exists and `b/sys` is absent, `-Ia -Ib` tracks `b`. Creating `b/sys` triggers a rebuild and changes the prerequisite to `b/sys`. Adding `stat.h.xlls` there now triggers an ambiguity diagnostic. Unrelated directory edits may also cause a rebuild. Unused roots and unrelated files are never enumerated as prerequisites.
 
@@ -220,7 +243,7 @@ All prerequisites except the first have empty fallback rules, including a former
 
 GNU Make words escape spaces and hashes with a backslash and double dollar signs. Percent signs are quoted on the target side. GNU Make 3.81 does not reliably match tabbed targets or preserve final prerequisite spaces. The writer rejects trailing spaces, ASCII control bytes below 32 (including tabs and newlines), backslashes, leading tildes, trailing ampersands and operators that could change rule interpretation, including colons, semicolons, pipes, equals signs, wildcards, brackets and parentheses. The depfile destination itself never enters the rule. Use a separate path from the primary output, inputs and any JSON report.
 
-The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR" -I "lib=$LIB_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures active dependencies in the selected tree and the version asset. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and version file remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
+The [development build](tooling.md#source-bootstrap) uses a single native graph. All three translations take `-I "$BINDINGS_DIR" -I "lib=$LIB_DIR" -I "llvm=$LLVM_BINDINGS_DIR"`. Stage 1 writes `build/xllc.d` with `--dep-target build/xllc` while emitting stage-2 bitcode. This captures active dependencies in the selected tree and the version asset. Make includes the graph only for a complete build with matching `build/settings`. The Makefile, selected root, bootstrap, resolved tools and version file remain explicit prerequisites. The development test generates a separate Python depfile and compares the active inventories independently of import order.
 
 Stage depfiles only for successful full builds. Protect existing output on failure. Two independent renames cannot commit atomically together. Stage both first, retain the previous dependency file for rollback and publish the primary output last. If rollback fails invalidate the sidecar and force regeneration. Reject colliding output and sidecar paths.
 

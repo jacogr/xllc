@@ -1,0 +1,173 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.reset, @buffer.view }
+&import <lib:encoding/json_reader> { %JsonReader, %JsonItems, %JsonToken, &JsonKind::Object, &JsonKind::Array, &JsonKind::String, @json.reader.jsonc, @json.member, @json.element, @json.value, @json.read.finish }
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
+&import <errno.h> { &ENOENT }
+&import <stdlib.h> { @free, @realpath }
+&import <string.h> { @strlen }
+&import <sys/stat.h> { &S_IFREG }
+&import <unistd.h> { @readlink }
+&include "../context.xlls"
+&include "roots.xlls"
+&include "include.xlls"
+
+define internal void @project.destroy(&ref %Project ~project) {
+	@inputs.destroy(~project/files)
+	@buffer.reset(~project/name)
+	&ret
+}
+
+; Keep the discovery directory even if the file itself is a symlink.
+define private i1 @project.find(&ref %Project ~project, &ref %Diagnostics ~items, &ref %Str ~base) {
+	%cwd = @realpath(&z".", null)
+	&if icmp eq ptr %cwd, null { &ret @include.unreadable(&addr(~items), zeroinitializer, &".") }
+	&defer @free(%cwd)
+	~dir: %Str
+	~dir/data = %cwd
+	~dir/len = @strlen(%cwd)
+	&ref ~name: %Buffer = ~project/name
+	&while true {
+		~name/len = 0
+		&try @buffer.append(~name, ~dir)
+		&if icmp ne i64 ~dir/len, 1 { &try @buffer.append_byte(~name, '/') }
+		&try @buffer.append(~name, &"xllc.jsonc")
+		&try @buffer.append_byte(~name, 0)
+		%path = @str.slice(@buffer.view(~name), 0, &(sub i64 ~name/len, 1))
+		%resolved = @realpath(~name/data, null)
+		&if icmp ne ptr %resolved, null {
+			&defer @free(%resolved)
+			~canonical: %Str
+			~canonical/data = %resolved
+			~canonical/len = @strlen(%resolved)
+			~id: i64
+			&if @roots.kind(%resolved, &S_IFREG) {
+				&if icmp eq i32 &(@inputs.load(~project/files, ~canonical, zeroinitializer, ~id)), &File::Ok {
+					~base = @file.directory(%path)
+					&ret true
+				}
+			}
+			&ret @include.unreadable(&addr(~items), zeroinitializer, %path)
+		}
+		; Only a genuinely absent entry permits searching the parent.
+		&if icmp ne i32 &(@system.errno()), &ENOENT { &ret @include.unreadable(&addr(~items), zeroinitializer, %path) }
+		~byte: i8
+		&if icmp sgt i64 &(@readlink(~name/data, &addr(~byte), 1)), 0 {
+			&ret @include.unreadable(&addr(~items), zeroinitializer, %path)
+		}
+		&if icmp eq i64 ~dir/len, 1 { &ret true }
+		~dir = @file.directory(~dir)
+		&if icmp ugt i64 ~dir/len, 1 { ~dir/len = sub i64 ~dir/len, 1 }
+	}
+	&ret false
+}
+
+define private %Span @project.range(i64 %start, i64 %end) {
+	~site: %Span = zeroinitializer
+	~site/start = %start
+	~site/end = %end
+	&ret ~site
+}
+
+; The reader may reuse decoded bytes on its very next call.
+define private i1 @project.root(&ref %Inputs ~files, &ref %Diagnostics ~items, %Str %base, %Str %arg, %Span %site) {
+	&if icmp ne i64 &(@str.find_byte(%arg, 0)), -1 {
+		&ret @diagnostics.error(~items, %site, &"invalid_import_root", &"NUL in root operand", &"remove the embedded NUL")
+	}
+	~root: %ImportRoot = @roots.parse(%arg)
+	&if icmp ne i64 ~root/name/len, 0 { &try @directory.copy(~files/requests/aliases, ~root/name) }
+	~path: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~path)
+	&if icmp ne i64 ~root/directory/len, 0 {
+		&if icmp ne i8 ~root/directory/data[0], '/' { &try @buffer.append(~path, %base) }
+		&try @buffer.append(~path, ~root/directory)
+	}
+	~root/directory = @buffer.view(~path)
+	&try @directory.copy(~files/requests/aliases, ~root/directory)
+	&ret @roots.register(~files, ~items, %arg, ~root, %site)
+}
+
+define private i1 @project.parse(&ref %Inputs ~files, &ref %Diagnostics ~items, %Str %base, &ref %JsonReader ~r) {
+	; Comments can contain raw control bytes. Reject NUL throughout the file.
+	%nul = @str.find_byte(~r/input/bytes, 0)
+	&if icmp ne i64 %nul, -1 {
+		&ret @diagnostics.error(~items, @project.range(%nul, &(add i64 %nul, 1)), &"invalid_config_json", &"NUL in project configuration", &"remove the embedded NUL")
+	}
+	~scratch: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~scratch)
+	~fields: %JsonItems = zeroinitializer
+	~roots: %JsonItems = zeroinitializer
+	~token: %JsonToken
+	&try @json.value(~r, ~scratch, ~token)
+	&if icmp ne i32 ~token/kind, &JsonKind::Object {
+		&ret @diagnostics.error(~items, @project.range(~token/start, ~r/input/pos), &"invalid_config", &"expected a project object", &"use {} for an empty configuration")
+	}
+	&while true {
+		&try @json.member(~r, ~fields, ~scratch, ~token)
+		&if ~fields/done { &break }
+		; Locate the raw closing quote before any comments preceding the colon.
+		~end: i64 = add i64 ~token/start, 1
+		&while icmp ult i64 ~end, ~r/input/pos {
+			%c = ~r/input/bytes/data[~end]
+			~end = add i64 ~end, 1
+			&if icmp eq i8 %c, '"' { &break }
+			&if icmp eq i8 %c, '\5C' { ~end = add i64 ~end, 1 }
+		}
+		%key = @project.range(~token/start, ~end)
+		&if !@str.equal(~token/text, &"roots") {
+			&ret @diagnostics.error(~items, %key, &"unknown_config_key", &"unknown project setting", &"only roots is supported")
+		}
+		&if ~roots/done {
+			&ret @diagnostics.error(~items, %key, &"duplicate_config_key", &"duplicate roots setting", &"combine all directories in one roots array")
+		}
+		&try @json.value(~r, ~scratch, ~token)
+		&if icmp ne i32 ~token/kind, &JsonKind::Array {
+			&ret @diagnostics.error(~items, @project.range(~token/start, ~r/input/pos), &"invalid_config", &"expected an array for roots", &"use an array of -I operands")
+		}
+		&while true {
+			&try @json.element(~r, ~roots)
+			&if ~roots/done { &break }
+			&try @json.value(~r, ~scratch, ~token)
+			%site = @project.range(~token/start, ~r/input/pos)
+			&if icmp ne i32 ~token/kind, &JsonKind::String {
+				&ret @diagnostics.error(~items, %site, &"invalid_config", &"expected a string in roots", &"quote each DIR or name=DIR operand")
+			}
+			&try @project.root(~files, ~items, %base, ~token/text, %site)
+		}
+	}
+	&ret @json.read.finish(~r)
+}
+
+; Test directories run multiple contexts. Only the first discovers and parses.
+define internal i1 @project.apply(&ref %Context ~ctx) {
+	&if icmp eq ptr ~ctx/project, null { &ret true }
+	&ref ~project: %Project = ~ctx/project[]
+	%first = xor i1 ~project/searched, true
+	~base: %Str = zeroinitializer
+	&if %first {
+		~project/searched = true
+		&try @project.find(~project, ~ctx/diagnostics, ~base)
+	}
+	&ref ~files: %Inputs = ~project/files
+	&if icmp eq i64 ~files/len, 0 { &ret true }
+	&try @inputs.project(~ctx/inputs, ~files/data[0])
+	&if %first {
+		~r: %JsonReader = @json.reader.jsonc(~files/data[0]/bytes)
+		&if !@project.parse(~files, ~ctx/diagnostics, ~base, ~r) {
+			; Index only on failure. A successful command keeps source zero for its root.
+			~id: i32
+			&try icmp eq i32 &(@sources.register(~ctx/sources, ~ctx/inputs, 0, zeroinitializer, ~id)), &File::Ok
+			&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
+			%pos = ~r/input/pos
+			%width = zext i1 &(icmp ult i64 %pos, ~r/input/bytes/len) to i64
+			&ret @diagnostics.error(~ctx/diagnostics, @project.range(%pos, &(add i64 %pos, %width)), &"invalid_config_json", &"malformed JSONC in project configuration", &"check quotes, escapes, separators and closing delimiters")
+		}
+	}
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~files/roots/len {
+		&try @roots.insert(~ctx/inputs, ~ctx/diagnostics, ~files/roots/data[~i], zeroinitializer, true)
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}

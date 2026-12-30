@@ -6,6 +6,8 @@
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { @buffer.view }
 &include "../lib/file.xlls"
+&include "../source/roots.xlls"
+&import <sys/stat.h> { &S_IFREG }
 &include "stage.xlls"
 &include "verify.xlls"
 
@@ -30,19 +32,29 @@ define private i1 @expand.publish(&ref %Diagnostics ~items, ptr %path, %Str %byt
 }
 
 ; Preserve inputs and prior output even when publication fails after lowering.
-define private i1 @expand.fragment(&ref %Context ~ctx, ptr %path, %Str %bytes) {
+define private i1 @expand.replace(&ref %Context ~ctx, ptr %path, %Str %bytes) {
 	; Reuse the driver's canonical input and directory checks before renaming.
 	&try @build.destination(~ctx, %path)
-	; The JSON sidecar cannot share the fragment's output entry.
+	; The JSON sidecar cannot share the expansion's output entry.
 	&if icmp ne ptr ~ctx/report/path, null {
 		; Compare both directions before either destination exists.
 		&if !@sidecar.distinct(%path, ~ctx/report/path) {
-			&ret @stage.error(~ctx/diagnostics, &s"invalid_report_path", &s"report and fragment share a destination", &s"choose separate -o and --report paths")
+			&ret @stage.error(~ctx/diagnostics, &s"invalid_report_path", &s"report and expansion share a destination", &s"choose separate -o and --report paths")
 		}
 	}
 	; A sibling rename avoids truncating hard links and preserves earlier bytes on failure.
 	&if @sidecar.replace(%path, %bytes) { &ret true }
-	&ret @stage.error(~ctx/diagnostics, &s"output_write_failed", &s"cannot publish expanded function", &s"check the destination directory and permissions")
+	&ret @stage.error(~ctx/diagnostics, &s"output_write_failed", &s"cannot publish expanded IR", &s"check the destination directory and permissions")
+}
+
+; A loaded configuration may also have hard links. Replace existing regular
+; files atomically, retaining ordinary stream output for devices and stdout.
+define private i1 @expand.protected(&ref %Context ~ctx, ptr %path, i1 %focused) {
+	&try icmp ne ptr %path, null
+	&if %focused { &ret true }
+	&try icmp ne ptr ~ctx/project, null
+	&try icmp ne i64 ~ctx/project[]/files/len, 0
+	&ret @roots.kind(%path, &S_IFREG)
 }
 
 ; Keep all staged bytes private on failure and release them on either outcome.
@@ -62,11 +74,9 @@ define internal i1 @expand.run(&ref %Context ~ctx, ptr %path) {
 	%start = @system.monotonic_ns(~ctx/timing/clock)
 	%bytes = @buffer.view(~out/output/bytes)
 	~ok: i1
-	; A fragment must never overwrite its source or truncate a hard-linked input.
-	&if and i1 %focused, &(icmp ne ptr %path, null) {
-		~ok = @expand.fragment(~ctx, %path, %bytes)
+	&if @expand.protected(~ctx, %path, %focused) {
+		~ok = @expand.replace(~ctx, %path, %bytes)
 	} &else {
-		; Keep ordinary file output and both stdout paths unchanged.
 		~ok = @expand.publish(~ctx/diagnostics, %path, %bytes)
 	}
 	@timing.stop(~ctx/timing/clock, %start, ~ctx/timing/publish)

@@ -112,23 +112,28 @@ define private i1 @roots.error(&ref %Diagnostics ~items, %Span %site, %Str %code
 }
 
 ; Exact lookups need search permission, even when directory listing is forbidden.
-define private i1 @roots.kind(ptr(i8) %path, i32 %kind) {
+define internal i1 @roots.kind(ptr(i8) %path, i32 %kind) {
 	~info: %Stat
 	&try icmp eq i32 &(@stat(%path, &addr(~info))), 0
 	&ret icmp eq i32 &(and i32 &(@roots.mode(~info)), &S_IFMT), %kind
 }
 
 ; Preserve the authored directory and optional name independently of the
-; complete -I spelling. Neither failure has a source location.
-define private i1 @roots.invalid(&ref %Diagnostics ~items, %Str %arg, &ref %ImportRoot ~root) {
+; complete -I spelling. CLI failures have no source location.
+define private i1 @roots.invalid(&ref %Diagnostics ~items, %Str %arg, &ref %ImportRoot ~root, %Span %site) {
 	&owned ~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	&try icmp eq i32 &(@fmt.write1(~message, &"expected directory for -I {}", %arg)), &Fmt::Ok
 	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = true
+	~item/unlocated = icmp eq i64 %site/end, 0
+	~item/primary = %site
 	~item/code = &"invalid_import_root"
 	~item/message = @buffer.view(~message)
-	~item/help = &"pass an existing directory with -I DIR or -I name=DIR"
+	&if ~item/unlocated {
+		~item/help = &"pass an existing directory with -I DIR or -I name=DIR"
+	} &else {
+		~item/help = &"fix the directory in xllc.jsonc (relative paths start beside that file) or use --no-config with explicit -I roots"
+	}
 	@diagnostic.string(~item, &"path", ~root/directory)
 	; Unnamed roots have no logical prefix.
 	&if icmp ne i64 ~root/name/len, 0 { @diagnostic.string(~item, &"root", ~root/name) }
@@ -136,8 +141,13 @@ define private i1 @roots.invalid(&ref %Diagnostics ~items, %Str %arg, &ref %Impo
 	&ret false
 }
 
-; Each directory borrows the first terminated argv spelling for alias dependencies.
 define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Str %arg) {
+	~root: %ImportRoot = @roots.parse(%arg)
+	&ret @roots.register(~inputs, ~items, %arg, ~root, zeroinitializer)
+}
+
+; Split before resolving a relative directory against its configuration file.
+define internal %ImportRoot @roots.parse(%Str %arg) {
 	~root: %ImportRoot = zeroinitializer
 	~root/directory = %arg
 	%eq = @str.find_byte(%arg, '=')
@@ -149,32 +159,43 @@ define internal i1 @roots.add(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %S
 			~root/directory = @str.slice(%arg, &(add i64 %eq, 1), %arg/len)
 		}
 	}
+	&ret ~root
+}
+
+define internal i1 @roots.register(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %Str %arg, %ImportRoot ~root, %Span %site) {
 	%resolved = @realpath(~root/directory/data, null)
 	&if icmp eq ptr %resolved, null {
-		&ret @roots.invalid(~items, %arg, ~root)
+		&ret @roots.invalid(~items, %arg, ~root, %site)
 	}
 	&defer @free(%resolved)
 	; Validate the directory itself without enumerating its contents.
 	&if !@roots.kind(%resolved, &S_IFDIR) {
-		&ret @roots.invalid(~items, %arg, ~root)
+		&ret @roots.invalid(~items, %arg, ~root, %site)
 	}
 	~root/canonical/data = %resolved
 	~root/canonical/len = @strlen(%resolved)
+	&try @directory.copy(~inputs/requests/aliases, ~root/canonical)
+	&ret @roots.insert(~inputs, ~items, ~root, %site, false)
+}
+
+; Each layer validates independently. Merge borrows already stable directories
+; from the project and keeps CLI mappings for names in both layers.
+define internal i1 @roots.insert(&ref %Inputs ~inputs, &ref %Diagnostics ~items, %ImportRoot %root, %Span %site, i1 %merge) {
 	~i: i64 = 0
 	; Equivalent directories coalesce within one name only.
 	&while icmp ult i64 ~i, ~inputs/roots/len {
 		%prior = ~inputs/roots/data[~i]
 		~i = add i64 ~i, 1
-		&if !@str.equal(%prior/name, ~root/name) { &continue }
-		&if @str.equal(%prior/canonical, ~root/canonical) { &ret true }
+		&if !@str.equal(%prior/name, %root/name) { &continue }
+		&if @str.equal(%prior/canonical, %root/canonical) { &ret true }
 		; Distinct unnamed roots are checked for ambiguity on demand.
-		&if icmp ne i64 ~root/name/len, 0 {
-			&ret @roots.error(~items, zeroinitializer, &"conflicting_import_root", &"conflicting source root {}: {} and {}", ~root/name, %prior/canonical, ~root/canonical)
+		&if icmp ne i64 %root/name/len, 0 {
+			&if %merge { &ret true }
+			&ret @roots.error(~items, %site, &"conflicting_import_root", &"conflicting source root {}: {} and {}", %root/name, %prior/canonical, %root/canonical)
 		}
 	}
-	&try @directory.copy(~inputs/requests/aliases, ~root/canonical)
 	&try @array.reserve(~inputs/roots/data, ~inputs/roots/cap, ~inputs/roots/len, 1)
-	~inputs/roots/data[~inputs/roots/len] = ~root
+	~inputs/roots/data[~inputs/roots/len] = %root
 	~inputs/roots/len = add i64 ~inputs/roots/len, 1
 	&ret true
 }

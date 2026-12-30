@@ -1,0 +1,133 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Discover from cwd even when the source lives outside the project.
+commands	run	["cp","{dir}/valid.jsonc","xllc.jsonc"]
+commands	run	["cp","-R","{dir}/../roots/lib","."]
+commands	run	["mkdir","nested","nested/tests"]
+commands	run	["cp","{dir}/../roots/test.xlls","nested/tests/a.xlls"]
+commands	run	["cp","{dir}/../roots/test.xlls","nested/tests/b.xlls"]
+commands	run	["env","-C","nested","{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--json"]
+commands	json	stdout	/imports/0	{"header":"lib:sub/value","provider_source":1}
+commands	run	["env","-C","nested","{raw_xllc}","expand","{dir}/../roots/namespace.xlls","-o","project.ll"]
+commands	run	["env","-C","nested","{raw_xllc}","expand","--no-config","{dir}/../roots/namespace.xlls","-Ilib=../lib","-I../lib","-o","flags.ll"]
+commands	same	nested/project.ll	nested/flags.ll
+commands	run	["env","-C","nested","{raw_xllc}","check","{dir}/../roots/namespace.xlls","--json"]
+commands	json	stdout	/success	true
+commands	run	["env","-C","nested","{raw_xllc}","build","{dir}/../roots/namespace.xlls","-o","out.bc","--depfile","out.d","--report","out.json"]
+commands	count	nested/out.d	2	"/xllc.jsonc"
+commands	contains	nested/out.d	"namespace.xlls "
+commands	count	nested/out.json	1	"/xllc.jsonc"
+commands	json	nested/out.json	/inputs/1	{"source":0}
+commands	run	["env","-C","nested","{raw_xllc}","test","tests"]
+commands	count	stderr	2	"PASS imported helper"
+
+# Explicit names override configured names. Unnamed roots still compete.
+layers	run	["cp","{dir}/valid.jsonc","xllc.jsonc"]
+layers	run	["mkdir","lib","nested"]
+layers	run	["cp","{dir}/../roots/lib/shared.xlls","lib/array.xlls"]
+layers	run	["cp","-R","{dir}/../roots/lib","nested/override"]
+layers	run	["env","-C","nested","{raw_xllc}","check","{dir}/../roots/namespace.xlls","-Ilib=override"]
+layers	run	["env","-C","nested","{raw_xllc}","inspect","{dir}/../roots/unnamed.xlls","-I../lib","--json","--report","roots.json"]
+layers	json	nested/roots.json	/stats/sources	{"module_roots":2}
+layers	run	["cp","lib/array.xlls","nested/array.xlls"]
+layers	run	["env","-C","nested","{raw_xllc}","check","{dir}/../roots/unnamed.xlls","-I."]
+layers	exit	1
+layers	contains	stderr	"ambiguous_module"
+
+# A malformed nearer file wins even with usable roots above it.
+nearest	run	["cp","{dir}/valid.jsonc","xllc.jsonc"]
+nearest	run	["cp","-R","{dir}/../roots/lib","."]
+nearest	run	["mkdir","nested"]
+nearest	run	["cp","{dir}/bad.jsonc","nested/xllc.jsonc"]
+nearest	run	["env","-C","nested","{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--json"]
+nearest	exit	1
+nearest	json	stdout	/diagnostics/0	{"code":"invalid_config_json","location":{"line":3}}
+nearest	contains	stdout	"/nested/xllc.jsonc"
+nearest	run	["env","-C","nested","{raw_xllc}","check","{dir}/../roots/namespace.xlls"]
+nearest	exit	1
+nearest	contains	stderr	"xllc.jsonc:3:11: error[invalid_config_json]"
+nearest	contains	stderr	"help:"
+nearest	run	["env","-C","nested","{raw_xllc}","check","{dir}/../roots/namespace.xlls","--no-config","-Ilib=../lib"]
+nearest	run	["env","-C","nested","{raw_xllc}","--version"]
+nearest	run	["env","-C","nested","{raw_xllc}","--help"]
+nearest	contains	stdout	"--no-config"
+nearest	run	["env","-C","nested","{raw_xllc}","build","{dir}/../roots/namespace.xlls","--report","failed.json","-o","out.bc"]
+nearest	exit	1
+nearest	json	nested/failed.json	/diagnostics/0	{"code":"invalid_config_json","location":{"line":3,"column":11}}
+nearest	missing	nested/out.bc
+nearest	run	["env","-C","nested","{raw_xllc}","test","missing","--json"]
+nearest	exit	1
+nearest	json	stdout	/diagnostics/0	{"code":"invalid_config_json"}
+nearest	run	["env","-C","nested","python3","{bootstrap}","build","{dir}/../../driver/answer.v1.xlls","-o","bootstrap.bc"]
+nearest	run	["cp","{dir}/empty.jsonc","nested/xllc.jsonc"]
+nearest	run	["env","-C","nested","{raw_xllc}","check","{dir}/../roots/namespace.xlls"]
+nearest	exit	1
+nearest	contains	stderr	"unknown_module_root"
+
+# Reject malformed operands and schema changes before opening the source.
+schema	run	["cp","{dir}/object.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"invalid_config","location":{"line":3}}
+schema	run	["cp","{dir}/key.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"unknown_config_key","location":{"line":3}}
+schema	run	["cp","{dir}/duplicate.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"duplicate_config_key","location":{"line":3}}
+schema	run	["cp","{dir}/array.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"invalid_config","location":{"line":3}}
+schema	run	["cp","{dir}/element.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"invalid_config","location":{"line":3}}
+schema	json	stdout	/diagnostics/0	{"location":{"column":11,"range":[96,101]},"help":"quote each DIR or name=DIR operand"}
+schema	run	["cp","{dir}/nul.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"invalid_import_root","location":{"line":3}}
+schema	run	["cp","{dir}/missing.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"invalid_import_root","location":{"line":3},"help":"fix the directory in xllc.jsonc (relative paths start beside that file) or use --no-config with explicit -I roots"}
+schema	run	["cp","{dir}/conflict.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"conflicting_import_root","location":{"line":3}}
+schema	run	["cp","{dir}/trailing.jsonc","xllc.jsonc"]
+schema	run	["{raw_xllc}","check","missing.xlls","-Ilib=.","--json"]
+schema	exit	1
+schema	json	stdout	/diagnostics/0	{"code":"invalid_config_json","location":{"line":3}}
+
+# Resolve relative operands beside the symlink and retain both dependencies.
+alias	run	["ln","-s","{dir}/valid.jsonc","xllc.jsonc"]
+alias	run	["cp","-R","{dir}/../roots/lib","."]
+alias	run	["{raw_xllc}","build","{dir}/../roots/namespace.xlls","-o","out.bc","--depfile","out.d"]
+alias	count	out.d	2	"/xllc.jsonc"
+alias	count	out.d	2	"/valid.jsonc"
+alias	run	["mkdir","nested"]
+alias	run	["ln","-s","missing","nested/xllc.jsonc"]
+alias	run	["env","-C","nested","{raw_xllc}","inspect","{dir}/../roots/namespace.xlls","--json"]
+alias	exit	1
+alias	json	stdout	/diagnostics/0	{"code":"unreadable_source"}
+alias	contains	stdout	"/nested/xllc.jsonc"
+
+# Ordinary expansion must preserve the discovered file through aliases.
+protect	run	["cp","{dir}/empty.jsonc","xllc.jsonc"]
+protect	run	["{raw_xllc}","expand","{dir}/../../driver/answer.v1.xlls","-o","./xllc.jsonc"]
+protect	exit	1
+protect	contains	stderr	"error[output_is_source]"
+protect	same	xllc.jsonc	{dir}/empty.jsonc
+protect	run	["ln","-s","xllc.jsonc","alias.ll"]
+protect	run	["{raw_xllc}","expand","{dir}/../../driver/answer.v1.xlls","-o","alias.ll"]
+protect	exit	1
+protect	same	xllc.jsonc	{dir}/empty.jsonc
+protect	run	["ln","xllc.jsonc","hard.ll"]
+protect	run	["{raw_xllc}","expand","{dir}/../../driver/answer.v1.xlls","-o","hard.ll"]
+protect	contains	hard.ll	"define i32 @main"
+protect	same	xllc.jsonc	{dir}/empty.jsonc

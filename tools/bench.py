@@ -20,7 +20,9 @@ import time
 
 compiler_root = Path(os.environ.get("XLLC_ROOT", "stage-2/xllc.xlls"))
 library = os.environ.get("LIB_DIR", "vendor/xllc-lib/lib")
-binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/xllc-bindings/bindings/libc"), "-I", f"lib={library}")
+llvm_bindings = os.environ.get("LLVM_BINDINGS_DIR", "vendor/xllc-bindings/bindings/llvm")
+binding_args = ("-I", os.environ.get("BINDINGS_DIR", "vendor/xllc-bindings/bindings/libc"), "-I", f"lib={library}",
+	"-I", f"llvm={llvm_bindings}")
 
 
 # Keep generation identities independent of the shared executable basename.
@@ -75,7 +77,7 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 
 	def expand(driver, source, target):
 		"""Keep generated text on disk for byte comparison and failure diagnosis."""
-		result = run(driver, "expand", source, *binding_args)
+		result = run(driver, "expand", source, "--no-config", *binding_args)
 		if result.stderr or not result.stdout:
 			# A missing module must never reuse an earlier run's successful output.
 			sys.exit(f"{label}: unexpected output from {driver}: {result.stderr!r}")
@@ -93,10 +95,11 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 	# Check the physical filename independently of the compiler lookup cache.
 	def inputs(driver):
 		"""Collect actual sources and reject fallback headers before hashing inputs."""
-		module = json.loads(run(driver, "inspect", root, *binding_args, "--json").stdout)
+		module = json.loads(run(driver, "inspect", root, "--no-config", *binding_args, "--json").stdout)
 		sources = module["sources"]
 		headers = {}
 		helpers = {}
+		intrinsics = {}
 		for entry in module["imports"]:
 			# Quoted module imports have no catalogue key.
 			if "header" not in entry:
@@ -105,6 +108,8 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 			path = sources[entry["provider_source"]]
 			# Check named helpers against their own root, even for matching basenames.
 			base, name, selected = (library, key[4:], helpers) if key.startswith("lib:") else (directory, key, headers)
+			if key.startswith("llvm:"):
+				base, name, selected = llvm_bindings, key[5:], intrinsics
 			if (Path(base) / (name + ".xlls")).resolve(strict=True) != Path(path):
 				# Matching IR cannot prove the compiler used the requested tree.
 				sys.exit(f"{label}: {driver} used {path} for <{key}> outside the configured module root")
@@ -115,7 +120,7 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 		if not helpers:
 			# A quoted fallback would bypass verification of the library root.
 			sys.exit(f"{label}: {driver} reported no library imports")
-		return sources, headers, helpers
+		return sources, headers, helpers, intrinsics
 
 	# A failed rerun must never leave a previous successful comparison on display.
 	(out / "record.json").unlink(missing_ok=True)
@@ -125,10 +130,10 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 	expand(a, root, first)
 	expand(b, root, second)
 	compare(first, second)
-	sources, headers, helpers = inputs(a)
+	sources, headers, helpers, intrinsics = inputs(a)
 	for driver in (b, c):
 		# Compare the full ordered source graph as well as the key-to-path mapping.
-		if inputs(driver) != (sources, headers, helpers):
+		if inputs(driver) != (sources, headers, helpers, intrinsics):
 			sys.exit(f"{label}: {a} and {driver} selected different compiler inputs")
 	revision = None
 	if shutil.which("git"):
@@ -137,6 +142,7 @@ def native_fixpoint(out=Path("build/fixpoint"), *, emit=print):
 	record = {
 		"revision": revision, "bootstrap_sha256": digest(bootstrap),
 		"bindings": {"directory": directory, "headers": headers},
+		"llvm_bindings": {"directory": str(Path(llvm_bindings).resolve()), "modules": intrinsics},
 		"library": {"directory": str(Path(library).resolve()), "modules": helpers},
 		"sources": [{"path": os.path.relpath(path), "sha256": digest(Path(path))} for path in sources],
 		"python": sys.version, "target": run(*link, "-print-target-triple").stdout.decode().strip(),
@@ -263,7 +269,7 @@ def sample(directory, root, fixed, expected, binding_args):
 			("check", ["--json"]), ("build", ["-o", bc])):
 		# The native timer excludes sidecar serialization, unlike external wall time.
 		path = directory / (command + ".json")
-		run(command, driver, command, root, *binding_args, *options, "--report", path)
+		run(command, driver, command, root, "--no-config", *binding_args, *options, "--report", path)
 		report = json.loads(path.read_bytes())
 		actual = inventory(report)
 		if actual != expected or report["command"] != command:
@@ -301,7 +307,7 @@ def sample(directory, root, fixed, expected, binding_args):
 		if root.resolve() == compiler_root.resolve():
 			# Only execute known compiler artifacts. Arbitrary benchmark programs stay inert.
 			check = directory / (label + ".verify.ll")
-			checks.append(list(map(str, [directory / label, "expand", root, *binding_args, "-o", check])))
+			checks.append(list(map(str, [directory / label, "expand", root, "--no-config", *binding_args, "-o", check])))
 			subprocess.run(checks[-1], check=True, timeout=120)
 			if digest(check) != fixed["c_sha256"]:
 				# Transformations must preserve the compiler's own expansion.
@@ -341,7 +347,7 @@ def main():
 	driver = generations["final"]
 	driver_hash = fixed["generations"]["final"]["sha256"]
 	initial = out / "workload.json"
-	initial_command = list(map(str, [driver, "inspect", root, *binding_args, "--json", "--report", initial]))
+	initial_command = list(map(str, [driver, "inspect", root, "--no-config", *binding_args, "--json", "--report", initial]))
 	subprocess.run(initial_command,
 		stdout=subprocess.DEVNULL, check=True, timeout=120)
 	expected = inventory(json.loads(initial.read_bytes()))
