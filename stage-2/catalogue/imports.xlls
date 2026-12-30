@@ -3,7 +3,8 @@
 
 &import <lib:collections/index> { @index.find, @index.insert }
 &import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write2 }
-&import <lib:array> { @array.reserve }
+&import <lib:array> { %Array, @array.reserve }
+&import <lib:memory/heap> { @heap.release }
 &import <lib:memory/arena> { @arena.alloc, @arena.create }
 &import <lib:str> { %Str, @str.equal, @str.slice }
 &include "../module/access.xlls"
@@ -166,7 +167,8 @@ define private i1 @imports.aliases(&ref %Context ~ctx) {
 }
 
 ; Bind one entry in the requesting file without leaking through its include edges.
-define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, &ref %ImportEntry ~entry) {
+define internal i1 @imports.select(&ref %Context ~ctx, &ref %Registration ~registration, &ref %ImportEntry ~entry) {
+	%root = ~registration/provider
 	&ref ~module: %Module = ~ctx/module
 	%requester = ~entry/site/file
 	%word = @span.bytes(~ctx/sources, ~entry/site)
@@ -178,7 +180,7 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, &ref %ImportEn
 	&if icmp eq i64 ~entry/id, -1 {
 		; Distinguish a known hidden name from an unknown public spelling.
 		&try @imports.absent(~ctx, %root, ~entry/site, ~key)
-		&ret @diagnostics.error(~ctx/diagnostics, ~entry/site, &s"missing_import_export", &s"selection is not a public export", &s"select an exposed name from the provider or its includes")
+		&ret @imports.missing(~ctx, ~entry/site, ~key, ~registration)
 	}
 	; A source index records only its own explicit spellings.
 	&try @imports.rows(~ctx)
@@ -216,22 +218,47 @@ define internal i1 @imports.select(&ref %Context ~ctx, i32 %root, &ref %ImportEn
 	&ret @visibility.select_candidate(~ctx/visibility, ~module, %requester, %root, ~entry/id)
 }
 
-; Report matching imports in source order without a separate provider registry.
-define private i1 @imports.namespace_miss(&ref %Context ~ctx, &ref %Qualified ~use, %Span %first) {
+; A selection searches one provider. A namespace searches every local registration
+; in source order, including repeated imports of the same physical file.
+define private i1 @imports.missing(&ref %Context ~ctx, %Span %site, %Str %key, &ref %Registration ~first) {
+	~item: %Diagnostic = zeroinitializer
+	~item/code = &s"missing_import_export"
+	~item/primary = %site
+	@diagnostic.string(~item, &s"name", %key)
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
-	&try icmp eq i32 &(@fmt.write2(~message, &"namespace '{}' does not export '{}'. Providers:", ~use/namespace, ~use/key)), &Fmt::Ok
-	~row: ptr(%Registration) = ~ctx/imports/first
+	~paths: %Array(%Str) = zeroinitializer
+	&defer @heap.release(~paths/data)
+	%qualified = icmp ne i64 ~first/namespace/len, 0
+	; Only a qualified use has a separate import site to navigate to.
+	&if %qualified {
+		~item/related = ~first/site
+		~item/note = &s"namespace imported here"
+		~item/help = &s"select a name exported by a provider in this namespace"
+		@diagnostic.string(~item, &s"namespace", ~first/namespace)
+		&try icmp eq i32 &(@fmt.write2(~message, &"namespace '{}' does not export '{}'. Providers:", ~first/namespace, %key)), &Fmt::Ok
+	} &else {
+		~item/help = &s"select an exposed name from the provider or its includes"
+		&try icmp eq i32 &(@fmt.write1(~message, &"selection is not a public export: '{}'. Provider:", %key)), &Fmt::Ok
+	}
+	~row: ptr(%Registration) = &addr(~first)
 	; A sibling file can use the same local namespace independently.
 	&while icmp ne ptr ~row, null {
 		%current = ~row
 		~row = ~row[]/next
-		&if icmp ne i32 %current[]/site/file, ~use/site/file { &continue }
-		&if !@str.equal(%current[]/namespace, ~use/namespace) { &continue }
+		&if icmp ne i32 %current[]/site/file, %site/file { &continue }
+		&if !@str.equal(%current[]/namespace, ~first/namespace) { &continue }
 		%path = ~ctx/sources/data[&(zext i32 %current[]/provider to i64)]/path
 		&try icmp eq i32 &(@fmt.write1(~message, &" '{}'", %path)), &Fmt::Ok
+		&try @array.reserve(~paths/data, ~paths/cap, ~paths/len, 1)
+		~paths/data[~paths/len] = %path
+		~paths/len = add i64 ~paths/len, 1
+		&if !%qualified { &break }
 	}
-	&ret @imports.error(~ctx/diagnostics, ~use/site, %first, &"missing_import_export", @buffer.view(~message), &"namespace imported here", &"select a name exported by a provider in this namespace")
+	@diagnostic.strings(~item, &s"provider_paths", ~paths/data, ~paths/len)
+	~item/message = @buffer.view(~message)
+	@diagnostics.add(~ctx/diagnostics, ~item)
+	&ret false
 }
 
 ; Retain all compatible contributors in local order without activating symbols.
@@ -287,7 +314,7 @@ define private i1 @imports.lookup(&ref %Context ~ctx, &ref %Qualified ~use) {
 	&if icmp eq ptr ~use/matches, null {
 		; Look for a hidden declaration only after all contributors missed.
 		&try @imports.absent(~ctx, ~seen[]/provider, ~use/site, ~use/key)
-		&ret @imports.namespace_miss(~ctx, ~use, ~seen[]/site)
+		&ret @imports.missing(~ctx, ~use/site, ~use/key, ~seen[])
 	}
 	&ret true
 }
@@ -525,7 +552,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 		; Empty braces contribute only the already discovered reachability edge.
 		&while icmp ne ptr ~entry, null {
 			; Retain each authored entry even when earlier spellings agree.
-			&try @imports.select(~ctx, ~row[]/provider, ~entry[])
+			&try @imports.select(~ctx, ~row[], ~entry[])
 			~entry = ~entry[]/next
 		}
 		~row = ~row[]/next

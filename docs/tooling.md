@@ -51,6 +51,8 @@ For `invalid_import_root` with a supplied directory, `data.path` holds its spell
 
 For an angled include or import, `unknown_module_root` means no registered directory matched the requested root. `missing_module` means the compiler searched matching directories but found no file. Both highlight the complete `<module>` operand and report the authored key without delimiters in `data.key`. A named key also supplies `data.root`. Only `missing_module` supplies `data.attempted_paths`, an array of candidate filenames in search order. Successful dependency edges keep the full directive range.
 
+For `missing_import_export`, look up `data.name` in the files listed by `data.provider_paths` and their includes. A selection lists one provider. A qualified reference supplies `data.namespace` and lists local registrations in source order. Use `build/xllc inspect tests/suite/modules/roots/lib/sub/value.xlls` to find `@value` for the misspelled `@valu` in `missing-selection.xlls`.
+
 The bootstrap expands one root and its included sources, then invokes Clang once with `-x ir - -Xclang -v -O0 -c -emit-llvm -Xclang -disable-llvm-passes -o -`. It validates the frontend identity and stages the native bitcode before publication. Stage 1 exposes no text output mode, validation command, inspection API, test discovery, optimizer or linker. Make owns the native build.
 
 ## Stage 2

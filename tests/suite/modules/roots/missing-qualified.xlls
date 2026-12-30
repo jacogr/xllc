@@ -1,0 +1,11 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:sub/value> as lib
+&import <lib:shared> as lib
+
+; Both registrations must appear in source order.
+define i32 @main() {
+  %n = lib::@valu()
+  ret i32 %n
+}
