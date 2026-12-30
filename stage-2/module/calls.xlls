@@ -621,9 +621,11 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; Capture this distinction before the temporary operand goes away.
 			%plain = and i1 &(icmp eq ptr %captured/path, null), &(xor i1 ~value/address_of, true)
 			%args[~i]/loaded_pointer = and i1 %plain, &(@borrow.pointer(~value))
-			; An inline element has no unique slot, but its enclosing storage
-			; is fixed even for deferred calls. Keep the same origin as an SSA copy.
-			&if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Inline) {
+			; A direct address borrows the slot itself, even when it stores a
+			; pointer. Reference parameters still use their declared projections.
+			%inline = icmp eq i32 ~value/selection/kind, &StorageSelection::Inline
+			%slot = and i1 &(icmp eq i32 ~value/selection/kind, &StorageSelection::Named), &(icmp eq i32 ~param/passing, &Passing::Direct)
+			&if and i1 ~value/address_of, &(or i1 %inline, %slot) {
 				%args[~i]/state = @borrow.address(~work, ~value/selection/path, false, ~arg)
 			} &else &if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Backing) {
 				; Resolve inherited owners at this operand's execution point.
