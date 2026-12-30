@@ -27,6 +27,15 @@ define private %Str @borrow.name(&ref %Buffer ~text, ptr(%StoragePath) %path) {
 	&ret @buffer.view(~text)
 }
 
+; A return can name the whole record. Identify the escaping field in
+; plain text too, falling back to the original note on allocation failure.
+define private i1 @borrow.field_note(&ref %Buffer ~note, ptr(%StoragePath) %path) {
+	&try icmp ne ptr %path, null
+	&try icmp ne ptr %path[]/parent, null
+	&try @buffer.append(~note, &s"view acquired here for ")
+	&ret @borrow.path(~note, %path)
+}
+
 ; First use wins, even when a replay or a later iteration observes the
 ; same invalidation again. Conflict sites belong to individual calls.
 define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site, %Dependency %dep, i1 %conflict) {
@@ -61,6 +70,8 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	~item/note = &s"view acquired here"
 	~item/secondary = %dep/invalidated
 	~item/help = &s"refresh the view after mutation or copy its contents first"
+	~note: %Buffer = zeroinitializer
+	&defer @buffer.reset(~note)
 	~reason: %Str = &s"mutate"
 	; A call can consume its input while changing the same backing.
 	&if %conflict {
@@ -83,6 +94,7 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~reason = &s"local"
 		~item/code = &s"borrow_escape"
 		~item/message = &s"returned view depends on local storage"
+		&if @borrow.field_note(~note, %path) { ~item/note = @buffer.view(~note) }
 		~item/secondary_note = &s"local source declared here"
 		~item/help = &s"return independent contents or borrow from a caller-supplied source"
 	} &else &if icmp eq i8 %dep/reason, &Invalidation::Contract {
