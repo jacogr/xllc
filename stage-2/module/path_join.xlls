@@ -41,7 +41,7 @@ define internal void @path_join.include(ptr(%Dependency) %items, &ref i64 ~len, 
 	&while icmp ult i64 ~i, ~len {
 		&ref ~old: %Dependency = %items[~i]
 		; Storage and backing of the same path can expire independently.
-		&if and i1 &(icmp eq ptr ~old/source, %dep/source), &(icmp eq i1 ~old/backing, %dep/backing) {
+		&if @dependency.same(~old, %dep) {
 			; Prefer stale to fresh, preserving source order for ties.
 			&if and i1 &(icmp eq i8 ~old/reason, &Invalidation::None), &(icmp ne i8 %dep/reason, &Invalidation::None) {
 				~old = %dep

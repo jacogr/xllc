@@ -133,3 +133,37 @@ address-report	run	["{xllc}","check","{dir}/addresses.xlls","--json","--report",
 address-report	json	stdout	/diagnostics	[]
 address-report	absent	stdout	"borrow_escape"
 address-report	json	check.json	/findings	[{"code":"borrow_escape","data":{"function":"@inline","value":"~out/hash/bytes"}},{"code":"borrow_escape","data":{"function":"@named"}},{"code":"borrow_escape","data":{"function":"@generic"}},{"code":"borrow_escape","data":{"function":"@generic_named"}}]
+
+# Loading the pointer does not borrow its slot. Returning its address does.
+rewrap	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@rewrap","--json"]
+rewrap	absent	stdout	"\"findings\":["
+rewrap-named	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@named","--json"]
+rewrap-named	absent	stdout	"\"findings\":["
+rewrap-projection	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@project","--json"]
+rewrap-projection	absent	stdout	"\"findings\":["
+rewrap-scope	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@scoped","--json"]
+rewrap-scope	absent	stdout	"\"findings\":["
+rewrap-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@local"]
+rewrap-local	contains	stdout	"rewrap.xlls:41:7: finding[borrow_escape]"
+rewrap-local	contains	stdout	"rewrap.xlls:39:13: note: view acquired here"
+rewrap-local	contains	stdout	"rewrap.xlls:38:2: note: local source declared here"
+rewrap-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@local","--json"]
+rewrap-local	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"range":[974,1002]},"related":{"location":{"range":[939,951]}},"secondary":{"location":{"range":[896,898]}}}]
+rewrap-local-named	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@local_named","--json"]
+rewrap-local-named	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"line":49},"related":{"location":{"line":46}},"secondary":{"location":{"line":45}}}]
+rewrap-slot	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@slot","--json"]
+rewrap-slot	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~v/data"},"location":{"line":55},"secondary":{"location":{"line":54}}}]
+rewrap-slot-call	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@slot_call","--json"]
+rewrap-slot-call	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~v/data"},"location":{"line":60},"secondary":{"location":{"line":59}}}]
+rewrap-scalar	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@scalar","--json"]
+rewrap-scalar	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~byte"},"location":{"line":68},"secondary":{"location":{"line":67}}}]
+rewrap-join	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@join","--json"]
+rewrap-join	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~v/data"},"location":{"line":76},"related":{"location":{"line":75}}}]
+rewrap-ref-project	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@ref_project","--json"]
+rewrap-ref-project	absent	stdout	"\"findings\":["
+rewrap-field-project	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@field_project","--json"]
+rewrap-field-project	absent	stdout	"\"findings\":["
+rewrap-ref-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@ref_local","--json"]
+rewrap-ref-local	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"line":96},"related":{"location":{"line":95}},"secondary":{"location":{"line":94}}}]
+rewrap-field-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@field_local","--json"]
+rewrap-field-local	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"line":102},"related":{"location":{"line":101}},"secondary":{"location":{"line":100}}}]

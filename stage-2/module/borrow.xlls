@@ -89,7 +89,7 @@ define internal i1 @borrow.pointer(&ref %Value ~value) {
 }
 
 ; Only element addresses and pointer loads inherit through a descriptor.
-define private ptr(&const %PathState) @borrow.origin(ptr(%StoragePath) ~path, i1 %inherit) {
+define internal ptr(&const %PathState) @borrow.origin(ptr(%StoragePath) ~path, i1 %inherit) {
 	; A pointer field can carry the enclosing view's backing. A copied
 	; length or a loaded byte is independent of future replacement.
 	&while icmp ne ptr ~path, null {
@@ -122,6 +122,7 @@ define internal ptr(&const %PathState) @borrow.address(&ref %FunctionEmitter ~wo
 	~dep/source = %path
 	~dep/acquired = %site
 	~dep/backing = %backing
+	~dep/pointee = %backing
 	; A backing address retains both its pointer path and any known owner.
 	; Even a pointer currently aimed at inline bytes may be replaced.
 	&if %backing {

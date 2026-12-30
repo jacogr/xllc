@@ -154,7 +154,7 @@ define private i1 @path_loop.contains(ptr(&const %PathState) %incoming, %Depende
 	&while icmp ult i64 ~i, %incoming[]/len {
 		%old = %incoming[]/data[~i]
 		; An embedded address and its backing have different guarantees.
-		&if and i1 &(icmp eq ptr %old/source, %dep/source), &(icmp eq i1 %old/backing, %dep/backing) { &ret true }
+		&if @dependency.same(%old, %dep) { &ret true }
 		~i = add i64 ~i, 1
 	}
 	&ret false

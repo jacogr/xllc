@@ -109,7 +109,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 %BorrowField = &struct { path: ptr(%StoragePath), state: ptr(&const %PathState), next: ptr(%BorrowField) }
 
 ; A captured argument survives evaluation of its later siblings.
-%BorrowActual = &struct { path: ptr(%StoragePath), pending: ptr(%StoragePath), state: ptr(&const %PathState), fields: ptr(%BorrowField), site: %Span }
+%BorrowActual = &struct { path: ptr(%StoragePath), pending: ptr(%StoragePath), state: ptr(&const %PathState), fields: ptr(%BorrowField), site: %Span, loaded_pointer: i1 }
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.
