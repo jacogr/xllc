@@ -146,21 +146,15 @@ define internal i1 @value.materialize(&ref %FunctionEmitter ~work, %Span %expr, 
 
 ; Calls and returns supply literal context but retain their own mismatch diagnostics.
 define internal i1 @value.context(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, &ref %Value ~out) {
-	&ret @value.constrained(~work, %expr, %expected, %dest, true, ~out)
-}
-
-; Borrowed and generic argument contexts cannot relax a literal's access,
-; even through an explicit operand annotation.
-define internal i1 @value.constrained(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, i1 %legacy, &ref %Value ~out) {
-	&ret @value.prepare(~work, %expr, %expected, %dest, %legacy, ~out, null)
+	&ret @value.prepare(~work, %expr, %expected, %dest, true, ~out, null, null, 0)
 }
 
 ; Only the complete RHS of a bulk assignment can return storage instead
 ; of a loaded operand. Nested calls and index expressions still need values.
-define private i1 @value.prepare(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, i1 %legacy, &ref %Value ~out, ptr(%Storage) ~copy) {
+define internal i1 @value.prepare(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, i1 %legacy, &ref %Value ~out, ptr(%Storage) ~copy, ptr(%ResolvedCall) ~call_context, i64 %index) {
 	; Account for this expression until its entire expansion finishes.
 	&try @value.enter(~work, %expr)
-	%ok = @value.expand(~work, %expr, %expected, %dest, %legacy, ~out, ~copy)
+	%ok = @value.expand(~work, %expr, %expected, %dest, %legacy, ~out, ~copy, ~call_context, %index)
 	~work/depth = sub i64 ~work/depth, 1
 	; An explicit prefix can supply a second constraint on the same address.
 	&try %ok
@@ -185,7 +179,7 @@ define private i1 @value.instruction(&ref %FunctionEmitter ~work, %Span %range, 
 
 ; Resolve a direct operand, a storage use or an instruction result. The expected
 ; type constrains known operands without supplying a type for native opcodes.
-define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, i1 %legacy, &ref %Value ~out, ptr(%Storage) ~copy) {
+define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%Type) %expected, %Str %dest, i1 %legacy, &ref %Value ~out, ptr(%Storage) ~copy, ptr(%ResolvedCall) ~call_context, i64 %index) {
 	~out = zeroinitializer
 	~parser: %Type.Parser = zeroinitializer
 	~parser/sources = ~work/inputs/sources
@@ -201,6 +195,8 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 	~operand: %Span
 	; Whole initializers and returns have already consumed valid moves.
 	&if @str.equal(@span.bytes(~parser/sources[], ~parts/first[0]), &s"&move") {
+		; Only a complete, non-consuming argument carries a parameter site.
+		&if icmp ne ptr ~call_context, null { &ret @call.invalid_move(~work, ~call_context[], %index, %expr) }
 		&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_move", &s"cannot move into an ordinary operand", &s"move a slot into a fresh mutable owner first or pass a whole owner to a consuming parameter")
 	}
 	; An explicit operand annotation is local to this use, even for an unknown SSA name.
@@ -211,7 +207,7 @@ define private i1 @value.expand(&ref %FunctionEmitter ~work, %Span %expr, ptr(%T
 		&try @emitter.direct(~work, ~annotation[], ~operand)
 		%before = ~work/body/bytes/len
 		; Compare against any known source type before asserting the result.
-		&try @value.prepare(~work, ~operand, ~annotation, %dest, %legacy, ~out, ~copy)
+		&try @value.prepare(~work, ~operand, ~annotation, %dest, %legacy, ~out, ~copy, null, 0)
 		; Explicit views change only this value, never the source storage.
 		&if icmp ne ptr ~out/type, null {
 			; Preserve all normal assignment checks outside that narrow case.
@@ -540,7 +536,7 @@ define internal i1 @borrow.select(&ref %FunctionEmitter ~work, %Span %site, i1 %
 }
 
 ; Borrow the selected object once or use an existing pointer value directly.
-define internal i1 @value.reference(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Value ~out, ptr(%Span) %root) {
+define internal i1 @value.reference(&ref %FunctionEmitter ~work, %Span %site, ptr(%Type) %expected, &ref %Value ~out, ptr(%Span) %root, ptr(%ResolvedCall) %call, i64 %index) {
 	~path: %Borrow.Path
 	; Discovery shares the same classification as generic argument inference.
 	&try @borrow.select(~work, %site, false, ~path)
@@ -554,7 +550,7 @@ define internal i1 @value.reference(&ref %FunctionEmitter ~work, %Span %site, pt
 		&ret @storage.read(~work, ~path/site, true, zeroinitializer, ~out, ~context)
 	}
 	; Calls, explicit addresses and SSA operands keep their original depth.
-	&try @value.constrained(~work, %site, %expected, zeroinitializer, false, ~out)
+	&try @value.prepare(~work, %site, %expected, zeroinitializer, false, ~out, null, %call, %index)
 	; These literal addresses cannot denote a borrowed object.
 	&if @operand.member(~out/value, &s"null undef poison zeroinitializer") {
 		~code: %Str = &s"invalid_reference_argument"
@@ -581,7 +577,7 @@ define private i1 @scalar.reference(&ref %FunctionEmitter ~work, &ref %Statement
 	}
 	; Capture the address once, before the binding can be found by name.
 	~root: %Span = zeroinitializer
-	&try @value.reference(~work, ~stmt/rhs, ~context, ~address, &addr(~root))
+	&try @value.reference(~work, ~stmt/rhs, ~context, ~address, &addr(~root), null, 0)
 	; Only a known typed pointer determines a single inferred object.
 	&if icmp eq ptr ~target/type, null {
 		; Untyped native results and opaque pointers cannot establish a pointee.
@@ -1051,7 +1047,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				%ordinary = and i1 &(icmp eq ptr ~work/moving, null), &(xor i1 ~stmt/owned, true)
 				~bulk: ptr(%Storage) = null
 				&if and i1 %ordinary, &(@scalar.large_bytes(~target/type[])) { ~bulk = &addr(~copy) }
-				&try @value.prepare(~work, ~stmt/rhs, ~target/type, zeroinitializer, true, ~value, ~bulk)
+				&try @value.prepare(~work, ~stmt/rhs, ~target/type, zeroinitializer, true, ~value, ~bulk, null, 0)
 				&try @value.check(~work, ~stmt/rhs, ~target/type, ~value/type)
 				; The selected root survives binding table growth.
 				&if ~work/relocating { ~from = ~value/selection/path }

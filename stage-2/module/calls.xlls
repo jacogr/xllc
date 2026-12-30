@@ -187,14 +187,26 @@ define private i1 @call.prepare(&ref %FunctionEmitter ~work, &ref %ResolvedCall 
 	&ret @evidence.collect(~work, ~call, ~scan)
 }
 
+; A rejected move is a contract mismatch only at the argument boundary.
+define internal i1 @call.invalid_move(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %index, %Span %site) {
+	&ref ~signature: %Signature = @call.signature(~call)
+	~item: %Diagnostic = zeroinitializer
+	@call.callee(~item, ~work, ~call)
+	@diagnostic.integer(~item, &s"parameter", %index)
+	&ret @call.submit(~item, ~work, %site, ~signature/args[%index]/span, &s"invalid_move", &s"cannot move into a non-consuming parameter", &s"transfer a whole owner to a consuming parameter or borrow without &move through &const or &ref")
+}
+
 ; A substituted parameter is not an explicit legacy byte destination. Keep
 ; literal permissions intact even if the caller supplied a writable result type.
-define internal i1 @call.value(&ref %FunctionEmitter ~work, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
+define internal i1 @call.value(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, i64 %index, &ref %Parameter ~param, %Span %site, ptr(%Type) ~expected, &ref %Value ~value) {
+	~context: ptr(%ResolvedCall) = &addr(~call)
+	; Transfer preparation already handled the outer move for consuming parameters.
+	&if @parameter.transfers(~param/mode) { ~context = null }
 	%reference = icmp eq i32 ~param/passing, &Passing::Reference
 	; A reference may supply the object type of a final opaque selection.
-	&if %reference { &ret @value.reference(~work, %site, ~expected, ~value, null) }
+	&if %reference { &ret @value.reference(~work, %site, ~expected, ~value, null, ~context, %index) }
 	%legacy = xor i1 ~param/expected[]/has_variables, true
-	&ret @value.constrained(~work, %site, ~expected, zeroinitializer, %legacy, ~value)
+	&ret @value.prepare(~work, %site, ~expected, zeroinitializer, %legacy, ~value, null, ~context, %index)
 }
 
 ; The declared ABI requires a private copy even when the caller can load T.
@@ -214,7 +226,7 @@ define internal i1 @call.snapshot(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 	} &else {
 		~value: %Value
 		; Spill the actual value at this argument's evaluation point.
-		&try @call.value(~work, ~param, %site, %expected, ~value)
+		&try @call.value(~work, ~call, %index, ~param, %site, %expected, ~value)
 		; An explicit type list must still agree with a known operand.
 		&if !@call.matches(%expected, ~value) {
 			&ret @call.argument_error(~work, ~call, %index, ~param, %site, %expected, ~value)
@@ -593,7 +605,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 				&try @storage.read(~work, ~arg, true, zeroinitializer, ~value, ~expected)
 			} &else {
 				; Value receivers and existing pointers use ordinary materialization.
-				&try @call.value(~work, ~param, ~arg, ~expected, ~value)
+				&try @call.value(~work, ~call, ~i, ~param, ~arg, ~expected, ~value)
 			}
 			; Compare against the finalized pointer expectation for a reference.
 			&if !@call.matches(~expected[], ~value) {
