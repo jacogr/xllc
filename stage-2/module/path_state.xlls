@@ -45,7 +45,7 @@ define internal i32 @path_state.initialization(ptr(%StoragePath) %path) {
 
 ; Copy only when evidence first changes. Invalidation can then fill in
 ; witnesses without changing the source or any other destination.
-define private ptr(%Dependency) @path_state.clone(&ref %Arena ~arena, ptr(&const %Dependency) %data, i64 %len) {
+define internal ptr(%Dependency) @path_state.clone(&ref %Arena ~arena, ptr(&const %Dependency) %data, i64 %len) {
 	~items: ptr(%Dependency) = @arena.alloc(~arena, %len)
 	; Empty and unrepresentable slices have no writable elements.
 	&if icmp eq ptr ~items, null { &ret null }

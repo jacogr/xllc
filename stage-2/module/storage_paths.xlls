@@ -8,10 +8,11 @@
 
 ; A zero reason denotes a live dependency. Keep the two sites together so a
 ; repeated invalidation cannot pair an earlier reason with a later witness.
-&enum Invalidation { None, Release, Move, Replace, Mutate, Scope, Slot, Transfer, Escape, Contract }
+&enum Invalidation { None, Release, Move, Replace, Mutate, Scope, Slot, Transfer, Escape, Contract, Publication }
+%Publication = &struct { path: ptr(%StoragePath), site: %Span, next: ptr(%Publication) }
 %Dependency = &struct {
 	source: ptr(%StoragePath), backing: i1, pointee: i1, reason: i8,
-	acquired: %Span, invalidated: %Span
+	acquired: %Span, invalidated: %Span, publication: ptr(%Publication)
 }
 
 ; A pointer value and an address of its slot can share a path. Keep
@@ -60,13 +61,13 @@ define internal i1 @dependency.same(%Dependency %a, %Dependency %b) {
 ; Keep outcome effects local to the test that evaluates the call.
 %BorrowEffect = &struct { output: i1, source: ptr(%StoragePath), site: %Span, next: ptr(%BorrowEffect) }
 ; Stale reads share a first use. Conflicts distinguish each input operand.
-%ReportedUse = &struct { path: ptr(%StoragePath), mutation: i64, input: i64, next: ptr(%ReportedUse) }
+%ReportedUse = &struct { publication: ptr(%Publication), path: ptr(%StoragePath), mutation: i64, input: i64, next: ptr(%ReportedUse) }
 
 ; Only the function arena owns these nodes. Names borrow source bytes, never
 ; entries in the active binding tables or cells in the alias graph.
 %StoragePath = &struct {
 	parent: ptr(%StoragePath), ordinal: i64, name: %Str, site: %Span,
-	participating: i1, views_below: i1, di_tracked: i1, di_reported: i1, di_output: i1, di_layout: ptr(%TypeDef), destination: ptr(%StoragePath),
+	participating: i1, published: i1, views_below: i1, di_tracked: i1, di_reported: i1, di_output: i1, di_layout: ptr(%TypeDef), destination: ptr(%StoragePath),
 	children: ptr(%StoragePath), next: ptr(%StoragePath), state: ptr(&const %PathState)
 }
 

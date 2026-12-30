@@ -131,6 +131,91 @@ define private i1 @borrow.local(&ref %FunctionEmitter ~work, ptr(%StoragePath) %
 	&ret @borrow.lexical(%def[]/typ[], %backing)
 }
 
+; Preserve the write on the dependency itself. An arm rewind can restore an
+; earlier write to the same field, and a join may keep several local origins.
+define internal ptr(&const %PathState) @borrow.written(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, ptr(&const %PathState) %state, %Span %site) {
+	&if or i1 &(icmp eq ptr %state, null), &(icmp eq ptr %dest[]/parent, null) { &ret %state }
+	&if or i1 &(icmp eq i64 %state[]/len, 0), &(icmp eq i64 %site/end, 0) { &ret %state }
+	&ref ~sig: %Signature = ~work/fn[]/signature
+	%index = @borrow.parameter(~sig, @borrow.root(%dest))
+	&if icmp eq i64 %index, ~sig/count { &ret %state }
+	%mode = ~sig/args[%index]/mode
+	&if and i1 &(icmp ne i32 %mode, &Parameter::Reference), &(icmp ne i32 %mode, &Parameter::Output) { &ret %state }
+
+	~write: ptr(%Publication) = null
+	~items: ptr(%Dependency) = null
+	~i: i64 = 0
+	; Establish lexical identity while the source is still in scope. A later
+	; shadow or scope exit must not change which array supplied these bytes.
+	&while icmp ult i64 ~i, %state[]/len {
+		%slot = ~i
+		%dep = %state[]/data[~i]
+		~i = add i64 ~i, 1
+		&if %dep/pointee { &continue }
+		%root = @borrow.root(%dep/source)
+		%arg = @borrow.parameter(~sig, %root)
+		&if icmp eq i64 %arg, ~sig/count {
+			&if !@borrow.local(~work, %root, %dep/backing) { &continue }
+		} &else &if or i1 %dep/backing, &(icmp eq i32 ~sig/args[%arg]/passing, &Passing::Reference) {
+			&continue
+		}
+		; Clone at most once. Never alter a sibling copy or a return snapshot.
+		&if icmp eq ptr ~write, null {
+			~items = @path_state.clone(~work/arena, %state[]/data, %state[]/len)
+			~write = @arena.create(~work/arena)
+			&if or i1 &(icmp eq ptr ~items, null), &(icmp eq ptr ~write, null) { &ret %state }
+			~write[]/site = %site
+			~write[]/path = %dest
+			; The sparse exit list needs just one link per destination.
+			&if !%dest[]/published {
+				%dest[]/published = true
+				~write[]/next = ~work/publications
+				~work/publications = ~write
+			}
+		}
+		~items[%slot]/publication = ~write
+	}
+	&if icmp eq ptr ~items, null { &ret %state }
+	&ret @path_state.freeze(~work/arena, ~items, %state[]/len, %state[]/initialization, %state[]/known)
+}
+
+; A result may capture several origins but report just one. Only the exact
+; write and local backing already reported for this return cover a field.
+define private i1 @borrow.returned(ptr(%ReportedUse) ~use, ptr(%ReportedUse) %before, ptr(%Publication) %write, %Span %local) {
+	&while icmp ne ptr ~use, %before {
+		&if and i1 &(icmp eq ptr ~use[]/publication, %write), &(icmp eq i64 ~use[]/mutation, %local/start) { &ret true }
+		~use = ~use[]/next
+	}
+	&ret false
+}
+
+; After selected cleanup, consult only the surviving state of caller fields.
+define internal void @borrow.caller_exit(&ref %FunctionEmitter ~work, %Span %exit, ptr(%ReportedUse) %before) {
+	%reported = ~work/reported_uses
+	~entry = ~work/publications
+	&while icmp ne ptr ~entry, null {
+		%path = ~entry[]/path
+		~entry = ~entry[]/next
+		%state = %path[]/state
+		&if icmp eq ptr %state, null { &continue }
+		~i: i64 = 0
+		&while icmp ult i64 ~i, %state[]/len {
+			~dep = %state[]/data[~i]
+			~i = add i64 ~i, 1
+			%write = ~dep/publication
+			&if icmp eq ptr %write, null { &continue }
+			&if icmp ne ptr %write[]/path, %path { &continue }
+			%root = @borrow.root(~dep/source)
+			&if @borrow.returned(%reported, %before, %write, %root[]/site) { &continue }
+			~dep/reason = &Invalidation::Publication
+			~dep/acquired = %write[]/site
+			~dep/invalidated = %root[]/site
+			@borrow.finding(~work, %path, %exit, ~dep, false)
+		}
+	}
+	&ret
+}
+
 ; Prefer an actual invalidation during cleanup to a potential escape.
 define private void @borrow.return_check(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, ptr(&const %PathState) %state, %Span %site, %Span %exit) {
 	&ref ~sig: %Signature = ~work/fn[]/signature
@@ -178,11 +263,13 @@ define private void @borrow.return_check(&ref %FunctionEmitter ~work, ptr(%Stora
 
 ; Pop only this operand's snapshots after checking their final states.
 define internal void @borrow.publish(&ref %FunctionEmitter ~work, ptr(%StoragePath) %mark, %Span %site, %Span %exit) {
+	%before = ~work/reported_uses
 	; Nested cleanup calls restore the enclosing capture list.
 	&while icmp ne ptr ~work/captures, %mark {
 		%slot = ~work/captures
 		~work/captures = %slot[]/destination
 		@borrow.return_check(~work, %slot[]/next, %slot[]/state, %site, %exit)
 	}
+	@borrow.caller_exit(~work, %exit, %before)
 	&ret
 }

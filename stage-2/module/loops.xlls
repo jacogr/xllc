@@ -279,7 +279,11 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	%plain = and i1 &(icmp eq ptr ~work/cleanup, null), &(icmp eq ptr ~work/fn[]/signature/error_type, null)
 	&if and i1 %plain, &(xor i1 ~work/fn[]/test, true) {
 		; A nested argument may already have defined the outer guard's target.
-		&if ~work/failure_defined { &ret @block.label(~work, ~success, ~op) }
+		&if ~work/failure_defined {
+			; Sharing the terminator does not share the caller field state.
+			@borrow.caller_exit(~work, %site, ~work/reported_uses)
+			&ret @block.label(~work, ~success, ~op)
+		}
 		~work/failure_defined = true
 	}
 	; Keep the failure return separate from the successful continuation.

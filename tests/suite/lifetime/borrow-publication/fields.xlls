@@ -1,0 +1,92 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:slice> { %Bytes, @slice.from }
+%Header = &struct { bytes: %Bytes }
+%Store = &struct { header: %Header, spare: %Bytes }
+
+define void @nested(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~view = @slice.from<&const i8>(&addr(~b[0]), 4)
+	~s/header/bytes = ~view
+	&ret
+}
+
+; The publication is the parent copy, not the earlier local assignment.
+define i32 @copy(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~h: %Header = zeroinitializer
+	~h/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	~s/header = ~h
+	&ret 7
+}
+
+define void @replaced(&ref %Store ~s, %Bytes %caller) {
+	~b: [4 x i8] = zeroinitializer
+	~s/header/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	~s/spare = ~s/header/bytes
+	~s/header = zeroinitializer
+	~s/spare = %caller
+	&ret
+}
+
+define void @conditional(&ref %Store ~s, i1 %flag) {
+	~b: [4 x i8] = zeroinitializer
+	&if %flag { ~s/spare = @slice.from<&const i8>(&addr(~b[0]), 4) }
+	&ret
+}
+
+; Reusing a spelling in disjoint scopes must not rebind the first write.
+define void @shadow(&ref %Store ~s) {
+	&scope {
+		~b: [4 x i8] = zeroinitializer
+		~s/spare = @slice.from<&const i8>(&addr(~b[0]), 4)
+	}
+	~b: [8 x i8] = zeroinitializer
+	&ret
+}
+
+define void @arms(&ref %Store ~s, i1 %flag) {
+	&if %flag {
+		~b: [4 x i8] = zeroinitializer
+		~s/spare = @slice.from<&const i8>(&addr(~b[0]), 4)
+	} &else {
+		~b: [8 x i8] = zeroinitializer
+		~s/spare = @slice.from<&const i8>(&addr(~b[0]), 8)
+	}
+	&ret
+}
+
+define %Header @returned(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/header/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&ret ~s/header
+}
+
+define void @indexed(&ref [2 x %Store] ~rows, i64 %i) {
+	~b: [4 x i8] = zeroinitializer
+	~rows[%i]/spare = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&ret
+}
+
+define void @copied(%Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/spare = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&ret
+}
+
+; The saved copy and the field carry the very same write.
+define %Bytes @saved(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/spare = @slice.from<&const i8>(&addr(~b[0]), 4)
+	~saved = ~s/spare
+	&ret ~saved
+}
+
+; Direct assignment to a writable output needs no helper inference.
+define void @out(&ref(out) %Store ~s) {
+	~s = zeroinitializer
+	~b: [4 x i8] = zeroinitializer
+	~s/spare = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&ret
+}

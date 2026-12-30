@@ -1,0 +1,62 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:slice> { %Bytes, @slice.from }
+%Store = &struct { bytes: %Bytes }
+
+define internal void @clear(&ref %Store ~s) {
+	~s/bytes = zeroinitializer
+	&ret
+}
+
+define void @clean(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	&defer @clear(~s)
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&ret
+}
+
+; The return captures the local view even though cleanup clears the field.
+define %Bytes @capture(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&defer @clear(~s)
+	&ret ~s/bytes
+}
+
+define !void @failed(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&ret(failure)
+}
+
+define ?i32 @absent(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&ret(none)
+}
+
+; Both guards branch to one failure block. Only the second exposes the view.
+define i1 @shared(&ref %Store ~s, i1 %first, i1 %second) {
+	~b: [4 x i8] = zeroinitializer
+	&try %first
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&try %second
+	~s/bytes = zeroinitializer
+	&ret true
+}
+
+define i1 @filtered(&ref %Store ~s, i1 %ok) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&defer(failure) @clear(~s)
+	&try %ok
+	&ret true
+}
+
+define void @two(&ref %Store ~s, i1 %early) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&if %early { &ret }
+	ret void
+}
