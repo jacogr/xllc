@@ -553,6 +553,71 @@ define internal ptr(&const %PathState) @call.result(&ref %FunctionEmitter ~work,
 	&ret @path_state.freeze(~work/arena, ~set/items, ~set/len, &Initialization::Inherit, ~set/known)
 }
 
+; Recognize only the complete two statements "parameter/field = zeroinitializer"
+; and "&ret". Stop at the first other token, without emitting the callee.
+define private i1 @call.zero_field(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Value ~value) {
+	%fn = ~call/fn
+	&try icmp ne ptr %fn, null
+	&try icmp eq ptr ~call/dispatch, null
+	&try icmp eq ptr ~call/callback, null
+	&try icmp eq ptr ~call/receiver/actual, null
+	&try %fn[]/definition
+	&try @operand.member(%fn[]/linkage, &s"internal private")
+	&ref ~decl: %Decl = ~work/inputs/module[]/data[%fn[]/decl]
+	&try icmp eq i32 ~decl/body/file, ~call/site/file
+	&try @str.equal(~decl/name, ~call/name)
+	&ref ~sig: %Signature = %fn[]/signature
+	&try icmp eq ptr ~sig/generics, null
+	&try !~sig/variadic
+	&try icmp eq i32 ~sig/outcome, &Outcome::Ordinary
+	&try @str.equal(~sig/result/llvm, &s"void")
+	&ref ~param: %Parameter = ~sig/args[0]
+	&try icmp eq i32 ~param/invalidation, &InvalidateWhen::None
+	; Only a named object of this exact layout has a unique field path.
+	&try ~value/address_of
+	&try icmp eq i32 ~value/captured/kind, &StorageSelection::Named
+	&try icmp ne ptr ~value/captured/path, null
+	%layout = ~param/typ/identity
+	&try icmp ne ptr %layout, null
+	&try icmp ne ptr ~value/type, null
+	&try icmp ne ptr ~value/type[]/children, null
+	&try icmp eq ptr ~value/type[]/children[]/identity, %layout
+
+	&ref ~files: %Sources = ~work/inputs/sources[]
+	~scan = @scanner.init(~files, ~work/inputs/diagnostics[], @type.interior(~decl/body))
+	&defer @scanner.destroy(~scan)
+	~scan/structural = true
+	~statement: %Span = zeroinitializer
+	~token: %Token
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try @str.equal(@span.bytes(~files, ~token/span), ~param/name)
+	; The slash and field must be adjacent to the formal, as in path resolution.
+	%slash = ~token/span/end
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try icmp eq i64 ~token/span/start, %slash
+	&try @str.equal(@span.bytes(~files, ~token/span), &s"/")
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try icmp eq i64 ~token/span/start, &(add i64 %slash, 1)
+	%field = @typedef.find(%layout[], @span.bytes(~files, ~token/span))
+	&try icmp ne ptr %field, null
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try @str.equal(@span.bytes(~files, ~token/span), &s"=")
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try @str.equal(@span.bytes(~files, ~token/span), &s"zeroinitializer")
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try icmp eq i32 ~token/kind, &Token::Eof
+	~statement = zeroinitializer
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try @str.equal(@span.bytes(~files, ~token/span), &s"&ret")
+	~statement = zeroinitializer
+	&try @scanner.step(~scan, false, ~statement, ~token)
+	&try icmp eq i32 ~token/kind, &Token::Eof
+	~selection = ~value/captured
+	@storage_path.field(~work/arena, ~selection, %field[])
+	~call/zero_field = ~selection/path
+	&ret true
+}
+
 ; Materialize a complete argument before appending its stable replacement.
 define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, ptr(%BorrowActual) %args) {
 	&ref ~signature: %Signature = @call.signature(~call)
@@ -611,6 +676,10 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&if !@call.matches(~expected[], ~value) {
 				&ret @call.argument_error(~work, ~call, ~i, ~param, ~arg, ~expected, ~value)
 			}
+		}
+		; Retain the selected path until the call completes.
+		&if and i1 &(icmp eq i64 ~signature/count, 1), &(icmp eq i32 ~param/mode, &Parameter::Reference) {
+			%matched = @call.zero_field(~work, ~call, ~value)
 		}
 		; A read-only reference exposes the contents to the callee. Taking
 		; an address alone still leaves the descriptor unread.
@@ -920,6 +989,14 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	~success: ptr(%BorrowEffect) = null
 	; A completed call can end backing guarantees even when it fails.
 	&if icmp ne ptr %args, null { @call.effects(~work, ~call, %args, ~success) }
+	; A registered call has not run yet. Replay the store at its cleanup step.
+	&if icmp ne ptr ~call/zero_field, null {
+		&if icmp ne ptr ~work/registering, null {
+			@borrow.stage(~work, &BorrowAction::ZeroField, ~call/zero_field, %site, null)
+		} &else {
+			@borrow.store(~work, ~call/zero_field, null, null)
+		}
+	}
 	~payload: %Str = zeroinitializer
 	; Compare once and reuse the ordinary presence edges.
 	&if %direct {

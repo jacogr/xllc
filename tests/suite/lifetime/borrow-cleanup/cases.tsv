@@ -1,0 +1,26 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only a completed overwrite before capture removes the return finding.
+forward	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@repaired","--json"]
+forward	absent	stdout	"\"findings\":["
+forward	json	stdout	/symbol/cleanup/events	[{"kind":"fallthrough","outcome":"success","steps":[{"action":1}]}]
+capture	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@captured","--json"]
+capture	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b","value":"~s/bytes"}}]
+capture	json	stdout	/symbol/cleanup/events	[{"kind":"return","outcome":"success","steps":[{"action":1}]}]
+private	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@immediate","--json"]
+private	absent	stdout	"\"findings\":["
+
+# The first cached exit and the regenerated normal exit use their own effects.
+early	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@early","--json"]
+early	absent	stdout	"\"findings\":["
+early	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":1}]},{"kind":"fallthrough","steps":[{"action":1}]}]
+success	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@success","--json"]
+success	absent	stdout	"\"findings\":["
+failure	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@failure","--json"]
+failure	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"}}]
+
+# Check the complete report independently of focused emission.
+report	run	["{xllc}","check","{dir}/clear.xlls","-I","lib={lib}","--json","--report","check.json"]
+report	json	stdout	/diagnostics	[]
+report	json	check.json	/findings	[{"code":"borrow_escape","data":{"function":"@captured"}},{"code":"borrow_escape","data":{"function":"@sibling"}},{"code":"borrow_escape","data":{"function":"@failure"}},{"code":"borrow_escape","data":{"function":"@unproven"}}]

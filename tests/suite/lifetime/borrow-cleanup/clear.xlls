@@ -1,0 +1,119 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:slice> { %Bytes, @slice.from }
+%Store = &struct { bytes: %Bytes, other: %Bytes }
+
+; Focused inspection sees the forward definition even without emitting it.
+define %Bytes @repaired(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&scope { &defer @clear(~s) }
+	&ret ~s/bytes
+}
+
+define internal void @clear(&ref %Store ~target) {
+	~target/bytes = zeroinitializer
+	&ret
+}
+
+; The return operand has already been saved when cleanup runs.
+define %Bytes @captured(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&defer @clear(~s)
+	&ret ~s/bytes
+}
+
+define private void @reset(&ref %Store ~s) {
+	~s/other = zeroinitializer
+	&ret
+}
+
+define %Bytes @immediate(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/other = @slice.from<&const i8>(&addr(~b[0]), 4)
+	@reset(~s)
+	&ret ~s/other
+}
+
+; A different ordinal or a different storage root leaves the view live.
+define %Bytes @sibling(&ref %Store ~s, &ref %Store ~another) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	@reset(~s)
+	@clear(~another)
+	&ret ~s/bytes
+}
+
+define ?i32 @gate(i1 %ok) {
+	&if %ok { &ret 1 }
+	&ret(none)
+}
+
+; Failure takes the first cleanup, success takes the regenerated one.
+define ?%Bytes @early(&ref %Store ~s, i1 %ok) {
+	~b: [4 x i8] = zeroinitializer
+	&scope {
+		&defer @clear(~s)
+		~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+		&try @gate(%ok)
+	}
+	&ret ~s/bytes
+}
+
+define ?%Bytes @success(&ref %Store ~s, i1 %ok) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&scope {
+		&defer(success) @clear(~s)
+		&try @gate(%ok)
+	}
+	&ret ~s/bytes
+}
+
+define ?%Bytes @failure(&ref %Store ~s, i1 %ok) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&scope {
+		&defer(failure) @clear(~s)
+		&try @gate(%ok)
+	}
+	&ret ~s/bytes
+}
+
+; None of these calls proves a permanent overwrite.
+define void @replaceable(&ref %Store ~s) {
+	~s/bytes = zeroinitializer
+	&ret
+}
+
+define private void @conditional(&ref %Store ~s) {
+	&if icmp eq i64 ~s/bytes/len, 0 { ~s/bytes = zeroinitializer }
+	&ret
+}
+
+define internal void @noop(&ref %Store ~s) {
+	; ~s/bytes = zeroinitializer
+	&ret
+}
+
+define internal void @restore(&ref %Store ~s) {
+	~s/bytes = zeroinitializer
+	~s/bytes = ~s/other
+	&ret
+}
+
+declare void @opaque(&ref %Store ~s)
+
+define %Bytes @unproven(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	~s/other = ~s/bytes
+	@replaceable(~s)
+	@conditional(~s)
+	@opaque(~s)
+	@restore(~s)
+	&scope { &defer @noop(~s) }
+	&ret ~s/bytes
+}
