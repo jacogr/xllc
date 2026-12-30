@@ -132,7 +132,11 @@ define internal void @output.change(&ref %FunctionEmitter ~work, ptr(%StoragePat
 	; A completed replacement no longer contains the old descriptor's
 	; views. Failure may leave some fields untouched. Saved copies keep
 	; their own evidence on both edges.
-	&if %ready { @borrow.store(~work, %path, null, null, zeroinitializer) }
+	&if %ready {
+		@borrow.store(~work, %path, null, null, zeroinitializer)
+	} &else {
+		@borrow.uncertain(~work, %path)
+	}
 	@initialization.reset(~work, %path)
 	%status = select i1 %ready, i32 &Initialization::Initialized, i32 &Initialization::Uninitialized
 	@initialization.set(~work, %path, %status, true)

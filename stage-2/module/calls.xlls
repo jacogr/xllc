@@ -549,6 +549,14 @@ define internal ptr(&const %PathState) @call.result(&ref %FunctionEmitter ~work,
 		&if icmp eq ptr ~set/items, null { &ret null }
 		~set/len = 0
 	}
+	; A contract listing alternatives need not use the reported source.
+	&if or i1 &(icmp ne ptr ~sig/borrowed[]/next, null), &(xor i1 ~set/known, true) {
+		~i: i64 = 0
+		&while icmp ult i64 ~i, ~set/len {
+			~set/items[~i]/possible = true
+			~i = add i64 ~i, 1
+		}
+	}
 	@borrow.count(~work, &BorrowAction::Acquire)
 	&ret @path_state.freeze(~work/arena, ~set/items, ~set/len, &Initialization::Inherit, ~set/known)
 }
@@ -618,6 +626,9 @@ define private i1 @call.zero_field(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 	&ret true
 }
 
+; Delay possible mutation until all sibling arguments have been captured.
+%MutableActual = &struct { path: ptr(%StoragePath), next: ptr(%MutableActual) }
+
 ; Materialize a complete argument before appending its stable replacement.
 define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Scanner ~scan, ptr(%BorrowActual) %args) {
 	&ref ~signature: %Signature = @call.signature(~call)
@@ -637,6 +648,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 	~edits: %Edits = zeroinitializer
 	~edits/staged = &addr(~work/replacements)
 	~i: i64 = 0
+	~writes: ptr(%MutableActual) = null
 	; Nested materialization may relocate the pending stack at each step.
 	&while icmp ult i64 ~i, ~signature/count {
 		~arg: %Span = ~call/receiver/site
@@ -752,6 +764,20 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 		} &else &if !~expected[]/readonly {
 			; An ordinary writable pointer supplies no success guarantee.
 			@initialization.escape(~work, ~value/captured/path, ~edits/escapes)
+			%path = ~value/captured/path
+			; The exact zero helper already has a narrower, proven effect.
+			&if and i1 &(icmp ne ptr %path, null), &(icmp eq ptr ~call/zero_field, null) {
+				%tracked = or i1 %path[]/participating, %path[]/views_below
+				; A deferred call may precede the first assignment.
+				&if or i1 %tracked, &(icmp ne ptr ~work/registering, null) {
+					%entry = @arena.create<%MutableActual>(~work/arena)
+					&if icmp ne ptr %entry, null {
+						%entry[]/path = %path
+						%entry[]/next = ~writes
+						~writes = %entry
+					}
+				}
+			}
 		}
 		; Ordinary references contribute no effect to the focused call.
 		&if and i1 &(icmp ne ptr ~call/observed, null), &(icmp ne i32 ~param/invalidation, &InvalidateWhen::None) {
@@ -771,6 +797,14 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 	}
 	; A later argument may have read or changed the slot.
 	@initialization.commit(~work, ~edits/escapes)
+	&while icmp ne ptr ~writes, null {
+		&if icmp ne ptr ~work/registering, null {
+			@borrow.stage(~work, &BorrowAction::Uncertain, ~writes[]/path, ~call/site, null)
+		} &else {
+			@borrow.uncertain(~work, ~writes[]/path)
+		}
+		~writes = ~writes[]/next
+	}
 	&ret true
 }
 
@@ -1920,13 +1954,16 @@ define private i1 @call.boolean_return(&ref %FunctionEmitter ~work, %Span %site,
 	; Remember the incoming obligations before either outcome runs.
 	&try @move.snapshot(~work, ~join)
 	%paths = ~work/path_changes
+	~work/split_return = true
 	&try @call.boolean_exit(~work, %site, true)
 	@path_state.rewind(~work, %paths)
 	@move.merge(~join, false, true)
 	@block.close(~work, %site)
 	; The statement emitter closes the final block after this return.
 	&try @block.label(~work, ~no, %site)
-	&ret @call.boolean_exit(~work, %site, false)
+	&try @call.boolean_exit(~work, %site, false)
+	~work/split_return = false
+	&ret true
 }
 
 ; An extended return uses the enclosing function's resolved result spelling.

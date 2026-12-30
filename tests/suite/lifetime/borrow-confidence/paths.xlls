@@ -1,0 +1,103 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Store = &struct { data: ptr(i8) }
+
+define ptr(i8) @one(i1 %flag, ptr(i8) %input) {
+	~a: i8 = 0
+	~p = %input
+	&if %flag { ~p = &addr(~a) }
+	&ret ~p
+}
+
+define void @both(&ref %Store ~s, i1 %flag) {
+	~a: i8 = 0
+	&if %flag {
+		~s/data = &addr(~a)
+	} &else {
+		~s/data = &addr(~a)
+	}
+	&ret
+}
+
+define void @early(&ref %Store ~s, i1 %flag) {
+	~a: i8 = 0
+	&if %flag { &ret }
+	~s/data = &addr(~a)
+	&ret
+}
+
+define void @overwritten(&ref %Store ~s, i1 %flag) {
+	~a: i8 = 0
+	~s/data = &addr(~a)
+	&if %flag { ~s/data = null }
+	&ret
+}
+
+define void @zero_trips(&ref %Store ~s, i1 %flag) {
+	~a: i8 = 0
+	&while %flag {
+		~s/data = &addr(~a)
+		&break
+	}
+	&ret
+}
+
+define void @required(&ref %Store ~s) {
+	~a: i8 = 0
+	&while true {
+		~s/data = &addr(~a)
+		&break
+	}
+	&ret
+}
+
+define internal void @clear(&ref %Store ~s) {
+	~s/data = zeroinitializer
+	&ret
+}
+
+define i1 @filtered(&ref %Store ~s, i1 %ok) {
+	~a: i8 = 0
+	~s/data = &addr(~a)
+	&defer(success) @clear(~s)
+	&ret %ok
+}
+
+declare void @opaque(&ref %Store ~s)
+define void @unknown(&ref %Store ~s) {
+	~a: i8 = 0
+	&defer @opaque(~s)
+	~s/data = &addr(~a)
+	&ret
+}
+
+define void @unknown_only(&ref %Store ~s) {
+	@opaque(~s)
+	&ret
+}
+
+; The second trip reaches the same exit with different backing.
+define void @again(&ref %Store ~s, i1 %flag) {
+	~a: i8 = 0
+	~s/data = &addr(~a)
+	~done = %flag
+	&while true {
+		&if ~done { &ret }
+		~s/data = null
+		~done = true
+	}
+	unreachable
+}
+
+define ptr(i8) @again_value(i1 %flag) {
+	~a: i8 = 0
+	~p = &addr(~a)
+	~done = %flag
+	&while true {
+		&if ~done { &ret ~p }
+		~p = null
+		~done = true
+	}
+	unreachable
+}

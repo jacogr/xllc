@@ -13,7 +13,7 @@ conditional	contains	stdout	"may retain"
 shadow	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@shadow","--json"]
 shadow	json	stdout	/symbol/findings	[{"data":{"source":"~b"},"secondary":{"location":{"line":42}}}]
 arms	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@arms","--json"]
-arms	json	stdout	/symbol/findings	[{"related":{"location":{"line":52}},"secondary":{"location":{"line":51}}},{"related":{"location":{"line":55}},"secondary":{"location":{"line":54}}}]
+arms	json	stdout	/symbol/findings	[{"data":{"confidence":"possible"},"related":{"location":{"line":52}},"secondary":{"location":{"line":51}}},{"data":{"confidence":"possible"},"related":{"location":{"line":55}},"secondary":{"location":{"line":54}}}]
 
 # Repaired, indexed and by-value destinations stay quiet. No duplicate for a returned record.
 fields	run	["{xllc}","check","{dir}/fields.xlls","-I","lib={lib}","--json","--report","fields.json"]
@@ -31,7 +31,7 @@ exits	json	exits.json	/findings	[{"data":{"function":"@capture","reason":"local"
 
 # A return finding covers only the reported origin, even for one merged result.
 pick	run	["{xllc}","inspect","{dir}/multiple.xlls","-I","lib={lib}","--symbol","@probe","--json"]
-pick	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","source":"~a"}},{"code":"borrow_escape","data":{"reason":"publication","source":"~b","value":"~s/b"}}]
+pick	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","source":"~a","confidence":"possible"}},{"code":"borrow_escape","data":{"reason":"publication","source":"~b","confidence":"definite","value":"~s/b"}}]
 joined	run	["{xllc}","inspect","{dir}/multiple.xlls","-I","lib={lib}","--symbol","@joined","--json"]
 joined	json	stdout	/symbol/findings	[{"data":{"reason":"local","source":"~a","value":"~saved"}},{"data":{"reason":"publication","source":"~b","value":"~s/right"}}]
 joined	run	["{xllc}","check","{dir}/multiple.xlls","-I","lib={lib}","--json","--report","multiple.json"]

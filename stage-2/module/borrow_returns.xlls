@@ -207,6 +207,8 @@ define internal void @borrow.caller_exit(&ref %FunctionEmitter ~work, %Span %exi
 			&if icmp ne ptr %write[]/path, %path { &continue }
 			%root = @borrow.root(~dep/source)
 			&if @borrow.returned(%reported, %before, %write, %root[]/site) { &continue }
+			; One dynamic return may execute different filtered cleanups.
+			~dep/possible = or i1 ~dep/possible, ~work/split_return
 			~dep/reason = &Invalidation::Publication
 			~dep/acquired = %write[]/site
 			~dep/invalidated = %root[]/site

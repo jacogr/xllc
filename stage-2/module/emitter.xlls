@@ -114,7 +114,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.
-&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead, Element, Result, OutputStart, OutputReady, ZeroField }
+&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead, Element, Result, OutputStart, OutputReady, ZeroField, Uncertain }
 %BorrowEvent = &struct {
 	kind: i32, inherit: i1, path: ptr(%StoragePath), site: %Span,
 	arg: ptr(%BorrowActual), next: ptr(%BorrowEvent),
@@ -139,7 +139,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	predicate: %Span, inverted: i1,
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	; A nested argument can reach the reserved failure label before its outer guard.
-	failure: %Str, failure_defined: i1,
+	failure: %Str, failure_defined: i1, split_return: i1,
 	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, query_names: ptr(%QueryName), query_indexed: i1, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Path history shares the function arena, independent of binding scope.

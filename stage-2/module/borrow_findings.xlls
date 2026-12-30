@@ -45,6 +45,8 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	; A replay of the same authored pair is one conflict. Ordinary stale
 	; reads instead share a key across all uses of the same destination.
 	%escape = or i1 &(icmp eq i8 %dep/reason, &Invalidation::Escape), &(icmp eq i8 %dep/reason, &Invalidation::Contract)
+	; An exit inside a loop is reported before later trips are known.
+	%possible = or i1 %dep/possible, &(icmp ne ptr ~work/path_loop, null)
 	%publication = icmp eq i8 %dep/reason, &Invalidation::Publication
 	%input = select i1 &(or i1 %conflict, &(or i1 %escape, %publication)), i64 %site/start, i64 -1
 	~seen: ptr(%ReportedUse) = ~work/reported_uses
@@ -95,7 +97,8 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	} &else &if %publication {
 		~reason = &s"publication"
 		~item/code = &s"borrow_escape"
-		~item/message = &s"caller field may retain a view of local storage at this exit"
+		~item/message = &s"caller field retains a view of local storage at this exit"
+		&if %possible { ~item/message = &s"caller field may retain a view of local storage at this exit" }
 		~item/note = &s"view stored in caller field here"
 		&if @borrow.field_note(~note, %path, &s"view stored here in ") { ~item/note = @buffer.view(~note) }
 		~item/secondary_note = &s"local backing declared here"
@@ -104,6 +107,7 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~reason = &s"local"
 		~item/code = &s"borrow_escape"
 		~item/message = &s"returned view depends on local storage"
+		&if %possible { ~item/message = &s"returned view may depend on local storage" }
 		&if @borrow.field_note(~note, %path, &s"view acquired here for ") { ~item/note = @buffer.view(~note) }
 		~item/secondary_note = &s"local source declared here"
 		~item/help = &s"return independent contents or borrow from a caller-supplied source"
@@ -111,6 +115,7 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~reason = &s"contract"
 		~item/code = &s"borrow_escape"
 		~item/message = &s"returned view depends on an undeclared source"
+		&if %possible { ~item/message = &s"returned view may depend on an undeclared source" }
 		~item/secondary_note = &s"borrowed result declared here"
 		~item/help = &s"return a view from a declared path or correct the borrowed source list"
 	} &else &if icmp eq i8 %dep/reason, &Invalidation::Transfer {
@@ -132,6 +137,10 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	}
 	@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
 	@diagnostic.string(~item, &s"reason", ~reason)
+	&if or i1 %escape, %publication {
+		%confidence = select i1 %possible, &typeof(%Str) &s"possible", &typeof(%Str) &s"definite"
+		@diagnostic.string(~item, &s"confidence", %confidence)
+	}
 	; The context retains both names before these buffers are released.
 	~value: %Buffer = zeroinitializer
 	~source: %Buffer = zeroinitializer

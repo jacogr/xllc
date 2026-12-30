@@ -1,0 +1,15 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+paths	run	["{xllc}","check","{dir}/paths.xlls","--json","--report","paths.json"]
+paths	json	paths.json	/findings	[{"data":{"function":"@one","confidence":"possible"},"location":{"line":10},"related":{"location":{"line":9}},"secondary":{"location":{"line":7}}},{"data":{"function":"@both","confidence":"definite"},"location":{"line":20},"related":{"location":{"line":16}},"secondary":{"location":{"line":14}}},{"data":{"function":"@early","confidence":"definite"},"location":{"line":27},"related":{"location":{"line":26}},"secondary":{"location":{"line":24}}},{"data":{"function":"@overwritten","confidence":"possible"},"location":{"line":34},"related":{"location":{"line":32}},"secondary":{"location":{"line":31}}},{"data":{"function":"@zero_trips","confidence":"possible"},"location":{"line":43},"related":{"location":{"line":40}},"secondary":{"location":{"line":38}}},{"data":{"function":"@required","confidence":"definite"},"location":{"line":52},"related":{"location":{"line":49}},"secondary":{"location":{"line":47}}},{"data":{"function":"@filtered","confidence":"possible"},"location":{"line":64},"related":{"location":{"line":62}},"secondary":{"location":{"line":61}}},{"data":{"function":"@unknown","confidence":"possible"},"location":{"line":72},"related":{"location":{"line":71}},"secondary":{"location":{"line":69}}},{"data":{"function":"@again","confidence":"possible"},"location":{"line":86},"related":{"location":{"line":83}},"secondary":{"location":{"line":82}}},{"data":{"function":"@again_value","confidence":"possible"},"location":{"line":98},"related":{"location":{"line":95}},"secondary":{"location":{"line":94}}}]
+one	run	["{xllc}","inspect","{dir}/paths.xlls","--symbol","@one"]
+one	contains	stdout	"returned view may depend on local storage"
+one	contains	stdout	"help: return independent contents"
+both	run	["{xllc}","inspect","{dir}/paths.xlls","--symbol","@both"]
+both	contains	stdout	"caller field retains a view of local storage"
+both	contains	stdout	"replace the field before this exit"
+again	run	["{xllc}","inspect","{dir}/paths.xlls","--symbol","@again","--json"]
+again	json	stdout	/symbol/findings	[{"data":{"reason":"publication","confidence":"possible"}}]
+again-value	run	["{xllc}","inspect","{dir}/paths.xlls","--symbol","@again_value"]
+again-value	contains	stdout	"returned view may depend on local storage"

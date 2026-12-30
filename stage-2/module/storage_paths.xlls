@@ -11,7 +11,7 @@
 &enum Invalidation { None, Release, Move, Replace, Mutate, Scope, Slot, Transfer, Escape, Contract, Publication }
 %Publication = &struct { path: ptr(%StoragePath), site: %Span, next: ptr(%Publication) }
 %Dependency = &struct {
-	source: ptr(%StoragePath), backing: i1, pointee: i1, reason: i8,
+	source: ptr(%StoragePath), backing: i1, pointee: i1, possible: i1, reason: i8,
 	acquired: %Span, invalidated: %Span, publication: ptr(%Publication)
 }
 
