@@ -1,0 +1,14 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%R = &struct { n: i32 }
+declare &owned %R @make()
+declare i32 @use(i32, %R)
+declare void @outer(i32)
+
+; A by-value parameter cannot receive a transfer.
+define void @test() {
+	~a = @make()
+	@outer(@use(1, &move ~a))
+	&ret
+}

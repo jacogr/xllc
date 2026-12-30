@@ -76,7 +76,7 @@ When inspection cannot answer a relevant question or gives a misleading answer, 
 
 For unknown types, mutable bindings and shorthand functions, read `data.name` before searching for the declaration. Run `build/xllc check tests/suite/errors/aliases/unknown-target.xlls --json` to see the unresolved `%Unknown` token.
 
-For shorthand call errors, read [structured diagnostic data](docs/tooling.md#structured-diagnostic-data) from `check --json` or `--report`. Count the receiver as parameter zero for type mismatches and exclude it from written argument counts. Run `make test TEST=errors/calls` for direct and receiver controls.
+For shorthand call errors, read [structured diagnostic data](docs/tooling.md#structured-diagnostic-data) from `check --json` or `--report`. Count the receiver as parameter zero for type mismatches and exclude it from written argument counts. Run `make test TEST=errors/calls` for direct and receiver controls. For `invalid_move` with a `parameter` index, follow `related` to the non-consuming parameter. Transfer to a consuming parameter or use a borrowing interface without `&move`. Removing `&move` alone can attempt an owner copy.
 
 Run `build/xllc check tests/suite/errors/fields/missing-deref.xlls --json` for `missing_dereference`. Compare `data.path` and `data.field` with the pointer annotation at the related location. For `ptr(%N)`, check that `%N` declares the field before inserting `[]`. An opaque `ptr` needs an element annotation first.
 

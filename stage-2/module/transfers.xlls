@@ -106,7 +106,7 @@ define internal i1 @transfer.argument(&ref %FunctionEmitter ~work, &ref %Resolve
 		&try @call.snapshot(~work, ~call, %index, ~param, ~rhs, ~expected, ~value)
 	} &else {
 		; Capture direct arguments exactly once in source order.
-		&try @call.value(~work, ~param, ~rhs, ~expected, ~value)
+		&try @call.value(~work, ~call, %index, ~param, ~rhs, ~expected, ~value)
 		; Direct and erased parameters both require a matching payload.
 		&if !@call.matches(~expected[], ~value) {
 			&ret @call.argument_error(~work, ~call, %index, ~param, %site, ~expected, ~value)

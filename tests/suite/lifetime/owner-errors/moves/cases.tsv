@@ -22,8 +22,20 @@ assign-ssa	json	report.json	/diagnostics	[{"code":"invalid_move_target","locatio
 call-move	run	["{xllc}","expand","{dir}/call-move.xlls","--report","report.json"]
 call-move	exit	1
 call-move	eq	stdout	""
-call-move	contains	stderr	"help: "
-call-move	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":11,"column":7,"range":[250,258]}}]
+call-move	contains	stderr	":6:19: note: declared here"
+call-move	contains	stderr	"help: transfer a whole owner to a consuming parameter or borrow without &move through &const or &ref"
+call-move	json	report.json	/diagnostics	[{"code":"invalid_move","location":{"line":11,"column":7,"range":[250,258]},"related":{"location":{"range":[153,155]}},"data":{"callee":"@use","parameter":0}}]
+call-move	run	["{xllc}","check","{dir}/call-move.xlls","--json"]
+call-move	exit	1
+call-move	json	stdout	/diagnostics/0	{"code":"invalid_move","related":{"location":{"range":[153,155]}},"data":{"callee":"@use","parameter":0}}
+call-move	run	["{xllc}","inspect","{dir}/call-move.xlls","--symbol","@test","--json"]
+call-move	exit	1
+call-move	json	stdout	/diagnostics/0	{"code":"invalid_move","related":{"location":{"range":[153,155]}},"data":{"callee":"@use","parameter":0}}
+# Retain the inner callee and its second parameter.
+call-move	run	["{xllc}","check","{dir}/call-nested.xlls","--json"]
+call-move	exit	1
+call-move	json	stdout	/diagnostics/0	{"code":"invalid_move","related":{"location":{"range":[157,159]}},"data":{"callee":"@use","parameter":1}}
+call-move	run	["{xllc}","check","{dir}/call-repairs.xlls"]
 
 double-move	run	["{xllc}","expand","{dir}/double-move.xlls","--report","report.json"]
 double-move	exit	1
