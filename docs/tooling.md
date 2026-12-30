@@ -269,6 +269,15 @@ use or returned operand. The related location identifies the acquisition.
 | `borrow_transferred` | `move` | Transfer that ended the guarantee, including a consuming call |
 | `borrow_escape` | `local` | Declaration of storage local to the returning function |
 | `borrow_escape` | `contract` | Declared source contradicted by the returned value |
+| `borrow_escape` | `publication` | Local backing declared for a view stored in a caller field |
+
+For `borrow_escape`, `data.confidence` is `definite` when the same origin
+is established on every tracked path reaching this exit. A `possible`
+finding keeps a witness from one path, for example a loop that may run
+zero times. For publication the related location marks a surviving write.
+Filtered cleanup outcomes and opaque writes can weaken confidence.
+Unknown helper outputs alone supply no witness. Silence does not establish
+safety. See the [join examples](../tests/suite/lifetime/borrow-confidence/paths.xlls).
 
 A deferred operation can invalidate a result after the return operand was
 evaluated. In `@publication`, the secondary location identifies the deferred

@@ -354,6 +354,39 @@ define private void @managed.consume(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	&ret
 }
 
+; An opaque writable call may have replaced a descriptor. Keep witnesses
+; without claiming the callee either cleared or preserved their backing.
+define internal void @borrow.uncertain(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
+	%state = %path[]/state
+	&if icmp ne ptr %state, null {
+		~i: i64 = 0
+		~items: ptr(%Dependency) = null
+		; Never modify a shared snapshot, including a saved return operand.
+		&while icmp ult i64 ~i, %state[]/len {
+			&if !%state[]/data[~i]/possible {
+				&if icmp eq ptr ~items, null {
+					~items = @path_state.clone(~work/arena, %state[]/data, %state[]/len)
+					&if icmp eq ptr ~items, null { &ret }
+				}
+				~items[~i]/possible = true
+			}
+			~i = add i64 ~i, 1
+		}
+		&if icmp ne ptr ~items, null {
+			%after = @path_state.freeze(~work/arena, ~items, %state[]/len, %state[]/initialization, %state[]/known)
+			@path_state.record(~work, %path, %after, false)
+		}
+	}
+	; A named whole-object argument also exposes its tracked fields.
+	&if !%path[]/views_below { &ret }
+	~child = %path[]/children
+	&while icmp ne ptr ~child, null {
+		@borrow.uncertain(~work, ~child)
+		~child = ~child[]/next
+	}
+	&ret
+}
+
 ; Scan only participating destinations. Invalidation records a change
 ; only when a live dependency loses its backing guarantee.
 define internal void @borrow.mutate(&ref %FunctionEmitter ~work, ptr(%StoragePath) %source, %Span %site) {
@@ -591,6 +624,8 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 		} &else &if or i1 &(icmp eq i32 %kind, &BorrowAction::OutputStart), &(icmp eq i32 %kind, &BorrowAction::OutputReady) {
 			; Execute output changes at this exit in operand order.
 			@output.change(~work, ~event[]/path, &(icmp eq i32 %kind, &BorrowAction::OutputReady))
+		} &else &if icmp eq i32 %kind, &BorrowAction::Uncertain {
+			@borrow.uncertain(~work, ~event[]/path)
 		} &else &if icmp eq i32 %kind, &BorrowAction::ZeroField {
 			@borrow.store(~work, ~event[]/path, null, null, zeroinitializer)
 		} &else &if icmp eq i32 %kind, &BorrowAction::Escape {

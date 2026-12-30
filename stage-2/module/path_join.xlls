@@ -55,6 +55,18 @@ define internal void @path_join.include(ptr(%Dependency) %items, &ref i64 ~len, 
 	&ret
 }
 
+; A union supplies a witness. Certainty also requires that same origin
+; on every reaching alternative, including a previously folded prefix.
+define private i1 @path_join.certain(%PathState %state, %Dependency %dep) {
+	~i: i64 = 0
+	&while icmp ult i64 ~i, %state/len {
+		%other = %state/data[~i]
+		&if @dependency.same(%other, %dep) { &ret xor i1 %other/possible, true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
 ; Missing snapshots contribute unknown coverage without erasing known evidence.
 define private %PathState @path_join.snapshot(ptr(&const %PathState) %state) {
 	; A null path state inherits initialization and has no known sources.
@@ -123,6 +135,14 @@ define private void @path_join.combine(&ref %Arena ~arena, ptr(%PathChange) %ent
 	; Unknown coverage can still carry dependencies from a known arm.
 	&while icmp ult i64 ~i, %b/len {
 		@path_join.include(~items, ~len, %b/data[~i])
+		~i = add i64 ~i, 1
+	}
+	; Keep the chosen origin, acquisition and publication together.
+	~i = 0
+	&while icmp ult i64 ~i, ~len {
+		%dep = ~items[~i]
+		%certain = and i1 &(@path_join.certain(%a, %dep)), &(@path_join.certain(%b, %dep))
+		~items[~i]/possible = xor i1 %certain, true
 		~i = add i64 ~i, 1
 	}
 	%entry[]/before = @path_state.freeze(~arena, ~items, ~len, ~initial, &(and i1 %a/known, %b/known))
