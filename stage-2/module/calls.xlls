@@ -994,7 +994,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		&if icmp ne ptr ~work/registering, null {
 			@borrow.stage(~work, &BorrowAction::ZeroField, ~call/zero_field, %site, null)
 		} &else {
-			@borrow.store(~work, ~call/zero_field, null, null)
+			@borrow.store(~work, ~call/zero_field, null, null, zeroinitializer)
 		}
 	}
 	~payload: %Str = zeroinitializer

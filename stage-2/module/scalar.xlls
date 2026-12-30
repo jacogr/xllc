@@ -1084,7 +1084,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	}
 	; A completed write repairs only its own destination.
 	&if and i1 &(xor i1 ~declare, true), &(icmp eq i32 ~target/selection/kind, &StorageSelection::Named) {
-		@borrow.store(~work, ~target/selection/path, ~evidence, ~fields)
+		@borrow.store(~work, ~target/selection/path, ~evidence, ~fields, ~stmt/span)
 		@initialization.write(~work, ~target/selection)
 	} &else &if icmp eq i32 ~target/selection/kind, &StorageSelection::Inline {
 		; A single array element supplies no evidence about the other indices.
@@ -1106,7 +1106,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Keep ordinary independent locals sparse.
 		&if or i1 &(icmp ne ptr ~evidence, null), &(icmp ne ptr ~fields, null) {
 			@storage_path.root(~work/arena, ~work/inputs/sources[], ~binding[]/site, ~binding[]/storage/selection/path)
-			@borrow.store(~work, ~binding[]/storage/selection/path, ~evidence, ~fields)
+			@borrow.store(~work, ~binding[]/storage/selection/path, ~evidence, ~fields, zeroinitializer)
 		}
 	} &else &if icmp ne ptr ~restore, null {
 		; Ordinary values do not carry a fresh obligation.
@@ -1257,7 +1257,7 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 	; The destination keeps the snapshot even if its source is overwritten.
 	&if or i1 &(icmp ne ptr %evidence, null), &(icmp ne ptr %fields, null) {
 		@storage_path.root(~work/arena, ~work/inputs/sources[], ~def/site, ~def/path)
-		@borrow.store(~work, ~def/path, %evidence, %fields)
+		@borrow.store(~work, ~def/path, %evidence, %fields, zeroinitializer)
 	}
 	~def/captured = ~value/captured
 	~def/origin = ~value/origin
@@ -1819,7 +1819,10 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; Argument loads on the call itself are still legal.
 		&if ~stmt/tail { ~tail = true }
 		; Native returns, including their raw syntax, are preserved.
-		&if ~stmt/returns { ~tail = false }
+		&if ~stmt/returns {
+			~tail = false
+			@borrow.caller_exit(~work, ~stmt/span, false)
+		}
 		; Statements without operand work still use the shared token walker.
 		&if !~stmt/extended {
 			; Native terminators are complete without a materialization step.

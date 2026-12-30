@@ -143,7 +143,9 @@ define internal i1 @cleanup.conditional(&ref %FunctionEmitter ~work) {
 
 ; Emit only the suffix being exited. Sibling paths still need the same stack.
 define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind, i32 %outcome) {
-	&ret @cleanup.leave(~work, %mark, null, %site, %kind, %outcome)
+	&try @cleanup.leave(~work, %mark, null, %site, %kind, %outcome)
+	@borrow.caller_exit(~work, %site, @str.equal(%kind, &s"return"))
+	&ret true
 }
 
 ; Several scopes may share the same cleanup head. Cross each boundary

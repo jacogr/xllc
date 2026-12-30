@@ -29,10 +29,10 @@ define private %Str @borrow.name(&ref %Buffer ~text, ptr(%StoragePath) %path) {
 
 ; A return can name the whole record. Identify the escaping field in
 ; plain text too, falling back to the original note on allocation failure.
-define private i1 @borrow.field_note(&ref %Buffer ~note, ptr(%StoragePath) %path) {
+define private i1 @borrow.field_note(&ref %Buffer ~note, ptr(%StoragePath) %path, %Str %prefix) {
 	&try icmp ne ptr %path, null
 	&try icmp ne ptr %path[]/parent, null
-	&try @buffer.append(~note, &s"view acquired here for ")
+	&try @buffer.append(~note, %prefix)
 	&ret @borrow.path(~note, %path)
 }
 
@@ -45,7 +45,8 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	; A replay of the same authored pair is one conflict. Ordinary stale
 	; reads instead share a key across all uses of the same destination.
 	%escape = or i1 &(icmp eq i8 %dep/reason, &Invalidation::Escape), &(icmp eq i8 %dep/reason, &Invalidation::Contract)
-	%input = select i1 &(or i1 %conflict, %escape), i64 %site/start, i64 -1
+	%publication = icmp eq i8 %dep/reason, &Invalidation::Publication
+	%input = select i1 &(or i1 %conflict, &(or i1 %escape, %publication)), i64 %site/start, i64 -1
 	~seen: ptr(%ReportedUse) = ~work/reported_uses
 	; All spans are in the current function's source.
 	&while icmp ne ptr ~seen, null {
@@ -90,11 +91,19 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~item/message = &s"use of a view after release of its owner"
 		~item/secondary_note = &s"owner released here"
 		~item/help = &s"finish using the view before release or copy the contents first"
+	} &else &if %publication {
+		~reason = &s"publication"
+		~item/code = &s"borrow_escape"
+		~item/message = &s"caller field may retain a view of local storage at this exit"
+		~item/note = &s"view stored in caller field here"
+		&if @borrow.field_note(~note, %path, &s"view stored here in ") { ~item/note = @buffer.view(~note) }
+		~item/secondary_note = &s"local backing declared here"
+		~item/help = &s"use backing that outlives the call or replace the field before this exit"
 	} &else &if icmp eq i8 %dep/reason, &Invalidation::Escape {
 		~reason = &s"local"
 		~item/code = &s"borrow_escape"
 		~item/message = &s"returned view depends on local storage"
-		&if @borrow.field_note(~note, %path) { ~item/note = @buffer.view(~note) }
+		&if @borrow.field_note(~note, %path, &s"view acquired here for ") { ~item/note = @buffer.view(~note) }
 		~item/secondary_note = &s"local source declared here"
 		~item/help = &s"return independent contents or borrow from a caller-supplied source"
 	} &else &if icmp eq i8 %dep/reason, &Invalidation::Contract {

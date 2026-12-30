@@ -226,7 +226,7 @@ define private void @borrow.clear_fields(&ref %FunctionEmitter ~work, ptr(%Stora
 }
 
 ; Rebase the destination paths, retaining the original backing sources.
-define private void @borrow.copy_fields(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, ptr(%StoragePath) %source) {
+define private void @borrow.copy_fields(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, ptr(%StoragePath) %source, %Span %site) {
 	~child: ptr(%StoragePath) = %source[]/children
 	; Static value fields form a finite tree without pointer traversal.
 	&while icmp ne ptr ~child, null {
@@ -242,9 +242,9 @@ define private void @borrow.copy_fields(&ref %FunctionEmitter ~work, ptr(%Storag
 				@borrow.count(~work, &BorrowAction::Unknown)
 			} &else {
 				; The destination keeps its own initialization state.
-				&if ~active { @borrow.assign(~work, %target, %state) }
+				&if ~active { @borrow.assign(~work, %target, @borrow.written(~work, %target, %state, %site)) }
 				; A nested path may have no state on its parent.
-				&if ~child[]/views_below { @borrow.copy_fields(~work, %target, ~child) }
+				&if ~child[]/views_below { @borrow.copy_fields(~work, %target, ~child, %site) }
 			}
 		}
 		~child = ~child[]/next
@@ -253,16 +253,16 @@ define private void @borrow.copy_fields(&ref %FunctionEmitter ~work, ptr(%Storag
 }
 
 ; Apply a completed store after every RHS read.
-define internal void @borrow.store(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, ptr(&const %PathState) %state, ptr(%StoragePath) %source) {
+define internal void @borrow.store(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, ptr(&const %PathState) %state, ptr(%StoragePath) %source, %Span %site) {
 	; No exact destination exists beyond an index.
 	&if icmp eq ptr %dest, null { &ret }
-	@borrow.assign(~work, %dest, %state)
+	@borrow.assign(~work, %dest, @borrow.written(~work, %dest, %state, %site))
 	; Self-assignment is a definite write but already has the desired fields.
 	&if icmp eq ptr %dest, %source { &ret }
 	; Constants and untracked sources also replace prior evidence.
 	&if %dest[]/views_below { @borrow.clear_fields(~work, %dest) }
 	; A shallow copy preserves the original dependency witnesses.
-	&if icmp ne ptr %source, null { @borrow.copy_fields(~work, %dest, %source) }
+	&if icmp ne ptr %source, null { @borrow.copy_fields(~work, %dest, %source, %site) }
 	&ret
 }
 
@@ -592,7 +592,7 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 			; Execute output changes at this exit in operand order.
 			@output.change(~work, ~event[]/path, &(icmp eq i32 %kind, &BorrowAction::OutputReady))
 		} &else &if icmp eq i32 %kind, &BorrowAction::ZeroField {
-			@borrow.store(~work, ~event[]/path, null, null)
+			@borrow.store(~work, ~event[]/path, null, null, zeroinitializer)
 		} &else &if icmp eq i32 %kind, &BorrowAction::Escape {
 			; The selected exit supplies the current initialization state.
 			@initialization.apply(~work, ~event[]/path)

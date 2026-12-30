@@ -16,11 +16,11 @@ early	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@e
 early	absent	stdout	"\"findings\":["
 early	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":1}]},{"kind":"fallthrough","steps":[{"action":1}]}]
 success	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@success","--json"]
-success	absent	stdout	"\"findings\":["
+success	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"publication"},"location":{"line":70}}]
 failure	run	["{xllc}","inspect","{dir}/clear.xlls","-I","lib={lib}","--symbol","@failure","--json"]
 failure	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"}}]
 
 # Check the complete report independently of focused emission.
 report	run	["{xllc}","check","{dir}/clear.xlls","-I","lib={lib}","--json","--report","check.json"]
 report	json	stdout	/diagnostics	[]
-report	json	check.json	/findings	[{"code":"borrow_escape","data":{"function":"@captured"}},{"code":"borrow_escape","data":{"function":"@sibling"}},{"code":"borrow_escape","data":{"function":"@failure"}},{"code":"borrow_escape","data":{"function":"@unproven"}}]
+report	json	check.json	/findings	[{"code":"borrow_escape","data":{"function":"@captured"}},{"code":"borrow_escape","data":{"function":"@sibling"}},{"code":"borrow_escape","data":{"function":"@success","reason":"publication"}},{"code":"borrow_escape","data":{"function":"@failure"}},{"code":"borrow_escape","data":{"function":"@unproven","value":"~s/other","reason":"publication"}},{"code":"borrow_escape","data":{"function":"@unproven","value":"~s/bytes","reason":"local"}}]

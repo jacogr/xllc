@@ -1,0 +1,30 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Primary exit, surviving assignment and declaration of the backing array.
+nested	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@nested","--json"]
+nested	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"publication","value":"~s/header/bytes","source":"~b"},"location":{"line":12},"related":{"location":{"line":11}},"secondary":{"location":{"line":9}}}]
+nested	contains	stdout	"replace the field before this exit"
+copy	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@copy","--json"]
+copy	json	stdout	/symbol/findings	[{"data":{"value":"~s/header/bytes"},"location":{"line":21},"related":{"location":{"line":20}},"secondary":{"location":{"line":17}}}]
+conditional	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@conditional","--json"]
+conditional	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"publication"},"related":{"location":{"line":35}}}]
+conditional	contains	stdout	"may retain"
+shadow	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@shadow","--json"]
+shadow	json	stdout	/symbol/findings	[{"data":{"source":"~b"},"secondary":{"location":{"line":42}}}]
+arms	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@arms","--json"]
+arms	json	stdout	/symbol/findings	[{"related":{"location":{"line":52}},"secondary":{"location":{"line":51}}},{"related":{"location":{"line":55}},"secondary":{"location":{"line":54}}}]
+
+# Repaired, indexed and by-value destinations stay quiet. No duplicate for a returned record.
+fields	run	["{xllc}","check","{dir}/fields.xlls","-I","lib={lib}","--json","--report","fields.json"]
+fields	json	stdout	/diagnostics	[]
+fields	json	fields.json	/findings	[{"data":{"function":"@nested"}},{"data":{"function":"@copy"}},{"data":{"function":"@conditional"}},{"data":{"function":"@shadow"}},{"data":{"function":"@arms"}},{"data":{"function":"@arms"}},{"data":{"function":"@returned","reason":"local"}},{"data":{"function":"@saved","reason":"local"}},{"data":{"function":"@out","reason":"publication"}}]
+
+# The second failure shares the first return block, but has a different state.
+shared	run	["{xllc}","inspect","{dir}/exits.xlls","-I","lib={lib}","--symbol","@shared","--json"]
+shared	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"publication"},"location":{"line":44},"related":{"location":{"line":43}}}]
+shared	run	["{xllc}","expand","{dir}/exits.xlls","-I","lib={lib}","--function","@shared"]
+shared	count	stdout	1	"ret i1 false"
+exits	run	["{xllc}","check","{dir}/exits.xlls","-I","lib={lib}","--json","--report","exits.json"]
+exits	json	stdout	/diagnostics	[]
+exits	json	exits.json	/findings	[{"data":{"function":"@capture","reason":"local"}},{"data":{"function":"@failed","reason":"publication"}},{"data":{"function":"@absent","reason":"publication"}},{"data":{"function":"@shared"}},{"data":{"function":"@filtered"},"location":{"line":54}},{"data":{"function":"@two"},"location":{"line":60}},{"data":{"function":"@two"},"location":{"line":61}}]
