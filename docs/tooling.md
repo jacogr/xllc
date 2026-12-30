@@ -59,6 +59,30 @@ The bootstrap expands one root and its included sources, then invokes Clang once
 
 Native source commands discover [`xllc.jsonc`](inputs.md#project-roots) from the working directory. Use `--no-config` for a reproducible invocation with explicit roots. Run `make test TEST=modules/project` for discovery, overrides and diagnostics. Ordinary fixtures use a test launcher that supplies `--no-config` so ambient files cannot change reports or depfiles. Use `{raw_xllc}` to exercise discovery directly in a private case directory.
 
+### Compiler checkout
+
+The checkout's [xllc.jsonc](../xllc.jsonc) supplies the unnamed libc directory, `lib` for xllc-lib and `llvm` for the LLVM bindings. After [building from source](#source-bootstrap) with both submodules, try the same commands from two directories. On macOS, set `export SDKROOT="$(xcrun --show-sdk-path)"` if Clang needs the active SDK for linking.
+
+```sh
+build/xllc inspect stage-2/xllc.xlls --symbol @cli.run
+build/xllc check stage-2/xllc.xlls
+build/xllc test vendor/xllc-lib/lib/encoding/json_reader.xlls --filter "walk a roots-only"
+(
+    cd stage-2 || exit 1
+    ../build/xllc inspect xllc.xlls --symbol @cli.run
+    ../build/xllc check xllc.xlls
+    ../build/xllc test ../vendor/xllc-lib/lib/encoding/json_reader.xlls --filter "walk a roots-only"
+)
+```
+
+Source operands follow the working directory. Configured directories remain relative to `xllc.jsonc`. With a source archive or alternative roots, use the same explicit inventory as Make.
+
+```sh
+build/xllc inspect --no-config stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --json
+```
+
+Make variables select build inputs independently of the checked-in project file. Use `--no-config` on native commands when supplying an isolated inventory. Otherwise a second unnamed libc directory can make a header ambiguous, and missing configured directories still fail validation. The Python bootstrap always takes explicit roots. Installed compilers discover configuration from the invocation directory, independent of the executable's location.
+
 ### Inspect import roots
 
 Run `xllc inspect input.xlls` to see the selected [project file](inputs.md#project-roots) and effective directories before the source inventory. Each `root` line gives its origin and an optional `name=` prefix followed by the canonical directory. On a missing or ambiguous module, the same context precedes the diagnostic on stderr. Successful `--symbol` and `--refs` text stays focused on the query.
@@ -144,7 +168,7 @@ Use `xllc --help` for options and `xllc --version` for the installed version. Hu
 
 `expand` preserves ordinary LLVM text and lowers extensions into a single module before publishing output. It does not invoke LLVM. Translation failures leave existing output untouched. Use [check](#native-verification) to verify the result. For source rules, see [native instruction compatibility](language.md#native-llvm-compatibility), [storage paths](language.md#types-fields-and-indexing) and [control-flow boundaries](language.md#native-branches-and-lexical-regions).
 
-Use `build/xllc expand stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --function @cli.expand -o build/cli-expand.ll` to examine a single definition. The root and all interfaces must pass the first pass. The command uses the same authored name lookup as `inspect --symbol`, then lowers only the selected body. Errors in unrelated bodies can therefore stay local. An ambiguous name, a missing symbol or a declaration without a body fails before publication. The two option pairs may appear in either order.
+Use `build/xllc expand stage-2/xllc.xlls --function @cli.expand -o build/cli-expand.ll` to examine a single definition. The root and all interfaces must pass the first pass. The command uses the same authored name lookup as `inspect --symbol`, then lowers only the selected body. Errors in unrelated bodies can therefore stay local. An ambiguous name, a missing symbol or a declaration without a body fails before publication. The two option pairs may appear in either order.
 
 Run `build/xllc expand tests/suite/language/materialized_operands.xlls --function @dispatch` to trace native operand evaluation. Each index calls `@advance` once. The first argument loads the indexed value, the second takes its address, and the final counter load observes both calls.
 
@@ -202,9 +226,9 @@ Expect `42`. The `driver/wasm` fixtures check object generation and link argumen
 
 Plain `inspect` collects interfaces in source order, including private helpers. It reports structural and signature errors but can succeed with an invalid expression in a balanced body. Use [symbol inspection](#symbol-inspection) to analyze one definition, [references](#finding-references) or [usage](#cross-file-usage-and-import-suggestions) to examine uses across bodies, and `check` to validate the module.
 
-On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" -o build/main.bc --depfile build/main.d`.
+On native or Python `build`, use [`--depfile PATH`](inputs.md#reports-and-make) to publish GNU Make dependencies alongside the bitcode. For example, run `build/xllc build stage-2/xllc.xlls -o build/main.bc --depfile build/main.d`.
 
-When a Make recipe tracks a separate stamp, use native `build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" -o build/main.bc --depfile build/main.d --dep-target 'build/main stamp'`. The compiler escapes the stamp name in the first rule. The recipe is responsible for updating the stamp after success.
+When a Make recipe tracks a separate stamp, use native `build/xllc build stage-2/xllc.xlls -o build/main.bc --depfile build/main.d --dep-target 'build/main stamp'`. The compiler escapes the stamp name in the first rule. The recipe is responsible for updating the stamp after success.
 
 Use [`--report PATH`](driver.md#version-2-command-reports) on any native source command to write a separate JSON file with input fingerprints, diagnostics, statistics, committed functions and tool attempts. Slice the expanded IR as bytes with each function’s `output_range` pair (start inclusive, end exclusive). Use `location.range` for the name in the original source. The command still writes its usual output, including independent `--json` documents on inspect and check.
 
@@ -349,7 +373,7 @@ Each diagnostic has a stable [code](#diagnostic-codes), a human-readable `messag
 
 ### Cross-file usage and import suggestions
 
-Run `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no Clang or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
+Run `xllc inspect stage-2/xllc.xlls --usage --json` on a whole module. Omit `--json` for text. This mode runs the compiler’s second pass, discards generated sections and invokes no Clang or linker. A malformed body can therefore fail usage inspection while ordinary inspection still lists its interface.
 
 On success the additional `usage` array groups observations by requesting `source`, authored `candidate`, optional enum member, provenance `kind` and import binding. Each group retains the earliest half-open byte `range` in the requester. The target’s `name`, `target_source` and `target_range` identify its original declaration or member. When present, `declaration` indexes `declarations` and `member` indexes that declaration’s members. A namespace provider can share another occurrence’s LLVM definition and have no separate declaration row. Its candidate ID still identifies the selected contract within this compilation.
 
@@ -367,9 +391,9 @@ The audit skips uncertain edits, including private names, ambiguous native perce
 
 ### Symbol inspection
 
-For a managed record, `build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --symbol %Buffer` prints `&struct %Buffer` followed by its fields in declaration order. With `--json`, read `symbol.fields` under the existing `"kind": "type"`. Native LLVM layouts retain their written headers in text output.
+For a managed record, `build/xllc inspect stage-2/xllc.xlls --symbol %Buffer` prints `&struct %Buffer` followed by its fields in declaration order. With `--json`, read `symbol.fields` under the existing `"kind": "type"`. Native LLVM layouts retain their written headers in text output.
 
-Use `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
+Use `xllc inspect stage-2/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
 
 Run `build/xllc inspect tests/suite/callbacks/callable_types.xlls --symbol %Visit --json` to follow a [function pointer](language.md#function-types). The alias's `target.element` has `kind` equal to `function`. Its `return`, `parameters` and `variadic` fields use the declaration schema. Follow `parameters[0].type.element` to reach the inner function. Each fixed parameter has a source `range`, `mode` and `type`. A distinct lowered operand appears as `abi`. The ellipsis has no parameter row. Function types have no declaration name, linkage or body. Named references stop at their written occurrence. Inspect the named alias to follow its target.
 
@@ -413,7 +437,7 @@ Native recognition looks for a named global or SSA operand followed by an argume
 
 #### Cleanup in selected definitions
 
-Run `xllc inspect stage-2/module/edits.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --symbol @edits.incoming` to see one deferred call referenced by two static exits. The failed `&try` and the final return each replay action #1. Only one path runs per invocation.
+Run `xllc inspect stage-2/module/edits.xlls --symbol @edits.incoming` to see one deferred call referenced by two static exits. The failed `&try` and the final return each replay action #1. Only one path runs per invocation.
 
 The JSON `cleanup.actions` array assigns one-based IDs in registration order. Each action includes its source `range`, lexical `scope_range`, `kind` and `target`. For owners and provisional parameters the target is an empty string. A trait target also gives its method `slot`. A `defer` uses the signature already shown in `calls`. Its `filter` is `always`, `success` or `failure`. Owners and provisional parameters omit this field. An `owner` or `provisional` row identifies an obligation for tracking. Only an explicit defer adds an exit step.
 
@@ -435,7 +459,7 @@ Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take
 
 ### Finding references
 
-Run `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME [--tests]` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+Run `xllc inspect stage-2/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME [--tests]` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
 
 To include tests, select the file that owns them and put `--tests` after the reference name.
 
@@ -451,9 +475,9 @@ Before changing a named LLVM global, run `build/xllc inspect tests/suite/modules
 
 For a [shared opaque type](compiler/modules.md#shared-opaque-types), `--refs %FILE` groups explicit sites from all providers under one identity. A qualified query such as `--refs io::%FILE` points to the namespace’s declaration and returns the same sites. The declaration inventory keeps each occurrence. Use `--usage` for the provider visible at each cross-file use and for import suggestions. A provider’s own signature creates no dependency on another copy of the type.
 
-Run `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --refs %Buffer` for explicitly written type names in signatures, fields, nested pointers, generic arguments and local annotations. A root namespace such as `--refs api::%Buffer` selects the same authored type and preserves each use’s full written spelling. An alias query follows the written alias identity. Querying the underlying type includes its spelling in the alias declaration. Inferred types, generated lowering and ambiguous native percent tokens are excluded. Resolved provider signatures are included even when an external prototype remains inactive. Those sites can lack an enclosing inventory row. Each type site has kind `reference` and contributes no callers.
+Run `xllc inspect stage-2/xllc.xlls --refs %Buffer` for explicitly written type names in signatures, fields, nested pointers, generic arguments and local annotations. A root namespace such as `--refs api::%Buffer` selects the same authored type and preserves each use’s full written spelling. An alias query follows the written alias identity. Querying the underlying type includes its spelling in the alias declaration. Inferred types, generated lowering and ambiguous native percent tokens are excluded. Resolved provider signatures are included even when an external prototype remains inactive. Those sites can lack an enclosing inventory row. Each type site has kind `reference` and contributes no callers.
 
-Use `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --refs '&Status.Success'` for a standalone dotted constant or `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --refs '&Token::Word'` for one enum member. Quote the entire operand so the shell passes the ampersand literally. A dotted key cannot select an enum member. For a namespace registered in the root, use a spelling such as `'ns::&Code::Ready'`. The result includes references through other spellings of that symbol. Import registrations and declarations do not count as sites.
+Use `xllc inspect stage-2/xllc.xlls --refs '&Status.Success'` for a standalone dotted constant or `xllc inspect stage-2/xllc.xlls --refs '&Token::Word'` for one enum member. Quote the entire operand so the shell passes the ampersand literally. A dotted key cannot select an enum member. For a namespace registered in the root, use a spelling such as `'ns::&Code::Ready'`. The result includes references through other spellings of that symbol. Import registrations and declarations do not count as sites.
 
 Use a unique authored function or global name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused target succeeds with zero sites.
 
@@ -645,7 +669,7 @@ Supply existing directories with `-I DIR` or `-I name=DIR` on `inspect`, `expand
 Look up an import’s `provider_source` in `sources` to find the canonical file. To inspect the compiler’s active imports from the checkout, run
 
 ```sh
-build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --json
+build/xllc inspect stage-2/xllc.xlls --json
 ```
 
 The `header` field retains the authored angle spelling without delimiters, including a named prefix when present. The `range` covers the original directive. Read the file listed in `sources` to apply byte offsets before decoding.
@@ -688,7 +712,7 @@ make verify
 make test
 ```
 
-Set each root independently. Point `BINDINGS_DIR` at the directory containing the `*.h.xlls` files and `LIB_DIR` at the directory containing `array.xlls`. The installed executable
+For manual native commands in the extracted compiler tree, follow the [explicit inventory example](#compiler-checkout) with `--no-config`. Set each root independently. Point `BINDINGS_DIR` at the directory containing the `*.h.xlls` files and `LIB_DIR` at the directory containing `array.xlls`. The installed executable
 and nightly packages ship without a catalogue.
 
 Run `make build LLVM_BIN=/path/to/llvm/bin` from the repository root, followed by `make verify`. A clean checkout needs only Python and the host toolchain to start the [three-generation build](#keep-make-small). No prebuilt XLLC executable is required.
@@ -764,7 +788,7 @@ export BINDINGS_DIR="$PWD/build/rehearsal/external headers"
 export LLVM_BINDINGS_DIR="$PWD/build/rehearsal/external llvm"
 export LIB_DIR="$PWD/build/rehearsal/relocated library"
 cd build/rehearsal/source
-build/xllc inspect stage-2/xllc.xlls -I "$BINDINGS_DIR" -I "lib=$LIB_DIR" -I "llvm=$LLVM_BINDINGS_DIR" --usage --json
+build/xllc inspect --no-config stage-2/xllc.xlls -I "$BINDINGS_DIR" -I "lib=$LIB_DIR" -I "llvm=$LLVM_BINDINGS_DIR" --usage --json
 ```
 
 ### Native fixpoint

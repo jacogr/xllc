@@ -225,7 +225,7 @@ An example input entry for a source also embedded as bytes follows. Source indic
 
 ```sh
 make build
-build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" -o build/main.bc --depfile build/main.d
+build/xllc build stage-2/xllc.xlls -o build/main.bc --depfile build/main.d
 python3 stage-1/xllc.py build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" -o build/a.bc --depfile build/a.d
 ```
 

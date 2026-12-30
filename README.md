@@ -59,7 +59,7 @@ The compiler allocates both locals in the entry block. Each iteration loads the 
 store i32 %xllc.5, ptr %xllc.1
 ```
 
-LLVM can promote these locals to SSA during optimization. Run `xllc expand sum.xlls -I "$BINDINGS_DIR"` to see the full module before optimization.
+LLVM can promote these locals to SSA during optimization. Run `xllc expand sum.xlls --no-config -I "$BINDINGS_DIR"` to see the full module before optimization.
 
 </details>
 
@@ -95,7 +95,9 @@ export PATH="$PWD/build:$PATH"
 xllc --version
 ```
 
-The example imports `<stdio.h>`. Pass the selected [libc bindings](docs/bindings.md#installation-and-lookup) with `-I "$BINDINGS_DIR"`. The compiler looks for `stdio.h.xlls` under the supplied directory. Programs without angled imports or includes need no module roots.
+The [checkout configuration](xllc.jsonc) lets you run `build/xllc check stage-2/xllc.xlls` directly. See [compiler checkout commands](docs/tooling.md#compiler-checkout) for focused tests and external roots.
+
+The example imports `<stdio.h>`. Pass the selected [libc bindings](docs/bindings.md#installation-and-lookup) with `--no-config -I "$BINDINGS_DIR"`. The compiler looks for `stdio.h.xlls` under the supplied directory. Programs without angled imports or includes need no module roots.
 
 xllc is [self-hosting](docs/compiler/bootstrap.md). The two source trees contain the [Python bootstrap](stage-1/xllc.py) and the [native compiler](stage-2/xllc.xlls). Make compiles the native source three times. Python produces `build/stage-1/xllc`, which produces `build/stage-2/xllc`. That executable builds the final `build/xllc`. Run `make verify` to compare the last two bitcode files. You can start from a clean Git checkout without a previous compiler binary.
 
@@ -104,8 +106,8 @@ xllc is [self-hosting](docs/compiler/bootstrap.md). The two source trees contain
 In the directory containing `sum.xlls`, check the program, build an optimized executable and run it.
 
 ```sh
-xllc check sum.xlls -I "$BINDINGS_DIR"
-xllc build sum.xlls -I "$BINDINGS_DIR" -O2
+xllc check sum.xlls --no-config -I "$BINDINGS_DIR"
+xllc build sum.xlls --no-config -I "$BINDINGS_DIR" -O2
 ./sum
 # 55
 ```
@@ -113,9 +115,9 @@ xllc build sum.xlls -I "$BINDINGS_DIR" -O2
 For an existing LLVM pipeline, choose an output by its extension.
 
 ```sh
-xllc expand sum.xlls -I "$BINDINGS_DIR" -o sum.ll
-xllc build sum.xlls -I "$BINDINGS_DIR" -o sum.bc
-xllc build sum.xlls -I "$BINDINGS_DIR" -O2 -o sum.o
+xllc expand sum.xlls --no-config -I "$BINDINGS_DIR" -o sum.ll
+xllc build sum.xlls --no-config -I "$BINDINGS_DIR" -o sum.bc
+xllc build sum.xlls --no-config -I "$BINDINGS_DIR" -O2 -o sum.o
 ```
 
 ## Explore a program
@@ -124,10 +126,10 @@ xllc build sum.xlls -I "$BINDINGS_DIR" -O2 -o sum.o
 
 | Question | Command |
 | --- | --- |
-| What does this module declare? | `xllc inspect sum.xlls -I "$BINDINGS_DIR"` |
-| What are the locals and outgoing calls in this function? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --symbol @sum` |
-| Where is this function used? | `xllc inspect sum.xlls -I "$BINDINGS_DIR" --refs @sum` |
-| Which files does the compiler use? | `xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --usage` |
+| What does this module declare? | `xllc inspect sum.xlls --no-config -I "$BINDINGS_DIR"` |
+| What are the locals and outgoing calls in this function? | `xllc inspect sum.xlls --no-config -I "$BINDINGS_DIR" --symbol @sum` |
+| Where is this function used? | `xllc inspect sum.xlls --no-config -I "$BINDINGS_DIR" --refs @sum` |
+| Which files does the compiler use? | `xllc inspect stage-2/xllc.xlls --usage` |
 
 Try the last command from the repository root. Add `--stats` to a build for phase timings, or run `make test` to exercise the compiler and verify that it can rebuild itself.
 

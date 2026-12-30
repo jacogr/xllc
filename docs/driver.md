@@ -9,7 +9,7 @@ The native [command contract](tooling.md) covers verification, compilation and l
 
 See the [Clang migration plan](compiler/clang-plan.md) for the direct compilation contract and the independent Wasm and general target work.
 
-Use `-I DIR` or `-I name=DIR` to supply existing [module directories](bindings.md#logical-binding-keys) to native source commands and Python `build`. Both accept the joined forms `-IDIR` and `-Iname=DIR`.
+The [compiler checkout](tooling.md#compiler-checkout) supplies its three roots through `xllc.jsonc`. Use `--no-config` to bypass discovery on native commands. Use `-I DIR` or `-I name=DIR` to supply existing [module directories](bindings.md#logical-binding-keys) to native source commands and Python `build`. Both accept the joined forms `-IDIR` and `-Iname=DIR`.
 
 ## Verification
 
@@ -181,10 +181,10 @@ the depfile stays the same.
 Use one `--report PATH` on any native source command, before or after the root, alongside `--json` where supported or `--stats` on any command. The argument after `--report` or `-o` is a literal filename. Keep the report private because paths, diagnostics and tool arguments can expose local information.
 
 ```sh
-build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --json --report build/inspection.json >build/interfaces.json
-build/xllc expand stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --report build/expansion.json -o build/compiler.ll
-build/xllc check --report build/check.json stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --stats
-build/xllc build stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" -o build/compiler.bc --report build/translation.json
+build/xllc inspect stage-2/xllc.xlls --json --report build/inspection.json >build/interfaces.json
+build/xllc expand stage-2/xllc.xlls --report build/expansion.json -o build/compiler.ll
+build/xllc check --report build/check.json stage-2/xllc.xlls --stats
+build/xllc build stage-2/xllc.xlls -o build/compiler.bc --report build/translation.json
 ```
 
 The report is one UTF-8 JSON object. The command keeps its normal stdout, stderr and status when the report succeeds. Usage errors exit with status 2 before writing a report. A report failure adds `report_write_failed` on stderr and exits with status 1. Publication uses a private temporary file beside the requested destination and a final rename. Choose a separate writable file for the report. The compiler checks loaded sources, missing dependencies, command output and redirected standard streams. It follows dangling link chains and compares missing names inside a temporary private sibling directory so the filesystem determines case and Unicode equivalence. Linux stream checks use /proc/self/fd. Report failure leaves the command's publication outcome intact.

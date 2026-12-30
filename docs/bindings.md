@@ -29,12 +29,12 @@ The [pinned catalogue](https://github.com/jacogr/xllc-bindings/blob/93d89d9c154e
 
 ```sh
 make install DESTDIR="$PWD/build/stage" PREFIX=/opt/xllc
-build/stage/opt/xllc/bin/xllc inspect example.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"
+build/stage/opt/xllc/bin/xllc inspect example.xlls --no-config -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"
 ```
 
-Both stages start without search directories. Use `-I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"` from the checkout or supply your own directory. Repeated imports share one physical source and retain their own locations.
+The [compiler checkout](tooling.md#compiler-checkout) supplies libc through `xllc.jsonc`. Use `--no-config` with explicit `-I` operands to isolate a different tree. The Python bootstrap uses only explicit roots. Repeated imports share one physical source and retain their own locations.
 
-The former `XLLC_BINDINGS_DIR` override has no effect. Neither the executable location nor the working directory supplies implicit headers. The Make variable `BINDINGS_DIR` selects the explicit tree passed by the compiler build.
+The former `XLLC_BINDINGS_DIR` override has no effect. Discovery starts at the working directory and ignores the executable location. The Make variable `BINDINGS_DIR` selects the explicit tree passed by the compiler build.
 
 A missing selection produces `missing_import_export`. Explicit selections activate declarations even if unused. Namespace imports activate functions on use.
 
@@ -139,7 +139,7 @@ Native `inspect` validates imports and qualified names after collecting the enti
 ```
 
 ```sh
-build/xllc inspect example.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"
+build/xllc inspect example.xlls --no-config -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}"
 ```
 
 Quoted paths resolve relative to the file containing the import and need no environment setting. Each physical file supplies its own registrations. Several imports can contribute to one namespace when overlapping exports agree on the physical function and signature.
