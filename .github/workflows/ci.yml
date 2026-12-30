@@ -14,7 +14,7 @@ permissions:
 jobs:
   verify:
     name: Build / Verify
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     env:
       LLVM_BIN: /usr/lib/llvm-21/bin
     steps:
@@ -22,6 +22,8 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+      - name: Install LLVM 21
+        run: sh tools/ci-llvm.sh 21
       - name: Build stage 1, stage 2 and the final compiler
         run: make STATS=1 2>&1
       - name: Compare stage-2 and final bitcode
@@ -39,7 +41,7 @@ jobs:
             final_flags: -O3 -march=x86-64-v2 -mtune=generic -fuse-ld=bfd -Wl,-z,x86-64-v2
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: linux-arm64
-            runner: ubuntu-26.04-arm
+            runner: ubuntu-24.04-arm
             final_flags: -O3
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: darwin-arm64
@@ -54,17 +56,9 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-      - name: Install LLVM 21 on Ubuntu 24.04
-        if: matrix.platform == 'linux-x86_64'
-        working-directory: ${{ runner.temp }}
-        run: |
-          # Ubuntu 26.04 startup objects would raise the executable's ISA floor to v3.
-          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key -o llvm.asc
-          echo '8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  llvm.asc' | sha256sum --check
-          sudo install -m 0644 llvm.asc /etc/apt/keyrings/llvm.asc
-          echo 'deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' | sudo tee /etc/apt/sources.list.d/llvm-21.list
-          sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get install -y --no-install-recommends llvm-21 clang-21
+      - name: Install LLVM 21 on Linux
+        if: runner.os == 'Linux'
+        run: sh tools/ci-llvm.sh 21
       - name: Install matching LLVM 22 tools on Apple silicon
         if: matrix.platform == 'darwin-arm64'
         run: brew install llvm@22
@@ -104,11 +98,11 @@ jobs:
       matrix:
         include:
           - platform: linux-x86_64
-            runner: ubuntu-26.04
+            runner: ubuntu-24.04
             workers: 4
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: linux-arm64
-            runner: ubuntu-26.04-arm
+            runner: ubuntu-24.04-arm
             workers: 4
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: darwin-arm64
@@ -123,6 +117,9 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
+      - name: Install LLVM 21 on Linux
+        if: runner.os == 'Linux'
+        run: sh tools/ci-llvm.sh 21
       - name: Install matching LLVM 22 tools on Apple silicon
         if: matrix.platform == 'darwin-arm64'
         run: brew install llvm@22
@@ -150,7 +147,7 @@ jobs:
   test-llvm-23:
     name: Test / linux-x86_64 / LLVM 23
     if: github.event_name == 'push'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     env:
       LLVM_BIN: /usr/lib/llvm-23/bin
     steps:
@@ -158,15 +155,8 @@ jobs:
         with:
           persist-credentials: false
           submodules: recursive
-      - name: Install LLVM 23 from the versioned Ubuntu 26.04 repository
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o llvm.asc
-          echo '8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  llvm.asc' | sha256sum --check
-          sudo install -m 0644 llvm.asc /etc/apt/keyrings/llvm.asc
-          echo 'deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/resolute/ llvm-toolchain-resolute-23 main' | sudo tee /etc/apt/sources.list.d/llvm-23.list
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends llvm-23 clang-23
+      - name: Install LLVM 23
+        run: sh tools/ci-llvm.sh 23
       - name: Show test toolchain
         run: |
           "$LLVM_BIN/clang" --version
@@ -188,7 +178,7 @@ jobs:
     name: Verify native package set
     needs: release
     if: github.event_name == 'push'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6.1.0
         with:

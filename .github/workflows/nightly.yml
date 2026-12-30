@@ -23,7 +23,7 @@ concurrency:
 jobs:
   maintain:
     if: github.repository == 'jacogr/xllc' && github.ref == 'refs/heads/master' && inputs.maintenance_only
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -39,7 +39,7 @@ jobs:
 
   publish:
     if: github.repository == 'jacogr/xllc' && github.ref == 'refs/heads/master' && !inputs.maintenance_only
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       actions: read
@@ -79,10 +79,10 @@ jobs:
       matrix:
         include:
           - platform: linux-x86_64
-            runner: ubuntu-26.04
+            runner: ubuntu-24.04
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: linux-arm64
-            runner: ubuntu-26.04-arm
+            runner: ubuntu-24.04-arm
             llvm_bin: /usr/lib/llvm-21/bin
           - platform: darwin-arm64
             runner: macos-26
@@ -93,6 +93,9 @@ jobs:
         with:
           ref: ${{ needs.publish.outputs.revision }}
           persist-credentials: false
+      - name: Install LLVM 21 on Linux
+        if: runner.os == 'Linux'
+        run: sh tools/ci-llvm.sh 21
       - name: Install matching LLVM 22 tools on Apple silicon
         if: matrix.platform == 'darwin-arm64'
         run: brew install llvm@22
@@ -111,7 +114,7 @@ jobs:
   finalize:
     needs: [publish, verify]
     if: needs.publish.result == 'success' && needs.verify.result == 'success'
-    runs-on: ubuntu-26.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       actions: read

@@ -856,9 +856,9 @@ LLVM_BIN=/usr/lib/llvm-21/bin make package STATS=1 FINAL_FLAGS="-O3 -march=x86-6
 
 This sets the Linux x86-64 compiler's CPU baseline independently of the runner CPU. Only the final executable gets the extra flags. Changing `FINAL_FLAGS` invalidates the build settings. Each job runs the [relocated consumer](distribution.md#verify-a-master-build) in archive and downloaded modes before uploading its package. Package verification waits only for the release matrix.
 
-The Linux x86-64, Linux arm64 and Darwin arm64 Test jobs each run the full compiler suite with a separate binding directory in an independent checkout. The native Ubuntu 26.04 jobs use the preinstalled LLVM 21. Darwin arm64 Test, Release and nightly verification install Homebrew `llvm@22`. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only `Build / Verify`.
+The Linux x86-64, Linux arm64 and Darwin arm64 Test jobs each run the full compiler suite with a separate binding directory in an independent checkout. All Linux CI and Nightly jobs use Ubuntu 24.04. Jobs that compile or run native consumers use `tools/ci-llvm.sh` to select LLVM 21 by default. Package aggregation and release management need no LLVM installation. Darwin arm64 Test, Release and nightly verification install Homebrew `llvm@22`. Check the logged architecture and tool versions when investigating platform failures. Pull requests run only `Build / Verify`.
 
-The additional master-only Linux x86-64 Test job installs LLVM 23 from the [versioned LLVM repository](https://apt.llvm.org/) and runs `make test` without publishing another package. The [Ubuntu 26.04 default](https://github.com/actions/runner-images/blob/main/images/ubuntu/toolsets/toolset-2604.json) already covers LLVM 21, two majors back. Recheck both versions when updating this coverage.
+The additional master-only Linux x86-64 Test job installs LLVM 23 from the [versioned LLVM repository](https://apt.llvm.org/) and runs `make test` without publishing another package. The default Linux jobs cover LLVM 21, two majors back. Recheck both versions when updating this coverage.
 
 ### Failed CI tests
 
