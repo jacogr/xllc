@@ -75,3 +75,29 @@ define ptr @join(%View %in, i1 %slot) {
 	&if %slot { ~p = @identity(&addr(~v/data)) }
 	&ret ~p
 }
+
+declare &borrowed(~p[]) ptr(i8) @via(&const ptr(i8) ~p)
+declare &borrowed(~v/data[]) ptr(i8) @field(&const %View ~v)
+
+; Project the same backing through a pointer reference or its descriptor.
+define ptr @ref_project(%View %in) {
+	~v: %View = %in
+	&ret @via(~v/data)
+}
+
+define ptr @field_project(%View %in) {
+	~v: %View = %in
+	&ret @field(~v)
+}
+
+define ptr @ref_local() {
+	~b: [4 x i8] = zeroinitializer
+	~v = @view(&addr(~b[0]), 4)
+	&ret @via(~v/data)
+}
+
+define ptr @field_local() {
+	~b: [4 x i8] = zeroinitializer
+	~v = @view(&addr(~b[0]), 4)
+	&ret @field(~v)
+}

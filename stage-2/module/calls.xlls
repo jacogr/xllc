@@ -416,15 +416,27 @@ define private void @call.capture(&ref %FunctionEmitter ~work, &ref %BorrowActua
 	&ret
 }
 
+; A pointer input projected with [] reads the value in the referenced
+; slot. Capture its enclosing view before the next argument runs.
+define private i1 @call.projects_pointer(ptr(%BorrowSource) ~source, i64 %ordinal) {
+	&while icmp ne ptr ~source, null {
+		&if and i1 &(icmp eq i64 ~source[]/ordinal, %ordinal), ~source[]/pointed {
+			&if icmp eq ptr ~source[]/fields, null { &ret true }
+		}
+		~source = ~source[]/next
+	}
+	&ret false
+}
+
 ; Initialization-only snapshots describe the argument itself, not a view.
-define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32 %mode) {
+define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32 %mode, i1 %inherit) {
 	~state: ptr(&const %PathState) = ~arg/state
 	; Include only effects reaching this call from later siblings.
 	&if icmp ne ptr ~arg/pending, null { ~state = ~arg/pending[]/state }
 	; A writable reference supplies the descriptor at result binding.
 	; Keep this lookup separate from the captured conflict inputs.
 	&if and i1 &(icmp eq i32 %mode, &Parameter::Reference), &(icmp ne ptr ~arg/path, null) {
-		~state = ~arg/path[]/state
+		~state = @borrow.origin(~arg/path, %inherit)
 	}
 	; Plain arguments have no analysis state.
 	&if icmp eq ptr ~state, null { &ret null }
@@ -435,13 +447,14 @@ define private ptr(&const %PathState) @call.backing(&ref %BorrowActual ~arg, i32
 
 ; Resolve a source relative to the actual receiver or ordinary argument.
 ; Neither the field steps nor the terminal projection emit instructions.
-define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUnion ~set, &ref %BorrowSource ~source, &ref %BorrowActual ~arg, i32 %mode, %Span %site) {
+define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUnion ~set, &ref %BorrowSource ~source, &ref %BorrowActual ~arg, &ref %Parameter ~param, %Span %site) {
 	%whole = icmp eq i64 ~source/suffix/len, 0
-	%output = icmp eq i32 %mode, &Parameter::Output
+	%output = icmp eq i32 ~param/mode, &Parameter::Output
+	%projected = icmp ne ptr ~source/fields, null
 	; A local result exists only on success, even when the arm has yet
 	; to apply its queued output replacement. Use the new path identity.
 	&if !%output {
-		%state = @call.backing(~arg, %mode)
+		%state = @call.backing(~arg, ~param/mode, &(and i1 ~source/pointed, &(xor i1 %projected, true)))
 		&try @borrow.inherit(~set, %state)
 		; A plain reborrow flattens directly to its prior sources.
 		&if and i1 %whole, &(icmp ne ptr %state, null) { &ret true }
@@ -469,9 +482,10 @@ define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUn
 	~dep/source = ~path
 	~dep/acquired = %site
 	~dep/backing = or i1 %whole, ~source/pointed
-	; A projected field uses its declared selector. At the root, distinguish
-	; a loaded pointer from a physical address even for a %p[] contract.
-	~dep/pointee = select i1 &(icmp ne ptr ~source/fields, null), i1 ~source/pointed, i1 ~arg/loaded_pointer
+	; A reference or field projection selects the stored pointer with [].
+	; An ordinary pointer may instead be the physical address of a local.
+	%slot = or i1 %projected, &(icmp eq i32 ~param/passing, &Passing::Reference)
+	~dep/pointee = select i1 %slot, i1 ~source/pointed, i1 ~arg/loaded_pointer
 	@path_join.include(~set/items, ~set/len, ~dep)
 	&ret true
 }
@@ -508,7 +522,7 @@ define internal ptr(&const %PathState) @call.result(&ref %FunctionEmitter ~work,
 		&while icmp ne ptr ~source, null {
 			%i = ~source[]/ordinal
 			; Never freeze a truncated dependency set.
-			&if !@call.dependencies(~work, ~set, ~source[], %args[%i], ~sig/args[%i]/mode, %site) {
+			&if !@call.dependencies(~work, ~set, ~source[], %args[%i], ~sig/args[%i], %site) {
 				@borrow.count(~work, &BorrowAction::Unknown)
 				&ret null
 			}
@@ -622,7 +636,10 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; A nested call finishes before later sibling arguments run.
 			&if icmp ne ptr ~value/deferred, null { ~value/deferred[]/recipient = &addr(%args[~i]) }
 			; The input descriptor itself may carry an overlapping view.
-			&if %input { %args[~i]/state = %captured/path[]/state }
+			&if %input {
+				%args[~i]/loaded_pointer = @call.projects_pointer(~signature/borrowed, ~i)
+				%args[~i]/state = @borrow.origin(%captured/path, %args[~i]/loaded_pointer)
+			}
 			%args[~i]/site = ~arg
 			%args[~i]/pending = null
 			; The last operand has no remaining siblings.
@@ -636,9 +653,8 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 				; The selected exit supplies a deferred input's final fields.
 				&if icmp ne ptr ~work/registering, null {
 					%event = @borrow.event(~work, &BorrowAction::Capture, %args[~i]/path, ~arg, &addr(%args[~i]))
-					; A reference exposes its object directly. Only a pointer
-					; value also carries dependencies of an enclosing record.
-					&if and i1 %plain, &(icmp ne ptr %event, null) {
+					; Reapply the same pointer selection at the deferred read.
+					&if icmp ne ptr %event, null {
 						%event[]/inherit = %args[~i]/loaded_pointer
 					}
 				} &else {

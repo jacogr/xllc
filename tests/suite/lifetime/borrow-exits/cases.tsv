@@ -159,3 +159,11 @@ rewrap-scalar	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@scalar","
 rewrap-scalar	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~byte"},"location":{"line":68},"secondary":{"location":{"line":67}}}]
 rewrap-join	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@join","--json"]
 rewrap-join	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~v/data"},"location":{"line":76},"related":{"location":{"line":75}}}]
+rewrap-ref-project	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@ref_project","--json"]
+rewrap-ref-project	absent	stdout	"\"findings\":["
+rewrap-field-project	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@field_project","--json"]
+rewrap-field-project	absent	stdout	"\"findings\":["
+rewrap-ref-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@ref_local","--json"]
+rewrap-ref-local	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"line":96},"related":{"location":{"line":95}},"secondary":{"location":{"line":94}}}]
+rewrap-field-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@field_local","--json"]
+rewrap-field-local	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"line":102},"related":{"location":{"line":101}},"secondary":{"location":{"line":100}}}]
