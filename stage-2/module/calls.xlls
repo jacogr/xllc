@@ -1071,7 +1071,7 @@ define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 		&try @evidence.destination(~work, ~call, %context)
 	}
 	; Select layout pairs only after resolving all conflicts.
-	&try @evidence.complete(~work, ~call/env)
+	&try @evidence.complete(~work, ~call/env, ~signature)
 	; A fully known projection already owns its final substituted result.
 	&if !%known {
 		; Partial trees never reach materialization or SSA uses.
