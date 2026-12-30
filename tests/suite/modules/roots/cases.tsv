@@ -249,3 +249,26 @@ lookup-order	run	["cp","{dir}/lib/shared.xlls","second/array.xlls"]
 lookup-order	run	["{xllc}","inspect","{dir}/unnamed.xlls","-I","first, root","-Isecond/","--json"]
 lookup-order	json	stdout	/diagnostics	[]
 lookup-order	json	stdout	/edges	[{"kind":"include","range":[85,101]}]
+
+# A failed selection has exactly one provider. The corrected selection succeeds.
+exports	run	["{xllc}","check","{dir}/missing-selection.xlls","-ILib_1-a={dir}/lib"]
+exports	exit	1
+exports	contains	stderr	"selection is not a public export: '@valu'. Provider:"
+exports	contains	stderr	"/lib/sub/value.xlls'"
+exports	run	["{xllc}","inspect","{dir}/missing-selection.xlls","-ILib_1-a={dir}/lib","--json"]
+exports	exit	1
+exports	json	stdout	/diagnostics/0	{"code":"missing_import_export","location":{"range":[115,120]},"data":{"name":"@valu"}}
+exports	contains	stdout	"/lib/sub/value.xlls\"]"
+exports	run	["{xllc}","check","{dir}/missing-import.xlls","-ILib_1-a={dir}/lib"]
+
+# Qualified misses keep both providers and the first registration site.
+exports	run	["{xllc}","check","{dir}/missing-qualified.xlls","-Ilib={dir}/lib","--report","exports.json","--json"]
+exports	exit	1
+exports	json	stdout	/diagnostics/0	{"code":"missing_import_export","location":{"range":[223,233]},"related":{"location":{"range":[85,115]}},"data":{"name":"@valu","namespace":"lib"}}
+exports	contains	exports.json	"/lib/sub/value.xlls\",\""
+exports	contains	exports.json	"/lib/shared.xlls\"]"
+exports	run	["{xllc}","inspect","{dir}/missing-qualified.xlls","-Ilib={dir}/lib","--symbol","@main","--json"]
+exports	exit	1
+exports	json	stdout	/diagnostics/0	{"code":"missing_import_export","data":{"name":"@valu","namespace":"lib"}}
+exports	contains	stdout	"\"provider_paths\":["
+exports	contains	stdout	"/lib/shared.xlls\"]"
