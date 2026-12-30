@@ -13,8 +13,8 @@ On macOS and Linux with glibc, use `stage-2/xllc.xlls`. Its [OS guards](../input
 
 ```sh
 make
-build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}"
-build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" --json
+build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}"
+build/xllc inspect stage-2/xllc.xlls -I "${BINDINGS_DIR:-vendor/xllc-bindings/bindings/libc}" -I "lib=${LIB_DIR:-vendor/xllc-lib/lib}" -I "llvm=${LLVM_BINDINGS_DIR:-vendor/xllc-bindings/bindings/llvm}" --json
 ```
 
 For fallible and optional functions, text inspection includes the result marker. JSON adds `outcome` (`fallible` or `optional`) and `return_range` covering the complete marked result. The nested `return` describes the payload alone. Hidden output and layout parameters stay outside the source parameter list.

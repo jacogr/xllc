@@ -84,6 +84,21 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 	defines: ptr(%StringSet), roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
 }
 
+; Invocation-wide configuration owns its snapshot and resolved root spellings.
+%Project = &struct { searched: i1, name: %Buffer, files: %Inputs }
+
+; Publish a borrowed configuration snapshot without consuming a source ID.
+define internal i1 @inputs.project(&ref %Inputs ~inputs, %Input ~item) {
+	~item/path_owner = null
+	~item/bytes_owner = null
+	~previous: i64
+	&try @array.reserve(~inputs/data, ~inputs/cap, ~inputs/len, 1)
+	&try @index.insert(~inputs/paths, ~item/path, ~inputs/len, ~previous)
+	~inputs/data[~inputs/len] = ~item
+	~inputs/len = add i64 ~inputs/len, 1
+	&ret true
+}
+
 ; Compile definitions use ASCII identifiers in both argv and source guards.
 define internal i1 @definition.valid(%Str %name) {
 	~i: i64 = 0

@@ -9,6 +9,8 @@
 &include "verify.xlls"
 &include "forward.xlls"
 &include "machine.xlls"
+&include "report.xlls"
+&include "../source/project.xlls"
 &include "../module/prepare.xlls"
 &import <string.h> { @memcpy }
 
@@ -330,6 +332,11 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 			@stage.error(~ctx/diagnostics, &s"output_render_failed", &s"cannot derive output filename", &s"check available memory")
 			&ret &Status.Failure
 		}
+	}
+	; Validate destinations before project diagnostics can publish a report.
+	&if !@project.apply(~ctx) {
+		&if ~ctx/test_json { @report.output(~ctx, true, false, false) }
+		&ret &Status.Failure
 	}
 	; Discover once, then substitute one canonical path per fresh context.
 	&if ~ctx/testing {

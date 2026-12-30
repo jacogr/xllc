@@ -15,14 +15,16 @@ mkdir -p "$(dirname "$dest")"
 mkdir "$dest"
 work=$(cd "$dest" && pwd -P)
 export BINDINGS_DIR="$work/external headers"
+export LLVM_BINDINGS_DIR="$work/external llvm"
 export LIB_DIR="$work/external library"
-mkdir "$work/source" "$BINDINGS_DIR" "$LIB_DIR"
+mkdir "$LLVM_BINDINGS_DIR" "$work/source" "$BINDINGS_DIR" "$LIB_DIR"
 # Export both pinned revisions even if the submodule trees have local edits.
 helpers=$(git rev-parse "$revision:vendor/xllc-lib")
 pin=$(git rev-parse "$revision:vendor/xllc-bindings")
 git archive "$revision" -- . ':(exclude)vendor/xllc-bindings' ':(exclude)vendor/xllc-lib' | tar xf - -C "$work/source"
 git -C vendor/xllc-lib archive "$helpers:lib" | tar xf - -C "$LIB_DIR"
 git -C vendor/xllc-bindings archive "$pin:bindings/libc" | tar xf - -C "$BINDINGS_DIR"
+git -C vendor/xllc-bindings archive "$pin:bindings/llvm" | tar xf - -C "$LLVM_BINDINGS_DIR"
 cd "$work/source"
 test ! -e bindings
 test ! -e vendor/xllc-bindings
@@ -93,7 +95,7 @@ if grep -F 'external\ library/' build/xllc.d; then
 fi
 cmp "$work/edited.bc" build/xllc.bc
 
-# Run the same command fixtures against both external module roots.
+# Run the same command fixtures against all three external module roots.
 make test JOBS="$jobs"
 make verify
 test ! -e bindings

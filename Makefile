@@ -13,6 +13,7 @@ CLANG ?= $(if $(LLVM_BIN),$(LLVM_BIN)/)clang
 HOST_OS := $(shell uname -s)
 XLLC_ROOT := stage-2/xllc.xlls
 BINDINGS_DIR ?= vendor/xllc-bindings/bindings/libc
+LLVM_BINDINGS_DIR ?= vendor/xllc-bindings/bindings/llvm
 LIB_DIR ?= vendor/xllc-lib/lib
 ifeq ($(HOST_OS),Darwin)
 # Homebrew clang can point at a stale Command Line Tools SDK.
@@ -26,7 +27,7 @@ $(error Unsupported compiler host $(HOST_OS))
 endif
 
 # Both native generations use the same driver and SDK flags as Make.
-export CLANG LDFLAGS XLLC_ROOT BINDINGS_DIR LIB_DIR
+export CLANG LDFLAGS XLLC_ROOT BINDINGS_DIR LLVM_BINDINGS_DIR LIB_DIR
 
 # Keep a root with spaces as one explicit prerequisite before either graph exists.
 empty :=
@@ -48,6 +49,7 @@ build/xllc: Makefile stage-1/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 		$(call prerequisite,$(PYTHON_TOOL)) $(call prerequisite,$(CLANG_TOOL))
 	@# A source archive or nonrecursive clone may have an empty gitlink directory.
 	@test -d "$$BINDINGS_DIR" || { echo "Missing bindings at $$BINDINGS_DIR. Run git submodule update --init --recursive or set BINDINGS_DIR to an existing catalogue." >&2; exit 1; }
+	@test -f "$$LLVM_BINDINGS_DIR/bit.xlls" || { echo "Missing LLVM bindings. Run git submodule update --init --recursive or set LLVM_BINDINGS_DIR." >&2; exit 1; }
 	@test -f "$$LIB_DIR/array.xlls" && \
 	test -f "$$LIB_DIR/array_type.xlls" && \
 	test -f "$$LIB_DIR/buffer.xlls" && \
@@ -56,6 +58,9 @@ build/xllc: Makefile stage-1/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	test -f "$$LIB_DIR/collections/string_set.xlls" && \
 	test -f "$$LIB_DIR/encoding/decimal.xlls" && \
 	test -f "$$LIB_DIR/encoding/hex.xlls" && \
+	test -f "$$LIB_DIR/encoding/json_reader.xlls" && \
+	test -f "$$LIB_DIR/reader.xlls" && \
+	test -f "$$LIB_DIR/endian.xlls" && \
 	test -f "$$LIB_DIR/encoding/json.xlls" && \
 	test -f "$$LIB_DIR/encoding/utf8.xlls" && \
 	test -f "$$LIB_DIR/fmt.xlls" && \
@@ -67,11 +72,11 @@ build/xllc: Makefile stage-1/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	test -f "$$LIB_DIR/str.xlls" || { echo "Missing xllc-lib sources. Run git submodule update --init --recursive or set LIB_DIR to the lib directory from the pinned archive."; exit 1; }
 	@mkdir -p build/stage-1 build/stage-2
 	@$(RM) build/settings build/fixpoint/record.json build/reproduction/record.json
-	python3 stage-1/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -o build/stage-1/xllc.bc
+	python3 stage-1/xllc.py build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -I "llvm=$$LLVM_BINDINGS_DIR" -o build/stage-1/xllc.bc
 	"$$CLANG" $(LDFLAGS) build/stage-1/xllc.bc -o build/stage-1/xllc
-	build/stage-1/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
+	build/stage-1/xllc build --no-config "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -I "llvm=$$LLVM_BINDINGS_DIR" -o build/stage-2/xllc.bc --depfile build/xllc.d --dep-target build/xllc$(NATIVE_STATS)
 	"$$CLANG" $(LDFLAGS) build/stage-2/xllc.bc -o build/stage-2/xllc
-	build/stage-2/xllc build "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -o build/xllc.bc$(NATIVE_STATS)
+	build/stage-2/xllc build --no-config "$$XLLC_ROOT" -I "$$BINDINGS_DIR" -I "lib=$$LIB_DIR" -I "llvm=$$LLVM_BINDINGS_DIR" -o build/xllc.bc$(NATIVE_STATS)
 	# Publish a complete executable first and mark the generation current last.
 	set -e; \
 	settings=; binary=$$(mktemp build/xllc.XXXXXX); \
@@ -93,7 +98,7 @@ quote = '$(subst ','"'"',$(1))'
 HOST_ARCH := $(shell uname -m)
 WRITE_SETTINGS := printf '%s\n' $(call quote,host=$(HOST_OS)) $(call quote,arch=$(HOST_ARCH)) \
 	$(call quote,checkout=$(CURDIR)) $(call quote,root=$(XLLC_ROOT)) $(call quote,BINDINGS_DIR=$(BINDINGS_DIR)) \
-	$(call quote,LIB_DIR=$(LIB_DIR)) $(call quote,LLVM_BIN=$(LLVM_BIN)) \
+	$(call quote,LLVM_BINDINGS_DIR=$(LLVM_BINDINGS_DIR)) $(call quote,LIB_DIR=$(LIB_DIR)) $(call quote,LLVM_BIN=$(LLVM_BIN)) \
 	$(call quote,CLANG=$(CLANG)) $(call quote,LDFLAGS=$(LDFLAGS)) $(call quote,python=$(PYTHON_TOOL)) \
 	$(call quote,FINAL_FLAGS=$(FINAL_FLAGS)) bootstrap=clang native=clang $(call quote,clang=$(CLANG_TOOL))
 
@@ -158,10 +163,11 @@ JOBS ?= 1
 tool_bin = $(if $(LLVM_BIN),$(LLVM_BIN)/)
 # Make's abspath splits a single path containing spaces into separate words.
 test_path = $(if $(filter /%,$(firstword $(1))),,$(CURDIR)/)$(1)
+export TEST_XLLC := $(call test_path,$(COMPILER))
 test: $(if $(SELECT_ONLY),,build/xllc)
 	@python3 -B tests/run.py tests/suite --artifacts build/tests --jobs "$(JOBS)" \
-		-D root="$(CURDIR)" -D xllc="$(call test_path,$(COMPILER))" -D bootstrap="$(CURDIR)/stage-1/xllc.py" \
-		-D bindings="$(call test_path,$(BINDINGS_DIR))" -D lib="$(call test_path,$(LIB_DIR))" \
+		-D root="$(CURDIR)" -D xllc="$(CURDIR)/tests/isolated-xllc.sh" -D raw_xllc="$(TEST_XLLC)" -D bootstrap="$(CURDIR)/stage-1/xllc.py" \
+		-D llvm_bindings="$(call test_path,$(LLVM_BINDINGS_DIR))" -D bindings="$(call test_path,$(BINDINGS_DIR))" -D lib="$(call test_path,$(LIB_DIR))" \
 		-D clang="$(CLANG)" -D lli="$(tool_bin)lli" -D opt="$(tool_bin)opt" -D dis="$(tool_bin)llvm-dis" \
 		--filter "$(TEST)" $(if $(LIST),--list) $(if $(filter 1,$(PLAN)),--plan) $(if $(filter 1,$(KEEP)),--keep)
 
@@ -169,7 +175,7 @@ test: $(if $(SELECT_ONLY),,build/xllc)
 .PHONY: test-asan test-asan-leaks
 asan_suite = ASAN_LEAKS=$(if $(filter test-asan-leaks,$@),1,0) python3 -B tests/run.py $(1) \
 	--artifacts build/tests --jobs "$(JOBS)" $(if $(filter 1,$(KEEP)),--keep) \
-	-D xllc="$(call test_path,$(COMPILER))" -D bindings="$(call test_path,$(BINDINGS_DIR))" -D lib="$(call test_path,$(LIB_DIR))" \
+	-D xllc="$(CURDIR)/tests/isolated-xllc.sh" -D raw_xllc="$(TEST_XLLC)" -D llvm_bindings="$(call test_path,$(LLVM_BINDINGS_DIR))" -D bindings="$(call test_path,$(BINDINGS_DIR))" -D lib="$(call test_path,$(LIB_DIR))" \
 	-D opt="$(tool_bin)opt" -D lli="$(CURDIR)/tools/run-asan.sh"
 
 # Require the selected runtime to diagnose each known error before accepting traces.
