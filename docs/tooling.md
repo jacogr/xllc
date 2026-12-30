@@ -848,10 +848,10 @@ On pull requests and master pushes, the Linux x86-64 `CI / Build / Verify` job r
 
 ### Release archives
 
-Master pushes start Verify, Release and Test independently. The Release jobs build the archives that Nightly publishes. Linux arm64 and Darwin arm64 use `make package STATS=1 FINAL_FLAGS=-O3`. Linux x86-64 uses GNU ld and verifies that the final ELF declares x86-64-v3 as its highest required ISA level before upload.
+Master pushes start Verify, Release and Test independently. The Release jobs build the archives that Nightly publishes. Linux arm64 and Darwin arm64 use `make package STATS=1 FINAL_FLAGS=-O3`. Linux x86-64 uses Ubuntu 24.04 with LLVM 21 from [apt.llvm.org](https://apt.llvm.org/) because the Ubuntu 26.04 startup objects require x86-64-v3. The release job links with GNU ld and verifies that the final ELF declares x86-64-v2 as its highest required ISA level before upload.
 
 ```sh
-make package STATS=1 FINAL_FLAGS="-O3 -march=x86-64-v3 -mtune=generic -fuse-ld=bfd -Wl,-z,x86-64-v3"
+LLVM_BIN=/usr/lib/llvm-21/bin make package STATS=1 FINAL_FLAGS="-O3 -march=x86-64-v2 -mtune=generic -fuse-ld=bfd -Wl,-z,x86-64-v2"
 ```
 
 This sets the Linux x86-64 compiler's CPU baseline independently of the runner CPU. Only the final executable gets the extra flags. Changing `FINAL_FLAGS` invalidates the build settings. Each job runs the [relocated consumer](distribution.md#verify-a-master-build) in archive and downloaded modes before uploading its package. Package verification waits only for the release matrix.
