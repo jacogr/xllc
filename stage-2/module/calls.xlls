@@ -469,6 +469,9 @@ define private i1 @call.dependencies(&ref %FunctionEmitter ~work, &ref %BorrowUn
 	~dep/source = ~path
 	~dep/acquired = %site
 	~dep/backing = or i1 %whole, ~source/pointed
+	; A projected field uses its declared selector. At the root, distinguish
+	; a loaded pointer from a physical address even for a %p[] contract.
+	~dep/pointee = select i1 &(icmp ne ptr ~source/fields, null), i1 ~source/pointed, i1 ~arg/loaded_pointer
 	@path_join.include(~set/items, ~set/len, ~dep)
 	&ret true
 }
@@ -601,6 +604,9 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; An indexed selection does not prove a unique local source.
 			&if icmp ne i32 ~value/selection/kind, &StorageSelection::Named { %args[~i]/path = null }
 			%args[~i]/state = @borrow.value(~value)
+			; Capture this distinction before the temporary operand goes away.
+			%plain = and i1 &(icmp eq ptr %captured/path, null), &(xor i1 ~value/address_of, true)
+			%args[~i]/loaded_pointer = and i1 %plain, &(@borrow.pointer(~value))
 			; An inline element has no unique slot, but its enclosing storage
 			; is fixed even for deferred calls. Keep the same origin as an SSA copy.
 			&if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Inline) {
@@ -626,7 +632,6 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			%args[~i]/fields = null
 			; Capture only a consumed value or a read-only reference. A
 			; pointer to a descriptor does not consume its embedded views.
-			%plain = and i1 &(icmp eq ptr %captured/path, null), &(xor i1 ~value/address_of, true)
 			&if and i1 &(or i1 %input, %plain), &(icmp ne ptr %args[~i]/path, null) {
 				; The selected exit supplies a deferred input's final fields.
 				&if icmp ne ptr ~work/registering, null {
@@ -634,7 +639,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 					; A reference exposes its object directly. Only a pointer
 					; value also carries dependencies of an enclosing record.
 					&if and i1 %plain, &(icmp ne ptr %event, null) {
-						%event[]/inherit = @borrow.pointer(~value)
+						%event[]/inherit = %args[~i]/loaded_pointer
 					}
 				} &else {
 					@borrow.capture_fields(~work, %args[~i]/path, %args[~i]/fields)

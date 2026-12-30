@@ -155,6 +155,8 @@ define private void @borrow.return_check(&ref %FunctionEmitter ~work, ptr(%Stora
 		%ordinal = @borrow.parameter(~sig, ~root)
 		; Copied parameter slots also expire on return, unlike references.
 		&if icmp eq i64 %ordinal, ~sig/count {
+			; A local slot does not prove that the loaded pointer targets local bytes.
+			&if ~dep/pointee { &continue }
 			&if !@borrow.local(~work, ~root, ~dep/backing) { &continue }
 		} &else &if or i1 ~dep/backing, &(icmp eq i32 ~sig/args[%ordinal]/passing, &Passing::Reference) {
 			; Unqualified returns make no source promise.

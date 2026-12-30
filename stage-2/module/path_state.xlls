@@ -130,11 +130,15 @@ define internal i1 @path_state.transition(&ref %FunctionEmitter ~work, ptr(%Stor
 	; The same source can contribute both a slot and its backing.
 	&while icmp ult i64 ~i, %state[]/len {
 		%dep = %state[]/data[~i]
-		%whole = or i1 &(icmp eq i8 %reason, &Invalidation::Move), &(icmp eq i8 %reason, &Invalidation::Scope)
+		%scope = icmp eq i8 %reason, &Invalidation::Scope
+		%whole = or i1 &(icmp eq i8 %reason, &Invalidation::Move), %scope
 		%kind = or i1 %whole, &(icmp eq i1 %dep/backing, %backing)
+		; Leaving the descriptor scope ends its slots, not the lifetime
+		; of an unknown pointee. Mutations still affect both forms of backing.
+		%survives = and i1 %dep/pointee, %scope
 		%match = and i1 %kind, &(@storage_path.covers(%source, %dep/source))
 		; Stale evidence always retains its original reason and both sites.
-		&if and i1 %match, &(icmp eq i8 %dep/reason, &Invalidation::None) {
+		&if and i1 &(and i1 %match, &(xor i1 %survives, true)), &(icmp eq i8 %dep/reason, &Invalidation::None) {
 			; Do not allocate for unrelated or already stale slices.
 			&if icmp eq ptr ~items, null {
 				~items = @path_state.clone(~work/arena, %state[]/data, %state[]/len)

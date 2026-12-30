@@ -10,8 +10,16 @@
 ; repeated invalidation cannot pair an earlier reason with a later witness.
 &enum Invalidation { None, Release, Move, Replace, Mutate, Scope, Slot, Transfer, Escape, Contract }
 %Dependency = &struct {
-	source: ptr(%StoragePath), backing: i1, reason: i8,
+	source: ptr(%StoragePath), backing: i1, pointee: i1, reason: i8,
 	acquired: %Span, invalidated: %Span
+}
+
+; A pointer value and an address of its slot can share a path. Keep
+; separate witnesses when only one can outlive the local descriptor.
+define internal i1 @dependency.same(%Dependency %a, %Dependency %b) {
+	&try icmp eq ptr %a/source, %b/source
+	&try icmp eq i1 %a/backing, %b/backing
+	&ret icmp eq i1 %a/pointee, %b/pointee
 }
 
 ; Null state means unknown dependencies and inherited initialization.

@@ -122,6 +122,7 @@ define internal ptr(&const %PathState) @borrow.address(&ref %FunctionEmitter ~wo
 	~dep/source = %path
 	~dep/acquired = %site
 	~dep/backing = %backing
+	~dep/pointee = %backing
 	; A backing address retains both its pointer path and any known owner.
 	; Even a pointer currently aimed at inline bytes may be replaced.
 	&if %backing {

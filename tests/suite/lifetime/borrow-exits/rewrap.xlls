@@ -1,0 +1,77 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%View = &struct { data: ptr(i8), len: i64 }
+declare &borrowed(%data) %View @view(ptr(i8) %data, i64 %len)
+declare &borrowed(%v/data[]) %View @prefix(%View %v)
+declare &borrowed(%p) ptr @identity(ptr %p)
+
+; Copying the descriptor does not move the caller's bytes.
+define %View @rewrap(%View %in) {
+	~v: %View = %in
+	&ret @view(~v/data, ~v/len)
+}
+
+define %View @named(%View %in) {
+	~v: %View = %in
+	%p = ~v/data
+	&ret @view(%p, ~v/len)
+}
+
+define %View @project(%View %in) {
+	~v: %View = %in
+	&ret @prefix(~v)
+}
+
+; The backing outlives the copied descriptor's inner scope.
+define %View @scoped(%View %in) {
+	~result: %View = zeroinitializer
+	&scope {
+		~v: %View = %in
+		~result = @view(~v/data, ~v/len)
+	}
+	&ret ~result
+}
+
+; An actual local dependency survives a shallow copy and a load.
+define %View @local() {
+	~b: [4 x i8] = zeroinitializer
+	~v = @view(&addr(~b[0]), 4)
+	~copy = ~v
+	&ret @view(~copy/data, ~copy/len)
+}
+
+define %View @local_named() {
+	~b: [4 x i8] = zeroinitializer
+	~v = @view(&addr(~b[0]), 4)
+	~copy = ~v
+	%p = ~copy/data
+	&ret @view(%p, ~copy/len)
+}
+
+; The field itself is local even when the pointer stored in it is not.
+define ptr @slot(%View %in) {
+	~v: %View = %in
+	&ret &addr(~v/data)
+}
+
+define ptr @slot_call(%View %in) {
+	~v: %View = %in
+	&ret @identity(&addr(~v/data))
+}
+
+declare &borrowed(%p[]) ptr(i8) @peek(ptr(i8) %p)
+
+; A terminal [] on a direct address still points into this function.
+define ptr @scalar() {
+	~byte: i8 = 0
+	&ret @peek(&addr(~byte))
+}
+
+; Both arms reference the same path. The second takes the slot's address.
+define ptr @join(%View %in, i1 %slot) {
+	~v: %View = %in
+	~p: ptr = @identity(~v/data)
+	&if %slot { ~p = @identity(&addr(~v/data)) }
+	&ret ~p
+}
