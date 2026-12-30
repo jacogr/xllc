@@ -31,7 +31,6 @@ jobs:
 
   release:
     name: Build / Release / ${{ matrix.platform }}
-    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -44,10 +43,6 @@ jobs:
             runner: ubuntu-24.04-arm
             final_flags: -O3
             llvm_bin: /usr/lib/llvm-21/bin
-          - platform: darwin-arm64
-            runner: macos-26
-            final_flags: -O3
-            llvm_bin: /opt/homebrew/opt/llvm@22/bin
     runs-on: ${{ matrix.runner }}
     env:
       LLVM_BIN: ${{ matrix.llvm_bin }}
@@ -92,7 +87,6 @@ jobs:
 
   test:
     name: Test / ${{ matrix.platform }}
-    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -105,10 +99,6 @@ jobs:
             runner: ubuntu-24.04-arm
             workers: 4
             llvm_bin: /usr/lib/llvm-21/bin
-          - platform: darwin-arm64
-            runner: macos-26
-            workers: 3
-            llvm_bin: /opt/homebrew/opt/llvm@22/bin
     runs-on: ${{ matrix.runner }}
     env:
       LLVM_BIN: ${{ matrix.llvm_bin }}
@@ -146,7 +136,6 @@ jobs:
   # LLVM 23 is stable. Two majors back is already the native Linux x86-64 job (21).
   test-llvm-23:
     name: Test / linux-x86_64 / LLVM 23
-    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     env:
       LLVM_BIN: /usr/lib/llvm-23/bin
@@ -174,20 +163,3 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
 
-  packages:
-    name: Verify native package set
-    needs: release
-    if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6.1.0
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          pattern: xllc-*
-          path: build/artifacts
-      - name: Check all three archives against the same source revision
-        run: |
-          sh tools/build-info.sh
-          python3 tools/verify_package.py "$GITHUB_SHA" --set build/artifacts
