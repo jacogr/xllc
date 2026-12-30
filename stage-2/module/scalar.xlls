@@ -1821,7 +1821,7 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		; Native returns, including their raw syntax, are preserved.
 		&if ~stmt/returns {
 			~tail = false
-			@borrow.caller_exit(~work, ~stmt/span, false)
+			@borrow.caller_exit(~work, ~stmt/span, ~work/reported_uses)
 		}
 		; Statements without operand work still use the shared token walker.
 		&if !~stmt/extended {

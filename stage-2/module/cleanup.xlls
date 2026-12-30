@@ -141,10 +141,10 @@ define internal i1 @cleanup.conditional(&ref %FunctionEmitter ~work) {
 	&ret false
 }
 
-; Emit only the suffix being exited. Sibling paths still need the same stack.
+; Exits without a captured result check caller fields directly after cleanup.
 define internal i1 @cleanup.exit(&ref %FunctionEmitter ~work, ptr(%Cleanup) %mark, %Span %site, %Str %kind, i32 %outcome) {
 	&try @cleanup.leave(~work, %mark, null, %site, %kind, %outcome)
-	@borrow.caller_exit(~work, %site, @str.equal(%kind, &s"return"))
+	@borrow.caller_exit(~work, %site, ~work/reported_uses)
 	&ret true
 }
 

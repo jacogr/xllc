@@ -60,6 +60,7 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	~seen = @arena.create(~work/arena)
 	; Missing analysis storage cannot reject the function.
 	&if icmp eq ptr ~seen, null { &ret }
+	~seen[]/publication = select i1 %escape, ptr %dep/publication, ptr null
 	~seen[]/path = %path
 	~seen[]/input = %input
 	~seen[]/mutation = %dep/invalidated/start

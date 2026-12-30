@@ -28,3 +28,11 @@ shared	count	stdout	1	"ret i1 false"
 exits	run	["{xllc}","check","{dir}/exits.xlls","-I","lib={lib}","--json","--report","exits.json"]
 exits	json	stdout	/diagnostics	[]
 exits	json	exits.json	/findings	[{"data":{"function":"@capture","reason":"local"}},{"data":{"function":"@failed","reason":"publication"}},{"data":{"function":"@absent","reason":"publication"}},{"data":{"function":"@shared"}},{"data":{"function":"@filtered"},"location":{"line":54}},{"data":{"function":"@two"},"location":{"line":60}},{"data":{"function":"@two"},"location":{"line":61}}]
+
+# A return finding covers only the reported origin, even for one merged result.
+pick	run	["{xllc}","inspect","{dir}/multiple.xlls","-I","lib={lib}","--symbol","@probe","--json"]
+pick	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","source":"~a"}},{"code":"borrow_escape","data":{"reason":"publication","source":"~b","value":"~s/b"}}]
+joined	run	["{xllc}","inspect","{dir}/multiple.xlls","-I","lib={lib}","--symbol","@joined","--json"]
+joined	json	stdout	/symbol/findings	[{"data":{"reason":"local","source":"~a","value":"~saved"}},{"data":{"reason":"publication","source":"~b","value":"~s/right"}}]
+joined	run	["{xllc}","check","{dir}/multiple.xlls","-I","lib={lib}","--json","--report","multiple.json"]
+joined	json	multiple.json	/findings	[{"data":{"function":"@probe","source":"~a"}},{"data":{"function":"@probe","source":"~b"}},{"data":{"function":"@joined","source":"~a"}},{"data":{"function":"@joined","source":"~b"}}]

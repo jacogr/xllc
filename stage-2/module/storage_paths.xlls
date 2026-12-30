@@ -61,7 +61,7 @@ define internal i1 @dependency.same(%Dependency %a, %Dependency %b) {
 ; Keep outcome effects local to the test that evaluates the call.
 %BorrowEffect = &struct { output: i1, source: ptr(%StoragePath), site: %Span, next: ptr(%BorrowEffect) }
 ; Stale reads share a first use. Conflicts distinguish each input operand.
-%ReportedUse = &struct { path: ptr(%StoragePath), mutation: i64, input: i64, next: ptr(%ReportedUse) }
+%ReportedUse = &struct { publication: ptr(%Publication), path: ptr(%StoragePath), mutation: i64, input: i64, next: ptr(%ReportedUse) }
 
 ; Only the function arena owns these nodes. Names borrow source bytes, never
 ; entries in the active binding tables or cells in the alias graph.

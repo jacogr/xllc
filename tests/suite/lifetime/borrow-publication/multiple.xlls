@@ -1,0 +1,28 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:slice> { %Bytes, @slice.from }
+%Pair = &struct { a: ptr(i8), b: ptr(i8) }
+%Views = &struct { left: %Bytes, right: %Bytes }
+
+declare &borrowed(%x, %y) ptr(i8) @pick(ptr(i8) %x, ptr(i8) %y)
+
+; Returning one pointer does not repair either field.
+define ptr(i8) @probe(&ref %Pair ~s) {
+	~a: i8 = 0
+	~b: i8 = 1
+	~s/a = &addr(~a)
+	~s/b = &addr(~b)
+	&ret @pick(~s/a, ~s/b)
+}
+
+; Both stores are unconditional. Only the returned copy depends on the arm.
+define %Bytes @joined(&ref %Views ~s, i1 %flag) {
+	~a: [4 x i8] = zeroinitializer
+	~b: [4 x i8] = zeroinitializer
+	~s/left = @slice.from<&const i8>(&addr(~a[0]), 4)
+	~s/right = @slice.from<&const i8>(&addr(~b[0]), 4)
+	~saved: %Bytes = zeroinitializer
+	&if %flag { ~saved = ~s/left } &else { ~saved = ~s/right }
+	&ret ~saved
+}

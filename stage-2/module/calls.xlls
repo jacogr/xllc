@@ -2054,7 +2054,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; Release the source before exit cleanup.
 		&try @move.commit(~work, false)
 		; The hidden output now owns the captured payload.
-		&try @cleanup.exit(~work, null, ~site, &s"return", &CleanupWhen::Success)
+		&try @cleanup.leave(~work, null, null, ~site, &s"return", &CleanupWhen::Success)
 		@borrow.publish(~work, %mark, ~rhs, ~site)
 		&ret @section.generated(~work/body, &s"\0A\09ret i1 true", ~site)
 	}
@@ -2068,7 +2068,7 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&if @cleanup.conditional(~work) { &ret @call.boolean_return(~work, ~site, ~rhs, ~outcome, ~value/value) }
 	}
 	; A shared cleanup reports both possibilities without branching on the value.
-	&try @cleanup.exit(~work, null, ~site, &s"return", ~outcome)
+	&try @cleanup.leave(~work, null, null, ~site, &s"return", ~outcome)
 	@borrow.publish(~work, %mark, ~rhs, ~site)
 	; Keep the generated opcode associated with the whole return.
 	&try @section.generated(~work/body, &s"ret ", ~site)

@@ -281,7 +281,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		; A nested argument may already have defined the outer guard's target.
 		&if ~work/failure_defined {
 			; Sharing the terminator does not share the caller field state.
-			@borrow.caller_exit(~work, %site, false)
+			@borrow.caller_exit(~work, %site, ~work/reported_uses)
 			&ret @block.label(~work, ~success, ~op)
 		}
 		~work/failure_defined = true

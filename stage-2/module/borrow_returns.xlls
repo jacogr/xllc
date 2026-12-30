@@ -179,26 +179,19 @@ define internal ptr(&const %PathState) @borrow.written(&ref %FunctionEmitter ~wo
 	&ret @path_state.freeze(~work/arena, ~items, %state[]/len, %state[]/initialization, %state[]/known)
 }
 
-; A return can copy the field through a local or an enclosing record.
-; Match the actual write, so another field or a later write remains separate.
-define private i1 @borrow.returning(ptr(%StoragePath) ~saved, %Dependency %dep) {
-	&while icmp ne ptr ~saved, null {
-		%state = ~saved[]/state
-		&if icmp ne ptr %state, null {
-			~i: i64 = 0
-			&while icmp ult i64 ~i, %state[]/len {
-				%copy = %state[]/data[~i]
-				&if and i1 &(icmp eq ptr %copy/publication, %dep/publication), &(@dependency.same(%copy, %dep)) { &ret true }
-				~i = add i64 ~i, 1
-			}
-		}
-		~saved = ~saved[]/destination
+; A result may capture several origins but report just one. Only the exact
+; write and local backing already reported for this return cover a field.
+define private i1 @borrow.returned(ptr(%ReportedUse) ~use, ptr(%ReportedUse) %before, ptr(%Publication) %write, %Span %local) {
+	&while icmp ne ptr ~use, %before {
+		&if and i1 &(icmp eq ptr ~use[]/publication, %write), &(icmp eq i64 ~use[]/mutation, %local/start) { &ret true }
+		~use = ~use[]/next
 	}
 	&ret false
 }
 
 ; After selected cleanup, consult only the surviving state of caller fields.
-define internal void @borrow.caller_exit(&ref %FunctionEmitter ~work, %Span %exit, i1 %returning) {
+define internal void @borrow.caller_exit(&ref %FunctionEmitter ~work, %Span %exit, ptr(%ReportedUse) %before) {
+	%reported = ~work/reported_uses
 	~entry = ~work/publications
 	&while icmp ne ptr ~entry, null {
 		%path = ~entry[]/path
@@ -212,12 +205,10 @@ define internal void @borrow.caller_exit(&ref %FunctionEmitter ~work, %Span %exi
 			%write = ~dep/publication
 			&if icmp eq ptr %write, null { &continue }
 			&if icmp ne ptr %write[]/path, %path { &continue }
-			&if %returning {
-				&if @borrow.returning(~work/captures, ~dep) { &continue }
-			}
+			%root = @borrow.root(~dep/source)
+			&if @borrow.returned(%reported, %before, %write, %root[]/site) { &continue }
 			~dep/reason = &Invalidation::Publication
 			~dep/acquired = %write[]/site
-			%root = @borrow.root(~dep/source)
 			~dep/invalidated = %root[]/site
 			@borrow.finding(~work, %path, %exit, ~dep, false)
 		}
@@ -272,11 +263,13 @@ define private void @borrow.return_check(&ref %FunctionEmitter ~work, ptr(%Stora
 
 ; Pop only this operand's snapshots after checking their final states.
 define internal void @borrow.publish(&ref %FunctionEmitter ~work, ptr(%StoragePath) %mark, %Span %site, %Span %exit) {
+	%before = ~work/reported_uses
 	; Nested cleanup calls restore the enclosing capture list.
 	&while icmp ne ptr ~work/captures, %mark {
 		%slot = ~work/captures
 		~work/captures = %slot[]/destination
 		@borrow.return_check(~work, %slot[]/next, %slot[]/state, %site, %exit)
 	}
+	@borrow.caller_exit(~work, %exit, %before)
 	&ret
 }
