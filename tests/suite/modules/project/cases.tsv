@@ -183,7 +183,9 @@ lookup	run	["cp","lib/array.xlls","other/array.xlls"]
 lookup	run	["{raw_xllc}","inspect","{dir}/../roots/unnamed.xlls","-Iother","--json"]
 lookup	exit	1
 lookup	json	stdout	/roots	[{"name":"","origin":"cli"},{"name":"lib","origin":"config"},{"name":"","origin":"config"}]
-lookup	json	stdout	/diagnostics/0	{"code":"ambiguous_module"}
+lookup	json	stdout	/diagnostics/0	{"code":"ambiguous_module","data":{"key":"array"}}
+lookup	contains	stdout	"/other/array.xlls\",\"second_path\":"
+lookup	contains	stdout	"/lib/array.xlls\"}"
 lookup	eq	stderr	""
 lookup	run	["{raw_xllc}","inspect","{dir}/../roots/unnamed.xlls","-Iother"]
 lookup	exit	1
@@ -191,6 +193,7 @@ lookup	eq	stdout	""
 lookup	count	stderr	1	"root cli /"
 lookup	count	stderr	1	"root config /"
 lookup	contains	stderr	"error[ambiguous_module]"
+lookup	contains	stderr	"help: remove the unintended root or register a named root and use <name:module>"
 
 # A failed configuration exposes its path without claiming a partial root list.
 partial	run	["cp","{dir}/missing.jsonc","xllc.jsonc"]

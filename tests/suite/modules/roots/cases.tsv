@@ -272,3 +272,20 @@ exports	exit	1
 exports	json	stdout	/diagnostics/0	{"code":"missing_import_export","data":{"name":"@valu","namespace":"lib"}}
 exports	contains	stdout	"\"provider_paths\":["
 exports	contains	stdout	"/lib/shared.xlls\"]"
+
+# Two spellings of a single provider agree. Stop at the first distinct match.
+ambiguity	run	["mkdir","a","alias","b"]
+ambiguity	run	["cp","{dir}/lib/shared.xlls","a/array.xlls"]
+ambiguity	run	["ln","-s","../a/array.xlls","alias/array.xlls"]
+ambiguity	run	["cp","a/array.xlls","b/array.xlls"]
+ambiguity	run	["{xllc}","check","{dir}/unnamed.xlls","-Ia","-Ialias","-Ib","--report","result.json","--json"]
+ambiguity	exit	1
+ambiguity	json	stdout	/diagnostics/0	{"code":"ambiguous_module","location":{"range":[85,101]},"data":{"key":"array"}}
+ambiguity	contains	stdout	"\"first_path\":\"/"
+ambiguity	contains	stdout	"/a/array.xlls\",\"second_path\":"
+ambiguity	contains	stdout	"/b/array.xlls\"}"
+ambiguity	json	result.json	/diagnostics/0	{"code":"ambiguous_module","data":{"key":"array"}}
+ambiguity	contains	result.json	"/a/array.xlls\",\"second_path\":"
+ambiguity	contains	result.json	"/b/array.xlls\"}"
+ambiguity	run	["{xllc}","check","{dir}/unnamed.xlls","-Ia","-Ialias"]
+ambiguity	run	["{xllc}","check","{dir}/named-array.xlls","-Ia","-Ib","-Ichosen=b"]

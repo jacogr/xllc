@@ -89,6 +89,12 @@ define private i1 @roots.error(&ref %Diagnostics ~items, %Span %site, %Str %code
 	&if @str.equal(%code, &"conflicting_import_root") {
 		~item/help = &"use one directory per named root or choose distinct names"
 		@diagnostic.string(~item, &"root", %key)
+	} &else &if @str.equal(%code, &"ambiguous_module") {
+		~item/help = &"remove the unintended root or register a named root and use <name:module>"
+		@diagnostic.string(~item, &"key", %key)
+	}
+	; Both conflicts carry the first two distinct canonical paths in lookup order.
+	&if icmp ne i64 %other/len, 0 {
 		@diagnostic.string(~item, &"first_path", %path)
 		@diagnostic.string(~item, &"second_path", %other)
 	}
