@@ -131,6 +131,18 @@ define private i1 @include.predicate(%Str %line, &ref i64 ~pos, i1 %testing, &re
 	}
 	~negate: i1
 	~value: %Str
+	&if @include.take(%line, ~pos, &"feature") {
+		&try @include.comparison(%line, ~pos, ~negate, ~value)
+		&try @definition.valid(~value)
+		&try @include.take(%line, ~pos, &")")
+		; An unavailable inventory proves neither presence nor absence.
+		~unavailable = icmp eq ptr ~inputs/features, null
+		&if !~unavailable { ~unavailable = icmp eq i64 ~inputs/features[]/bytes/len, 0 }
+		~inputs/feature_failed = ~unavailable
+		&if ~unavailable { &ret true }
+		~active = xor i1 ~negate, &(@features.has(@buffer.view(~inputs/features[]/bytes), ~value))
+		&ret true
+	}
 	&if @include.take(%line, ~pos, &"define") {
 		&try @include.comparison(%line, ~pos, ~negate, ~value)
 		&try @definition.valid(~value)
@@ -511,6 +523,9 @@ define private i1 @include.body(%Inclusion %walk, &ref %Scanner ~scan, %Str %bas
 	}
 	~guard/end = ~pos
 	&if ~unavailable {
+		&if %walk/inputs[]/feature_failed {
+			&ret @diagnostics.error(%walk/items, ~guard, &"feature_query_failed", &"cannot read Clang target features", &"check CLANG, LLVM_BIN and the selected target and machine options")
+		}
 		&ret @diagnostics.error(%walk/items, ~guard, &"unavailable_target_property", &"selected target has no known value for this guard", &"use an exact target guard or select a known profile")
 	}
 	&if !@include.take(%bytes, ~pos, &"{") {
@@ -713,11 +728,14 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 			~unavailable: i1
 			; The entire original statement anchors the correction.
 			&if !@include.guard(%line, %walk/testing, %walk/inputs, ~directive, ~active, ~unavailable) {
-				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select test or compare define, target, os, arch or pointer_width with = or != in &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
+				&ret @diagnostics.error(%walk/items, ~site, &s"invalid_include_guard", &s"invalid include guard", &s"select test or compare define, feature, target, os, arch or pointer_width with = or != in &cfg(os = \22darwin\22) &include \22relative/path\22 or a braced module block")
 			}
 			; Only evaluated guards require a known property. Point at the selector.
 			&if ~unavailable {
 				~site/end = sub i64 ~site/end, ~directive/len
+				&if %walk/inputs[]/feature_failed {
+					&ret @diagnostics.error(%walk/items, ~site, &"feature_query_failed", &"cannot read Clang target features", &"check CLANG, LLVM_BIN and the selected target and machine options")
+				}
 				&ret @diagnostics.error(%walk/items, ~site, &"unavailable_target_property", &"selected target has no known value for this guard", &"use an exact &cfg(target = \22x86_64-linux-musl\22) guard or select a known profile")
 			}
 			; The enclosing scanner balanced the whole block without visiting any paths.

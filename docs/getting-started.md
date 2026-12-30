@@ -21,7 +21,7 @@ The [CI workflow](../.github/workflows/ci.yml) uses these toolchains on master. 
 
 Master pushes run the full test matrix. Pull requests run only `Build / Verify`.
 
-This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). You can inspect or expand source without invoking LLVM tools. The Python bootstrap and [native verification](tooling.md#native-verification) require [Clang 21+ or a verified Apple build](tooling.md#clang-ir-verification). All native builds use Clang directly. Executables add a separate link invocation. To use a packaged executable, see [native archives](distribution.md).
+This example uses the checkout’s [libc declarations](bindings.md#installed-libc-bindings). Inspection and expansion warm the [feature cache](driver.md#target-feature-cache) and can run without Clang for this example. The Python bootstrap and [native verification](tooling.md#native-verification) require [Clang 21+ or a verified Apple build](tooling.md#clang-ir-verification). All native builds use Clang directly. Executables add a separate link invocation. To use a packaged executable, see [native archives](distribution.md).
 
 ## Build the compiler
 

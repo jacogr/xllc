@@ -15,7 +15,7 @@ Generic parameters attach to `define`, `declare`, `&struct`, `&alias` or `&impl`
 
 | Name | Stages | Example and effect |
 |---|---|---|
-| `&cfg` | Both | `&cfg(arch = "wasm32") { … }` selects module statements by [target](inputs.md#host-guards). Use `target`, `os`, `arch`, `pointer_width` or bare `test` on a block or one inline include. |
+| `&cfg` | Both | `&cfg(arch = "wasm32") { … }` selects module statements by [target](inputs.md#host-guards). Use `target`, `os`, `arch`, `pointer_width` or bare `test` on a block or one inline include. Native also accepts `define` and `feature`, inequality and guarded body statements. |
 | `&test` | Both | In a selected native root, `&test "description" { … }` defines a [private test](language.md#named-test-bodies) with implicit success on fallthrough. Rejection records the test site before cleanup. Ordinary commands and bootstrap skip its balanced body before loading dependencies. |
 | `&include` | Both | `&include "types.xlls"` composes a relative file. `&include <lib:types>` uses a [module root](language.md#source-inclusion). |
 | `&import` | Both | `&import <stdio.h> { @puts }` selects names from `stdio.h.xlls`. Native code also supports `as io` for namespace access. |

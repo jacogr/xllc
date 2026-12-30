@@ -90,11 +90,26 @@ the fallback. The same case-sensitive names apply in imports and includes.
 }
 ```
 
-Use `=` or `!=` with `define`, `os`, `arch`, `pointer_width` or `target`.
-Both operators validate the quoted value before comparison. Definition names
+Use `=` or `!=` with `define`, `feature`, `os`, `arch`, `pointer_width` or `target`.
+Both operators validate the quoted value before comparison. Definition and feature names
 must match `[A-Za-z_][A-Za-z0-9_]*`. An absent name satisfies `!=`.
 The bare `test` predicate takes no operator and is independent of `-Dtest`.
 The Python bootstrap accepts only bare `test` and target property equality.
+
+Native `feature` checks whether Clang predefines the exact macro name. Even a
+macro defined as zero is present. For example, select one include per target.
+
+```llvm
+&cfg(feature = "__ARM_FEATURE_SHA2") &include "arm-sha2.xlls"
+&cfg(feature != "__ARM_FEATURE_SHA2") &include "portable.xlls"
+```
+
+The same comparison works around complete statements inside functions and
+tests. A missing [feature inventory](driver.md#target-feature-cache) produces
+`feature_query_failed` at an evaluated guard, even with `!=`. An inactive
+outer block skips the comparison. A macro describes the C frontend for this
+target. It does not check the runtime CPU or guarantee that a later bitcode
+consumer will use compatible flags.
 
 Use one selector per target guard with a quoted value. Nest blocks to combine
 tests. Invalid selector names and values produce an error. For example,

@@ -46,6 +46,8 @@ define internal i1 @clang.sdk(&ref %Context ~ctx, ptr(i8) %sdk) {
 ; Select the host driver without running a separate discovery process.
 define internal i1 @clang.select(&ref %Context ~ctx) {
 	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; Feature discovery may already have selected this driver.
+	&if icmp ne i64 ~plan/clang/len, 0 { &ret true }
 	; Capture one SDK selection for both native compilation and linking.
 	&if icmp eq i32 &System.IsDarwin, 1 {
 		&try @clang.sdk(~ctx, @getenv(&z"SDKROOT"))

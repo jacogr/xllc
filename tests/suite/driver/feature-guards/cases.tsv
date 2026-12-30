@@ -1,0 +1,51 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+eager	run	["ln","-s","{clang}","tool"]
+eager	run	["{xllc}","inspect","{dir}/plain.xlls"]
+eager	env	CLANG	"./tool"
+eager	run	["find",".xllc-cache/features","-name","*.txt","-print"]
+eager	count	stdout	1	"\n"
+eager	run	["unlink","tool"]
+eager	run	["{xllc}","expand","{dir}/main.xlls"]
+eager	env	CLANG	"./tool"
+eager	contains	stdout	"ret i32 42"
+eager	run	["{xllc}","inspect","{dir}/main.xlls","--target=wasm32-unknown-unknown"]
+eager	env	CLANG	"./tool"
+eager	exit	1
+eager	contains	stderr	"feature_query_failed"
+
+order	run	["{xllc}","inspect","{dir}/main.xlls","--target=x86_64-linux-gnu","--clang-arg=-mno-avx2","--clang-arg=-mavx2"]
+order	contains	stdout	"@has_avx2"
+order	run	["{xllc}","expand","{dir}/main.xlls","--target=x86_64-unknown-linux-gnu","--clang-arg=-mavx2","--clang-arg=-mno-avx2"]
+order	absent	stdout	"@has_avx2"
+order	run	["{xllc}","check","{dir}/main.xlls","--target=x86_64-unknown-linux-gnu","--clang-arg=-mno-avx2","--clang-arg=-mavx2"]
+order	run	["find",".xllc-cache/features","-name","*.txt","-print"]
+order	count	stdout	2	"\n"
+
+blocked	run	["touch",".xllc-cache"]
+blocked	run	["{xllc}","test","{dir}/main.xlls"]
+blocked	contains	stderr	"PASS compiler feature"
+blocked	run	["{xllc}","build","{dir}/main.xlls","-o","out.bc"]
+
+missing	run	["{xllc}","expand","{dir}/plain.xlls"]
+missing	env	CLANG	"./missing"
+missing	run	["{xllc}","expand","{dir}/main.xlls"]
+missing	env	CLANG	"./missing"
+missing	exit	1
+missing	contains	stderr	"feature_query_failed"
+missing	run	["find",".xllc-cache","-type","f","-print"]
+missing	count	stdout	0	"\n"
+
+invalid	run	["{xllc}","inspect","{dir}/invalid.xlls"]
+invalid	exit	1
+invalid	contains	stderr	"invalid_include_guard"
+
+negative	run	["{xllc}","expand","{dir}/negative.xlls"]
+negative	env	CLANG	"./missing"
+negative	exit	1
+negative	contains	stderr	"feature_query_failed"
+
+meta	run	["{xllc}","--version"]
+meta	run	["{xllc}","--help"]
+meta	missing	.xllc-cache

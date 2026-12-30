@@ -4,7 +4,7 @@
 &import <lib:array> { %Array, @array.reserve }
 &import <lib:memory/arena> { %Arena, @arena.destroy }
 &import <lib:memory/heap> { @heap.release }
-&import <lib:str> { %Str, @str.equal, @str.find_byte }
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "profile.xlls"
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.take, @buffer.view }
 &include "../lib/file.xlls"
@@ -15,6 +15,29 @@
 ; A live file ID and zero-based half-open byte range [start, end).
 ; Callers provide 0 <= start <= end <= file length, including empty EOF spans.
 %Span = &struct { file: i32, start: i64, end: i64 }
+
+; Share the last successful dump across roots in a single test invocation.
+%Features = &struct { key: i64, bytes: %Buffer }
+
+; Match the macro name, never a prefix or a token in its replacement text.
+define internal i1 @features.has(%Str ~text, %Str %name) {
+	%end = add i64 %name/len, 8
+	&while icmp ugt i64 ~text/len, %end {
+		%n = @str.find_byte(~text, 10)
+		&try icmp ne i64 %n, -1
+		&if icmp uge i64 %n, %end {
+			%c = ~text/data[%end]
+			; Function-like macros have an opening parenthesis instead of a space.
+			&if or i1 &(icmp eq i64 %n, %end), &(or i1 &(icmp eq i8 %c, 32), &(icmp eq i8 %c, '(')) {
+				&if @str.equal(@str.slice(~text, 8, %end), %name) {
+					&if @str.equal(@str.slice(~text, 0, 8), &"#define ") { &ret true }
+				}
+			}
+		}
+		~text = @str.slice(~text, &(add i64 %n, 1), ~text/len)
+	}
+	&ret false
+}
 
 ; Borrow argv and stable canonical paths. The arena owns temporary alias spellings.
 %Requests = &struct { depfile: ptr(i8), dep_target: ptr(i8), paths: %StringSet, aliases: %Arena }
@@ -81,7 +104,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 %ImportRoot = &struct { name: %Str, directory: %Str, canonical: %Str, configured: i1 }
 ; Physical paths borrow input allocations. Module keys borrow immutable source bytes.
 %Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, graph_len: i64, paths: %Index,
-	defines: ptr(%StringSet), roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
+	defines: ptr(%StringSet), features: ptr(%Features), feature_failed: i1, roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
 }
 
 ; Invocation-wide configuration owns its snapshot and resolved root spellings.
