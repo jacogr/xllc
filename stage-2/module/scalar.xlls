@@ -924,14 +924,13 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		&if %annotated {
 			; Resolve the written type before evaluating its initializer.
 			&try @scalar.type(~work, ~stmt, ~target/type)
-		} &else &if !~stmt/reference {
-			; The new name remains invisible during both discovery and emission.
-			&try @scalar.infer(~work, ~stmt/rhs, ~target/type)
 		}
 		; References bind the captured address directly without a slot or copy.
 		&if ~stmt/reference { &ret @scalar.reference(~work, ~stmt, %name, ~target) }
-		; Only this full initializer may deliver an implicitly owned result.
+		; Discovery needs the same owner destination as emission. Only the
+		; complete initializer qualifies, and the new name is still invisible.
 		~work/acquisition = ~stmt/rhs
+		&if !%annotated { &try @scalar.infer(~work, ~stmt/rhs, ~target/type) }
 		; Only the slot moves ahead of the parameter prologue.
 		&try @storage.local(~work, ~target/type, ~stmt/span, ~target, ~stmt/alignment)
 	} &else {

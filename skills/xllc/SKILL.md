@@ -73,6 +73,8 @@ xllc build main.xlls -o ./sum-check
 
 ## Check lifetimes and results
 
+Use plain `&try` to propagate absence from `?U` to `?T` or to propagate matching failures. For `try_optional` in a native unowned `i1` predicate, write `%queues = &try(success) @state.queues.read(~r, ~cfg)` if absence should run failure cleanup and return `false`. The call runs once and a present `false` binds normally. The reader handles any rollback. Use `&if` for custom handling.
+
 Trace acquisition, failure, transfer and release on each exit. An `&owned` contract tracks responsibility. Write the cleanup call explicitly or schedule it with `&defer`. Register cleanup after successful acquisition and avoid leaving it armed after transfer. Use `&scope` to end a temporary lifetime early. Check the destination contract before passing an owner to a consuming parameter.
 
 For a borrowed view, identify its backing storage. Reacquire the view after growth, replacement or release of that storage if a live source still exists. Use `xllc check main.xlls --report report.json` to examine advisory findings even on success. A clean check does not prove lifetime safety.

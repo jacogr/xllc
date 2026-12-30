@@ -36,6 +36,20 @@ define internal !(%E)i32 @forward(i1 %ok) {
 	&ret %v
 }
 
+; Consuming the tag advances the reader even if the payload is absent.
+define internal ?i1 @bit(&ref i32 ~cursor, i1 %present) {
+	~cursor = add i32 ~cursor, 1
+	&if !%present { &ret(none) }
+	&ret false
+}
+
+define internal i1 @predicate(&ref i32 ~cursor, i1 %present) {
+	&defer(failure) @record(6)
+	%bit = &try(success) @bit(~cursor, %present)
+	@record(5)
+	&ret xor i1 %bit, true
+}
+
 define i32 @main() {
 	&if @wrong(false) { &ret 1 } &else {}
 	&if !@expect(123) { &ret 2 }
@@ -49,5 +63,13 @@ define i32 @main() {
 	&if %n = @forward(true) {
 		&if icmp ne i32 %n, 5 { &ret 9 }
 	} &else %code { &ret 10 }
+	&if !@expect(11) { &ret 11 }
+	~cursor: i32 = 0
+	&if !@predicate(~cursor, true) { &ret 12 }
+	&if !@expect(5) { &ret 13 }
+	&if icmp ne i32 ~cursor, 1 { &ret 14 }
+	&if @predicate(~cursor, false) { &ret 15 }
+	&if !@expect(6) { &ret 16 }
+	&if icmp ne i32 ~cursor, 2 { &ret 17 }
 	&ret 0
 }
