@@ -166,7 +166,7 @@ test_path = $(if $(filter /%,$(firstword $(1))),,$(CURDIR)/)$(1)
 export TEST_XLLC := $(call test_path,$(COMPILER))
 test: $(if $(SELECT_ONLY),,build/xllc)
 	@python3 -B tests/run.py tests/suite --artifacts build/tests --jobs "$(JOBS)" \
-		-D root="$(CURDIR)" -D xllc="$(CURDIR)/tests/isolated-xllc.sh" -D raw_xllc="$(TEST_XLLC)" -D bootstrap="$(CURDIR)/stage-1/xllc.py" \
+		-D host_os="$(HOST_OS)" -D root="$(CURDIR)" -D xllc="$(CURDIR)/tests/isolated-xllc.sh" -D raw_xllc="$(TEST_XLLC)" -D bootstrap="$(CURDIR)/stage-1/xllc.py" \
 		-D llvm_bindings="$(call test_path,$(LLVM_BINDINGS_DIR))" -D bindings="$(call test_path,$(BINDINGS_DIR))" -D lib="$(call test_path,$(LIB_DIR))" \
 		-D clang="$(or $(CLANG_TOOL),$(CLANG))" -D lli="$(tool_bin)lli" -D opt="$(tool_bin)opt" -D dis="$(tool_bin)llvm-dis" \
 		--filter "$(TEST)" $(if $(LIST),--list) $(if $(filter 1,$(PLAN)),--plan) $(if $(filter 1,$(KEEP)),--keep)

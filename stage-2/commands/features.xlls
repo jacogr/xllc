@@ -3,7 +3,7 @@
 
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.view, @buffer.reset }
 &import <lib:memory/arena> { @arena.alloc }
-&import <lib:str> { %Str, @str.hash, @str.find_byte }
+&import <lib:str> { %Str, @str.equal, @str.slice, @str.hash, @str.find_byte }
 &import <stdio.h> { @tmpfile, @fileno, @fclose, @fseek, &SEEK_SET }
 &import <stdlib.h> { @getenv }
 &import <sys/stat.h> { &S_IFDIR, &S_IFREG }
@@ -37,18 +37,18 @@ define private i1 @features.part(&ref %Buffer ~key, %Str %part) {
 ; Use the selected driver, normalized target and ordered machine options.
 define private i1 @features.arguments(&ref %Context ~ctx, &ref %Invocation ~tool, &ref i64 ~hash) {
 	&ref ~plan: %BuildPlan = ~ctx/report/plan
-	&try @clang.environment(~ctx)
 	; A later compile must retry selection from an empty buffer on allocation failure.
 	&if !@clang.select(~ctx) {
 		@buffer.reset(~plan/clang)
 		&ret false
 	}
 	~tool/argv = &addr(~tool/local[0])
-	; Allow for the driver, target, SDK, fixed query and terminator.
-	&if icmp ne i64 ~plan/flagCount, 0 {
-		~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/flagCount, 12))
+	; Explicit targets may need env and seven -u pairs before the usual arguments.
+	&if or i1 &(icmp ne i64 ~plan/flagCount, 0), &(icmp ne i64 ~ctx/inputs/target/triple/len, 0) {
+		~tool/argv = @arena.alloc(~ctx/arena, &(add i64 ~plan/flagCount, 27))
 		&try icmp ne ptr ~tool/argv, null
 	}
+	&try @clang.environment(~ctx, &addr(~tool))
 	@clang.arg(~tool, ~plan/clang/data)
 	&try @clang.platform(~ctx, ~tool, false)
 	~i: i64 = 0
@@ -107,8 +107,18 @@ define private i1 @features.query(ptr(ptr) %argv, &ref %Buffer ~bytes) {
 	&ret @features.valid(@buffer.view(~bytes))
 }
 
+; Require the final record even if a truncated dump ends at a valid macro.
+define private i1 @features.complete(&ref %Buffer ~bytes, %Str %marker) {
+	&try icmp uge i64 ~bytes/len, %marker/len
+	%end = sub i64 ~bytes/len, %marker/len
+	&try @str.equal(@str.slice(@buffer.view(~bytes), %end, ~bytes/len), %marker)
+	~bytes/len = %end
+	&ret @features.valid(@buffer.view(~bytes))
+}
+
 ; A read-only working directory still permits a successful in-memory query.
 define private i1 @features.load(&ref %Features ~cache, ptr(ptr) %argv) {
+	~marker: %Str = &"# xllc complete\0A"
 	~name: %Buffer = zeroinitializer
 	&defer @buffer.reset(~name)
 	&try @buffer.append(~name, &".xllc-cache/features/")
@@ -122,7 +132,7 @@ define private i1 @features.load(&ref %Features ~cache, ptr(ptr) %argv) {
 		&if ~disk {
 			&if @roots.kind(~name/data, &S_IFREG) {
 				&if icmp eq i32 &(@file.read(~name/data, ~cache/bytes)), &File::Ok {
-					&if @features.valid(@buffer.view(~cache/bytes)) { &ret true }
+					&if @features.complete(~cache/bytes, ~marker) { &ret true }
 				}
 				~cache/bytes/len = 0
 			}
@@ -130,7 +140,13 @@ define private i1 @features.load(&ref %Features ~cache, ptr(ptr) %argv) {
 	}
 	&try @features.query(%argv, ~cache/bytes)
 	; Publish only a complete successful dump via a sibling temporary.
-	&if ~disk { @sidecar.replace(~name/data, @buffer.view(~cache/bytes)) }
+	&if ~disk {
+		%end = ~cache/bytes/len
+		&if @buffer.append(~cache/bytes, ~marker) {
+			@sidecar.replace(~name/data, @buffer.view(~cache/bytes))
+			~cache/bytes/len = %end
+		}
+	}
 	&ret true
 }
 

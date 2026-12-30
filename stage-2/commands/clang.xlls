@@ -10,9 +10,20 @@
 &import <string.h> { @memcpy }
 &import <stdlib.h> { @getenv, @unsetenv }
 
+; Preserve the ordinary driver path. For a probe, exec env only if needed.
+define private i1 @clang.unset(ptr(%Invocation) %probe, ptr(i8) %name) {
+	&if icmp eq ptr %probe, null { &ret icmp eq i32 &(@unsetenv(%name)), 0 }
+	&if icmp eq ptr &(@getenv(%name)), null { &ret true }
+	; The first removal prefixes the driver command.
+	&if icmp eq i64 %probe[]/count, 0 { @clang.arg(%probe, &z"/usr/bin/env") }
+	@clang.arg(%probe, &z"-u")
+	@clang.arg(%probe, %name)
+	&ret true
+}
+
 ; The Darwin launcher reads SDKROOT before Clang sees the selected triple.
-; In this single-shot CLI clear host settings before borrowing any tool paths.
-define internal i1 @clang.environment(&ref %Context ~ctx) {
+; An early probe can belong to a skipped test root. Restrict its changes to the child.
+define internal i1 @clang.environment(&ref %Context ~ctx, ptr(%Invocation) %probe) {
 	&ref ~target: %TargetProfile = ~ctx/inputs/target
 	; Implicit native leaves SDK and deployment defaults to Clang.
 	&if icmp eq i64 ~target/triple/len, 0 { &ret true }
@@ -23,14 +34,14 @@ define internal i1 @clang.environment(&ref %Context ~ctx) {
 	; Keep the SDK only for a compatible Darwin deployment. The explicit
 	; version in the triple supersedes all inherited deployment settings.
 	&if !@profile.native_link(~target) {
-		&try icmp eq i32 &(@unsetenv(&z"SDKROOT")), 0
+		&try @clang.unset(%probe, &z"SDKROOT")
 	}
-	&try icmp eq i32 &(@unsetenv(&z"MACOSX_DEPLOYMENT_TARGET")), 0
-	&try icmp eq i32 &(@unsetenv(&z"IPHONEOS_DEPLOYMENT_TARGET")), 0
-	&try icmp eq i32 &(@unsetenv(&z"TVOS_DEPLOYMENT_TARGET")), 0
-	&try icmp eq i32 &(@unsetenv(&z"WATCHOS_DEPLOYMENT_TARGET")), 0
-	&try icmp eq i32 &(@unsetenv(&z"XROS_DEPLOYMENT_TARGET")), 0
-	&ret icmp eq i32 &(@unsetenv(&z"DRIVERKIT_DEPLOYMENT_TARGET")), 0
+	&try @clang.unset(%probe, &z"MACOSX_DEPLOYMENT_TARGET")
+	&try @clang.unset(%probe, &z"IPHONEOS_DEPLOYMENT_TARGET")
+	&try @clang.unset(%probe, &z"TVOS_DEPLOYMENT_TARGET")
+	&try @clang.unset(%probe, &z"WATCHOS_DEPLOYMENT_TARGET")
+	&try @clang.unset(%probe, &z"XROS_DEPLOYMENT_TARGET")
+	&ret @clang.unset(%probe, &z"DRIVERKIT_DEPLOYMENT_TARGET")
 }
 
 ; Copy SDKROOT before the next environment lookup can invalidate its bytes.

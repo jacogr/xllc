@@ -29,7 +29,9 @@ driver spelling, its search path for a bare name, and the query arguments.
 Pass the same `--clang-arg=-m...` options to each command, for example
 `--clang-arg=-march=native`. Existing build output restrictions still apply.
 XLLC definitions, optimization levels and link flags do not select features.
-The inventory contains raw predefined macros. Use only a trusted working
+The inventory contains raw predefined macros followed by a completion marker.
+A missing marker triggers a fresh query. Explicit targets that must clear
+Apple environment variables use `/usr/bin/env -u` for the probe alone. Use only a trusted working
 directory and toolchain. Remove `.xllc-cache` after replacing a toolchain
 in place, changing implicit SDK settings or moving a native build to another
 CPU. This checkout’s `make clean` also removes the cache.

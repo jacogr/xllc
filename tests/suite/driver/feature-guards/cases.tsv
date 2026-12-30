@@ -49,3 +49,18 @@ negative	contains	stderr	"feature_query_failed"
 meta	run	["{xllc}","--version"]
 meta	run	["{xllc}","--help"]
 meta	missing	.xllc-cache
+
+# Keep the skipped root link-compatible with the host.
+filtered	run	["cp","-R","{dir}/roots","roots"]
+filtered	run	["cp","{dir}/{host_os}.xlls","roots/a.xlls"]
+filtered	run	["{xllc}","test","roots","--filter","select"]
+filtered	env	MACOSX_DEPLOYMENT_TARGET	"13.0"
+filtered	contains	stderr	"PASS select"
+filtered	run	["{xllc}","test","roots","--filter","select"]
+filtered	env	MACOSX_DEPLOYMENT_TARGET	"13.0"
+filtered	contains	stderr	"PASS select"
+
+partial	run	["{xllc}","expand","{dir}/plain.xlls","--target=wasm32-unknown-unknown"]
+partial	run	["find",".xllc-cache/features","-name","*.txt","-exec","cp","{dir}/partial.txt","{}",";"]
+partial	run	["{xllc}","expand","{dir}/main.xlls","--target=wasm32-unknown-unknown"]
+partial	contains	stdout	"@wasm_feature"
