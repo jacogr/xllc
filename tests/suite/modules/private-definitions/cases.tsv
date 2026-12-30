@@ -1,0 +1,39 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Neither private helper is selected, but the composition emits both bodies.
+different	run	["{xllc}","check","{dir}/a.xlls"]
+different	run	["{xllc}","check","{dir}/b.xlls"]
+different	run	["{xllc}","check","{dir}/different.xlls","--report","result.json"]
+different	exit	1
+different	contains	stderr	"b.xlls:4:19: error[conflicting_function_signatures]"
+different	contains	stderr	"a.xlls:4:19: note: first definition here"
+different	contains	stderr	"help: rename one physical LLVM symbol and update its uses"
+different	contains	stderr	"private definitions from selective imports share one LLVM namespace"
+different	json	result.json	/diagnostics	[{"code":"conflicting_function_signatures","location":{"range":[103,110]},"related":{"location":{"range":[103,110]}},"data":{"name":"@helper"}}]
+different	run	["{xllc}","inspect","{dir}/different.xlls","--json"]
+different	exit	1
+different	json	stdout	/diagnostics/0	{"code":"conflicting_function_signatures","related":{"message":"first definition here"},"data":{"name":"@helper"}}
+different	contains	stdout	"rename one physical LLVM symbol and update its uses"
+different	absent	stdout	"match the return and parameter annotations"
+
+# Matching annotations alone leaves a duplicate. Rename the helper and its call.
+equal	run	["{xllc}","inspect","{dir}/equal.xlls"]
+equal	exit	1
+equal	contains	stderr	"same.xlls:4:19: error[duplicate_function_definition]"
+equal	contains	stderr	"a.xlls:4:19: note: first definition here"
+equal	run	["{xllc}","check","{dir}/equal.xlls","--json"]
+equal	exit	1
+equal	json	stdout	/diagnostics	[{"code":"duplicate_function_definition","location":{"range":[103,110]},"related":{"location":{"range":[103,110]}},"data":{"name":"@helper"}}]
+equal	contains	stdout	"rename one physical LLVM symbol and update its uses"
+equal	run	["{xllc}","check","{dir}/fixed.xlls"]
+equal	run	["{xllc}","inspect","{dir}/fixed.xlls","--json"]
+equal	json	stdout	/success	true
+
+# Only a second body should displace the prototype as the related location.
+prototype	run	["{xllc}","check","{dir}/prototype.xlls","--json"]
+prototype	exit	1
+prototype	json	stdout	/diagnostics/0	{"code":"conflicting_function_signatures","related":{"message":"first declaration here","location":{"range":[96,103]}},"help":"match the return and parameter annotations"}
+prototype	run	["{xllc}","check","{dir}/prior.xlls","--json"]
+prototype	exit	1
+prototype	json	stdout	/diagnostics/0	{"code":"conflicting_function_signatures","location":{"range":[156,163]},"related":{"message":"first definition here","location":{"range":[118,125]}},"data":{"name":"@helper"}}

@@ -759,6 +759,11 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		&if or i1 %callable, %managed {
 			; Do not let a conflicting prototype select an ambiguous call ABI.
 			&if !@signature.equal(~first[]/signature, ~fn/signature) {
+				; A preceding prototype may have been indexed before either body.
+				~prior_body: ptr(%Function) = ~first[]/implementation
+				&if and i1 ~fn/definition, &(icmp ne ptr ~prior_body, null) {
+					&ret @resolve.definitions(~parser/diagnostics[], ~item/name_span, ~module/data[~prior_body[]/decl]/name_span, ~item/name, true)
+				}
 				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~module/data[%id]/name_span,
 					&s"conflicting_function_signatures", &s"conflicting function signatures", &s"match the return and parameter annotations")
 			}
@@ -771,15 +776,11 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 		&if icmp ne ptr ~body, null {
 			%headers = or i1 ~body[]/header_rewrite, ~fn/header_rewrite
 			%extensions = or i1 ~body[]/body_candidate, ~fn/body_candidate
-			; Distinct files cannot contribute two implementations of one symbol.
-			&if icmp ne i32 ~item/full/file, ~module/data[~body[]/decl]/full/file {
-				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~module/data[~body[]/decl]/name_span,
-					&s"duplicate_function_definition", &s"duplicate function definition", &s"choose distinct physical LLVM names")
-			}
-			; Fully native definition validity remains LLVM's responsibility.
-			&if or i1 %headers, %extensions {
-				&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~module/data[~body[]/decl]/name_span,
-					&s"duplicate_function_definition", &s"duplicate function definition", &s"keep one body for this function")
+			; Leave raw duplicates in a single file to LLVM as before.
+			&ref ~prior_decl: %Decl = ~module/data[~body[]/decl]
+			%distinct = icmp ne i32 ~item/full/file, ~prior_decl/full/file
+			&if or i1 %distinct, &(or i1 %headers, %extensions) {
+				&ret @resolve.definitions(~parser/diagnostics[], ~item/name_span, ~prior_decl/name_span, ~item/name, false)
 			}
 			&ret true
 		}
