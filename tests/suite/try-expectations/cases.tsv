@@ -104,3 +104,21 @@ optional-owner	run	["{xllc}","check","{dir}/optional-owner.xlls","--json"]
 optional-owner	exit	1
 optional-owner	json	stdout	/diagnostics	[{"code":"try_optional"}]
 optional-owner	absent	stdout	"&try(success)"
+
+# Only the complete initializer of a fresh local can acquire this owner.
+optional-owner-inferred	run	["{xllc}","check","{dir}/optional-owner-inferred.xlls","--json"]
+optional-owner-inferred	exit	1
+optional-owner-inferred	json	stdout	/diagnostics	[{"code":"try_optional"}]
+optional-owner-inferred	contains	stdout	"&try(success)"
+optional-owner-explicit	run	["{xllc}","check","{dir}/optional-owner-explicit.xlls","--json"]
+optional-owner-explicit	exit	1
+optional-owner-explicit	json	stdout	/diagnostics	[{"code":"try_optional"}]
+optional-owner-explicit	contains	stdout	"&try(success)"
+optional-owner-nested	run	["{xllc}","check","{dir}/optional-owner-nested.xlls","--json"]
+optional-owner-nested	exit	1
+optional-owner-nested	json	stdout	/diagnostics	[{"code":"try_optional"}]
+optional-owner-nested	absent	stdout	"&try(success)"
+optional-owner-existing	run	["{xllc}","check","{dir}/optional-owner-existing.xlls","--json"]
+optional-owner-existing	exit	1
+optional-owner-existing	json	stdout	/diagnostics	[{"code":"try_optional"}]
+optional-owner-existing	absent	stdout	"&try(success)"
