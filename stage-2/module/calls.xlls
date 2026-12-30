@@ -601,9 +601,11 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			; An indexed selection does not prove a unique local source.
 			&if icmp ne i32 ~value/selection/kind, &StorageSelection::Named { %args[~i]/path = null }
 			%args[~i]/state = @borrow.value(~value)
-			; An indexed address can depend on backing without uniquely naming
-			; a mutable slot. Preserve the prefix for the overlap check only.
-			&if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Backing) {
+			; An inline element has no unique slot, but its enclosing storage
+			; is fixed even for deferred calls. Keep the same origin as an SSA copy.
+			&if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Inline) {
+				%args[~i]/state = @borrow.address(~work, ~value/selection/path, false, ~arg)
+			} &else &if and i1 ~value/address_of, &(icmp eq i32 ~value/selection/kind, &StorageSelection::Backing) {
 				; Resolve inherited owners at this operand's execution point.
 				&if icmp ne ptr ~work/registering, null {
 					@borrow.stage(~work, &BorrowAction::Element, ~value/selection/path, ~arg, &addr(%args[~i]))

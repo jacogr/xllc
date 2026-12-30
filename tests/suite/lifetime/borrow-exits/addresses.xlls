@@ -1,0 +1,56 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%View = &struct { data: ptr }
+%Hash = &struct { bytes: %View }
+%Block = &struct { hash: %Hash }
+
+declare &borrowed(%p) %View @view(ptr %p)
+
+define<T> &borrowed(%p) %View @wrap(ptr(T) %p) {
+	~v: %View = zeroinitializer
+	~v/data = %p
+	&ret ~v
+}
+
+define %Block @inline() {
+	~b: [32 x i8] = zeroinitializer
+	~out: %Block = zeroinitializer
+	~out/hash/bytes = @view(&addr(~b[0]))
+	&ret ~out
+}
+
+define %Block @named() {
+	~b: [32 x i8] = zeroinitializer
+	~out: %Block = zeroinitializer
+	%p = &addr(~b[0])
+	~out/hash/bytes = @view(%p)
+	&ret ~out
+}
+
+define %Block @generic() {
+	~b: [32 x i8] = zeroinitializer
+	~out: %Block = zeroinitializer
+	~out/hash/bytes = @wrap<i8>(&addr(~b[0]))
+	&ret ~out
+}
+
+define %Block @generic_named() {
+	~b: [32 x i8] = zeroinitializer
+	~out: %Block = zeroinitializer
+	%p = &addr(~b[0])
+	~out/hash/bytes = @wrap<i8>(%p)
+	&ret ~out
+}
+
+define %Block @caller(&ref [32 x i8] ~b) {
+	~out: %Block = zeroinitializer
+	~out/hash/bytes = @wrap<i8>(&addr(~b[0]))
+	&ret ~out
+}
+
+define %Block @unknown(ptr %p) {
+	~out: %Block = zeroinitializer
+	~out/hash/bytes = @view(%p)
+	&ret ~out
+}

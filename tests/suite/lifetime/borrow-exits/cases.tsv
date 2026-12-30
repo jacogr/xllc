@@ -110,3 +110,26 @@ erased-module	run	["{xllc}","check","{dir}/erased.xlls","--json","--report","che
 erased-module	json	stdout	/diagnostics	[]
 erased-module	json	check.json	/stats/analysis	{"bodies":6,"unknowns":3}
 erased-module	json	check.json	/findings	[{"code":"borrow_escape","data":{"function":"@fixed","reason":"contract"}},{"code":"borrow_invalidated","data":{"function":"@caller","source":"~a"}}]
+
+# Naming an inline element address must not change its physical origin.
+address-text	run	["{xllc}","inspect","{dir}/addresses.xlls","--symbol","@inline"]
+address-text	contains	stdout	"addresses.xlls:20:7: finding[borrow_escape]: returned view depends on local storage"
+address-text	contains	stdout	"addresses.xlls:19:26: note: view acquired here for ~out/hash/bytes"
+address-text	contains	stdout	"addresses.xlls:17:2: note: local source declared here"
+address-text	contains	stdout	"help: return independent contents or borrow from a caller-supplied source"
+address-inline	run	["{xllc}","inspect","{dir}/addresses.xlls","--symbol","@inline","--json"]
+address-inline	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~out/hash/bytes","source":"~b"},"location":{"range":[465,469]},"related":{"location":{"range":[445,457]}},"secondary":{"location":{"range":[356,358]}}}]
+address-named	run	["{xllc}","inspect","{dir}/addresses.xlls","--symbol","@named","--json"]
+address-named	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~out/hash/bytes","source":"~b"},"location":{"line":28},"related":{"location":{"line":26}},"secondary":{"location":{"line":24}}}]
+address-generic	run	["{xllc}","inspect","{dir}/addresses.xlls","--symbol","@generic","--json"]
+address-generic	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~out/hash/bytes","source":"~b"},"location":{"line":35},"related":{"location":{"line":34}},"secondary":{"location":{"line":32}}}]
+address-generic-named	run	["{xllc}","inspect","{dir}/addresses.xlls","--symbol","@generic_named","--json"]
+address-generic-named	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","value":"~out/hash/bytes","source":"~b"},"location":{"line":43},"related":{"location":{"line":41}},"secondary":{"location":{"line":39}}}]
+address-caller	run	["{xllc}","inspect","{dir}/addresses.xlls","--symbol","@caller","--json"]
+address-caller	absent	stdout	"\"findings\":["
+address-unknown	run	["{xllc}","inspect","{dir}/addresses.xlls","--symbol","@unknown","--json"]
+address-unknown	absent	stdout	"\"findings\":["
+address-report	run	["{xllc}","check","{dir}/addresses.xlls","--json","--report","check.json"]
+address-report	json	stdout	/diagnostics	[]
+address-report	absent	stdout	"borrow_escape"
+address-report	json	check.json	/findings	[{"code":"borrow_escape","data":{"function":"@inline","value":"~out/hash/bytes"}},{"code":"borrow_escape","data":{"function":"@named"}},{"code":"borrow_escape","data":{"function":"@generic"}},{"code":"borrow_escape","data":{"function":"@generic_named"}}]
