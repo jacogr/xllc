@@ -26,6 +26,67 @@ jobs:
         run: make STATS=1 2>&1
       - name: Compare stage-2 and final bitcode
         run: make verify
+      - name: Compile identical bitcode at three ISA levels
+        run: |
+          "$LLVM_BIN/clang" --version
+          for level in x86-64 x86-64-v2 x86-64-v3; do
+            "$LLVM_BIN/clang" -O3 -march=$level -mtune=generic -c build/xllc.bc -o build/$level.o
+            "$LLVM_BIN/clang" -O3 -march=$level -mtune=generic -fuse-ld=bfd build/xllc.bc -o build/$level
+            readelf -n build/$level
+          done
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: audit-objects
+          path: build/x86*.o
+          retention-days: 1
+
+  audit:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: audit-objects
+      - name: Inspect system objects and compare links
+        run: |
+          clang --version
+          dpkg-query -W libc6-dev binutils
+          sha256sum *.o
+          clang -### -fuse-ld=bfd x86-64-v2.o
+          notes() {
+            echo "ELF $1"
+            readelf -nW "$1" | grep 'ISA needed' || echo 'no ISA note'
+          }
+          for file in Scrt1.o crt1.o crti.o crtbeginS.o crtendS.o crtn.o; do
+            notes "$(clang -print-file-name=$file)"
+          done
+          for obj in *.o; do
+            notes "$obj"
+            objdump -d --no-show-raw-insn "$obj" > asm
+            echo "VEX candidates $(grep -Ec ':[[:space:]]+v[a-z]+' asm || :)"
+            for tag in none x86-64-v2 x86-64-v3; do
+              opts=()
+              if [ "$tag" != none ]; then opts+=("-Wl,-z,$tag"); fi
+              exe=$obj-$tag
+              clang -fuse-ld=bfd "${opts[@]}" "$obj" -o "$exe"
+              notes "$exe"
+              readelf -V "$exe" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1
+              ./"$exe" --version
+            done
+          done
+          if ! command -v qemu-x86_64; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends qemu-user
+          fi
+          for exe in *.o-none *.o-x86-64-v2; do
+            echo "Nehalem $exe"
+            qemu-x86_64 -cpu Nehalem "./$exe" --version || echo "exit $?"
+          done
+
 
   release:
     name: Build / Release / ${{ matrix.platform }}
