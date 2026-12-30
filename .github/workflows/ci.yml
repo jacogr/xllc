@@ -43,7 +43,7 @@ jobs:
           "${q[@]}" build/features
           cd build
           base=https://github.com/jacogr/xllc/releases/download
-          version=$(curl -fsSL --retry 4 "$base/nightly/version.txt")
+          version=0.0.261230.2001-ca7838c
           echo "Selected $version"
           [[ $version == 0.0.*-ca7838c ]]
           file="xllc-$version-linux-x86_64.tar.gz"
