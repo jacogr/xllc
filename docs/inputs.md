@@ -180,10 +180,10 @@ Use the same root for all commands, tests and generations. The compiler shares o
 ```llvm
 %Input = &struct {
     path: %Str, bytes: %Str, path_owner: ptr(i8), bytes_owner: ptr(i8),
-    site: %Span, source: i64, embedded: i1, catalogue: i1
+    site: %Span, source: i64, graph_slot: i64, embedded: i1, catalogue: i1
 }
 %Inputs = &struct {
-    target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index,
+    target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, graph_len: i64, paths: %Index,
     roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
 }
 %Source = &struct {
@@ -293,4 +293,4 @@ The example resolves to a three-element array and an `i64` constant of 3. It emi
 
 A length-only `&countof(&embed "data.bin")` still loads the file relative to the containing source and records it in the report and Make prerequisites. Its length comes from the same snapshot as a later value use. See [length rules](compiler/queries.md#length) for fixed arrays and storage paths.
 
-At use, return a pointer or a constant aggregate operand. Emit no independent LLVM variable for the XLLC name. Assign collision-free identities from stable input IDs, track required globals in module emission and escape bytes once at finalization through the literal machinery. Share one backing array across functions, global initializers and both representations of the same input. A three-byte file A, zero, B uses `[4 x i8] c"A\00B\00"` and a slice length of three. No emission for unused or length-only assets. Preserve successful function commit semantics and withhold unsuccessful module output.
+At use, return a pointer or a constant aggregate operand. Emit no independent LLVM variable for the XLLC name. Assign backing names in source graph order. Project discovery adds a report input without consuming a graph slot. An explicit embed of the configuration reuses its snapshot and takes a slot at the first source request. Inline constants follow the graph slots. Track required globals in module emission and escape bytes once at finalization through the literal machinery. Share one backing array across functions, global initializers and both representations of the same input. A three-byte file A, zero, B uses `[4 x i8] c"A\00B\00"` and a slice length of three. No emission for unused or length-only assets. Preserve successful function commit semantics and withhold unsuccessful module output.

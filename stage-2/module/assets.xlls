@@ -12,14 +12,14 @@
 &include "emitter.xlls"
 &include "diagnostics.xlls"
 
-; Give named inline constants distinct slots after the stable input IDs.
+; Give named inline constants distinct slots after the source graph slots.
 define internal i1 @asset.prepare(&ref %ModuleEmitter ~out, &ref %Inputs ~files) {
 	~out/inputs/files = &addr(~files)
 	%inline = ~out/inputs/module[]/inline_count
 	; Modules without byte definitions or requests need no additional allocation.
 	&if and i1 &(icmp eq i64 ~files/embeds/len, 0), &(icmp eq i64 %inline, 0) { &ret true }
 	; The combined slot count must fit before allocating the backing table.
-	&try @size.add(~files/len, %inline, ~out/asset_count)
+	&try @size.add(~files/graph_len, %inline, ~out/asset_count)
 	&ret @heap.zero(~out/assets, ~out/asset_count)
 }
 
@@ -42,13 +42,14 @@ define internal i1 @asset.operand(&ref %FunctionEmitter ~work, &ref %Span ~site,
 	; A scalar expression cannot silently drop trailing tokens.
 	&if and i1 %exact, &(icmp ne i64 %limit, %end) { &ret @emit.unsupported(~work/inputs/diagnostics[], ~site) }
 	%input = ~use[]/input
-	&ret @asset.reference(~work, ~site, %input, ~work/inputs/files[]/data[%input]/bytes, ~use[]/terminated, ~out)
+	&ref ~file: %Input = ~work/inputs/files[]/data[%input]
+	&ret @asset.reference(~work, ~site, ~file/graph_slot, ~file/bytes, ~use[]/terminated, ~out)
 }
 
 ; Direct and named references share one transaction and one backing per slot.
 define internal i1 @asset.reference(&ref %FunctionEmitter ~work, %Span %site, i64 %slot, %Str %data, i1 %terminated, &ref %Str ~out) {
 	~name: %Str
-	; Stable input IDs live in a separate family from inline literals.
+	; Source graph slots live in a separate family from inline literals.
 	&try @asset.name(~work/scratch, ~work/inputs/module[]/global_depth, %slot)
 	; A slice formatter reuses scratch storage immediately.
 	&try @emitter.retain(~work, ~name)
@@ -90,7 +91,7 @@ define private i1 @asset.payload(&ref %Buffer ~buf, %Str %bytes) {
 	&ret @buffer.append(~buf, &s"\5C00\22\0A")
 }
 
-; Emit in stable input order so worker evaluation order cannot affect the IR.
+; Emit in stable graph order so worker evaluation order cannot affect the IR.
 define private i1 @asset.write(&ref %ModuleEmitter ~out, &ref %Buffer ~name, &ref %Buffer ~buf) {
 	~i: i64 = 0
 	; Only committed references own a nonempty mapping span.

@@ -72,7 +72,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 ; Path and bytes borrow the two allocations even when the descriptor moves.
 %Input = &struct {
 	path: %Str, bytes: %Str, path_owner: ptr(i8), bytes_owner: ptr(i8),
-	site: %Span, source: i64, embedded: i1, catalogue: i1
+	site: %Span, source: i64, graph_slot: i64, embedded: i1, catalogue: i1
 }
 ; Uses survive descriptor growth and preserve the original expression for pass 2.
 %EmbedUse = &struct { site: %Span, input: i64, terminated: i1 }
@@ -80,7 +80,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 ; Borrow terminated argv suffixes and keep canonical directories in the request arena.
 %ImportRoot = &struct { name: %Str, directory: %Str, canonical: %Str, configured: i1 }
 ; Physical paths borrow input allocations. Module keys borrow immutable source bytes.
-%Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, paths: %Index,
+%Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, graph_len: i64, paths: %Index,
 	defines: ptr(%StringSet), roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
 }
 
@@ -91,6 +91,8 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 define internal i1 @inputs.project(&ref %Inputs ~inputs, %Input ~item) {
 	~item/path_owner = null
 	~item/bytes_owner = null
+	; Discovery alone does not consume an asset slot in the source graph.
+	~item/graph_slot = -1
 	~previous: i64
 	&try @array.reserve(~inputs/data, ~inputs/cap, ~inputs/len, 1)
 	&try @index.insert(~inputs/paths, ~item/path, ~inputs/len, ~previous)
@@ -161,6 +163,12 @@ define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, 
 	%found = @index.find(~inputs/paths, %path)
 	; A hit neither reads the file again nor changes the first request.
 	&if icmp ne i64 %found, -1 {
+		; An explicit request for the config reuses its snapshot but joins
+		; the source graph here, in the same order as with --no-config.
+		&if icmp eq i64 ~inputs/data[%found]/graph_slot, -1 {
+			~inputs/data[%found]/graph_slot = ~inputs/graph_len
+			~inputs/graph_len = add i64 ~inputs/graph_len, 1
+		}
 		~id = %found
 		&ret &File::Ok
 	}
@@ -183,6 +191,8 @@ define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, 
 		@input.destroy(~item)
 		&ret &File::NoSpace
 	}
+	~item/graph_slot = ~inputs/graph_len
+	~inputs/graph_len = add i64 ~inputs/graph_len, 1
 	~inputs/data[~inputs/len] = ~item
 	~id = ~inputs/len
 	~inputs/len = add i64 ~inputs/len, 1

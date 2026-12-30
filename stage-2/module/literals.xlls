@@ -94,7 +94,7 @@ define internal i1 @literal.bytes(&ref %Context ~ctx, %Span %site, i1 %embedded,
 		&ret @diagnostics.error(~ctx/diagnostics, %site, &s"invalid_constant", &s"invalid constant", &s"use one embedded path without trailing operands")
 	}
 	~bytes[]/input = ~use/input
-	~bytes[]/slot = ~use/input
+	~bytes[]/slot = ~ctx/inputs/data[~use/input]/graph_slot
 	~bytes[]/terminated = ~use/terminated
 	~bytes[]/data = ~ctx/inputs/data[~use/input]/bytes
 	&ret true
