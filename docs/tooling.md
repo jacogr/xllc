@@ -120,7 +120,7 @@ work=$(mktemp -d "$PWD/build/roots.XXXXXX")
 
 1. For `unknown_module_root`, compare `diagnostics[0].data.root` with the names in `roots`. The requested `Lib_1-a` differs from `lib`.
 2. Compare the next two inspections. The first resolves `lib` through the symlink to `providers`. The explicit `-I` replaces that named entry with the fixture directory and changes its origin to `cli`. The unnamed configured directory remains. With `--no-config` both configured entries disappear.
-3. For `ambiguous_module`, compare the two paths in the diagnostic with the unnamed entries. Both `other` and `providers` contain a distinct `array.xlls`. Reordering them cannot select a winner.
+3. For `ambiguous_module`, compare `data.key` with the requested module and `data.first_path` and `data.second_path` with the unnamed entries. These are the first two distinct canonical files in lookup order. Both `other` and `providers` contain a distinct `array.xlls`. Reordering them cannot select a winner. Drop `-I other` to use the configured file or write `<lib:array>` to select the named root.
 
 ### Run inline tests
 
