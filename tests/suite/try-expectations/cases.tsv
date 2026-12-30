@@ -90,3 +90,17 @@ typed-other	contains	stderr	"use &if / &else"
 retained	run	["{xllc}","expand","{dir}/retained.xlls"]
 retained	exit	1
 retained	contains	stderr	"error[unreleased_owner]:"
+
+optional-read	run	["{xllc}","check","{dir}/optional-read.xlls"]
+optional-read	exit	1
+optional-read	contains	stderr	"optional-read.xlls:7:14: error[try_optional]: plain &try cannot propagate absence from an i1 predicate"
+optional-read	contains	stderr	"optional-read.xlls:4:9: note: declared here"
+optional-read	contains	stderr	"help: use &try(success) to return false on absence or &if to handle it explicitly"
+optional-read	run	["{xllc}","check","{dir}/optional-read.xlls","--json"]
+optional-read	exit	1
+optional-read	json	stdout	/diagnostics	[{"code":"try_optional","location":{"range":[144,149]},"related":{"location":{"range":[93,96]}},"help":"use &try(success) to return false on absence or &if to handle it explicitly"}]
+
+optional-owner	run	["{xllc}","check","{dir}/optional-owner.xlls","--json"]
+optional-owner	exit	1
+optional-owner	json	stdout	/diagnostics	[{"code":"try_optional"}]
+optional-owner	absent	stdout	"&try(success)"

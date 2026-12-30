@@ -1227,7 +1227,15 @@ A fallible call requires an immediate, explicit `&else` arm. For example, `&if %
 
 In a fallible function, use `&try @check()` to propagate failure and discard any successful payload. Use `~target = &try @read()`, `%value = &try @read()` or `&ret &try @read()` to consume a successful payload. Each marker applies to one complete direct or receiver call. A `!void` function can forward a `!void` call. Optional absence and ordinary boolean results are distinct from failure.
 
-In a `?T` function, use `&try` on a `?U` call to propagate absence. For example, `%index = &try @lookup(%key)` binds a present index, including zero. Absence takes the same cleanup path as `&ret(none)` and leaves the caller’s output untouched. A standalone `&try @lookup(%key)` tests only presence, even for a present `false`. Native code can acquire an owning `?U` result in a fresh mutable or SSA binding on presence. Each nested optional call needs its own marker. Use an explicit conditional to translate between absence, failure and a boolean predicate.
+In a `?T` function, use `&try` on a `?U` call to propagate absence. For example, `%index = &try @lookup(%key)` binds a present index, including zero. Absence takes the same cleanup path as `&ret(none)` and leaves the caller’s output untouched. A standalone `&try @lookup(%key)` tests only presence, even for a present `false`. Native code can acquire an owning `?U` result in a fresh mutable or SSA binding on presence. Each nested optional call needs its own marker. Use `&if` when absence needs custom handling.
+
+In a native unowned `i1` predicate, plain `&try` cannot propagate an optional result. Use [explicit success](#native-try-expectations) when absence should return `false`. For example, a predicate can bind the result of an optional queue read in one statement.
+
+```llvm
+%queues = &try(success) @state.queues.read(~r, ~cfg)
+```
+
+The read runs once. A present value binds to `%queues`, even when the payload is `false`. Absence runs failure cleanup and returns `false`. Any cursor movement remains visible. The reader must implement rollback if needed.
 
 Capture the destination before evaluating arguments. Call once with independent result storage. On failure, return false immediately without reading or committing that storage. Earlier side effects remain visible. On success, use the payload even if it is false. Use mutable storage for erased values.
 
