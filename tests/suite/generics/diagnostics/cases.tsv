@@ -59,6 +59,18 @@ missing	exit	1
 missing	eq	stdout	""
 missing	contains	stderr	":8:7: error[missing_type_arguments]: cannot infer type argument T"
 missing	contains	stderr	":4:9: note: declared here"
+missing	contains	stderr	"help: add a complete type list or pass a typed argument"
+missing	run	["{xllc}","check","{dir}/missing.xlls","--report","missing.json","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics/0	{"help":"add a complete type list or pass a typed argument","data":{"variable":"T"}}
+missing	json	missing.json	/diagnostics/0	{"help":"add a complete type list or pass a typed argument","related":{"location":{"range":[93,94]}}}
+missing	run	["{xllc}","inspect","{dir}/missing.xlls","--symbol","@probe","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics/0	{"help":"add a complete type list or pass a typed argument","location":{"range":[216,222]}}
+missing	run	["{xllc}","check","{dir}/mixed.xlls","--json"]
+missing	exit	1
+missing	json	stdout	/diagnostics/0	{"help":"add a complete type list or pass a typed argument","data":{"variable":"B"}}
+missing	run	["{xllc}","check","{dir}/repairs.xlls"]
 missing	run	["python3","{bootstrap}","build","{dir}/missing.xlls","-o","out.bc"]
 missing	exit	1
 missing	contains	stderr	"missing layout"

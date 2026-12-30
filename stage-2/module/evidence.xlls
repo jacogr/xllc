@@ -305,9 +305,50 @@ define internal i1 @evidence.consistent(&ref %FunctionEmitter ~work, &ref %Subst
 	&ret true
 }
 
+; Trace only the missing binder through the same signature shapes as inference.
+define private i1 @evidence.mentions(&ref %Type ~source, ptr(%Generic) %binder) {
+	&ref ~typ: %Type = @type.canonical(~source)
+	; Fixed subtrees cannot supply any binder.
+	&if !~typ/has_variables { &ret false }
+	&if icmp eq i32 ~typ/kind, &Type::Variable { &ret icmp eq ptr ~typ/variable, %binder }
+	; Callback contracts store their types outside the ordinary children.
+	&if icmp eq i32 ~typ/kind, &Type::Function {
+		&if @evidence.mentions(~typ/signature[]/result, %binder) { &ret true }
+		&ret @evidence.in_parameters(~typ/signature[], %binder)
+	}
+	~i: i64 = 0
+	; Follow applied types without descending into named fields.
+	&while icmp ult i64 ~i, ~typ/len {
+		&if @evidence.mentions(~typ/children[~i], %binder) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Offer a typed operand only for a parameter that can constrain this binder.
+define private i1 @evidence.in_parameters(&ref %Signature ~signature, ptr(%Generic) %binder) {
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~signature/count {
+		&if @evidence.mentions(~signature/args[~i]/typ, %binder) { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
+; Keep the explicit type list available even for an unused binder.
+define private %Str @evidence.help(&ref %Signature ~signature, ptr(%Generic) %binder) {
+	%input = @evidence.in_parameters(~signature, %binder)
+	&if @evidence.mentions(~signature/result, %binder) {
+		&if %input { &ret &s"add a complete type list, annotate the destination or pass a typed argument" }
+		&ret &s"add a complete type list or annotate the destination"
+	}
+	&if %input { &ret &s"add a complete type list or pass a typed argument" }
+	&ret &s"add a complete type list"
+}
+
 ; Finalize both explicit and inferred calls in declaration order. No slot
 ; can borrow another slot's layout merely because their names coincide.
-define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substitution ~env) {
+define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substitution ~env, &ref %Signature ~signature) {
 	; Report conflicts even when another layout is missing.
 	&try @evidence.consistent(~work, ~env, true)
 	~i: i64 = 0
@@ -325,7 +366,7 @@ define internal i1 @evidence.complete(&ref %FunctionEmitter ~work, &ref %Substit
 			; An unbound parameter supplies no evidence for a concrete type.
 			~item: %Diagnostic = zeroinitializer
 			@diagnostic.string(~item, &s"variable", ~param/name)
-			&ret @call.submit(~item, ~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(~work/scratch), &s"add a complete type list, annotate the destination or pass a typed argument")
+			&ret @call.submit(~item, ~work, ~env/site, ~param/span, &s"missing_type_arguments", @buffer.view(~work/scratch), @evidence.help(~signature, &addr(~param)))
 		}
 		; An ordinary binder cannot recover writable access by forwarding.
 		&if !~env/scope[]/data[~i]/preserves {

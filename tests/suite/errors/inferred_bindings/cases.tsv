@@ -69,7 +69,7 @@ raw-result	json	result.json	/diagnostics/0	{"code": "missing_initializer_type"}
 late-type	run	["{xllc}","expand","{dir}/late-type.xlls","--report","result.json"]
 late-type	exit	1
 late-type	eq	stdout	""
-late-type	json	result.json	/diagnostics/0	{"code": "missing_type_arguments"}
+late-type	json	result.json	/diagnostics/0	{"code":"missing_type_arguments","help":"add a complete type list or annotate the destination"}
 
 opaque-result	run	["{xllc}","expand","{dir}/opaque-result.xlls","--report","result.json"]
 opaque-result	exit	1
