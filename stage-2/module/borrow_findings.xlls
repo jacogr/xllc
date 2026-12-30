@@ -36,6 +36,12 @@ define private i1 @borrow.field_note(&ref %Buffer ~note, ptr(%StoragePath) %path
 	&ret @borrow.path(~note, %path)
 }
 
+; Include the qualified name even when the declaration points to its root.
+define private i1 @borrow.declaration_note(&ref %Buffer ~text, %Str %backing) {
+	&try @buffer.append(~text, &s"declaration of local backing ")
+	&ret @buffer.append(~text, %backing)
+}
+
 ; First use wins, even when a replay or a later iteration observes the
 ; same invalidation again. Conflict sites belong to individual calls.
 define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, %Span %site, %Dependency %dep, i1 %conflict) {
@@ -148,7 +154,18 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	&defer @buffer.reset(~source)
 	; Nested call results need not have their own binding.
 	&if icmp ne ptr %path, null { @diagnostic.string(~item, &s"value", @borrow.name(~value, %path)) }
-	@diagnostic.string(~item, &s"source", @borrow.name(~source, %dep/source))
+	%backing = @borrow.name(~source, %dep/source)
+	@diagnostic.string(~item, &s"source", %backing)
+	; The declaration can be far from the write. Name the same backing
+	; as data.source, retaining the generic note if formatting fails.
+	~declaration: %Buffer = zeroinitializer
+	&defer @buffer.reset(~declaration)
+	&if %publication {
+		; Only publish a complete note, even on allocation failure.
+		&if @borrow.declaration_note(~declaration, %backing) {
+			~item/secondary_note = @buffer.view(~declaration)
+		}
+	}
 	@context.finding(%ctx[], ~item)
 	&ret
 }

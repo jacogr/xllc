@@ -2,14 +2,31 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Primary exit, surviving assignment and declaration of the backing array.
-nested	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@nested","--json"]
-nested	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"publication","value":"~s/header/bytes","source":"~b"},"location":{"line":12},"related":{"location":{"line":11}},"secondary":{"location":{"line":9}}}]
+nested	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@nested"]
+nested	count	stdout	1	"finding[borrow_escape]"
+nested	contains	stdout	"caller field retains a view"
+nested	contains	stdout	"view stored here in ~s/header/bytes"
+nested	contains	stdout	"declaration of local backing ~b"
 nested	contains	stdout	"replace the field before this exit"
+nested	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@nested","--json","--report","nested.json"]
+nested	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"function":"@nested","reason":"publication","confidence":"definite","value":"~s/header/bytes","source":"~b"},"location":{"line":12,"range":[363,367]},"related":{"location":{"line":11,"range":[338,361]}},"secondary":{"message":"declaration of local backing ~b","location":{"line":9,"range":[257,259]}}}]
+nested	json	nested.json	/findings	[{"code":"borrow_escape","data":{"function":"@nested","reason":"publication","confidence":"definite","value":"~s/header/bytes","source":"~b"},"location":{"line":12,"range":[363,367]},"related":{"location":{"line":11,"range":[338,361]}},"secondary":{"message":"declaration of local backing ~b","location":{"line":9,"range":[257,259]}}}]
 copy	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@copy","--json"]
 copy	json	stdout	/symbol/findings	[{"data":{"value":"~s/header/bytes"},"location":{"line":21},"related":{"location":{"line":20}},"secondary":{"location":{"line":17}}}]
-conditional	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@conditional","--json"]
-conditional	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"publication"},"related":{"location":{"line":35}}}]
-conditional	contains	stdout	"may retain"
+conditional	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@conditional"]
+conditional	count	stdout	1	"finding[borrow_escape]"
+conditional	contains	stdout	"caller field may retain a view"
+conditional	contains	stdout	"view stored here in ~s/spare"
+conditional	contains	stdout	"declaration of local backing ~b"
+conditional	contains	stdout	"replace the field before this exit"
+conditional	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@conditional","--json","--report","conditional.json"]
+conditional	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"function":"@conditional","reason":"publication","confidence":"possible","value":"~s/spare","source":"~b"},"location":{"range":[1005,1009]},"related":{"location":{"line":35,"range":[951,1001]}},"secondary":{"message":"declaration of local backing ~b","location":{"range":[907,909]}}}]
+conditional	json	conditional.json	/findings	[{"code":"borrow_escape","data":{"function":"@conditional","reason":"publication","confidence":"possible","value":"~s/spare","source":"~b"},"location":{"range":[1005,1009]},"related":{"location":{"line":35,"range":[951,1001]}},"secondary":{"message":"declaration of local backing ~b","location":{"range":[907,909]}}}]
+replaced	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@replaced"]
+replaced	absent	stdout	"finding["
+replaced	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@replaced","--json","--report","replaced.json"]
+replaced	absent	stdout	"\"findings\":["
+replaced	absent	replaced.json	"\"findings\":["
 shadow	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@shadow","--json"]
 shadow	json	stdout	/symbol/findings	[{"data":{"source":"~b"},"secondary":{"location":{"line":42}}}]
 arms	run	["{xllc}","inspect","{dir}/fields.xlls","-I","lib={lib}","--symbol","@arms","--json"]
@@ -19,6 +36,9 @@ arms	json	stdout	/symbol/findings	[{"data":{"confidence":"possible"},"related":{
 fields	run	["{xllc}","check","{dir}/fields.xlls","-I","lib={lib}","--json","--report","fields.json"]
 fields	json	stdout	/diagnostics	[]
 fields	json	fields.json	/findings	[{"data":{"function":"@nested"}},{"data":{"function":"@copy"}},{"data":{"function":"@conditional"}},{"data":{"function":"@shadow"}},{"data":{"function":"@arms"}},{"data":{"function":"@arms"}},{"data":{"function":"@returned","reason":"local"}},{"data":{"function":"@saved","reason":"local"}},{"data":{"function":"@out","reason":"publication"}}]
+fields	absent	stdout	"borrow_escape"
+fields	json	fields.json	/findings/0/data	{"reason":"publication","confidence":"definite","value":"~s/header/bytes","source":"~b"}
+fields	json	fields.json	/findings/2/data	{"reason":"publication","confidence":"possible","value":"~s/spare","source":"~b"}
 
 # The second failure shares the first return block, but has a different state.
 shared	run	["{xllc}","inspect","{dir}/exits.xlls","-I","lib={lib}","--symbol","@shared","--json"]
