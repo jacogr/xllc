@@ -11,3 +11,21 @@ collision	contains	stdout	"[6 x i8] c\"A\\00B\\FF\\00\\00\""
 # Read the terminator even for an empty file or one ending in a NUL.
 sentinels	run	["{xllc}","build","{dir}/storage.xlls","-o","out.bc"]
 sentinels	run	["{lli}","out.bc"]
+
+# Project discovery must not reserve a backing name. An explicit embed of
+# the configuration still gets its ordinary position after the shared payload.
+project	run	["cp","{dir}/project.xlls","."]
+project	run	["cp","{dir}/../binary","payload"]
+project	run	["cp","{dir}/../../modules/project/empty.jsonc","xllc.jsonc"]
+project	run	["{raw_xllc}","expand","project.xlls","--no-config","-o","flags.ll"]
+project	count	flags.ll	1	"@.xllc.embed.1 = private unnamed_addr constant"
+project	count	flags.ll	2	"constant ptr @.xllc.embed.1"
+project	contains	flags.ll	"@config = constant ptr @.xllc.embed.2"
+project	contains	flags.ll	"@text = constant ptr @.xllc.embed.3"
+project	run	["{raw_xllc}","expand","project.xlls","--report","result.json","-o","config.ll"]
+project	same	config.ll	flags.ll
+project	count	result.json	1	"/xllc.jsonc"
+project	json	result.json	/inputs/1	{"source":0}
+project	run	["{raw_xllc}","expand","{dir}/storage.xlls","--no-config","-o","plain.ll"]
+project	run	["{raw_xllc}","expand","{dir}/storage.xlls","-o","discovered.ll"]
+project	same	discovered.ll	plain.ll

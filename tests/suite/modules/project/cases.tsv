@@ -204,3 +204,16 @@ partial	run	["{raw_xllc}","inspect","missing.xlls","-Ilib=.","--json"]
 partial	exit	1
 partial	json	stdout	/roots	[{"name":"lib","origin":"cli"}]
 partial	json	stdout	/diagnostics/0	{"code":"unreadable_source"}
+
+# Use the shipped project file even in an archive with external module trees.
+checkout	run	["cp","{root}/xllc.jsonc","."]
+checkout	run	["mkdir","-p","vendor/xllc-bindings/bindings","vendor/xllc-lib","stage-2"]
+checkout	run	["ln","-s","{bindings}","vendor/xllc-bindings/bindings/libc"]
+checkout	run	["ln","-s","{llvm_bindings}","vendor/xllc-bindings/bindings/llvm"]
+checkout	run	["ln","-s","{lib}","vendor/xllc-lib/lib"]
+checkout	run	["{raw_xllc}","inspect","{root}/stage-2/xllc.xlls","--symbol","@cli.run","--json"]
+checkout	json	stdout	/roots	[{"name":"","origin":"config"},{"name":"lib","origin":"config"},{"name":"llvm","origin":"config"}]
+checkout	json	stdout	/symbol	{"name":"@cli.run"}
+checkout	run	["env","-C","stage-2","{raw_xllc}","expand","{root}/stage-2/xllc.xlls","-o","config.ll"]
+checkout	run	["{raw_xllc}","expand","--no-config","{root}/stage-2/xllc.xlls","-I","{bindings}","-I","lib={lib}","-I","llvm={llvm_bindings}","-o","flags.ll"]
+checkout	same	stage-2/config.ll	flags.ll

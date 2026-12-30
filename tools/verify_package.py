@@ -64,6 +64,7 @@ def smoke(root, version, cwd):
 	"""Relocate the executable and link a local provider outside the package."""
 	env = os.environ.copy()
 	env.pop("BINDINGS_DIR", None)
+	env.pop("LLVM_BINDINGS_DIR", None)
 	env.pop("LIB_DIR", None)
 	if sys.platform == "darwin" and not env.get("SDKROOT"):
 		# Make's SDK flags are local to the build, so select the active SDK here.
@@ -88,7 +89,7 @@ def smoke(root, version, cwd):
 	source.write_text("&import <package_probe.h> { @package_add }\n"
 		"&import <lib:seed> { &SEED }\n"
 		"define i32 @main() { &ret @package_add(&SEED) }\n")
-	module = [source, "-I", provider.parent, "-I", f"lib={helper.parent}"]
+	module = ["--no-config", source, "-I", provider.parent, "-I", f"lib={helper.parent}"]
 	report = json.loads(subprocess.check_output([driver, "inspect", *module, "--json"], cwd=cwd, env=env))
 	origins = [(row.get("header"), row["provider_source"]) for row in report["imports"]]
 	if (not report["success"] or report["sources"] != [str(source), str(provider), str(helper)]

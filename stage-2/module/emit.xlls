@@ -133,7 +133,7 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 		&if icmp eq ptr %owner, null { &ret @emit.unsupported(~ctx/diagnostics[], %site) }
 		~slot: i64 = ~bytes[]/slot
 		; Asset preparation checked the combined size after the last import.
-		&if icmp eq i64 ~bytes[]/input, -1 { ~slot = add i64 ~ctx/files[]/len, ~slot }
+		&if icmp eq i64 ~bytes[]/input, -1 { ~slot = add i64 ~ctx/files[]/graph_len, ~slot }
 		&ret @asset.reference(%owner, %site, ~slot, ~bytes[]/data, ~bytes[]/terminated, ~result)
 	}
 	~result = ~symbol/value

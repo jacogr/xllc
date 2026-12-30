@@ -61,7 +61,7 @@ export PATH="$PWD/build/stage/opt/xllc/bin:$PATH"
 command -v xllc
 ```
 
-The path should end in `build/stage/opt/xllc/bin/xllc`. Keep the absolute path to the bindings when you change directories. The executable can move independently. Only the explicit `-I` argument registers this tree.
+The path should end in `build/stage/opt/xllc/bin/xllc`. Keep the absolute path to the bindings when you change directories. The executable can move independently. The [checkout configuration](tooling.md#compiler-checkout) stays in the source tree. Use explicit roots for the standalone example below.
 
 ## Run a program
 
@@ -89,13 +89,13 @@ define i32 @main() {
 `text` and `io` are local names for the imported declarations. The C library supplies both functions. `strlen` counts the five bytes in `hello` and leaves out the terminating zero.
 
 ```sh
-xllc check length.xlls -I "$BINDINGS_DIR"
-xllc build length.xlls -I "$BINDINGS_DIR"
+xllc check length.xlls --no-config -I "$BINDINGS_DIR"
+xllc build length.xlls --no-config -I "$BINDINGS_DIR"
 ./length
 # 5
 ```
 
-Run `xllc expand length.xlls -I "$BINDINGS_DIR"` to see the LLVM declarations and calls to `@strlen` and `@printf` without the local names.
+Run `xllc expand length.xlls --no-config -I "$BINDINGS_DIR"` to see the LLVM declarations and calls to `@strlen` and `@printf` without the local names.
 
 ## Read further
 
