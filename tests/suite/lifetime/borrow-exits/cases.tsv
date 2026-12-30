@@ -167,3 +167,20 @@ rewrap-ref-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@ref_lo
 rewrap-ref-local	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"line":96},"related":{"location":{"line":95}},"secondary":{"location":{"line":94}}}]
 rewrap-field-local	run	["{xllc}","inspect","{dir}/rewrap.xlls","--symbol","@field_local","--json"]
 rewrap-field-local	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~b"},"location":{"line":102},"related":{"location":{"line":101}},"secondary":{"location":{"line":100}}}]
+
+# A forwarded address still refers to the physical pointer slot.
+pointer-slot	run	["{xllc}","inspect","{dir}/slots.xlls","--symbol","@slot"]
+pointer-slot	contains	stdout	"slots.xlls:9:7: finding[borrow_escape]"
+pointer-slot	contains	stdout	"slots.xlls:9:17: note: view acquired here"
+pointer-slot	contains	stdout	"slots.xlls:8:2: note: local source declared here"
+pointer-slot	run	["{xllc}","inspect","{dir}/slots.xlls","--symbol","@slot","--json"]
+pointer-slot	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~p","reason":"local"},"location":{"range":[245,265]},"related":{"location":{"range":[255,264]}},"secondary":{"location":{"range":[225,227]}}}]
+pointer-named	run	["{xllc}","inspect","{dir}/slots.xlls","--symbol","@named","--json"]
+pointer-named	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"source":"~p"},"location":{"line":15},"related":{"location":{"line":14}},"secondary":{"location":{"line":13}}}]
+pointer-value	run	["{xllc}","inspect","{dir}/slots.xlls","--symbol","@value","--json"]
+pointer-value	absent	stdout	"\"findings\":["
+pointer-caller	run	["{xllc}","inspect","{dir}/slots.xlls","--symbol","@caller","--json"]
+pointer-caller	absent	stdout	"\"findings\":["
+pointer-report	run	["{xllc}","check","{dir}/slots.xlls","--json","--report","slots.json"]
+pointer-report	json	stdout	/diagnostics	[]
+pointer-report	json	slots.json	/findings	[{"code":"borrow_escape","data":{"function":"@slot","source":"~p"}},{"code":"borrow_escape","data":{"function":"@named","source":"~p"}},{"code":"borrow_escape","data":{"function":"@direct","source":"~p"}},{"code":"borrow_escape","data":{"function":"@scalar","source":"~n"}}]
