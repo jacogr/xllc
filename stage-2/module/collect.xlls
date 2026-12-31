@@ -46,7 +46,11 @@ define private i1 @collect.test_abi(&ref %Context ~ctx, &ref %Head ~head, %Span 
 	}
 	; A mandatory tail call requires the original caller signature.
 	&if @str.equal(%word, &"musttail") { ~head/musttail = true }
-	~head/label_owner = or i1 &(@str.equal(%word, &"blockaddress")), &(@str.equal(%word, &"uselistorder_bb"))
+	; A directive can count uses from unrelated bodies anywhere before it.
+	&if or i1 &(@str.equal(%word, &"uselistorder")), &(@str.equal(%word, &"uselistorder_bb")) {
+		~ctx/module/use_list_order = true
+	}
+	~head/label_owner = @str.equal(%word, &"blockaddress")
 	&ret true
 }
 

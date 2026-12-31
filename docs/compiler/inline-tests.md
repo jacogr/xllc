@@ -132,6 +132,8 @@ A requested definition keeps its original symbol as a null-record adapter.
 Its collision-safe implementation takes the record after the ordinary
 arguments, generic layout pairs and bound tables. Native block references
 and mandatory tail calls require the body to stay at its original symbol.
+Modules containing `uselistorder` or `uselistorder_bb` keep all bodies in
+place because a directive can depend on uses in unrelated functions.
 Public, indirect and unsupported ABI calls retain their original contract.
 Ordinary compilation skips scheduling.
 

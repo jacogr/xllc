@@ -171,7 +171,6 @@ define private i1 @edits.layouts(&ref %Edits ~edits, &ref %Function ~fn, %Span %
 ; Erase annotations only at collected signature positions. Native attributes
 ; between the type and binding remain available for symbolic substitution.
 define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span ~site, i8 %byte) {
-	; Source qualifiers and status markers replace the complete authored result.
 	; Keep the authored header and source mappings on the instrumented body.
 	&if icmp ne i64 ~fn/helper/len, 0 {
 		; The original symbol was emitted by the null-record adapter.
@@ -186,6 +185,7 @@ define private i1 @edits.signature(&ref %Edits ~edits, &ref %Function ~fn, %Span
 			&ret @section.generated(~edits/out[], &")", ~site)
 		}
 	}
+	; Source qualifiers and status markers replace the complete authored result.
 	%qualified = or i1 ~fn/signature/owned, &(icmp ne ptr ~fn/signature/borrowed, null)
 	&if or i1 %qualified, &(or i1 ~fn/signature/indirect, &(icmp ne i32 ~fn/signature/outcome, &Outcome::Ordinary)) {
 		; A sentinel preserves the direct result even when absence is checked.

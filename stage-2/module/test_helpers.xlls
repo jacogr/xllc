@@ -27,6 +27,8 @@ define private i1 @helper.eligible(&ref %Function ~fn) {
 ; Count physical definitions before any test can reference a later helper.
 ; One queue slot per eligible declaration bounds even mutually recursive work.
 define internal i1 @helper.prepare(&ref %Context ~ctx, i64 %ordinary) {
+	; Moving any body can change the set or order of uses LLVM has parsed.
+	&if ~ctx/module/use_list_order { &ret true }
 	~label: ptr(%TestLabel) = ~ctx/module/test_labels
 	; Resolve native label owners after prototypes have acquired their bodies.
 	&while icmp ne ptr ~label, null {

@@ -80,7 +80,7 @@ define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn)
 	focus: %InspectTarget, usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index, aliases: %Index,
 	implementations: ptr(%Impl), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1,
-	test_labels: ptr(%TestLabel), helpers: %Array(i64), test_sites: %Array(%TestSite), test_words: i64
+	use_list_order: i1, test_labels: ptr(%TestLabel), helpers: %Array(i64), test_sites: %Array(%TestSite), test_words: i64
 }
 
 ; Identify a request without hashing source text or reading span padding.

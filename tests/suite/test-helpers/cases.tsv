@@ -21,6 +21,9 @@ queue	count	queue.ll	1	"define internal i1 @unused()"
 queue	count	queue.ll	1	"@.xllc_.str.1 = private unnamed_addr constant"
 queue	count	queue.ll	1	"@.xllc_.embed.2 = private unnamed_addr constant"
 queue	run	["{opt}","-passes=verify","-disable-output","queue.ll"]
+# Use-list directives can depend on earlier uses in unrelated bodies.
+queue	run	["./expand","expand","--no-config","{dir}/blocks.xlls"]
+queue	absent	stdout	".helper."
 queue	run	["{xllc}","expand","--no-config","{dir}/queue.xlls"]
 queue	absent	stdout	"@.xllc_.helper."
 queue	absent	stdout	".test.claim"
@@ -42,3 +45,9 @@ recovery	run	["{xllc}","test","{dir}/recovery.xlls"]
 recovery	exit	1
 recovery	contains	stderr	"recovery.xlls:8:40: error[unknown_function]"
 recovery	contains	stderr	"recovery.xlls:5:36: error[unknown_function]"
+
+# Both forms of native use-list directives must see all prior users.
+uses	run	["{xllc}","test","{dir}/uses.xlls"]
+uses	contains	stderr	"PASS ordinary"
+uses	run	["{xllc}","test","{dir}/blocks.xlls"]
+uses	contains	stderr	"PASS blocks"
