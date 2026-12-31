@@ -1,0 +1,39 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+native	run	["{xllc}","check","--no-config","--target=wasm32-unknown-unknown","{dir}/native.xlls","--json"]
+native	exit	1
+native	json	stdout	/diagnostics	[{"code":"unsupported_ssa_copy","location":{"line":5,"column":10},"message":"bare SSA copy does not define an instruction","help":"use the original SSA value directly"}]
+native	run	["{xllc}","expand","--no-config","{dir}/native.xlls","-o","out.ll"]
+native	exit	1
+native	contains	stderr	"native.xlls:5:10: error[unsupported_ssa_copy]: bare SSA copy does not define an instruction"
+native	contains	stderr	"help: use the original SSA value directly"
+native	missing	out.ll
+native	run	["{xllc}","inspect","--no-config","{dir}/native.xlls","--symbol","@test","--json"]
+native	exit	1
+native	json	stdout	/diagnostics	[{"code":"unsupported_ssa_copy","location":{"line":5,"column":10}}]
+
+return	run	["{xllc}","check","--no-config","{dir}/ret.xlls"]
+return	exit	1
+return	contains	stderr	"ret.xlls:5:10: error[unsupported_ssa_copy]"
+return	absent	stderr	"llvm_rejected_ir"
+
+integer	run	["{xllc}","check","--no-config","{dir}/int.xlls","--json"]
+integer	exit	1
+integer	json	stdout	/diagnostics	[{"code":"unsupported_ssa_copy","location":{"line":5,"column":10}}]
+
+unused	run	["{xllc}","check","--no-config","{dir}/unused.xlls","--json"]
+unused	exit	1
+unused	json	stdout	/diagnostics	[{"code":"unsupported_ssa_copy","location":{"line":5,"column":10}}]
+
+valid	run	["{xllc}","check","--no-config","{dir}/valid.xlls"]
+valid	run	["{xllc}","expand","--no-config","{dir}/valid.xlls","-o","out.ll"]
+valid	contains	out.ll	"%a = getelementptr i8, ptr %p,"
+valid	contains	out.ll	"%b = getelementptr i8, ptr %p,"
+valid	contains	out.ll	"%n = load i32,"
+valid	contains	out.ll	"%extra = extractvalue %Pair %pair, 0"
+valid	contains	out.ll	"%v = add i32 %n, %extra"
+
+owner	run	["{xllc}","check","--no-config","{dir}/owner.xlls","--json"]
+owner	exit	1
+owner	json	stdout	/diagnostics	[{"code":"duplicate_owner","location":{"line":6}}]
