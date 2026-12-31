@@ -118,11 +118,12 @@ define internal ptr(&const %PathState) @borrow.stored(&ref %FunctionEmitter ~wor
 define internal ptr(&const %PathState) @borrow.address(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path, i1 %backing, %Span %site) {
 	; An unnamed address cannot identify physical storage.
 	&if icmp eq ptr %path, null { &ret null }
-	~dep: %Dependency = zeroinitializer
-	~dep/source = %path
-	~dep/acquired = %site
-	~dep/backing = %backing
-	~dep/pointee = %backing
+	~dep: %Dependency = zeroinitializer {
+		source = %path,
+		acquired = %site,
+		backing = %backing,
+		pointee = %backing,
+	}
 	; A backing address retains both its pointer path and any known owner.
 	; Even a pointer currently aimed at inline bytes may be replaced.
 	&if %backing {

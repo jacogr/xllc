@@ -37,11 +37,12 @@ define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
 
 ; Borrow the process arguments for the duration of this invocation.
 define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %tests, ptr(%StringSet) %defines, ptr(%Project) %project, ptr(%Features) %features) {
-	~ctx: %Context = zeroinitializer
-	~ctx/project = %project
-	~ctx/tests = %tests
-	~ctx/inputs/defines = %defines
-	~ctx/inputs/features = %features
+	~ctx: %Context = zeroinitializer {
+		project = %project,
+		tests = %tests,
+		inputs/defines = %defines,
+		inputs/features = %features,
+	}
 	~snapshot: %Snapshot
 	%status = @cli.run(~ctx, %argc, %argv, ~snapshot)
 	; Stop before human reporting or invocation cleanup.

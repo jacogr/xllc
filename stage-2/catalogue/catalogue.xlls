@@ -44,12 +44,13 @@ define internal i64 @catalogue.public(&ref %Context ~ctx, i32 %root, %Str %key) 
 define internal i1 @catalogues.discover(&ref %Context ~ctx, &ref %Registration ~row) {
 	%site = ~row/site
 	%name = ~row/name
-	~walk: %Inclusion = zeroinitializer
-	~walk/inputs = &addr(~ctx/inputs)
-	~walk/files = &addr(~ctx/sources)
-	~walk/items = &addr(~ctx/diagnostics)
-	~walk/parts = &addr(~ctx/fragments)
-	~walk/catalogue = true
+	~walk: %Inclusion = zeroinitializer {
+		inputs = &addr(~ctx/inputs),
+		files = &addr(~ctx/sources),
+		items = &addr(~ctx/diagnostics),
+		parts = &addr(~ctx/fragments),
+		catalogue = true,
+	}
 	~root: i32
 	; Register the import edge even when a previous spelling loaded this source.
 	&if ~row/angle {

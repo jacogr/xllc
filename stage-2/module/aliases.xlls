@@ -68,12 +68,13 @@ define internal i1 @alias.apply(&ref %Type.Parser ~parser, &ref %Module ~module,
 		~typ/canonical = ~leaf
 		&ret true
 	}
-	~env: %Substitution = zeroinitializer
-	~env/scope = ~def/generics
-	~env/alias_parser = &addr(~parser)
-	~env/header = &addr(~typ)
-	~env/site = ~typ/span
-	~env/remaining = &Substitution.MaxNodes
+	~env: %Substitution = zeroinitializer {
+		scope = ~def/generics,
+		alias_parser = &addr(~parser),
+		header = &addr(~typ),
+		site = ~typ/span,
+		remaining = &Substitution.MaxNodes,
+	}
 	; Rebuild dependent wrappers in the same arena as the written occurrence.
 	&try @substitution.apply(~parser/arena, ~parser/diagnostics, ~env, ~def/target[], ~typ/canonical)
 	; A qualified alias supplies its own provider without mutating its target.

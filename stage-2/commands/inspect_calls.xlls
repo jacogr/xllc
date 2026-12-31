@@ -17,12 +17,13 @@
 define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
 	%word = @span.bytes(~ctx/sources, %site)
 	%name = @lexical.local(%word)
-	~row: %InspectCall = zeroinitializer
-	~row/site = %site
-	~row/kind = &s"indirect"
-	~row/use = &s"ordinary"
-	~row/candidate = -1
-	~row/slot = -1
+	~row: %InspectCall = zeroinitializer {
+		site = %site,
+		kind = &s"indirect",
+		use = &s"ordinary",
+		candidate = -1,
+		slot = -1,
+	}
 	; An explicit global can identify an existing authored contract.
 	&if icmp eq i8 %name/data[0], '@' {
 		~row/kind = &s"native"

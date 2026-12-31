@@ -485,10 +485,11 @@ define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, %Sp
 		; Leave the original opcode and flags in the exact source gap.
 		&try @section.generated(~work/body, &s" = ", %origin)
 	}
-	~edits: %Edits = zeroinitializer
-	~edits/out = &addr(~work/body)
-	~edits/files = ~work/inputs/sources
-	~edits/pending = %range
+	~edits: %Edits = zeroinitializer {
+		out = &addr(~work/body),
+		files = ~work/inputs/sources,
+		pending = %range,
+	}
 	; Reacquire entries by index after any prior stack growth.
 	&while icmp ult i64 ~mark, ~work/replacements/len {
 		&ref ~edit: %Replacement = ~work/replacements/data[~mark]
@@ -503,12 +504,13 @@ define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, %Sp
 ; Isolate one instruction's pending replacements on both exit paths.
 define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %Span %origin, %Str %dest) {
 	%mark = ~work/replacements/len
-	~edits: %Edits = zeroinitializer
-	~edits/files = ~work/inputs/sources
-	~edits/out = &addr(~work/body)
-	~edits/pending = %range
-	~edits/staged = &addr(~work/replacements)
-	~edits/result = icmp ne i64 %dest/len, 0
+	~edits: %Edits = zeroinitializer {
+		files = ~work/inputs/sources,
+		out = &addr(~work/body),
+		pending = %range,
+		staged = &addr(~work/replacements),
+		result = icmp ne i64 %dest/len, 0,
+	}
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %range)
 	&defer @scanner.destroy(~scan)
 	~ok: i1 = @emit.tokens(~work/inputs, ~edits, ~scan, &addr(~work), &addr(~work), null)
@@ -525,10 +527,11 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~span, ptr(%FunctionEmitter) %work, ptr(%Decl) ~interface) {
 	; Adjacent declarations have no intervening bytes.
 	&if icmp eq i64 ~span/start, ~span/end { &ret true }
-	~edits: %Edits = zeroinitializer
-	~edits/pending = ~span
-	~edits/files = ~ctx/sources
-	~edits/out = &addr(~out)
+	~edits: %Edits = zeroinitializer {
+		pending = ~span,
+		files = ~ctx/sources,
+		out = &addr(~out),
+	}
 	~scan = @scanner.init(~ctx/sources[], ~ctx/diagnostics[], ~span)
 	&defer @scanner.destroy(~scan)
 	~omit: i1 = false

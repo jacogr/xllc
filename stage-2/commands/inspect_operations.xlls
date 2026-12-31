@@ -81,10 +81,11 @@ define private void @operations.lookup(&ref %Context ~ctx, ptr(%Match) ~matches,
 define private i1 @operations.specialize(&ref %Context ~ctx, &ref %Type ~owner, &ref %Signature ~signature, &ref %InspectOperation ~row) {
 	; Fixed contracts and open headers have no application to project.
 	&if or i1 &(icmp eq ptr ~signature/generics, null), &(icmp eq i64 ~owner/len, 0) { &ret true }
-	~env: %Substitution = zeroinitializer
-	~env/scope = ~signature/generics
-	~env/remaining = &Substitution.MaxNodes
-	~env/site = ~signature/args[]/span
+	~env: %Substitution = zeroinitializer {
+		scope = ~signature/generics,
+		remaining = &Substitution.MaxNodes,
+		site = ~signature/args[]/span,
+	}
 	%count = ~signature/generics[]/len
 	&try @type.arguments(~ctx/arena, %count, ~env/args)
 	%formal = @receiver.owner(@type.canonical(~signature/args[]/typ))

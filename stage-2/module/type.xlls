@@ -729,10 +729,11 @@ define private i1 @type.parse_context(&ref %Type.Parser ~parser, %Span %range, &
 
 ; Borrow stable owners and give this parsing batch its own temporary buffer.
 define internal %Type.Parser @type.init(&ref %Sources ~sources, &ref %Diagnostics ~items, &ref %Arena ~arena) {
-	~parser: %Type.Parser = zeroinitializer
-	~parser/sources = &addr(~sources)
-	~parser/diagnostics = &addr(~items)
-	~parser/arena = &addr(~arena)
+	~parser: %Type.Parser = zeroinitializer {
+		sources = &addr(~sources),
+		diagnostics = &addr(~items),
+		arena = &addr(~arena),
+	}
 	&ret ~parser
 }
 

@@ -804,11 +804,12 @@ define internal i1 @include.tests(%Inclusion ~walk, i32 %id, &ref i1 ~matched) {
 
 ; Only the visited index belongs to this walk. The caller retains even partial fragments.
 define internal i1 @include.load(&ref %Inputs ~inputs, &ref %Sources ~files, &ref %Diagnostics ~items, &ref %Fragments ~parts, %Str %root) {
-	~walk: %Inclusion = zeroinitializer
-	~walk/inputs = &addr(~inputs)
-	~walk/files = &addr(~files)
-	~walk/items = &addr(~items)
-	~walk/parts = &addr(~parts)
+	~walk: %Inclusion = zeroinitializer {
+		inputs = &addr(~inputs),
+		files = &addr(~files),
+		items = &addr(~items),
+		parts = &addr(~parts),
+	}
 	; A root has no enclosing directive and must not be truncated at a zero.
 	&if icmp ne i64 &(@str.find_byte(%root, 0)), -1 {
 		&ret @include.unreadable(&addr(~items), zeroinitializer, %root)

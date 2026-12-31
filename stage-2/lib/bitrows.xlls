@@ -13,10 +13,11 @@ define internal i1 @bitrows.init(&ref %BitRows ~out, &ref %Arena ~arena, i64 %ro
 	&try icmp ule i64 %rows, &Size.Max
 	; The signed index limit leaves room for unsigned rounding by 63.
 	&try icmp ule i64 %width, &Size.Max
-	~table: %BitRows = zeroinitializer
-	~table/rows = %rows
-	~table/width = %width
-	~table/stride = lshr i64 &(add i64 %width, 63), 6
+	~table: %BitRows = zeroinitializer {
+		rows = %rows,
+		width = %width,
+		stride = lshr i64 &(add i64 %width, 63), 6,
+	}
 	; Empty dimensions never require storage or a nonzero stride.
 	&if and i1 &(icmp ne i64 %rows, 0), &(icmp ne i64 %width, 0) {
 		~words: i64

@@ -857,10 +857,11 @@ define private i1 @call.compare_expected(&ref %FunctionEmitter ~work, &ref %Reso
 	&try @section.generated(~work/body, ~expected/value, %expr)
 	~unused: %Storage = zeroinitializer
 	; Use the exact SSA values compared above, including effectful expectations.
-	~pair: %TestComparison
-	~pair/typ = &addr(~typ)
-	~pair/actual = ~actual/value
-	~pair/expected = ~expected/value
+	~pair: %TestComparison {
+		typ = &addr(~typ),
+		actual = ~actual/value,
+		expected = ~expected/value,
+	}
 	&ret @control.status(~work, %site, ~equal, ~unused, zeroinitializer, false, null, &addr(~call), &addr(~pair))
 }
 
@@ -1461,11 +1462,12 @@ define internal i1 @call.environment(&ref %FunctionEmitter ~work, &ref %Substitu
 
 ; Preserve the authored decision before generic projection or cleanup replay.
 define private i1 @call.observe(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, %Span %head, i64 %candidate) {
-	~row: %InspectCall = zeroinitializer
-	~row/site = %head
-	~row/candidate = %candidate
-	~row/slot = -1
-	~row/kind = &s"direct"
+	~row: %InspectCall = zeroinitializer {
+		site = %head,
+		candidate = %candidate,
+		slot = -1,
+		kind = &s"direct",
+	}
 	; A dynamic operand identifies a site without claiming a static function.
 	&if icmp ne ptr ~call/callback, null {
 		~row/kind = &s"indirect"
