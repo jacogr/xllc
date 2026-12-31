@@ -52,7 +52,11 @@ define internal i1 @parameter.transfers(i32 %mode) {
 ; The owner is a module declaration index. Only permanent spans and names survive
 ; emission. The comparison operands themselves live in the runtime record.
 &enum TestFailure { Explicit, Predicate, Failure, Absent, UnexpectedSuccess, Mismatch }
+; Only static index metadata outlives the function emitter.
+%TestIndex = &struct { span: %Span, bits: i64, right: i1 }
+%TestIndices = &struct { total: i64, entries: [4 x %TestIndex] }
 %TestSite = &struct {
+	indices: %TestIndices,
 	owner: i64, site: %Span, call: %Span, name: %Str, error_domain: %Str, domain: %Str,
 	kind: i32, outcome: i32, expectation: i32, expected: %Span, predicate: %Str, inverted: i1, bits: i64, words: i64, pointer: i1
 }

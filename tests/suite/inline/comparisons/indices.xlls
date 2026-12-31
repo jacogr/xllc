@@ -1,0 +1,42 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@calls = private global i32 0
+
+define private i32 @next() {
+	%n = load i32, ptr @calls
+	store i32 &(add i32 %n, 1), ptr @calls
+	&ret %n
+}
+
+; Five dynamic selections. Keep the inner call, outer value, second call
+; and last call, even though all four calls use identical source text.
+&test "nested" {
+	~indices: [1 x i16] = zeroinitializer
+	~indices[0] = 3
+	~values: [4 x i128] = zeroinitializer
+	~values[1] = 18446744073709551616
+	~values[2] = 42
+	&try icmp eq i128 &(add i128 ~values[~indices[@next()]], ~values[@next()]), &(add i128 ~values[@next()], ~values[@next()])
+}
+
+declare i64 @lseek(i32, i64, i32)
+
+&test "once" {
+	%1 = load i32, ptr @calls
+	&try icmp eq i32 %1, 4
+	; Two starts and one completion. Each record has 8 header words and
+	; max(2 * 2 + 4, 2 * 3) payload words. SEEK_CUR leaves fd 3 untouched.
+	&try icmp eq i64 &(@lseek(3, 0, 1)), 384
+	&try icmp eq i192 1, 1
+}
+
+; The literal, dereference and wider-than-word selector contribute no entries.
+&test "negative" {
+	~values: [2 x i32] = zeroinitializer
+	~values[0] = 7
+	%base = &addr(~values[1])
+	~back: i8 = -1
+	~wide: i128 = 1
+	&try icmp eq i32 %base[~back], &(add i32 %base[], &(add i32 ~values[1], ~values[~wide]))
+}

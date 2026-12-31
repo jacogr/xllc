@@ -20,6 +20,7 @@
 &include "substitution.xlls"
 &include "type.xlls"
 &include "typed.xlls"
+&include "test_sites.xlls"
 &include "origins.xlls"
 &include "borrow.xlls"
 &include "diagnostics.xlls"
@@ -132,6 +133,10 @@ define private i1 @path.index(&ref %FunctionEmitter ~work, %Span %group, i1 %poi
 	}
 	; A query never emits even the offset multiplication for an erased element.
 	&if %query { &ret true }
+	; Nested selections have already completed. Observe the source index before scaling.
+	&if icmp ne ptr ~work/comparison, null {
+		@test.index(~work/comparison[], ~parts/span, ~width, ~value/value)
+	}
 	; Empty brackets already selected offset zero without evaluating an index.
 	&if @type.runtime_sized(~element) {
 		; Only an erased element needs an explicit signed byte displacement.

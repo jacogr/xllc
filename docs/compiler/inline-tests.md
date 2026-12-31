@@ -142,8 +142,9 @@ Ordinary compilation skips scheduling.
 Each private test returns `i1` and takes a pointer to a zeroed, eight-byte
 aligned record. After module emission, use `@test.record_words(~ctx/module)`
 to get the fixed size for every invocation in this executable. The minimum
-is ten 64-bit words. A wider scalar increases the two reserved value slots
-equally. Native hosts use little-endian words.
+is ten 64-bit words. Reserve eight header words and the largest per-site
+payload. Each site needs twice its rounded scalar word count plus one word
+per retained index. Native hosts use little-endian words.
 
 | Word offset | Owner | Meaning |
 | --- | --- | --- |
@@ -154,6 +155,7 @@ equally. Native hosts use little-endian words.
 | 4–7 | Test | First three forwarding sites and the latest, zero when unused |
 | 8 | Test | Observed scalar when the site has a nonzero bit width |
 | 8 + site words | Test | Expected scalar on comparison mismatch only |
+| 8 + 2 × site words | Test | Up to four dynamic index values in evaluation order |
 
 Look up word 2 with `@test.site(~module, %id)`. A null result means the ID is
 unknown. The module owns a growable array of sites. Resolve IDs only after
@@ -174,6 +176,15 @@ predicates display signed decimal through 64 bits. Wider values and pointers
 retain their hexadecimal bit patterns. A nested instruction cannot replace
 the outer predicate. If either operand is unavailable or unsafe to repeat
 (such as `undef` or `poison`), report the boolean outcome alone.
+
+For dynamic selections in either operand, capture the validated SSA index
+before byte scaling. In `~values[~indices[@next()]]` the call result comes
+first, followed by the value loaded from `~indices`. Skip literal indices,
+empty dereferences and widths above 64 bits. Keep the first three and
+the latest index. The JSON failure reports `index_count`, `indices_omitted`
+and `indices` when present. Each entry gives the operand side, expression,
+location, bit width and signed decimal value. Source spans distinguish
+repeated spellings. Only the values occupy the runtime record.
 
 Each rejection calls the module's internal `@.xllc.test.claim` routine.
 A null record or a successful observation returns null without touching
