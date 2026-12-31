@@ -26,7 +26,7 @@ test-file	json	stdout	/summary	{"selected":1,"passed":1}
 empty	run	["{xllc}","inspect","missing.xlls","--json","-D"]
 empty	exit	2
 empty	json	stdout	/diagnostics/0	{"code":"invalid_define","data":{"option":"-D"}}
-empty	contains	stdout	"-Dname or --define=name"
+empty	contains	stdout	"-Dname, --define=name or --define name"
 empty	run	["{xllc}","test","missing.xlls","--define="]
 empty	exit	2
 empty	contains	stderr	"invalid_define"

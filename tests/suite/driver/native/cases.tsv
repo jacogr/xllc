@@ -43,7 +43,7 @@ assembly	exists	reassembled.o
 
 # Resolve an external symbol through a real object with a space in its path.
 link	run	["{xllc}","build","{dir}/provider.xlls","-Os","-o","extra input.o"]
-link	run	["{xllc}","build","{dir}/caller.xlls","--link-input","extra input.o","--link-arg=-Wl,-rpath,/opt/example libs","-L.","-O3","--verbose","--save-temps","--report","link.json","--depfile","caller.d"]
+link	run	["{xllc}","build","--link-input=extra input.o","{dir}/caller.xlls","--link-arg","-Wl,-rpath,/opt/example libs","-L.","-O3","--verbose","--save-temps","--report","link.json","--depfile","caller.d"]
 link	eq	stdout	""
 link	contains	stderr	"saved temporaries in "
 link	contains	stderr	"\"stage\":\"compile\""

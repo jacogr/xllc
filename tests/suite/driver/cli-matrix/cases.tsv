@@ -101,12 +101,12 @@ separated-function	contains	stderr	"error[invalid_function_count]"
 
 mixed-inspect	run	["{xllc}","inspect","missing.xlls","--bad","-D","--json"]
 mixed-inspect	exit	2
-mixed-inspect	json	stdout	/diagnostics/0/code	"invalid_define"
+mixed-inspect	json	stdout	/diagnostics/0	{"code":"unknown_option","data":{"option":"--bad"}}
 mixed-inspect	eq	stderr	""
 
 mixed-build	run	["{xllc}","build","missing.xlls","--bad","--target=","--report","unused.json"]
 mixed-build	exit	2
-mixed-build	contains	stderr	"error[unsupported_target]"
+mixed-build	contains	stderr	"error[unknown_option]"
 mixed-build	eq	stdout	""
 mixed-build	missing	unused.json
 
@@ -115,20 +115,18 @@ test-option	exit	2
 test-option	json	stdout	/diagnostics/0/code	"unknown_option"
 test-option	eq	stderr	""
 
-# One representative of each current permutation outcome.
+# Reference queries include tests regardless of group order.
 source-first	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","@main","--tests","--json"]
 source-first	json	stdout	/target/name	"@main"
 source-first	json	stdout	/success	true
 source-first	eq	stderr	""
 
 tests-first	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--tests","--refs","@main","--json"]
-tests-first	exit	2
-tests-first	json	stdout	/diagnostics/0/code	"unexpected_arguments"
+tests-first	json	stdout	/target/name	"@main"
 tests-first	eq	stderr	""
 
-format-first	run	["{xllc}","inspect","--json","{dir}/../answer.v1.xlls","--refs","@main","--tests"]
-format-first	exit	2
-format-first	json	stdout	/diagnostics/0/code	"unexpected_arguments"
+format-first	run	["{xllc}","inspect","--json","--tests","--refs=@answer","{dir}/../../modules/navigation/test-refs/root.xlls"]
+format-first	json	stdout	/references	[{"spelling":"@answer","kind":"call"}]
 format-first	eq	stderr	""
 
 # Failure scanning obeys the same ownership rules without enabling handlers.
@@ -175,3 +173,53 @@ empty-function	missing	unused.ll
 empty-filter	run	["{xllc}","test","{dir}/../../inline/selection/roots/a.xlls","--filter","","--json"]
 empty-filter	json	stdout	/summary	{"selected":2,"passed":2,"failed":0}
 empty-filter	eq	stderr	""
+
+# Relationships are checked only after all individual arguments.
+orphan-tests	run	["{xllc}","inspect","--tests","--json","missing.xlls"]
+orphan-tests	exit	2
+orphan-tests	json	stdout	/diagnostics/0	{"code":"unexpected_arguments","data":{"option":"--tests"}}
+orphan-tests	eq	stderr	""
+
+later-error	run	["{xllc}","inspect","--usage","--symbol=@main","--bad","--json","missing.xlls"]
+later-error	exit	2
+later-error	json	stdout	/diagnostics/0	{"code":"unknown_option","data":{"option":"--bad"}}
+later-error	eq	stderr	""
+
+duplicate-json	run	["{xllc}","check","--json","missing.xlls","--json"]
+duplicate-json	exit	2
+duplicate-json	json	stdout	/diagnostics/0/code	"unexpected_arguments"
+duplicate-json	eq	stderr	""
+
+first-emit	run	["{xllc}","build","--emit=bogus","--bad","missing.xlls"]
+first-emit	exit	2
+first-emit	contains	stderr	"error[invalid_emit]"
+
+# Exercise joined and separate values with the source after the option.
+early-check	run	["{xllc}","check","--json","--target","x86_64-linux-gnu","--clang-arg","-march=x86-64-v3","{dir}/../feature-guards/main.xlls"]
+early-check	json	stdout	/success	true
+early-check	eq	stderr	""
+
+early-symbol	run	["{xllc}","inspect","--symbol=@main","--json","{dir}/../answer.v1.xlls"]
+early-symbol	json	stdout	/symbol/name	"@main"
+
+early-expand	run	["{xllc}","expand","-o","out.ll","--function=@main","--report=out.json","--mappings","{dir}/../answer.v1.xlls"]
+early-expand	contains	out.ll	"define i32 @main()"
+early-expand	json	out.json	/output	"out.ll"
+early-expand	json	out.json	/success	true
+
+early-build	run	["{xllc}","build","--dep-target=custom","--emit","bc","-o","app.bc","{dir}/../answer.v1.xlls","--depfile=deps.d"]
+early-build	exists	app.bc
+early-build	contains	deps.d	"custom:"
+
+early-filter	run	["{xllc}","test","--json","--filter=--stats","{dir}/../../inline/selection/roots/a.xlls"]
+early-filter	json	stdout	/summary	{"selected":2,"passed":2}
+early-filter	eq	stderr	""
+
+empty-joined	run	["{xllc}","expand","--function=","missing.xlls","--report=unused.json"]
+empty-joined	exit	2
+empty-joined	contains	stderr	"error[invalid_function_count]"
+empty-joined	missing	unused.json
+
+first-output	run	["{xllc}","build","-o","dir/","--bad","missing.xlls"]
+first-output	exit	2
+first-output	contains	stderr	"error[invalid_output_path]"

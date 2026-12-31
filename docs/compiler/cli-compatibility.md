@@ -11,7 +11,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 The [existing CLI cases](../../tests/suite/driver/cli/cases.tsv) also
 cover help, version, output restrictions, misspellings and missing names.
 
-## Current behavior
+## Behavior before CLI2
 
 The command comes first. Standalone `--help` and `--version` take no other
 arguments. Each source command takes one file, with directory input also
@@ -77,8 +77,9 @@ All 24 orders were exercised. Every rejection reported
 
 ## Intended changes for CLI2 and CLI3
 
-These are review targets. Change the corresponding observations when the
-parser supports the new behavior.
+The [native argument contract](../tooling.md#native-argument-order) now
+implements these changes. The first column of results records the baseline.
+The regression fixtures follow the implemented behavior.
 
 | Input or rule | Current | Intended |
 |---|---|---|

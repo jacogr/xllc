@@ -110,7 +110,7 @@ Install a matching `wasm-ld` on Clang's search path. The second Clang invocation
 
 ## Forwarding arguments and inspecting invocations
 
-Use `--clang-arg=ARG` for LLVM emission or host code generation and `--link-arg=ARG` for the separate Clang link driver. Repeat the flag for each self-contained option. Use the equals sign and quote the entire shell argument if it contains spaces. The driver forwards the value verbatim as one argument without shell expansion. Clang can interpret its own syntax, including the commas in `-Wl,`.
+Use `--clang-arg=ARG` for LLVM emission or host code generation and `--link-arg=ARG` for the separate Clang link driver. Repeat the flag for each self-contained option. Use an equals sign or a separate value as described in [native argument order](tooling.md#native-argument-order). Quote values containing spaces. The driver forwards the value verbatim as one argument without shell expansion. Clang can interpret its own syntax, including the commas in `-Wl,`.
 
 ```sh
 xllc build main.xlls -O2 --clang-arg=-g --clang-arg=-fno-omit-frame-pointer -o main.o

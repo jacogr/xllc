@@ -13,20 +13,22 @@ For the compiler itself, `stage-1/xllc.py` bootstraps the native implementation 
 
 ## Start with the program root
 
+Put the command first. Keep each option and value together, then arrange the source and option groups in any order. Long value options accept `--name=value` and `--name value`. Use one `--json` anywhere after `inspect`, `check` or `test`. A path or filter consumes the next word even if it looks like a switch.
+
 Use the root passed to the build, even when editing an included file. Repeat its `-I` and `--target` options on every source command so bindings and conditional declarations agree.
 
 - Find the declaration and its local context with `xllc inspect main.xlls --symbol @sum --json`. For a function, check parameters, locals, outgoing calls and cleanup paths.
 - To distinguish repeated shorthand calls in `symbol.calls`, slice the source bytes with each half-open `argument_ranges` pair. A dotted receiver has its own `receiver_range`. An empty list means no written arguments. A missing list means the operands were not split.
 - Before changing a signature, run `xllc inspect main.xlls --refs @sum --json`. Check same-file uses and function addresses as well as direct calls. For an alias such as `api::@sum`, check each reference’s `spelling` because all aliases share a target. Search text for unresolved uses, other roots and native IR outside the reported references.
 - For native `&cfg(feature = "__AVX2__")`, repeat the build target and machine options during inspection. Source commands populate `.xllc-cache/features/` in the working directory. Clear it after replacing Clang in place or moving a native build between CPUs.
-- To include tests, run `xllc inspect main.xlls --refs @sum --tests --json`. Only the root activates its tests and `&cfg(test)` helpers. Follow each `enclosing` index to distinguish tests with matching descriptions.
+- To include tests, run `xllc inspect --json --tests --refs=@sum main.xlls`. Only the root activates its tests and `&cfg(test)` helpers. Follow each `enclosing` index to distinguish tests with matching descriptions.
 - For a named global, use `xllc inspect main.xlls --refs @counter --json`. Read the enclosing function or initializer at each reported range to distinguish reads, writes and address uses.
 - For visibility problems, run `xllc inspect main.xlls --usage --json`. Trace the provider and import path before adding a declaration. Quote shell arguments containing `&`.
 - Treat source ranges as half-open byte offsets into the indicated file. Slice the original bytes before decoding.
 
 ## Run library tests
 
-- Use `xllc test path/to/file.xlls` for one library root or `xllc test lib/ --filter "short read" --json` for a recursive selection. Supply the same `-I` providers as a normal build. Only the root activates its own test helpers.
+- Use `xllc test path/to/file.xlls` for one library root or `xllc test --json --filter="short read" lib/` for a recursive selection. Supply the same `-I` providers as a normal build. Only the root activates its own test helpers.
 - Match descriptions by case-sensitive literal substring. For duplicate descriptions, identify the declaration by `location.path` and `location.range`. Reproduce with that file and the matching substring.
 - Parse stdout for `cases`, `summary` and `success`. Keep stderr for diagnostics and program output. Empty selections, incomplete executions and tool failures exit nonzero even with zero failed expectations.
 

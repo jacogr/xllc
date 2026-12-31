@@ -19,229 +19,37 @@
 &import <string.h> { @strcmp }
 &import <time.h> { &CLOCK_MONOTONIC }
 
-; Borrow one authored spelling for the shared target resolver.
-define private void @cli.focus(&ref %InspectTarget ~focus, ptr %name) {
-	~focus/candidate = -1
-	~focus/member = -1
-	~focus/query = @machine.string(%name)
-	&ret
+&enum CliCommand { Other, Inspect, Check, Expand, Build, Test }
+
+; Selections stay independent until all relationships can be checked.
+%CommandLine = &struct {
+	kind: i32, json: i1, usage: i1, tests: i1,
+	symbol: ptr(i8), refs: ptr(i8), function: ptr(i8)
 }
 
-; Parse report options after common flags and the final JSON selector have
-; been removed. Only positional words contribute to the input count.
-define private i32 @cli.report_input(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, i1 %inspect) {
-	%end = zext i32 %argc to i64
-	~i: i64 = 2
-	~inputs: i32 = 0
-	~mode: i1 = false
-	; Diagnose malformed options before reporting extra positional inputs.
-	&while icmp ult i64 ~i, %end {
-		%word = @machine.string(%argv[~i])
-		~i = add i64 ~i, 1
-		; The first positional argument must stay in the source slot.
-		&if icmp ne i8 %word/data[0], '-' {
-			~inputs = add i32 ~inputs, 1
-			&continue
-		}
-		; The format selector was already consumed if correctly placed.
-		&if @str.equal(%word, &"--json") {
-			&ret @cli.option(~ctx, &"unexpected_arguments", &"expected one final", %word)
-		}
-		; Check accepts no inspection modes.
-		&if !%inspect { &ret @cli.option(~ctx, &"unknown_option", &"unknown check option", %word) }
-		; Only a completed reference query can opt into this root's tests.
-		&if @str.equal(%word, &"--tests") {
-			; The suffix selects one graph and cannot be repeated.
-			&if or i1 ~ctx/testing, &(icmp eq ptr ~ctx/module/usage/filter, null) {
-				&ret @cli.option(~ctx, &"unexpected_arguments", &"expected --refs NAME before a single", %word)
-			}
-			~ctx/testing = true
-			&continue
-		}
-		%usage = @str.equal(%word, &"--usage")
-		%symbol = @str.equal(%word, &"--symbol")
-		%query = or i1 %symbol, &(@str.equal(%word, &"--refs"))
-		; No other switches remain after common option processing.
-		&if !&(or i1 %usage, %query) {
-			&ret @cli.option(~ctx, &"unknown_option", &"unknown inspect option", %word)
-		}
-		; A focused query owns one name, never another switch.
-		&if %query {
-			~missing: i1 = icmp eq i64 ~i, %end
-			; The logical end may precede a trailing JSON selector.
-			&if !~missing {
-				%name = @machine.string(%argv[~i])
-				~missing = or i1 &(icmp eq i64 %name/len, 0), &(icmp eq i8 %name/data[0], '-')
-			}
-			; Diagnose the selector even when its value is absent.
-			&if ~missing { &ret @cli.option(~ctx, &"missing_option_value", &"expected a name after", %word) }
-		}
-		; Inspection accepts one mode after the source path.
-		&if or i1 ~mode, &(icmp eq i32 ~inputs, 0) {
-			&ret @cli.option(~ctx, &"unexpected_arguments", &"expected one inspection mode after the input, got", %word)
-		}
-		~mode = true
-		; Enable observation before interface resolution.
-		&if %usage {
-			~ctx/module/usage/arena = &addr(~ctx/arena)
-		} &else {
-			; Only references borrow the target for filtering observed sites.
-			~ctx/module/focus/symbol_only = %symbol
-			@cli.focus(~ctx/module/focus, %argv[~i])
-			; Symbol inspection leaves the reference filter disabled.
-			&if !%symbol { ~ctx/module/usage/filter = &addr(~ctx/module/focus) }
-			~i = add i64 ~i, 1
-		}
-	}
-	; Only a single positional input can reach module preparation.
-	&if icmp ne i32 ~inputs, 1 {
-		%reason = select i1 %inspect, &typeof(%Str) &"inspect expects one input file", &typeof(%Str) &"check expects one input file"
-		&ret @cli.usage(~ctx, &"invalid_input_count", %reason)
-	}
-	; Every accepted inspection mode follows the source.
-	&if !@project.apply(~ctx) { &ret &Status.Failure }
-	~ctx/roots_ready = true
-	&if !@module.prepare(~ctx, @machine.string(%argv[2])) { &ret &Status.Failure }
-	&ret &Status.Success
+; Classify argv[1] before interpreting any source options.
+define private i32 @cli.command(%Str %name) {
+	; Inspection can select a body without compiling it.
+	&if @str.equal(%name, &"inspect") { &ret &CliCommand::Inspect }
+	; Checking verifies IR without choosing an output.
+	&if @str.equal(%name, &"check") { &ret &CliCommand::Check }
+	; Expansion owns the raw IR stream.
+	&if @str.equal(%name, &"expand") { &ret &CliCommand::Expand }
+	; Building resolves a destination and tool phases.
+	&if @str.equal(%name, &"build") { &ret &CliCommand::Build }
+	; Tests use a private executable and one result stream.
+	&if @str.equal(%name, &"test") { &ret &CliCommand::Test }
+	; Leave standalone options and unknown spellings to the informational path.
+	&ret &CliCommand::Other
 }
 
-; Raw expansion never probes an LLVM tool or infers an output format.
-define private i32 @cli.expand(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
-	~output: ptr(i8) = null
-	~function: ptr(i8) = null
-	; Expansion requires a leading source before any output pairs.
-	&if icmp ult i32 %argc, 3 { &ret @cli.usage(~ctx, &"invalid_input_count", &"expand expects one input file") }
-	%path = @machine.string(%argv[2])
-	; A leading option cannot become a source name.
-	&if icmp eq i8 %path/data[0], '-' { &ret @cli.option(~ctx, &"unknown_option", &"unknown expand option", %path) }
-	~i: i64 = 3
-	%end = zext i32 %argc to i64
-	; Accept each trailing pair once, in either order.
-	&while icmp ult i64 ~i, %end {
-		%arg = %argv[~i]
-		~i = add i64 ~i, 1
-		; Validate the selection after both flag orders have been parsed.
-		&if icmp eq i32 &(@strcmp(%arg, &z"--mappings")), 0 {
-			&if ~ctx/report/mappings {
-				&ret @cli.usage(~ctx, &s"invalid_mappings", &s"expected at most one --mappings")
-			}
-			~ctx/report/mappings = true
-			&continue
-		}
-		; Choose the source definition independently of the destination.
-		&if icmp eq i32 &(@strcmp(%arg, &z"--function")), 0 {
-			; Never silently replace a previous selection.
-			&if or i1 &(icmp eq i64 ~i, %end), &(icmp ne ptr ~function, null) {
-				&ret @cli.usage(~ctx, &s"invalid_function_count", &s"expected one --function @name")
-			}
-			~function = %argv[~i]
-		} &else &if icmp eq i32 &(@strcmp(%arg, &z"-o")), 0 {
-			; Validate the destination before loading any source.
-			&if or i1 &(icmp eq i64 ~i, %end), &(icmp ne ptr ~output, null) {
-				&ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file")
-			}
-			~output = %argv[~i]
-			~ctx/report/output = ~output
-		} &else {
-			%word = @machine.string(%arg)
-			; Paired operands have already been consumed verbatim.
-			&if icmp eq i8 %word/data[0], '-' { &ret @cli.option(~ctx, &"unknown_option", &"unknown expand option", %word) }
-			; Preserve the existing diagnostic for surplus output operands.
-			&if icmp ne ptr ~output, null { &ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file") }
-			&ret @cli.usage(~ctx, &s"unexpected_arguments", &s"expected --function @name or -o FILE")
-		}
-		~i = add i64 ~i, 1
-	}
-	; Mapping output belongs only to a focused report.
-	&if ~ctx/report/mappings {
-		&if or i1 &(icmp eq ptr ~function, null), &(icmp eq ptr ~ctx/report/path, null) {
-			&ret @cli.usage(~ctx, &s"invalid_mappings", &s"--mappings requires --function @name and --report PATH")
-		}
-	}
-	; A malformed input must not truncate an existing destination.
-	&if !@project.apply(~ctx) { &ret &Status.Failure }
-	&if !@module.prepare(~ctx, %path) { &ret &Status.Failure }
-	; Resolve after pass one so a selection cannot suppress interface errors.
-	&if icmp ne ptr ~function, null {
-		@cli.focus(~ctx/module/focus, ~function)
-		~ctx/module/focus/symbol_only = true
-		~ctx/module/focus/function_only = true
-		; Use symbol lookup without enabling lexical observations in the worker.
-		&if !@inspect.target(~ctx) { &ret &Status.Failure }
-		~ctx/module/focus/symbol_only = false
-		~ctx/module/focus/function_only = false
-	}
-	; Staging and publication must both succeed.
-	&if !@expand.run(~ctx, ~output) { &ret &Status.Failure }
-	&ret &Status.Success
-}
-
-; Dispatch source commands separately from standalone informational options.
-define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
-	; Validate arity before reading argv[1].
-	&if icmp ult i32 %argc, 2 { &ret @cli.usage(~ctx, &s"missing_command", &s"expected a command or option") }
-	%option: ptr(i8) = %argv[1]
-	; Expansion owns its output destination independently of inspection.
-	&if icmp eq i32 &(@strcmp(%option, &z"expand")), 0 { &ret @cli.expand(~ctx, %argc, %argv) }
-	; Plan build arguments independently of their position around the root.
-	&if icmp eq i32 &(@strcmp(%option, &z"build")), 0 { &ret @driver.build(~ctx, %argc, %argv) }
-	; Tests share the host executable build plan without publishing an output.
-	&if icmp eq i32 &(@strcmp(%option, &z"test")), 0 {
-		~ctx/testing = true
-		&ret @driver.build(~ctx, %argc, %argv)
-	}
-	%check = icmp eq i32 &(@strcmp(%option, &z"check")), 0
-	%inspect = icmp eq i32 &(@strcmp(%option, &z"inspect")), 0
-	; Both source reports accept one root followed by an optional format flag.
-	&if or i1 %check, %inspect {
-		~count: i32 = %argc
-		%last = sub i32 %argc, 1
-		%json = icmp eq i32 &(@strcmp(%argv[&(zext i32 %last to i64)], &z"--json")), 0
-		; Remove only the final format flag before checking input arity.
-		&if %json { ~count = %last }
-		~status: i32 = @cli.report_input(~ctx, ~count, %argv, %inspect)
-		; Only verification invokes Clang.
-		&if %check {
-			; Keep preparation and usage errors intact for either renderer.
-			&if icmp eq i32 ~status, &Status.Success {
-				; Verification errors still require a complete JSON document.
-				&if !@verify.module(~ctx, null) { ~status = &Status.Failure }
-			}
-		} &else {
-			; Resolve the requested interface before enabling any body observations.
-			&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/focus/query/data, null) {
-				; A missing or ambiguous target cannot produce a focused report.
-				&if !@inspect.target(~ctx) {
-					~status = &Status.Failure
-				} &else &if ~ctx/module/focus/symbol_only {
-					; Only the selected definition may contribute body diagnostics.
-					&if !@stage.symbol(~ctx) { ~status = &Status.Failure }
-				} &else {
-					; Only references collect sites after selecting the interface.
-					~ctx/module/usage/arena = &addr(~ctx/arena)
-				}
-			}
-			; Usage inspection additionally resolves bodies without invoking LLVM.
-			&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/usage/arena, null) {
-				; A failed body must not expose a partial inventory.
-				&if !@inspect.usage(~ctx) { ~status = &Status.Failure }
-			}
-		}
-		; The group cursor owns usage rendering, including a literal final --json.
-		&if icmp eq i32 ~status, &Status.Usage { &ret ~status }
-		%success = icmp eq i32 ~status, &Status.Success
-		%written = @report.output(~ctx, %json, %success, %inspect)
-		; Preserve distinct usage and source exit codes after reporting.
-		&if !%success { &ret ~status }
-		; Output failures override successful collection.
-		&if !%written { &ret &Status.Failure }
-		&ret &Status.Success
-	}
+; Handle a standalone word without enabling source options or reports.
+define private i32 @cli.info(&ref %Context ~ctx, i32 %argc, ptr(i8) %option) {
 	; Informational options accept no additional arguments.
 	&if icmp ne i32 %argc, 2 { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"unexpected arguments") }
 	; Advertise only commands that this executable can already perform.
 	&if icmp eq i32 &(@strcmp(%option, &z"--help")), 0 {
-		@puts(&z"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME [--tests] | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name [--mappings]] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept -Dname, --define=name, --stats and --report PATH)\0A  inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME [--tests] | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  --refs NAME --tests               Include only the selected root's tests and test-only dependencies\0A  expand input.xlls [--target=TRIPLE] [--function @name [--mappings]] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  --mappings                        Include source ranges in a focused --report PATH\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|wasm|exe     Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered link inputs (-L and -l are native only)\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL]  Build and run inline tests on the host\0A  check input.xlls [--json]         Verify LLVM IR through Clang\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --link-arg=-Wl,--export=NAME      Require a Wasm export or use --export-if-defined=NAME\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I [name=]DIR | -I[name=]DIR      Resolve <module> or <name:module> under existing directories (+.xlls)\0A  --target=TRIPLE                   Select a target for inspect, expand, check or build. Use --emit=wasm with wasm32-unknown-unknown or exe with a compatible host.\0A  -Dname | --define=name            Set a case-sensitive ASCII flag (repeatable, no value)\0A  --no-config                       Ignore xllc.jsonc in the current directory and ancestors\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version\0A\0ACheck and build select CLANG, then LLVM_BIN/clang, then clang on PATH.\0ASource commands cache Clang target macros and accept --clang-arg=-m... for machine selection.")
+		@puts(&z"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME [--tests] | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name [--mappings]] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept -Dname, --define=name, --stats and --report PATH)\0ACommand first. Put the source and option groups in any order. Keep values adjacent.\0AUse --name VALUE or --name=VALUE. Place --json anywhere on inspect, check or test.\0A  inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME [--tests] | --symbol NAME] [--json]  List interfaces and optional explicit uses\0A  --tests                           Include root tests with --refs NAME in either order\0A  expand input.xlls [--target=TRIPLE] [--function @name [--mappings]] [-o output.ll]  Write LLVM IR to stdout or a file\0A  --function @name                  Expand only one definition without module support\0A  --mappings                        Include source ranges in a focused --report PATH\0A  build input.xlls -o output.bc     Write verified bitcode\0A  --emit=bc|ll|asm|obj|wasm|exe     Select output (default exe)\0A  --link-input PATH | -Ldir | -lname  Add ordered link inputs (-L and -l are native only)\0A  -O0|-O1|-O2|-O3|-Os|-Oz          Select optimization (default -O0)\0A  test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL]  Build and run inline tests on the host\0A  check input.xlls [--json]         Verify LLVM IR through Clang\0A  --clang-arg=ARG | --link-arg=ARG  Forward one argument to the selected phase\0A  --link-arg=-Wl,--export=NAME      Require a Wasm export or use --export-if-defined=NAME\0A  --verbose                         Print invocation JSON lines to stderr\0A  --save-temps                      Keep artifacts, build.json and tool stderr\0A  --depfile PATH                    Write Make dependencies for build\0A  --dep-target TARGET               Set one Make target for --depfile (default -o)\0A  --report PATH                     Write a versioned JSON report\0A  -I [name=]DIR | -I[name=]DIR      Resolve <module> or <name:module> under existing directories (+.xlls)\0A  --target=TRIPLE                   Select a target for inspect, expand, check or build. Use --emit=wasm with wasm32-unknown-unknown or exe with a compatible host.\0A  -Dname | --define=name            Set a case-sensitive ASCII flag (repeatable, no value)\0A  --no-config                       Ignore xllc.jsonc in the current directory and ancestors\0A  --stats                           Print timings and counters to stderr\0A  --help                            Show this help\0A  --version                         Show the compiler version\0A\0ACheck and build select CLANG, then LLVM_BIN/clang, then clang on PATH.\0ASource commands cache Clang target macros and accept --clang-arg=-m... for machine selection.")
 		&ret &Status.Success
 	}
 	; Keep the version on one line for scripts that capture stdout.
@@ -257,182 +65,284 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&ret @cli.usage(~ctx, &s"unknown_command", &s"unknown command or option")
 }
 
-; Early failures must not reach dispatch or enable sidecar publication.
-define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref %Snapshot ~snapshot) {
-	; Standalone informational options keep their existing argument rules.
-	&if icmp ult i32 %argc, 3 { &ret @cli.dispatch(~ctx, %argc, ~argv) }
-	~command: ptr(i8) = ~argv[1]
-	; Standalone flags do not describe source operations.
-	&if icmp eq i8 ~command[0], '-' { &ret @cli.dispatch(~ctx, %argc, ~argv) }
-	~args: %Arguments = zeroinitializer {
-		argv = ~argv,
-		index = 2,
-		limit = zext i32 %argc to i64,
+; Validate each selector now and its relationship to other selectors later.
+define private i32 @cli.inspect_option(&ref %Context ~ctx, &ref %CommandLine ~line, &ref %Arguments ~args) {
+	%name = ~args/name
+	; The reference selector may arrive after the test switch.
+	&if @str.equal(%name, &"--tests") {
+		; A root has only one test inclusion mode.
+		&if ~line/tests { &ret @cli.option(~ctx, &"unexpected_arguments", &"duplicate", %name) }
+		~line/tests = true
+	} &else &if @str.equal(%name, &"--usage") {
+		; Usage collects the whole graph without a target name.
+		; Reject repeated requests even when their effects would be identical.
+		&if ~line/usage { &ret @cli.option(~ctx, &"unexpected_arguments", &"duplicate", %name) }
+		~line/usage = true
+	} &else {
+		; Only named inspection modes remain.
+		%symbol = @str.equal(%name, &"--symbol")
+		; An unknown option must not turn into a missing selector.
+		&if !&(or i1 %symbol, &(@str.equal(%name, &"--refs"))) {
+			&ret @cli.option(~ctx, &"unknown_option", &"unknown inspect option", ~args/word)
+		}
+		~missing: i1 = icmp eq ptr ~args/value, null
+		; Probe the terminator only for a supplied operand.
+		&if !~missing { ~missing = icmp eq i8 ~args/value[0], 0 }
+		; An empty name must never reach interface lookup.
+		&if ~missing { &ret @cli.option(~ctx, &"missing_option_value", &"expected a name after", %name) }
+		; Symbol queries limit expansion to one selected definition.
+		&if %symbol {
+			; Do not replace an earlier symbol silently.
+			&if icmp ne ptr ~line/symbol, null { &ret @cli.option(~ctx, &"unexpected_arguments", &"duplicate", %name) }
+			~line/symbol = ~args/value
+		} &else {
+			; Keep the reference target distinct until mode validation.
+			; A second target would change the reference filter.
+			&if icmp ne ptr ~line/refs, null { &ret @cli.option(~ctx, &"unexpected_arguments", &"duplicate", %name) }
+			~line/refs = ~args/value
+		}
 	}
-	~count: i64 = 2
-	~status: i32 = @cli.options(~ctx, ~args, ~snapshot, ~count)
-	&if icmp eq i32 ~status, &Status.Success {
-		~status = @cli.dispatch(~ctx, &(trunc i64 ~count to i32), ~argv)
-		; Execution owns its result stream, including a failed test summary.
-		&if icmp ne i32 ~status, &Status.Usage { &ret ~status }
-	}
-	&if @arguments.failure_json(~args, @machine.string(~command)) { @report.output(~ctx, true, false, false) }
-	&ret ~status
+	&ret &Status.Success
 }
 
-; Retain complete command groups for dispatch while removing common options.
-define private i32 @cli.options(&ref %Context ~ctx, &ref %Arguments ~args, &ref %Snapshot ~snapshot, &ref i64 ~count) {
-	~argv: ptr(ptr) = ~args/argv
-	~command: ptr(i8) = ~argv[1]
-	%limit = ~args/limit
-	%test = icmp eq i32 &(@strcmp(~command, &z"test")), 0
-	&while icmp ult i64 ~args/index, %limit {
-		~start: i64 = ~args/index
-		@arguments.next(~args)
-		%arg = ~args/raw
-		%word = ~args/word
-		; Source-only commands can select the same machine as build and test.
-		&if @forward.starts(%word, &"--clang-arg=-m") {
-			&if and i1 &(xor i1 %test, true), &(icmp ne i32 &(@strcmp(~command, &z"build")), 0) {
-				%flag_status = @driver.flag(~ctx, %arg, %limit)
-				&if icmp ne i32 %flag_status, &Status.Success { &ret %flag_status }
-				&continue
-			}
+; Record expansion selections before checking the report and mapping prerequisites.
+define private i32 @cli.expand_option(&ref %Context ~ctx, &ref %CommandLine ~line, &ref %Arguments ~args) {
+	; The report and function can appear after the mapping switch.
+	&if @str.equal(~args/name, &"--mappings") {
+		; One report has only one mapping stream.
+		&if ~ctx/report/mappings { &ret @cli.usage(~ctx, &"invalid_mappings", &"expected at most one --mappings") }
+		~ctx/report/mappings = true
+	} &else &if @str.equal(~args/name, &"--function") {
+		; A focused expansion names exactly one function.
+		~invalid: i1 = or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~line/function, null)
+		; An omitted operand has no terminator to inspect.
+		&if !~invalid { ~invalid = icmp eq i8 ~args/value[0], 0 }
+		; Reject empty selections before loading the source or opening a file.
+		&if ~invalid { &ret @cli.usage(~ctx, &"invalid_function_count", &"expected one --function @name") }
+		~line/function = ~args/value
+	} &else {
+		; Expansion has no other command-specific switches.
+		&ret @cli.option(~ctx, &"unknown_option", &"unknown expand option", ~args/word)
+	}
+	&ret &Status.Success
+}
+
+; Explain missing and surplus inputs with the same command-specific contract.
+define private i32 @cli.arity(&ref %Context ~ctx, i32 %kind) {
+	~reason: %Str = &"inspect expects one input file"
+	; Verification requires a single module root.
+	&if icmp eq i32 %kind, &CliCommand::Check { ~reason = &"check expects one input file" }
+	; One root supplies the expansion stream.
+	&if icmp eq i32 %kind, &CliCommand::Expand { ~reason = &"expand expects one input file" }
+	; The build root determines the default artifact name.
+	&if icmp eq i32 %kind, &CliCommand::Build { ~reason = &"build expects one input file" }
+	; Only test accepts a directory as its root.
+	&if icmp eq i32 %kind, &CliCommand::Test { ~reason = &"test expects one file or directory" }
+	&ret @cli.usage(~ctx, &"invalid_input_count", ~reason)
+}
+
+; Each handler receives exactly one group from the original argument vector.
+define private i32 @cli.option_group(&ref %Context ~ctx, &ref %CommandLine ~line, &ref %Arguments ~args) {
+	%arg = ~args/raw
+	%word = ~args/word
+	%build = icmp eq i32 ~line/kind, &CliCommand::Build
+	%driver = or i1 %build, &(icmp eq i32 ~line/kind, &CliCommand::Test)
+	%expand = icmp eq i32 ~line/kind, &CliCommand::Expand
+	; The iterator has already consumed values belonging to earlier options.
+	&if icmp ne i8 ~args/raw[0], '-' {
+		; Reject a second positional input before later options can mask it.
+		&if icmp ne ptr ~ctx/report/source, null { &ret @cli.arity(~ctx, ~line/kind) }
+		~ctx/report/source = %arg
+		&ret &Status.Success
+	}
+	; Build and expansion reserve their output for artifacts.
+	&if !&(or i1 %build, %expand) {
+		; Record the renderer regardless of where the source appears.
+		&if @str.equal(%word, &"--json") {
+			; A command can publish only one JSON document.
+			&if ~line/json { &ret @cli.option(~ctx, &"unexpected_arguments", &"duplicate", %word) }
+			~line/json = true
+			&ret &Status.Success
 		}
-		; Consume attached names before command dispatch or Clang forwarding.
-		&if @str.equal(%word, &"--no-config") {
-			~ctx/project = null
-			&continue
-		}
-		&if or i1 &(@str.equal(~args/name, &"-D")), &(@str.equal(~args/name, &"--define")) {
-			&if icmp eq ptr ~args/value, null {
-				&ret @cli.option(~ctx, &"invalid_define", &"expected -Dname or --define=name, got", %word)
+	}
+	; Test also recognizes -o so the private-output restriction can explain it.
+	&if or i1 %driver, %expand {
+		; The entire next word belongs to one destination, even when flag-like.
+		&if @str.equal(%word, &"-o") {
+			; An absent or repeated destination cannot identify one output.
+			&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/report/output, null) {
+				&ret @cli.usage(~ctx, &"invalid_output_count", &"-o expects one output file")
 			}
-			%flag = @machine.string(~args/value)
-			&if !@definition.valid(%flag) {
-				&ret @cli.option(~ctx, &"invalid_define", &"expected an ASCII identifier [A-Za-z_][A-Za-z0-9_]* without a value, got", %word)
-			}
-			; Replaying argv for a directory test never changes the first insertion order.
-			&if icmp slt i64 &(@string_set.insert(~ctx/inputs/defines[], %flag)), 0 {
-				&ret @cli.usage(~ctx, &"define_failed", &"cannot store the compile definition")
-			}
-			&continue
-		}
-		; Select the source graph before loading roots, includes or registered providers.
-		&if @str.equal(~args/name, &"--target") {
-			; Do not let a later option change an earlier selection.
-			&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
-				&ret @cli.usage(~ctx, &"duplicate_target", &"specify --target once")
-			}
-			&if icmp eq ptr ~args/value, null { &ret @cli.option(~ctx, &"missing_option_value", &"expected a triple after", %word) }
-			%name = @machine.string(~args/value)
-			; Omitting the option is the only way to request implicit native.
-			&if or i1 &(xor i1 &(@profile.valid(%name)), true), &(@str.equal(%name, &"native")) {
-				&ret @cli.usage(~ctx, &"unsupported_target", &"expected --target=TRIPLE, omit the option for native defaults")
-			}
-			; Preserve normalized bytes through reporting after option parsing.
-			&if !@header.resolve(~ctx, %name, ~ctx/inputs/target) {
-				&ret @cli.usage(~ctx, &"target_selection_failed", &"cannot store the target triple")
-			}
-			&continue
-		}
-		; Consume module directories before the driver can forward arguments to Clang.
-		&if @str.equal(~args/name, &"-I") {
-			&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
-			~file: %Str = @machine.string(~args/value)
-			; An empty argument cannot name a provider.
-			&if icmp eq i64 ~file/len, 0 { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
-			; Freeze the directory mapping before loading any module.
-			&if !@roots.add(~ctx/inputs, ~ctx/diagnostics, ~file) { &ret &Status.Failure }
-			&continue
-		}
-		; Human and machine reports share one measurement interval.
-		&if icmp eq i32 &(@strcmp(%arg, &z"--stats")), 0 {
-			; Do not silently accept duplicate switches.
-			&if ~ctx/human { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
-			~ctx/human = true
-			&continue
-		}
-		; Retention requests a full report even without an explicit sidecar.
-		&if icmp eq i32 &(@strcmp(%arg, &z"--save-temps")), 0 {
-			; Other commands have no build workspace.
-			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
-				&ret @cli.usage(~ctx, &s"unknown_option", &s"--save-temps requires build")
-			}
-			; One invocation owns exactly one retained workspace.
-			&if ~ctx/report/workspace/save { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
-			~ctx/report/workspace/save = true
-			&continue
-		}
-		; Only build publishes a file with a Make target.
-		&if @str.equal(~args/name, &"--depfile") {
-			; Diagnose unsupported commands before any source or output access.
-			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
-				&ret @cli.usage(~ctx, &s"unknown_option", &s"--depfile requires build")
-			}
-			; A second destination cannot supersede the first one.
-			&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/inputs/requests/depfile, null) {
-				&ret @cli.usage(~ctx, &s"invalid_depfile_path", &s"expected one --depfile PATH")
-			}
-			~ctx/inputs/requests/depfile = ~args/value
-			&continue
-		}
-		; Keep the logical Make target separate from all filesystem paths.
-		&if @str.equal(~args/name, &"--dep-target") {
-			; Other commands never emit a dependency rule.
-			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
-				&ret @cli.usage(~ctx, &s"unknown_option", &s"--dep-target requires build with --depfile PATH")
-			}
-			; A rule has exactly one target and consumes one literal argv word.
-			&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/inputs/requests/dep_target, null) {
-				&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"expected one --dep-target TARGET")
-			}
-			~ctx/inputs/requests/dep_target = ~args/value
-			; An empty override must not silently fall back to the output path.
-			&if icmp eq i8 ~ctx/inputs/requests/dep_target[0], 0 {
-				&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"--dep-target requires a nonempty TARGET")
-			}
-			&continue
-		}
-		; A report consumes exactly one filename regardless of flag-like spelling.
-		&if @str.equal(~args/name, &"--report") {
-			; Reject ambiguity before opening any output.
-			&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/report/path, null) {
-				&ret @cli.usage(~ctx, &s"invalid_report_path", &s"expected one --report PATH")
-			}
-			~ctx/report/path = ~args/value
-			&continue
-		}
-		; Selectors require a nonempty adjacent value. A filter may be empty.
-		~missing: i1 = icmp eq ptr ~args/value, null
-		&if !~missing { ~missing = icmp eq i8 ~args/value[0], 0 }
-		&if ~missing {
-			&if icmp eq i32 &(@strcmp(~command, &z"inspect")), 0 {
-				&if or i1 &(@str.equal(%word, &"--refs")), &(@str.equal(%word, &"--symbol")) {
-					&ret @cli.option(~ctx, &"missing_option_value", &"expected a name after", %word)
+			; Validate the spelling now. Suffix inference can depend on a later --emit.
+			&if %build {
+				%base = @driver.basename(@machine.string(~args/value))
+				; A trailing slash would leave no artifact name.
+				&if icmp eq i64 %base/len, 0 {
+					&ret @cli.usage(~ctx, &"invalid_output_path", &"expected an output filename")
 				}
 			}
-			&if and i1 &(@str.equal(%word, &"--function")), &(icmp eq i32 &(@strcmp(~command, &z"expand")), 0) {
-				&ret @cli.usage(~ctx, &"invalid_function_count", &"expected one --function @name")
-			}
-			&if and i1 &(@str.equal(%word, &"--emit")), &(icmp eq i32 &(@strcmp(~command, &z"build")), 0) {
-				&ret @cli.usage(~ctx, &"invalid_emit", &"missing --emit format")
-			}
+			~ctx/report/output = ~args/value
+			&ret &Status.Success
 		}
-		&while icmp ult i64 ~start, ~args/index {
-			~argv[~count] = ~argv[~start]
-			~count = add i64 ~count, 1
-			~start = add i64 ~start, 1
+	}
+	; Keep forwarding policy separate from the spelling of the operand.
+	&if @str.equal(~args/name, &"--clang-arg") {
+		; The driver validates all supported phase arguments in encounter order.
+		&if %driver { &ret @driver.flag(~ctx, ~args/value, ~args/limit) }
+		; Other commands only accept existing machine selections.
+		&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &"invalid_clang_arg", &"expected one Clang argument") }
+		; Reuse Clang validation before recording a feature query flag.
+		&if @forward.starts(@machine.string(~args/value), &"-m") { &ret @driver.flag(~ctx, ~args/value, ~args/limit) }
+	}
+	; The configuration switch applies to the whole invocation.
+	&if @str.equal(%word, &"--no-config") {
+		~ctx/project = null
+		&ret &Status.Success
+	}
+	; Both spellings add to one ordered set.
+	&if or i1 &(@str.equal(~args/name, &"-D")), &(@str.equal(~args/name, &"--define")) {
+		; A missing definition cannot supply a string view.
+		&if icmp eq ptr ~args/value, null {
+			&ret @cli.option(~ctx, &"invalid_define", &"expected -Dname, --define=name or --define name, got", %word)
+		}
+		%flag = @machine.string(~args/value)
+		; Apply the source identifier rules before insertion.
+		&if !@definition.valid(%flag) {
+			&ret @cli.option(~ctx, &"invalid_define", &"expected an ASCII identifier [A-Za-z_][A-Za-z0-9_]* without a value, got", %word)
+		}
+		; Replaying argv for a directory test never changes the first insertion order.
+		&if icmp slt i64 &(@string_set.insert(~ctx/inputs/defines[], %flag)), 0 {
+			&ret @cli.usage(~ctx, &"define_failed", &"cannot store the compile definition")
+		}
+		&ret &Status.Success
+	}
+	; Select the source graph before loading roots, includes or registered providers.
+	&if @str.equal(~args/name, &"--target") {
+		; Do not let a later option change an earlier selection.
+		&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
+			&ret @cli.usage(~ctx, &"duplicate_target", &"specify --target once")
+		}
+		; An omitted triple leaves any following switch for failure rendering.
+		&if icmp eq ptr ~args/value, null { &ret @cli.option(~ctx, &"missing_option_value", &"expected a triple after", %word) }
+		%name = @machine.string(~args/value)
+		; Omitting the option is the only way to request implicit native.
+		&if or i1 &(xor i1 &(@profile.valid(%name)), true), &(@str.equal(%name, &"native")) {
+			&ret @cli.usage(~ctx, &"unsupported_target", &"expected --target=TRIPLE, omit the option for native defaults")
+		}
+		; Preserve normalized bytes through reporting after option parsing.
+		&if !@header.resolve(~ctx, %name, ~ctx/inputs/target) {
+			&ret @cli.usage(~ctx, &"target_selection_failed", &"cannot store the target triple")
+		}
+		&ret &Status.Success
+	}
+	; Consume module directories before the driver can forward arguments to Clang.
+	&if @str.equal(~args/name, &"-I") {
+		; A bare -I at the end has no accessible directory operand.
+		&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
+		~file: %Str = @machine.string(~args/value)
+		; An empty argument cannot name a provider.
+		&if icmp eq i64 ~file/len, 0 { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
+		; Freeze the directory mapping before loading any module.
+		&if !@roots.add(~ctx/inputs, ~ctx/diagnostics, ~file) { &ret &Status.Failure }
+		&ret &Status.Success
+	}
+	; Human and machine reports share one measurement interval.
+	&if icmp eq i32 &(@strcmp(%arg, &z"--stats")), 0 {
+		; Do not silently accept duplicate switches.
+		&if ~ctx/human { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --stats") }
+		~ctx/human = true
+		&ret &Status.Success
+	}
+	; Retention requests a full report even without an explicit sidecar.
+	&if icmp eq i32 &(@strcmp(%arg, &z"--save-temps")), 0 {
+		; Other commands have no build workspace.
+		&if !%build {
+			&ret @cli.usage(~ctx, &s"unknown_option", &s"--save-temps requires build")
+		}
+		; One invocation owns exactly one retained workspace.
+		&if ~ctx/report/workspace/save { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --save-temps") }
+		~ctx/report/workspace/save = true
+		&ret &Status.Success
+	}
+	; Only build publishes a file with a Make target.
+	&if @str.equal(~args/name, &"--depfile") {
+		; Diagnose unsupported commands before any source or output access.
+		&if !%build {
+			&ret @cli.usage(~ctx, &s"unknown_option", &s"--depfile requires build")
+		}
+		; A second destination cannot supersede the first one.
+		&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/inputs/requests/depfile, null) {
+			&ret @cli.usage(~ctx, &s"invalid_depfile_path", &s"expected one --depfile PATH")
+		}
+		~ctx/inputs/requests/depfile = ~args/value
+		&ret &Status.Success
+	}
+	; Keep the logical Make target separate from all filesystem paths.
+	&if @str.equal(~args/name, &"--dep-target") {
+		; Other commands never emit a dependency rule.
+		&if !%build {
+			&ret @cli.usage(~ctx, &s"unknown_option", &s"--dep-target requires build with --depfile PATH")
+		}
+		; A rule has exactly one target and consumes one literal argv word.
+		&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/inputs/requests/dep_target, null) {
+			&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"expected one --dep-target TARGET")
+		}
+		~ctx/inputs/requests/dep_target = ~args/value
+		; An empty override must not silently fall back to the output path.
+		&if icmp eq i8 ~ctx/inputs/requests/dep_target[0], 0 {
+			&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"--dep-target requires a nonempty TARGET")
+		}
+		&ret &Status.Success
+	}
+	; A report consumes exactly one filename regardless of flag-like spelling.
+	&if @str.equal(~args/name, &"--report") {
+		; Reject ambiguity before opening any output.
+		&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/report/path, null) {
+			&ret @cli.usage(~ctx, &s"invalid_report_path", &s"expected one --report PATH")
+		}
+		~ctx/report/path = ~args/value
+		&ret &Status.Success
+	}
+	; Build and test share link order and optimization validation.
+	&if %driver { &ret @driver.option(~ctx, ~args) }
+	; Raw expansion has its own focused output options.
+	&if %expand { &ret @cli.expand_option(~ctx, ~line, ~args) }
+	; Only inspection can consume a graph selector.
+	&if icmp eq i32 ~line/kind, &CliCommand::Inspect { &ret @cli.inspect_option(~ctx, ~line, ~args) }
+	; Check has no private options after common handling.
+	&ret @cli.option(~ctx, &"unknown_option", &"unknown check option", %word)
+}
+
+; Check relationships only after individual options have succeeded.
+define private i32 @cli.validate(&ref %Context ~ctx, &ref %CommandLine ~line) {
+	; No later argument can supply a missing root.
+	&if icmp eq ptr ~ctx/report/source, null { &ret @cli.arity(~ctx, ~line/kind) }
+	%refs = icmp ne ptr ~line/refs, null
+	%symbol = icmp ne ptr ~line/symbol, null
+	; Test-only declarations are visible only for a reference query.
+	&if and i1 ~line/tests, &(xor i1 %refs, true) {
+		&ret @cli.option(~ctx, &"unexpected_arguments", &"expected --refs NAME with", &"--tests")
+	}
+	; Different inspection modes require incompatible inventories.
+	&if or i1 &(and i1 %refs, %symbol), &(and i1 ~line/usage, &(or i1 %refs, %symbol)) {
+		&ret @cli.usage(~ctx, &"unexpected_arguments", &"expected one inspection mode")
+	}
+	; Mapping output belongs only to a focused report.
+	&if ~ctx/report/mappings {
+		; Mapping ranges require both a focused expansion and a report destination.
+		&if or i1 &(icmp eq ptr ~line/function, null), &(icmp eq ptr ~ctx/report/path, null) {
+			&ret @cli.usage(~ctx, &s"invalid_mappings", &s"--mappings requires --function @name and --report PATH")
 		}
 	}
 	; Reject unvalidated authored layouts and triples only on compiled routes.
-	~ctx/compiling = or i1 &(icmp eq i32 &(@strcmp(~command, &z"test")), 0), &(or i1 &(icmp eq i32 &(@strcmp(~command, &z"check")), 0), &(icmp eq i32 &(@strcmp(~command, &z"build")), 0))
+	~ctx/compiling = or i1 &(icmp eq i32 ~line/kind, &CliCommand::Test), &(or i1 &(icmp eq i32 ~line/kind, &CliCommand::Check), &(icmp eq i32 ~line/kind, &CliCommand::Build))
 	; Reports can precede module preparation on a failed build.
 	@profile.default(~ctx/inputs/target)
 	; Source inspection and raw expansion do not invoke a target backend.
 	&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
 		; Reject unsupported deployments before opening inputs or acquiring outputs.
 		&if ~ctx/compiling {
+			; An explicit unsupported deployment must fail before tool selection.
 			&if !@profile.supports_deployment(~ctx/inputs/target) {
 				&ret @cli.usage(~ctx, &"unsupported_target", &"arm64 compilation requires macOS 11 or later")
 			}
@@ -442,7 +352,118 @@ define private i32 @cli.options(&ref %Context ~ctx, &ref %Arguments ~args, &ref 
 	&if and i1 &(icmp ne ptr ~ctx/inputs/requests/dep_target, null), &(icmp eq ptr ~ctx/inputs/requests/depfile, null) {
 		&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"--dep-target requires --depfile PATH")
 	}
-	~argv[~count] = null
+	&ret &Status.Success
+}
+
+; Parse once without copying, rearranging or writing through argv.
+define private i32 @cli.parse(&ref %Context ~ctx, &ref %CommandLine ~line, &ref %Arguments ~args) {
+	; Embedders can enable test bodies without invoking the test driver.
+	&if icmp eq i32 ~line/kind, &CliCommand::Test { ~ctx/testing = true }
+	; The cursor advances by one complete group even when a value resembles a switch.
+	&while @arguments.next(~args) {
+		%status = @cli.option_group(~ctx, ~line, ~args)
+		; Stop at the first error so later handlers cannot perform I/O or replace it.
+		&if icmp ne i32 %status, &Status.Success { &ret %status }
+	}
+	&ret @cli.validate(~ctx, ~line)
+}
+
+; Borrow one authored spelling for the shared target resolver.
+define private void @cli.focus(&ref %InspectTarget ~focus, ptr %name) {
+	~focus/candidate = -1
+	~focus/member = -1
+	~focus/query = @machine.string(%name)
+	&ret
+}
+
+; Raw expansion never probes an LLVM tool or infers an output format.
+define private i32 @cli.expand(&ref %Context ~ctx, ptr(i8) %function) {
+	; A malformed input must not truncate an existing destination.
+	&if !@project.apply(~ctx) { &ret &Status.Failure }
+	; Resolve interfaces before looking up a focused definition.
+	&if !@module.prepare(~ctx, @machine.string(~ctx/report/source)) { &ret &Status.Failure }
+	; Resolve after pass one so a selection cannot suppress interface errors.
+	&if icmp ne ptr %function, null {
+		@cli.focus(~ctx/module/focus, %function)
+		~ctx/module/focus/symbol_only = true
+		~ctx/module/focus/function_only = true
+		; Use symbol lookup without enabling lexical observations in the worker.
+		&if !@inspect.target(~ctx) { &ret &Status.Failure }
+		~ctx/module/focus/symbol_only = false
+		~ctx/module/focus/function_only = false
+	}
+	; Staging and publication must both succeed.
+	&if !@expand.run(~ctx, ~ctx/report/output) { &ret &Status.Failure }
+	&ret &Status.Success
+}
+
+; Install source selection before the graph is loaded for check or inspection.
+define private i32 @cli.prepare(&ref %Context ~ctx, &ref %CommandLine ~line) {
+	; Whole-graph usage needs an arena for observed sites.
+	&if ~line/usage { ~ctx/module/usage/arena = &addr(~ctx/arena) }
+	; A symbol request must not activate unrelated definitions.
+	&if icmp ne ptr ~line/symbol, null {
+		@cli.focus(~ctx/module/focus, ~line/symbol)
+		~ctx/module/focus/symbol_only = true
+	}
+	; Reference filtering borrows the final focus in the live context.
+	&if icmp ne ptr ~line/refs, null {
+		@cli.focus(~ctx/module/focus, ~line/refs)
+		~ctx/module/usage/filter = &addr(~ctx/module/focus)
+		; Only the selected root can activate its own test declarations.
+		&if ~line/tests { ~ctx/testing = true }
+	}
+	; Merge project and CLI mappings before making roots visible to inspection.
+	&if !@project.apply(~ctx) { &ret &Status.Failure }
+	~ctx/roots_ready = true
+	; An incomplete graph cannot support either verification or inspection.
+	&if !@module.prepare(~ctx, @machine.string(~ctx/report/source)) { &ret &Status.Failure }
+	&ret &Status.Success
+}
+
+; Render one result for check or inspect, including preparation failures.
+define private i32 @cli.report(&ref %Context ~ctx, &ref %CommandLine ~line) {
+	%check = icmp eq i32 ~line/kind, &CliCommand::Check
+	%inspect = icmp eq i32 ~line/kind, &CliCommand::Inspect
+	~status: i32 = @cli.prepare(~ctx, ~line)
+	; Only verification invokes Clang.
+	&if %check {
+		; Keep preparation and usage errors intact for either renderer.
+		&if icmp eq i32 ~status, &Status.Success {
+			; Verification errors still require a complete JSON document.
+			&if !@verify.module(~ctx, null) { ~status = &Status.Failure }
+		}
+	} &else {
+		; Resolve the requested interface before enabling any body observations.
+		&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/focus/query/data, null) {
+			; A missing or ambiguous target cannot produce a focused report.
+			&if !@inspect.target(~ctx) {
+				~status = &Status.Failure
+			} &else &if ~ctx/module/focus/symbol_only {
+				; Only the selected definition may contribute body diagnostics.
+				&if !@stage.symbol(~ctx) { ~status = &Status.Failure }
+			} &else {
+				; Only references collect sites after selecting the interface.
+				~ctx/module/usage/arena = &addr(~ctx/arena)
+			}
+		}
+		; Usage inspection additionally resolves bodies without invoking LLVM.
+		&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/usage/arena, null) {
+			; A failed body must not expose a partial inventory.
+			&if !@inspect.usage(~ctx) { ~status = &Status.Failure }
+		}
+	}
+	%success = icmp eq i32 ~status, &Status.Success
+	%written = @report.output(~ctx, ~line/json, %success, %inspect)
+	; Preserve distinct usage and source exit codes after reporting.
+	&if !%success { &ret ~status }
+	; Output failures override successful collection.
+	&if !%written { &ret &Status.Failure }
+	&ret &Status.Success
+}
+
+; Start measurements and bind report pointers only after parsing.
+define private i32 @cli.execute(&ref %Context ~ctx, &ref %CommandLine ~line, &ref %Snapshot ~snapshot) {
 	~ctx/report/enabled = or i1 ~ctx/report/workspace/save, &(icmp ne ptr ~ctx/report/path, null)
 	; Uninstrumented commands retain their clock-free path.
 	&if or i1 ~ctx/human, ~ctx/report/enabled {
@@ -451,11 +472,43 @@ define private i32 @cli.options(&ref %Context ~ctx, &ref %Arguments ~args, &ref 
 		; Keep argv views alive until the report has been written.
 		&if ~ctx/report/enabled {
 			~snapshot/emission/details = &addr(~ctx/report)
-			~ctx/report/command = ~command
-			~ctx/report/source = ~argv[2]
 		}
 		~ctx/timing/clock = &CLOCK_MONOTONIC
 		~ctx/timing/start = @system.monotonic_ns(~ctx/timing/clock)
 	}
-	&ret &Status.Success
+	; Raw IR publication bypasses the compiler driver.
+	&if icmp eq i32 ~line/kind, &CliCommand::Expand { &ret @cli.expand(~ctx, ~line/function) }
+	; Test and build share executable planning and workspace handling.
+	&if or i1 &(icmp eq i32 ~line/kind, &CliCommand::Test), &(icmp eq i32 ~line/kind, &CliCommand::Build) {
+		&ret @driver.build(~ctx, ~line/json)
+	}
+	; The remaining commands publish a verification or inspection report.
+	&ret @cli.report(~ctx, ~line)
+}
+
+; Keep argv alive through command execution and choose the usage renderer on failure.
+define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, &ref %Snapshot ~snapshot) {
+	; Check arity before reading the command slot.
+	&if icmp ult i32 %argc, 2 { &ret @cli.usage(~ctx, &"missing_command", &"expected a command or option") }
+	~ctx/report/command = %argv[1]
+	%command = @machine.string(~ctx/report/command)
+	~line: %CommandLine = zeroinitializer
+	~line/kind = @cli.command(%command)
+	; Standalone options and misspellings never load project state.
+	&if icmp eq i32 ~line/kind, &CliCommand::Other { &ret @cli.info(~ctx, %argc, ~ctx/report/command) }
+	~args: %Arguments = zeroinitializer {
+		argv = %argv,
+		index = 2,
+		limit = zext i32 %argc to i64,
+	}
+	~status: i32 = @cli.parse(~ctx, ~line, ~args)
+	; No command may open outputs with a partially validated selection.
+	&if icmp eq i32 ~status, &Status.Success {
+		~status = @cli.execute(~ctx, ~line, ~snapshot)
+		; Execution owns its output, including failed test summaries. Only usage needs a renderer here.
+		&if icmp ne i32 ~status, &Status.Usage { &ret ~status }
+	}
+	; Resume at the first unconsumed word without running any more handlers.
+	&if @arguments.failure_json(~args, %command) { @report.output(~ctx, true, false, false) }
+	&ret ~status
 }

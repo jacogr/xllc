@@ -57,6 +57,31 @@ The bootstrap expands one root and its included sources, then invokes Clang once
 
 ## Stage 2
 
+### Native argument order
+
+Put the command first. The source and option groups can follow in any order.
+Keep each option next to its value. Every long value option accepts both
+`--name VALUE` and `--name=VALUE`. Only the first equals sign separates
+the value. For example, these commands include the selected source's tests.
+
+```sh
+xllc inspect --json --tests --refs=@answer tests/suite/modules/navigation/test-refs/root.xlls
+xllc inspect tests/suite/modules/navigation/test-refs/root.xlls --refs @answer --tests --json
+```
+
+Selectors such as `--refs` require a nonempty name and cannot borrow one
+across a switch. Paths, filters, dependency targets and forwarded arguments
+take the next word literally, even if it starts with a dash. For example,
+`test lib --filter --json --json` filters for the text `--json` and uses the
+second switch to select JSON. An empty filter matches every description.
+The short forms keep their existing spelling, including `-Dname` and
+`-I DIR`. Forwarded arguments and link inputs retain their order.
+
+The parser reports the first invalid argument, then checks relationships
+only if individual arguments are valid. One `--json` anywhere on `check`,
+`inspect` or `test` selects JSON even on a usage error. Usage errors exit 2
+without publishing a report. A literal operand never selects a renderer.
+
 ### Project roots
 
 Native source commands discover [`xllc.jsonc`](inputs.md#project-roots) from the working directory. Use `--no-config` for a reproducible invocation with explicit roots. Run `make test TEST=modules/project` for discovery, overrides and diagnostics. Ordinary fixtures use a test launcher that supplies `--no-config` so ambient files cannot change reports or depfiles. Use `{raw_xllc}` to exercise discovery directly in a private case directory.
@@ -366,7 +391,7 @@ The same invocation supplies the [frontend identity](#clang-ir-verification). A 
 
 For a mapped `llvm_rejected_ir` diagnostic, the text headline shows the error from the recognized Clang header. JSON and reports retain complete tool stderr in `message`. A recognized stdin error points to the copied source byte or the source expression that generated the instruction. A position without an origin is labeled `llvm_generated_ir`. Verifier messages without a position stay unlocated. The driver distinguishes `llvm_launch_failed`, `llvm_system_failed` and `llvm_signaled` from an ordinary nonzero exit.
 
-Run `xllc check input.xlls --json` with the format flag last to receive one compact UTF-8 object followed by LF on stdout. A complete report leaves stderr empty and preserves the text command’s exit status. Success produces `{"success":true,"diagnostics":[]}`. On failure, `success` is false and the ordered [diagnostics](#ranges-and-diagnostics) include any source locations and structured facts. Verification never includes an inspection inventory. If the report cannot be buffered or written, the driver attempts a human diagnostic on stderr.
+Run `xllc check input.xlls --json` to receive one compact UTF-8 object followed by LF on stdout. A complete report leaves stderr empty and preserves the text command’s exit status. Success produces `{"success":true,"diagnostics":[]}`. On failure, `success` is false and the ordered [diagnostics](#ranges-and-diagnostics) include any source locations and structured facts. Verification never includes an inspection inventory. If the report cannot be buffered or written, the driver attempts a human diagnostic on stderr.
 
 For LLVM rejections, `message` retains tool stderr when present. The `data` object records the executable, selection by `LLVM_BIN` or `PATH`, and exit code. Recognized IR positions add `ir_line`, `ir_column` and an `origin` of `exact`, `generated` or `synthetic`. Only exact and generated origins have a source location. When the mapped error header includes an explanation, `data.reason` contains that single line without the location or severity prefix. Unlocated verifier output keeps the full message without a derived reason.
 
@@ -405,7 +430,7 @@ For [external failure sentinels](language.md#external-failure-sentinels), `outco
 
 For [typed failure](language.md#typed-failure), `outcome` remains `fallible`. `error_domain` names the canonical domain and `error_type` describes the source occurrence, including the authored alias and LLVM integer width. Try `xllc inspect tests/suite/typed-failure/sentinel.xlls --symbol @forward --json` to see `%Alias` resolve to `%Error` with width `i8`. Hidden output pointers do not appear in `parameters`.
 
-Run `xllc inspect input.xlls --json` with the format flag last. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
+Run `xllc inspect input.xlls --json`. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
 
 The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources`, `edges` and `declarations`, plus `imports` when the module registers a catalogue. Failures omit the source and declaration inventory. [Import roots](#inspect-import-roots) remain available after root validation. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
 
@@ -450,7 +475,7 @@ The audit skips uncertain edits, including private names, ambiguous native perce
 
 For a managed record, `build/xllc inspect stage-2/xllc.xlls --symbol %Buffer` prints `&struct %Buffer` followed by its fields in declaration order. With `--json`, read `symbol.fields` under the existing `"kind": "type"`. Native LLVM layouts retain their written headers in text output.
 
-Use `xllc inspect stage-2/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. Put `--json` last. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
+Use `xllc inspect stage-2/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
 
 Run `build/xllc inspect tests/suite/callbacks/callable_types.xlls --symbol %Visit --json` to follow a [function pointer](language.md#function-types). The alias's `target.element` has `kind` equal to `function`. Its `return`, `parameters` and `variadic` fields use the declaration schema. Follow `parameters[0].type.element` to reach the inner function. Each fixed parameter has a source `range`, `mode` and `type`. A distinct lowered operand appears as `abi`. The ellipsis has no parameter row. Function types have no declaration name, linkage or body. Named references stop at their written occurrence. Inspect the named alias to follow its target.
 
@@ -516,9 +541,9 @@ Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take
 
 ### Finding references
 
-Run `xllc inspect stage-2/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME [--tests]` or `--usage`. Add `--json` last for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+Run `xllc inspect stage-2/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME [--tests]` or `--usage`. Add `--json` for machine output. Both modes resolve bodies without invoking LLVM or a linker.
 
-To include tests, select the file that owns them and put `--tests` after the reference name.
+To include tests, select the file that owns them and combine `--tests` with `--refs NAME` in either order.
 
 ```sh
 build/xllc inspect vendor/xllc-lib/lib/memory/arena.xlls -I vendor/xllc-bindings/bindings/libc -I lib=vendor/xllc-lib/lib --refs @arena.create --tests --json
@@ -676,7 +701,7 @@ Shorthand call diagnostics include `callee` when available. For `wrong_arity` an
 
 For `conflicting_type_arguments`, `data.variable` names the generic parameter. The `first_type` and `conflicting_type` strings preserve source annotations in inference order. The related location identifies the first constraint and the primary location identifies the conflict. When inference leaves a parameter unbound, `missing_type_arguments` supplies only `data.variable`. For a missing binder, follow the help to supply a complete type list, a typed argument when the binder occurs in a parameter, or a destination annotation when it occurs in the result. The same code for an omitted alias argument list carries no inference facts.
 
-For `check` and `inspect`, an unrecognized flag such as `--jsno` produces `unknown_option`. A missing name after `inspect`’s `--symbol` or `--refs` produces `missing_option_value`. Both diagnostics identify the flag in text and in the JSON string `data.option`. A final `--json` selects the report format even when the name is missing. These usage errors exit with status 2. Passing two input paths still produces `invalid_input_count`.
+For `check` and `inspect`, an unrecognized flag such as `--jsno` produces `unknown_option`. A missing name after `inspect`’s `--symbol` or `--refs` produces `missing_option_value`. Both diagnostics identify the flag in text and in the JSON string `data.option`. An unconsumed `--json` selects the report format even when the name is missing. These usage errors exit with status 2. Passing two input paths still produces `invalid_input_count`.
 
 `missing_element_annotation` points to the brackets that need an element type. In [the chained store](../tests/suite/errors/opaque_elements/chained-store.xlls), `%p[][0] = i32 42` needs the layout of `%p[]` before the compiler can index the next pointer. Changing the parameter to `ptr(ptr(i32)) %p` also supports a chained read. With `ptr(ptr) %p`, the first step is known and the explicit `i32` supplies the final write type. That type applies only to this write. For a read-only destination, use writable storage with an annotated pointer such as `ptr(i32)`. A type on the write cannot grant access. Compare [the valid paths](../tests/suite/errors/opaque_elements/annotated.xlls).
 

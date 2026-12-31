@@ -22,7 +22,7 @@ define internal i32 @cli.option(&ref %Context ~ctx, %Str %code, %Str %reason, %S
 		unlocated = true,
 		code = %code,
 		message = %reason,
-		help = &s"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME [--tests] | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name [--mappings]] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept -Dname, --define=name, --stats and --report PATH)",
+		help = &s"Usage: xllc inspect input.xlls [--target=TRIPLE] [--usage | --refs NAME [--tests] | --symbol NAME] [--json] | expand input.xlls [--target=TRIPLE] [--function @name [--mappings]] [-o output.ll] | build input.xlls [--target=TRIPLE] [-o PATH] [--emit=KIND] [-OLEVEL] [--verbose] [--save-temps] [--depfile PATH [--dep-target TARGET]] | test FILE|DIR [--filter TEXT] [--json] [-I [name=]DIR] [-OLEVEL] | check input.xlls [--target=TRIPLE] [--json] | --help | --version (source commands accept -Dname, --define=name, --stats and --report PATH). Put the command first and keep each --name VALUE or --name=VALUE group together.",
 	}
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)

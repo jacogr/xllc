@@ -5,6 +5,7 @@
 &import <lib:encoding/json> { @json.object, @json.field.array }
 &import <lib:size> { @size.add }
 &import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
+&include "arguments.xlls"
 &include "usage.xlls"
 &include "verify.xlls"
 &include "forward.xlls"
@@ -15,7 +16,7 @@
 &import <string.h> { @memcpy }
 
 ; Return the final basename component without treating a directory dot as a suffix.
-define private %Str @driver.basename(%Str %path) {
+define internal %Str @driver.basename(%Str %path) {
 	%dir = @file.directory(%path)
 	&ret @str.slice(%path, %dir/len, %path/len)
 }
@@ -83,8 +84,9 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 ; Preserve validated options in argv order for compilation and feature selection.
 define internal i32 @driver.flag(&ref %Context ~ctx, ptr(i8) ~arg, i64 %limit) {
 	&ref ~run: %RunReport = ~ctx/report
-	%word = @machine.string(~arg)
-	%value = @str.slice(%word, 12, %word/len)
+	; A missing argument has no string to validate.
+	&if icmp eq ptr ~arg, null { &ret @cli.usage(~ctx, &"invalid_clang_arg", &"expected one Clang argument") }
+	%value = @machine.string(~arg)
 	; Reject attempts to replace xllc's selected phase or files before loading inputs.
 	&if !@forward.allowed(%value, false) {
 		&ret @cli.usage(~ctx, &s"invalid_clang_arg", &s"expected one self-contained Clang option preserving the build phase and files")
@@ -98,173 +100,124 @@ define internal i32 @driver.flag(&ref %Context ~ctx, ptr(i8) ~arg, i64 %limit) {
 			&ret &Status.Failure
 		}
 	}
-	~run/plan/flags[~run/plan/flagCount] = &addr(~arg[12])
+	~run/plan/flags[~run/plan/flagCount] = ~arg
 	~run/plan/flagCount = add i64 ~run/plan/flagCount, 1
 	&ret &Status.Success
 }
 
-; Parse build-only arguments after common report and depfile flags are removed.
-define private i32 @driver.options(&ref %Context ~ctx, i64 %limit, ptr(ptr) %argv) {
+; Receive one decoded group. Keep link inputs in encounter order.
+define internal i32 @driver.option(&ref %Context ~ctx, &ref %Arguments ~args) {
 	&ref ~run: %RunReport = ~ctx/report
-	%arity = select i1 ~ctx/testing, &typeof(%Str) &"test expects one file or directory", &typeof(%Str) &"build expects one input file"
-	~run/source = null
-	~i: i64 = 2
-	; Each option consumes exactly its own arguments, in either root position.
-	&while icmp ult i64 ~i, %limit {
-		~arg: ptr(i8) = %argv[~i]
-		%word = @machine.string(~arg)
-		~i = add i64 ~i, 1
-		; Test selectors consume literal descriptions, including flag-like values.
-		&if ~ctx/testing {
-			; The JSON renderer owns stdout for the entire invocation.
-			&if @str.equal(%word, &"--json") {
-				; One stream cannot be selected twice.
-				&if ~ctx/test_json { &ret @cli.usage(~ctx, &"unexpected_arguments", &"duplicate --json") }
-				~ctx/test_json = true
-				&continue
-			}
-			; A missing argument differs from an empty substring.
-			&if @str.equal(%word, &"--filter") {
-				; Never silently replace a previous selector.
-				&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/filter/data, null) {
-					&ret @cli.usage(~ctx, &"invalid_filter", &"expected one --filter TEXT")
-				}
-				~ctx/filter = @machine.string(%argv[~i])
-				~i = add i64 ~i, 1
-				&continue
-			}
+	%word = ~args/name
+	~arg: ptr(i8) = ~args/raw
+	%limit = ~args/limit
+	; Only test matches descriptions, including literal switch spellings.
+	&if and i1 ~ctx/testing, &(@str.equal(%word, &"--filter")) {
+		; An empty substring selects all tests and still counts as a supplied filter.
+		&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/filter/data, null) {
+			&ret @cli.usage(~ctx, &"invalid_filter", &"expected one --filter TEXT")
 		}
-		; Verbose output is build-only and independent of file reports and timing.
-		&if @str.equal(%word, &s"--verbose") {
-			; Multiple requests cannot produce duplicate records.
-			&if ~run/plan/verbose { &ret @cli.usage(~ctx, &s"unexpected_arguments", &s"duplicate --verbose") }
-			~run/plan/verbose = true
-			&continue
-		}
-		; The equals form protects embedded spaces and values that look like xllc options.
-		&if @forward.starts(%word, &s"--clang-arg=") {
-			%status = @driver.flag(~ctx, ~arg, %limit)
-			&if icmp ne i32 %status, &Status.Success { &ret %status }
-			&continue
-		}
-		; A link item contributes exactly one argument, without splitting or sorting.
-		%input = @str.equal(%word, &s"--link-input")
-		~flag: i1 = false
-		; Bound the prefix check before inspecting either joined flag.
-		&if icmp uge i64 %word/len, 2 {
-			%prefix = @str.slice(%word, 0, 2)
-			~flag = or i1 &(@str.equal(%prefix, &s"-L")), &(@str.equal(%prefix, &s"-l"))
-		}
-		; Join forwarded linker switches to the existing ordered input sequence.
-		&if @forward.starts(%word, &s"--link-arg=") {
-			%option = @str.slice(%word, 11, %word/len)
-			; Reject operands and alternate output or phase selectors.
-			&if !@forward.allowed(%option, true) {
-				&ret @cli.usage(~ctx, &s"invalid_link_arg", &s"expected one self-contained link option preserving the build phase and files")
-			}
-			~arg = &addr(~arg[11])
-			~flag = true
-		}
-		; Store only validated values so flags remain distinguishable from file paths.
-		&if or i1 %input, ~flag {
-			; An explicit input consumes a single literal path.
-			&if %input {
-				; Missing arguments must be rejected before reading argv.
-				&if icmp eq i64 ~i, %limit { &ret @cli.usage(~ctx, &s"invalid_link_input", &s"expected --link-input PATH") }
-				~arg = %argv[~i]
-				~i = add i64 ~i, 1
-				; Require ./ for names that Clang would parse as options or response files.
-				&if icmp ne i64 &(@str.find_byte(&s"-@\00", ~arg[0])), -1 {
-					&ret @cli.usage(~ctx, &s"invalid_link_input", &s"expected a nonempty file path, prefix special names with ./")
-				}
-			} &else &if icmp eq i64 %word/len, 2 {
-				; A bare flag could consume a driver-owned argument.
-				&ret @cli.usage(~ctx, &s"invalid_link_option", &s"expected -Ldir or -lname")
-			}
-			; The argument count bounds all retained options, including repetitions.
-			&if icmp eq ptr ~run/plan/links, null {
-				~run/plan/links = @arena.alloc(~ctx/arena, %limit)
-				; Abort before recording an incomplete order.
-				&if icmp eq ptr ~run/plan/links, null {
-					@stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot store link arguments", &s"check available memory")
-					&ret &Status.Failure
-				}
-			}
-			~run/plan/links[~run/plan/linkCount] = ~arg
-			~run/plan/linkCount = add i64 ~run/plan/linkCount, 1
-			&continue
-		}
-		; Destination paths remain opaque to further option parsing.
-		&if @str.equal(%word, &s"-o") {
-			; Missing or repeated destinations are ambiguous.
-			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~run/output, null) {
-				&ret @cli.usage(~ctx, &s"invalid_output_count", &s"-o expects one output file")
-			}
-			~run/output = %argv[~i]
-			~i = add i64 ~i, 1
-			&continue
-		}
-		%pair = @str.equal(%word, &s"--emit")
-		~joined: i1 = false
-		; Bound the prefix comparison before slicing short options.
-		&if icmp uge i64 %word/len, 7 { ~joined = @str.equal(@str.slice(%word, 0, 7), &s"--emit=") }
-		; Both spellings select a single explicit output kind.
-		&if or i1 %pair, ~joined {
-			; A repeated kind must not override an earlier selection.
-			&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected one --emit format") }
-			; A standalone option requires a following argument.
-			&if %pair {
-				; Check arity before borrowing the format.
-				&if icmp eq i64 ~i, %limit { &ret @cli.usage(~ctx, &s"invalid_emit", &s"missing --emit format") }
-				~run/plan/emit = @machine.string(%argv[~i])
-				~i = add i64 ~i, 1
-			} &else {
-				; Preserve the full value after the equals sign.
-				~run/plan/emit = @str.slice(%word, 7, %word/len)
-			}
-			; An empty explicit kind cannot fall back to inference.
-			&if icmp eq i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"missing --emit format") }
-			&continue
-		}
-		; Recognize optimization options without treating ordinary files as flags.
-		&if icmp uge i64 %word/len, 2 {
-			; Optimization is a single closed set of target-aware Clang levels.
-			&if @str.equal(@str.slice(%word, 0, 2), &s"-O") {
-				; Reject a second level and malformed widths before reading byte two.
-				&if or i1 &(icmp ne i64 ~run/plan/optimization/len, 0), &(icmp ne i64 %word/len, 3) {
-					&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected one optimization level")
-				}
-				; Only these levels belong to the native build contract.
-				&if icmp eq i64 &(@str.find_byte(&s"0123sz", %word/data[2])), -1 {
-					&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected -O0, -O1, -O2, -O3, -Os or -Oz")
-				}
-				~run/plan/level = ~arg
-				~run/plan/optimization = @str.slice(%word, 1, 3)
-				&continue
-			}
-		}
-		; Other flags cannot silently become source or target paths.
-		&if icmp eq i8 ~arg[0], '-' { &ret @cli.option(~ctx, &"unknown_option", &(select i1 ~ctx/testing, &typeof(%Str) &"unknown test option", &typeof(%Str) &"unknown build option"), %word) }
-		; Exactly one root supplies the basename and inclusion graph.
-		&if icmp ne ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", %arity) }
-		~run/source = ~arg
+		~ctx/filter = @machine.string(~args/value)
+		&ret &Status.Success
 	}
-	; A missing input cannot establish a report or derived filename.
-	&if icmp eq ptr ~run/source, null { &ret @cli.usage(~ctx, &s"invalid_input_count", %arity) }
+	; Verbose invocation records are independent of reports and statistics.
+	&if @str.equal(%word, &"--verbose") {
+		; A repeated switch cannot request a second copy of the same stream.
+		&if ~run/plan/verbose { &ret @cli.usage(~ctx, &"unexpected_arguments", &"duplicate --verbose") }
+		~run/plan/verbose = true
+		&ret &Status.Success
+	}
+	; An explicit format takes precedence over suffix inference.
+	&if @str.equal(%word, &"--emit") {
+		; A later format must not override an earlier one.
+		&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne i64 ~run/plan/emit/len, 0) {
+			&ret @cli.usage(~ctx, &"invalid_emit", &"expected one --emit format")
+		}
+		~run/plan/emit = @machine.string(~args/value)
+		~suffix: %Str = zeroinitializer
+		; An empty explicit value cannot fall back to the default executable.
+		&if icmp eq i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &"invalid_emit", &"missing --emit format") }
+		; Reject unknown formats here to preserve the first option error.
+		&if !@driver.format(~run/plan, ~suffix) { &ret @cli.usage(~ctx, &"invalid_emit", &"expected bc, ll, asm, obj, wasm or exe") }
+		&ret &Status.Success
+	}
+	; A link item contributes exactly one argument, without splitting or sorting.
+	%input = @str.equal(%word, &s"--link-input")
+	~flag: i1 = false
+	; Bound the prefix check before inspecting either joined flag.
+	&if icmp uge i64 %word/len, 2 {
+		%prefix = @str.slice(%word, 0, 2)
+		~flag = or i1 &(@str.equal(%prefix, &s"-L")), &(@str.equal(%prefix, &s"-l"))
+	}
+	; Join forwarded linker switches to the existing ordered input sequence.
+	&if @str.equal(%word, &"--link-arg") {
+		; A missing linker argument must not reach string conversion.
+		&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &"invalid_link_arg", &"expected one linker argument") }
+		%option = @machine.string(~args/value)
+		; Reject operands and alternate output or phase selectors.
+		&if !@forward.allowed(%option, true) {
+			&ret @cli.usage(~ctx, &s"invalid_link_arg", &s"expected one self-contained link option preserving the build phase and files")
+		}
+		~arg = ~args/value
+		~flag = true
+	}
+	; Store only validated values so flags remain distinguishable from file paths.
+	&if or i1 %input, ~flag {
+		; An explicit input consumes a single literal path.
+		&if %input {
+			; Missing arguments must be rejected before reading argv.
+			&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &s"invalid_link_input", &s"expected --link-input PATH") }
+			~arg = ~args/value
+			; Require ./ for names that Clang would parse as options or response files.
+			&if icmp ne i64 &(@str.find_byte(&s"-@\00", ~arg[0])), -1 {
+				&ret @cli.usage(~ctx, &s"invalid_link_input", &s"expected a nonempty file path, prefix special names with ./")
+			}
+		} &else &if icmp eq i64 %word/len, 2 {
+			; A bare flag could consume a driver-owned argument.
+			&ret @cli.usage(~ctx, &s"invalid_link_option", &s"expected -Ldir or -lname")
+		}
+		; The argument count bounds all retained options, including repetitions.
+		&if icmp eq ptr ~run/plan/links, null {
+			~run/plan/links = @arena.alloc(~ctx/arena, %limit)
+			; Abort before recording an incomplete order.
+			&if icmp eq ptr ~run/plan/links, null {
+				@stage.error(~ctx/diagnostics, &s"link_plan_failed", &s"cannot store link arguments", &s"check available memory")
+				&ret &Status.Failure
+			}
+		}
+		~run/plan/links[~run/plan/linkCount] = ~arg
+		~run/plan/linkCount = add i64 ~run/plan/linkCount, 1
+		&ret &Status.Success
+	}
+	; Recognize optimization options without treating ordinary files as flags.
+	&if icmp uge i64 %word/len, 2 {
+		; Optimization is a single closed set of target-aware Clang levels.
+		&if @str.equal(@str.slice(%word, 0, 2), &s"-O") {
+			; Reject a second level and malformed widths before reading byte two.
+			&if or i1 &(icmp ne i64 ~run/plan/optimization/len, 0), &(icmp ne i64 %word/len, 3) {
+				&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected one optimization level")
+			}
+			; Only these levels belong to the native build contract.
+			&if icmp eq i64 &(@str.find_byte(&s"0123sz", %word/data[2])), -1 {
+				&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected -O0, -O1, -O2, -O3, -Os or -Oz")
+			}
+			~run/plan/level = ~arg
+			~run/plan/optimization = @str.slice(%word, 1, 3)
+			&ret &Status.Success
+		}
+	}
+	; Any remaining group is invalid for this driver command.
+	&ret @cli.option(~ctx, &"unknown_option", &(select i1 ~ctx/testing, &typeof(%Str) &"unknown test option", &typeof(%Str) &"unknown build option"), ~args/word)
+}
+
+; Resolve the complete plan before acquiring any output resource.
+define internal i32 @driver.build(&ref %Context ~ctx, i1 %json) {
+	&ref ~run: %RunReport = ~ctx/report
 	; Default to the unoptimized level.
 	&if icmp eq i64 ~run/plan/optimization/len, 0 {
 		~run/plan/optimization = &s"O0"
 		~run/plan/level = &z"-O0"
 	}
-	&ret &Status.Success
-}
-
-; Resolve the complete plan before acquiring any output resource.
-define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) {
-	%status = @driver.options(~ctx, &(zext i32 %argc to i64), %argv)
-	; Usage errors never write reports or read the source.
-	&if icmp ne i32 %status, &Status.Success { &ret %status }
-	&ref ~run: %RunReport = ~ctx/report
 	; Test executables stay private until the workspace is released.
 	&if ~ctx/testing {
 		; Public outputs bypass the private executable contract.
@@ -276,14 +229,10 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 	; Only a requested destination can supply an inferred extension.
 	&if icmp ne ptr ~run/output, null {
 		%base = @driver.basename(@machine.string(~run/output))
-		; Empty paths and trailing slashes cannot name a build artifact.
-		&if icmp eq i64 %base/len, 0 { &ret @cli.usage(~ctx, &s"invalid_output_path", &s"expected an output filename") }
 		~suffix = @str.slice(%base, @driver.stem(%base), %base/len)
 	}
-	; An unknown explicit format or an unrecognized inferred suffix is a usage error.
+	; Explicit formats were validated as they appeared. Resolve the final suffix.
 	&if !@driver.format(~run/plan, ~suffix) {
-		; An explicit kind is independent of the destination spelling.
-		&if icmp ne i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &s"invalid_emit", &s"expected bc, ll, asm, obj, wasm or exe") }
 		&ret @cli.usage(~ctx, &s"unknown_output_suffix", &s"unknown output suffix, specify --emit")
 	}
 	%wasm = @str.equal(~run/plan/emit, &"wasm")
@@ -344,7 +293,7 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 	}
 	; Validate destinations before project diagnostics can publish a report.
 	&if !@project.apply(~ctx) {
-		&if ~ctx/test_json { @report.output(~ctx, true, false, false) }
+		&if %json { @report.output(~ctx, true, false, false) }
 		&ret &Status.Failure
 	}
 	; Discover once, then substitute one canonical path per fresh context.
@@ -352,7 +301,7 @@ define internal i32 @driver.build(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv)
 		&ref ~suite: %TestPlan = &addr(~ctx/tests[])
 		; Argument validation precedes any filesystem walk.
 		&if !~suite/directory {
-			~suite/json = ~ctx/test_json
+			~suite/json = %json
 			; Open one case array across all root contexts.
 			&if ~suite/json {
 				&if !@json.object(~suite/out) { &ret &Status.Failure }
