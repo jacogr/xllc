@@ -114,7 +114,7 @@ Make variables select build inputs independently of the checked-in project file.
 
 Run `xllc inspect input.xlls` to see the selected [project file](inputs.md#project-roots) and effective directories before the source inventory. Each `root` line gives its origin and an optional `name=` prefix followed by the canonical directory. On a missing or ambiguous module, the same context precedes the diagnostic on stderr. Successful `--symbol` and `--refs` text stays focused on the query.
 
-With `--json`, read two top-level fields, including in focused queries.
+In JSON, read the following import fields alongside [effective settings](#effective-settings), including in focused queries.
 
 - `config` is the absolute path where the compiler found `xllc.jsonc`. A symlink retains its discovered spelling because that directory anchors relative roots. The field is absent with `--no-config` or when no configuration was loaded.
 - `roots` lists the effective mappings once in lookup order. Each object has a `name` (empty for unnamed directories), a canonical `path` and an `origin` of `cli` or `config`. An empty array means no mappings. Failed source lookups retain this array. Errors before root validation finishes omit it.
@@ -453,13 +453,19 @@ For [typed failure](language.md#typed-failure), `outcome` remains `fallible`. `e
 
 Run `xllc inspect input.xlls --json`. The command writes one compact UTF-8 object followed by LF to stdout. A complete report leaves stderr empty. Exit status is 0 for success, 1 for source or output failure and 2 for usage errors. If the report itself cannot be buffered or written, the driver attempts a human diagnostic on stderr.
 
-The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources`, `edges` and `declarations`, plus `imports` when the module registers a catalogue. Failures omit the source and declaration inventory. [Import roots](#inspect-import-roots) remain available after root validation. For example, a file containing `&const Width = 3` produces the following report, formatted here for readability.
+The common fields are `success` (boolean) and `diagnostics` (ordered array, empty on success). Successful inspection adds `sources`, `edges` and `declarations`, plus `imports` when the module registers a catalogue. Failures omit the source and declaration inventory. [Import roots](#inspect-import-roots) remain available after root validation. For example, on a Linux x86-64 host without a project, a file containing `&const Width = 3` produces the following report, formatted here for readability.
 
 ```json
 {
   "success": true,
   "diagnostics": [],
   "roots": [],
+  "settings": {
+    "target": {"os":"linux","arch":"x86_64","triple":"","pointer_width":64,"origin":"host"},
+    "optimization": {"value":"O0","origin":"builtin"},
+    "machine": {"args":[],"origin":"builtin"},
+    "defines": []
+  },
   "sources": ["/work/input.xlls"],
   "edges": [],
   "declarations": [
@@ -467,6 +473,34 @@ The common fields are `success` (boolean) and `diagnostics` (ordered array, empt
   ]
 }
 ```
+
+### Effective settings
+
+To explain a guard or a build choice, run `xllc inspect input.xlls --json`
+with the same working directory and options as the build. Compare `settings`
+with the same object in the build's `--report` file. Full text and `--usage`
+summarize the selection after the import roots. For `--symbol` and `--refs`,
+use `--json` to see settings alongside the focused result.
+
+- `settings.target` records the selected profile. Its origin is `host` for
+  an implicit triple (the empty string), `source` for a root directive or
+  `cli` for `--target`, including when the directive agrees. The top-level
+  `target` in a reference query still describes the declaration.
+- The profile reports guard facts only. Pointer width is the number 32 or
+  64 when known. Musl and opaque triples have empty `os` and `arch` and
+  a null `pointer_width`. A recognized musl triple can still select Linux
+  project options.
+- `optimization.value` is the resolved level without the dash. Only build
+  and test optimize. `machine.args` lists the selected group in feature
+  query order. Each has one origin from `builtin`, `defaults`, `target`
+  or `cli`. A CLI tune alone replaces the whole configured group.
+- `defines` lists unique names in first-seen order. Each entry keeps the
+  origin of its first occurrence, even if a later layer repeats the name.
+
+Settings appear after successful root header selection. A conflicting
+triple can leave validated roots visible without settings. A later error,
+such as a missing symbol, retains the selection. Reports omit discarded
+values and predefined macro lists from `settings`.
 
 ### Ranges and diagnostics
 
