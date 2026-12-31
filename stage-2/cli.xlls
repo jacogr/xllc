@@ -3,6 +3,7 @@
 
 &import <lib:collections/string_set> { @string_set.insert }
 &import <lib:str> { %Str, @str.equal, @str.slice }
+&include "commands/arguments.xlls"
 &include "commands/driver.xlls"
 &include "commands/expand.xlls"
 &include "commands/report.xlls"
@@ -226,6 +227,8 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 				&if !@inspect.usage(~ctx) { ~status = &Status.Failure }
 			}
 		}
+		; The group cursor owns usage rendering, including a literal final --json.
+		&if icmp eq i32 ~status, &Status.Usage { &ret ~status }
 		%success = icmp eq i32 ~status, &Status.Success
 		%written = @report.output(~ctx, %json, %success, %inspect)
 		; Preserve distinct usage and source exit codes after reporting.
@@ -254,54 +257,6 @@ define private i32 @cli.dispatch(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv) 
 	&ret @cli.usage(~ctx, &s"unknown_command", &s"unknown command or option")
 }
 
-; These command options own the following word even if it looks like a flag.
-define private i1 @cli.paired(%Str %word, i1 %test) {
-	; Test filters accept arbitrary literal text.
-	&if and i1 %test, &(@str.equal(%word, &"--filter")) { &ret true }
-	&ret or i1 &(@str.equal(%word, &"-o")), &(or i1 &(@str.equal(%word, &"--emit")), &(@str.equal(%word, &"--link-input")))
-}
-
-; Recognize missing names here too, so --json still selects the usage renderer.
-define private i1 @cli.definition(%Str %word) {
-	&ret or i1 &(@forward.starts(%word, &"-D")), &(or i1 &(@forward.starts(%word, &"--define=")), &(@str.equal(%word, &"--define")))
-}
-
-; Choose the failure renderer before common option validation can stop or
-; compact argv. Skip literal operands without opening files or enabling reports.
-define private i1 @cli.early_json(%Str %command, i64 %limit, ptr(ptr) %argv) {
-	%test = @str.equal(%command, &"test")
-	; Only report commands and the test runner accept JSON.
-	&if !%test {
-		&try or i1 &(@str.equal(%command, &"inspect")), &(@str.equal(%command, &"check"))
-	}
-	~json: i1 = false
-	~i: i64 = 2
-	; Report commands require the selector last after removing common options.
-	&while icmp ult i64 ~i, %limit {
-		%word = @machine.string(%argv[~i])
-		~i = add i64 ~i, 1
-		; Directory and report paths are opaque even on failed invocations.
-		&if or i1 &(@str.equal(%word, &"-I")), &(@str.equal(%word, &"--report")) {
-			~i = add i64 ~i, 1
-			&continue
-		}
-		; Attached roots, targets and statistics do not affect the logical tail.
-		&if @forward.starts(%word, &"-I") { &continue }
-		&if @forward.starts(%word, &"--target=") { &continue }
-		&if @forward.starts(%word, &"--clang-arg=-m") { &continue }
-		&if @cli.definition(%word) { &continue }
-		&if @str.equal(%word, &"--stats") { &continue }
-		&if @str.equal(%word, &"--no-config") { &continue }
-		~json = @str.equal(%word, &"--json")
-		; Tests accept the selector on either side of the root.
-		&if and i1 %test, ~json { &ret true }
-		; Build-only pairs can also appear on an invalid command line.
-		%dep = or i1 &(@str.equal(%word, &"--depfile")), &(@str.equal(%word, &"--dep-target"))
-		&if or i1 %dep, &(@cli.paired(%word, %test)) { ~i = add i64 ~i, 1 }
-	}
-	&ret ~json
-}
-
 ; Early failures must not reach dispatch or enable sidecar publication.
 define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref %Snapshot ~snapshot) {
 	; Standalone informational options keep their existing argument rules.
@@ -309,29 +264,33 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref
 	~command: ptr(i8) = ~argv[1]
 	; Standalone flags do not describe source operations.
 	&if icmp eq i8 ~command[0], '-' { &ret @cli.dispatch(~ctx, %argc, ~argv) }
-	%json = @cli.early_json(@machine.string(~command), &(zext i32 %argc to i64), ~argv)
-	~count: i64 = 2
-	%status = @cli.options(~ctx, %argc, ~argv, ~snapshot, ~count)
-	; The normal command renderer owns all results after dispatch.
-	&if icmp eq i32 %status, &Status.Success {
-		&ret @cli.dispatch(~ctx, &(trunc i64 ~count to i32), ~argv)
+	~args: %Arguments = zeroinitializer {
+		argv = ~argv,
+		index = 2,
+		limit = zext i32 %argc to i64,
 	}
-	; Fall back to the invocation's text diagnostics if publication fails.
-	&if %json { @report.output(~ctx, true, false, false) }
-	&ret %status
+	~count: i64 = 2
+	~status: i32 = @cli.options(~ctx, ~args, ~snapshot, ~count)
+	&if icmp eq i32 ~status, &Status.Success {
+		~status = @cli.dispatch(~ctx, &(trunc i64 ~count to i32), ~argv)
+		; Execution owns its result stream, including a failed test summary.
+		&if icmp ne i32 ~status, &Status.Usage { &ret ~status }
+	}
+	&if @arguments.failure_json(~args, @machine.string(~command)) { @report.output(~ctx, true, false, false) }
+	&ret ~status
 }
 
-; Compact auxiliary options in place, keeping command-specific pairs opaque.
-define private i32 @cli.options(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &ref %Snapshot ~snapshot, &ref i64 ~count) {
+; Retain complete command groups for dispatch while removing common options.
+define private i32 @cli.options(&ref %Context ~ctx, &ref %Arguments ~args, &ref %Snapshot ~snapshot, &ref i64 ~count) {
+	~argv: ptr(ptr) = ~args/argv
 	~command: ptr(i8) = ~argv[1]
-	%limit = zext i32 %argc to i64
-	~i: i64 = 2
+	%limit = ~args/limit
 	%test = icmp eq i32 &(@strcmp(~command, &z"test")), 0
-	; Consume only known common flags before ordinary command validation.
-	&while icmp ult i64 ~i, %limit {
-		%arg = ~argv[~i]
-		~i = add i64 ~i, 1
-		%word = @machine.string(%arg)
+	&while icmp ult i64 ~args/index, %limit {
+		~start: i64 = ~args/index
+		@arguments.next(~args)
+		%arg = ~args/raw
+		%word = ~args/word
 		; Source-only commands can select the same machine as build and test.
 		&if @forward.starts(%word, &"--clang-arg=-m") {
 			&if and i1 &(xor i1 %test, true), &(icmp ne i32 &(@strcmp(~command, &z"build")), 0) {
@@ -345,12 +304,11 @@ define private i32 @cli.options(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &
 			~ctx/project = null
 			&continue
 		}
-		&if @cli.definition(%word) {
-			%start = select i1 &(@forward.starts(%word, &"-D")), i64 2, i64 9
-			&if icmp ule i64 %word/len, %start {
+		&if or i1 &(@str.equal(~args/name, &"-D")), &(@str.equal(~args/name, &"--define")) {
+			&if icmp eq ptr ~args/value, null {
 				&ret @cli.option(~ctx, &"invalid_define", &"expected -Dname or --define=name, got", %word)
 			}
-			%flag = @str.slice(%word, %start, %word/len)
+			%flag = @machine.string(~args/value)
 			&if !@definition.valid(%flag) {
 				&ret @cli.option(~ctx, &"invalid_define", &"expected an ASCII identifier [A-Za-z_][A-Za-z0-9_]* without a value, got", %word)
 			}
@@ -361,12 +319,13 @@ define private i32 @cli.options(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &
 			&continue
 		}
 		; Select the source graph before loading roots, includes or registered providers.
-		&if @forward.starts(%word, &"--target=") {
+		&if @str.equal(~args/name, &"--target") {
 			; Do not let a later option change an earlier selection.
 			&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
 				&ret @cli.usage(~ctx, &"duplicate_target", &"specify --target once")
 			}
-			%name = @str.slice(%word, 9, %word/len)
+			&if icmp eq ptr ~args/value, null { &ret @cli.option(~ctx, &"missing_option_value", &"expected a triple after", %word) }
+			%name = @machine.string(~args/value)
 			; Omitting the option is the only way to request implicit native.
 			&if or i1 &(xor i1 &(@profile.valid(%name)), true), &(@str.equal(%name, &"native")) {
 				&ret @cli.usage(~ctx, &"unsupported_target", &"expected --target=TRIPLE, omit the option for native defaults")
@@ -378,15 +337,9 @@ define private i32 @cli.options(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &
 			&continue
 		}
 		; Consume module directories before the driver can forward arguments to Clang.
-		&if @forward.starts(%word, &s"-I") {
-			~file: %Str = @str.slice(%word, 2, %word/len)
-			; The separate form owns the following argument even when it starts with a dash.
-			&if icmp eq i64 ~file/len, 0 {
-				; Do not read beyond the argument vector.
-				&if icmp eq i64 ~i, %limit { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
-				~file = @machine.string(~argv[~i])
-				~i = add i64 ~i, 1
-			}
+		&if @str.equal(~args/name, &"-I") {
+			&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
+			~file: %Str = @machine.string(~args/value)
 			; An empty argument cannot name a provider.
 			&if icmp eq i64 ~file/len, 0 { &ret @cli.usage(~ctx, &s"invalid_import_root", &s"-I requires an existing directory") }
 			; Freeze the directory mapping before loading any module.
@@ -412,57 +365,62 @@ define private i32 @cli.options(&ref %Context ~ctx, i32 %argc, ptr(ptr) ~argv, &
 			&continue
 		}
 		; Only build publishes a file with a Make target.
-		&if icmp eq i32 &(@strcmp(%arg, &z"--depfile")), 0 {
+		&if @str.equal(~args/name, &"--depfile") {
 			; Diagnose unsupported commands before any source or output access.
 			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
 				&ret @cli.usage(~ctx, &s"unknown_option", &s"--depfile requires build")
 			}
 			; A second destination cannot supersede the first one.
-			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/inputs/requests/depfile, null) {
+			&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/inputs/requests/depfile, null) {
 				&ret @cli.usage(~ctx, &s"invalid_depfile_path", &s"expected one --depfile PATH")
 			}
-			~ctx/inputs/requests/depfile = ~argv[~i]
-			~i = add i64 ~i, 1
+			~ctx/inputs/requests/depfile = ~args/value
 			&continue
 		}
 		; Keep the logical Make target separate from all filesystem paths.
-		&if icmp eq i32 &(@strcmp(%arg, &z"--dep-target")), 0 {
+		&if @str.equal(~args/name, &"--dep-target") {
 			; Other commands never emit a dependency rule.
 			&if icmp ne i32 &(@strcmp(~command, &z"build")), 0 {
 				&ret @cli.usage(~ctx, &s"unknown_option", &s"--dep-target requires build with --depfile PATH")
 			}
 			; A rule has exactly one target and consumes one literal argv word.
-			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/inputs/requests/dep_target, null) {
+			&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/inputs/requests/dep_target, null) {
 				&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"expected one --dep-target TARGET")
 			}
-			~ctx/inputs/requests/dep_target = ~argv[~i]
+			~ctx/inputs/requests/dep_target = ~args/value
 			; An empty override must not silently fall back to the output path.
 			&if icmp eq i8 ~ctx/inputs/requests/dep_target[0], 0 {
 				&ret @cli.usage(~ctx, &s"invalid_dep_target", &s"--dep-target requires a nonempty TARGET")
 			}
-			~i = add i64 ~i, 1
 			&continue
 		}
 		; A report consumes exactly one filename regardless of flag-like spelling.
-		&if icmp eq i32 &(@strcmp(%arg, &z"--report")), 0 {
+		&if @str.equal(~args/name, &"--report") {
 			; Reject ambiguity before opening any output.
-			&if or i1 &(icmp eq i64 ~i, %limit), &(icmp ne ptr ~ctx/report/path, null) {
+			&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/report/path, null) {
 				&ret @cli.usage(~ctx, &s"invalid_report_path", &s"expected one --report PATH")
 			}
-			~ctx/report/path = ~argv[~i]
-			~i = add i64 ~i, 1
+			~ctx/report/path = ~args/value
 			&continue
 		}
-		~argv[~count] = %arg
-		~count = add i64 ~count, 1
-		; Keep paired filenames and test filters out of common option processing.
-		&if @cli.paired(%word, %test) {
-			; Missing output arguments remain for command-specific validation.
-			&if icmp ult i64 ~i, %limit {
-				~argv[~count] = ~argv[~i]
-				~count = add i64 ~count, 1
-				~i = add i64 ~i, 1
+		; A removed common option must never supply a nonadjacent name.
+		&if icmp eq ptr ~args/value, null {
+			&if icmp eq i32 &(@strcmp(~command, &z"inspect")), 0 {
+				&if or i1 &(@str.equal(%word, &"--refs")), &(@str.equal(%word, &"--symbol")) {
+					&ret @cli.option(~ctx, &"missing_option_value", &"expected a name after", %word)
+				}
 			}
+			&if and i1 &(@str.equal(%word, &"--function")), &(icmp eq i32 &(@strcmp(~command, &z"expand")), 0) {
+				&ret @cli.usage(~ctx, &"invalid_function_count", &"expected one --function @name")
+			}
+			&if and i1 &(@str.equal(%word, &"--emit")), &(icmp eq i32 &(@strcmp(~command, &z"build")), 0) {
+				&ret @cli.usage(~ctx, &"invalid_emit", &"missing --emit format")
+			}
+		}
+		&while icmp ult i64 ~start, ~args/index {
+			~argv[~count] = ~argv[~start]
+			~count = add i64 ~count, 1
+			~start = add i64 ~start, 1
 		}
 	}
 	; Reject unvalidated authored layouts and triples only on compiled routes.

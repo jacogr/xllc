@@ -88,14 +88,16 @@ empty-forward	exit	2
 empty-forward	contains	stderr	"error[invalid_clang_arg]"
 empty-forward	missing	app
 
-# CLI1 observations that change with adjacent operands and ordered errors.
+# A common switch cannot bridge a selector and a later operand.
 separated-name	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","-Dflag","@main","--json"]
-separated-name	json	stdout	/target/name	"@main"
+separated-name	exit	2
+separated-name	json	stdout	/diagnostics/0	{"code":"missing_option_value","data":{"option":"--refs"}}
 separated-name	eq	stderr	""
 
 separated-function	run	["{xllc}","expand","{dir}/../answer.v1.xlls","--function","-Dflag","@main"]
-separated-function	contains	stdout	"define i32 @main()"
-separated-function	eq	stderr	""
+separated-function	exit	2
+separated-function	eq	stdout	""
+separated-function	contains	stderr	"error[invalid_function_count]"
 
 mixed-inspect	run	["{xllc}","inspect","missing.xlls","--bad","-D","--json"]
 mixed-inspect	exit	2
@@ -110,8 +112,8 @@ mixed-build	missing	unused.json
 
 test-option	run	["{xllc}","test","missing.xlls","--bad","--json"]
 test-option	exit	2
-test-option	eq	stdout	""
-test-option	contains	stderr	"error[unknown_option]"
+test-option	json	stdout	/diagnostics/0/code	"unknown_option"
+test-option	eq	stderr	""
 
 # One representative of each current permutation outcome.
 source-first	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","@main","--tests","--json"]
@@ -126,5 +128,38 @@ tests-first	eq	stderr	""
 
 format-first	run	["{xllc}","inspect","--json","{dir}/../answer.v1.xlls","--refs","@main","--tests"]
 format-first	exit	2
-format-first	eq	stdout	""
-format-first	contains	stderr	"error[unexpected_arguments]"
+format-first	json	stdout	/diagnostics/0/code	"unexpected_arguments"
+format-first	eq	stderr	""
+
+# Failure scanning obeys the same ownership rules without enabling handlers.
+literal-tail	run	["{xllc}","inspect","missing.xlls","--bad","--clang-arg","--json"]
+literal-tail	exit	2
+literal-tail	eq	stdout	""
+literal-tail	contains	stderr	"error[unknown_option]"
+
+ordinary-tail	run	["{xllc}","inspect","-D","--refs","--json","--stats","-I","absent","--report","unused.json"]
+ordinary-tail	exit	2
+ordinary-tail	json	stdout	/diagnostics	[{"code":"invalid_define"}]
+ordinary-tail	eq	stderr	""
+ordinary-tail	missing	unused.json
+
+earlier-json	run	["{xllc}","check","--json","--target=","--report","--json","missing.xlls"]
+earlier-json	exit	2
+earlier-json	json	stdout	/diagnostics/0/code	"unsupported_target"
+earlier-json	eq	stderr	""
+earlier-json	missing	--json
+
+joined-report	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--report=out=1.json","--define","flag","--json"]
+joined-report	json	stdout	/success	true
+joined-report	json	out=1.json	/defines	["flag"]
+joined-report	eq	stderr	""
+
+attached-flag	run	["{xllc}","check","missing.xlls","--json=true"]
+attached-flag	exit	2
+attached-flag	eq	stdout	""
+attached-flag	contains	stderr	"error[unknown_option]"
+
+# Preserve the second equals sign through the feature query.
+machine-value	run	["{xllc}","inspect","{dir}/../feature-guards/main.xlls","--target=x86_64-linux-gnu","--clang-arg=-march=x86-64-v3"]
+machine-value	contains	stdout	"@has_avx2"
+machine-value	eq	stderr	""

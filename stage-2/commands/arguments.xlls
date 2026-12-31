@@ -1,0 +1,88 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
+&include "forward.xlls"
+&include "machine.xlls"
+
+; The cursor borrows argv. A null value means absent, a pointer to NUL means empty.
+%Arguments = &struct {
+	argv: ptr(ptr), index: i64, limit: i64, json: i1,
+	raw: ptr(i8), word: %Str, name: %Str, value: ptr(i8)
+}
+
+&enum ArgOperand { None, Ordinary, Literal }
+
+; Only recognized options can own another word. Handlers validate the value.
+define private i32 @arguments.operand(%Str %name) {
+	&if @str.equal(%name, &"--refs") { &ret &ArgOperand::Ordinary }
+	&if @str.equal(%name, &"--symbol") { &ret &ArgOperand::Ordinary }
+	&if @str.equal(%name, &"--function") { &ret &ArgOperand::Ordinary }
+	&if @str.equal(%name, &"--target") { &ret &ArgOperand::Ordinary }
+	&if @str.equal(%name, &"--define") { &ret &ArgOperand::Ordinary }
+	&if @str.equal(%name, &"--emit") { &ret &ArgOperand::Ordinary }
+	&if @str.equal(%name, &"--filter") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"--report") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"--depfile") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"--dep-target") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"--link-input") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"--clang-arg") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"--link-arg") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"-I") { &ret &ArgOperand::Literal }
+	&if @str.equal(%name, &"-o") { &ret &ArgOperand::Literal }
+	&ret &ArgOperand::None
+}
+
+; Decode one group without running handlers or accessing external resources.
+define internal i1 @arguments.next(&ref %Arguments ~args) {
+	&if icmp uge i64 ~args/index, ~args/limit { &ret false }
+	~args/raw = ~args/argv[~args/index]
+	~args/index = add i64 ~args/index, 1
+	~args/word = @machine.string(~args/raw)
+	~args/name = ~args/word
+	~args/value = null
+	&if icmp ne i8 ~args/raw[0], '-' { &ret true }
+	&if @str.equal(~args/word, &"--json") {
+		~args/json = true
+		&ret true
+	}
+	; -D is attached only. -I also permits a separate directory.
+	&if or i1 &(@forward.starts(~args/word, &"-D")), &(@forward.starts(~args/word, &"-I")) {
+		&if icmp ugt i64 ~args/word/len, 2 {
+			~args/name = @str.slice(~args/word, 0, 2)
+			~args/value = &addr(~args/raw[2])
+			&ret true
+		}
+	}
+	&if @forward.starts(~args/word, &"--") {
+		%equal = @str.find_byte(~args/word, '=')
+		&if icmp ne i64 %equal, -1 {
+			%name = @str.slice(~args/word, 0, %equal)
+			; Never turn a flag with an attached value into the flag itself.
+			&if icmp ne i32 &(@arguments.operand(%name)), &ArgOperand::None {
+				~args/name = %name
+				~args/value = &addr(~args/raw[&(add i64 %equal, 1)])
+			}
+			&ret true
+		}
+	}
+	&if icmp eq i64 ~args/index, ~args/limit { &ret true }
+	%kind = @arguments.operand(~args/name)
+	&if icmp eq i32 %kind, &ArgOperand::None { &ret true }
+	~next: ptr(i8) = ~args/argv[~args/index]
+	&if and i1 &(icmp eq i32 %kind, &ArgOperand::Ordinary), &(icmp eq i8 ~next[0], '-') { &ret true }
+	~args/value = ~next
+	~args/index = add i64 ~args/index, 1
+	&ret true
+}
+
+; Resume only after failure. The failed group may already have consumed --json.
+define internal i1 @arguments.failure_json(&ref %Arguments ~args, %Str %command) {
+	&if !@str.equal(%command, &"test") {
+		&try or i1 &(@str.equal(%command, &"inspect")), &(@str.equal(%command, &"check"))
+	}
+	&while !~args/json {
+		&if !@arguments.next(~args) { &ret false }
+	}
+	&ret true
+}
