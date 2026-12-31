@@ -28,6 +28,7 @@
 &include "resolve.xlls"
 &include "scalar.xlls"
 &include "storage.xlls"
+&include "test_sites.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
 &include "origins.xlls"
@@ -1054,6 +1055,10 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	&if icmp ne i64 ~ctx/module/imported, 0 {
 		; This newline has no authored source location.
 		&try @section.synthetic(~out/output, &s"\0A")
+	}
+	; Ordinary modules and tests without rejection edges need no claim routine.
+	&if icmp ne i64 ~ctx/module/test_sites/len, 0 {
+		&try @test.runtime(~out/output, ~ctx/module/global_depth)
 	}
 	; Only committed copies require an intrinsic declaration.
 	&if ~out/needs_memmove {

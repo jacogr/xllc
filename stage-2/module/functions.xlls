@@ -69,8 +69,8 @@ define internal i1 @function.missing_body(&ref %Diagnostics ~items, %Span %name)
 	&ret @diagnostics.error(~items, %name, &s"missing_function_body", &s"missing function body", &s"open the body with '{' on the final header line")
 }
 
-; Share pass one's decoded prefix choice with external parameter spelling.
-define internal i1 @name.write(&ref %Buffer ~out, %Str %base, i64 %depth, %Str %family, i64 %number) {
+; Share the decoded prefix choice across singleton and numbered symbols.
+define internal i1 @name.family(&ref %Buffer ~out, %Str %base, i64 %depth, %Str %family) {
 	; The base includes a sigil only for values.
 	&try @buffer.append(~out, %base)
 	~i: i64 = 0
@@ -80,8 +80,12 @@ define internal i1 @name.write(&ref %Buffer ~out, %Str %base, i64 %depth, %Str %
 		&try @buffer.append_byte(~out, '_')
 		~i = add i64 ~i, 1
 	}
-	; Distinct families can safely share a numeric suffix.
-	&try @buffer.append(~out, %family)
+	&ret @buffer.append(~out, %family)
+}
+
+; Distinct families can safely share a numeric suffix.
+define internal i1 @name.write(&ref %Buffer ~out, %Str %base, i64 %depth, %Str %family, i64 %number) {
+	&try @name.family(~out, %base, %depth, %family)
 	&ret @buffer.append_decimal(~out, %number)
 }
 

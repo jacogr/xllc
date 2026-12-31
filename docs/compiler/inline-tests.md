@@ -148,6 +148,18 @@ zero has a nonzero bit width. Missing optionals and unexpected successes
 leave both value slots untouched. The test stores live values and the site
 before running any failure cleanup.
 
+Each rejection calls the module's internal `@.xllc.test.claim` routine.
+A null record or a successful observation returns null without touching
+the record. The first rejection writes word 2 and returns the address of
+word 8. Only that caller may store values. Later rejections increment
+word 3 and write their ID at word `4 + min(previous count, 3)`. They return
+null. A successful `&try` skips the call entirely.
+
+The reader checks at most four forwarding IDs. The last must belong to the
+selected test. Earlier IDs and the original failure must belong to helpers
+when forwarding is present. Recursion may repeat an ID. Missing, unknown
+or misplaced IDs and nonzero unused slots invalidate the completion.
+
 ## Delivery and review
 
 | Step | Dependency and evidence |

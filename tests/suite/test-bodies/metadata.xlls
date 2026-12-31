@@ -6,6 +6,45 @@
 &include "../../../stage-2/cli.xlls"
 &import <lib:str> { @str.equal }
 
+; Model one registered helper before helper scheduling is enabled. Site 4
+; belongs to test 1 and site 6 belongs to another test.
+define private i1 @paths(&ref %Module ~module, &ref %TestSite ~inner) {
+	~record: [10 x i64] = zeroinitializer
+	%data = &addr(~record[0])
+	~record[2] = 3
+	~record[3] = 1
+	~record[4] = 4
+	; A test cannot start a forwarded chain.
+	&try !@tests.path(~module, ~inner, 1, %data)
+	~inner/owner = @module.find(~module, &"@accept")
+	&try @tests.path(~module, ~inner, 1, %data)
+	; Reject a stale slot and a missing, unknown or foreign terminal site.
+	~record[5] = 3
+	&try !@tests.path(~module, ~inner, 1, %data)
+	~record[5] = 0
+	~record[4] = 0
+	&try !@tests.path(~module, ~inner, 1, %data)
+	~record[4] = 14
+	&try !@tests.path(~module, ~inner, 1, %data)
+	~record[4] = 6
+	&try !@tests.path(~module, ~inner, 1, %data)
+	; Count never controls how far the reader scans.
+	~record[3] = -1
+	~record[4] = 3
+	~record[5] = 3
+	~record[6] = 3
+	~record[7] = 4
+	&try @tests.path(~module, ~inner, 1, %data)
+	; An intermediate test or a terminal helper breaks ownership.
+	~record[6] = 4
+	&try !@tests.path(~module, ~inner, 1, %data)
+	~record[6] = 3
+	~record[7] = 3
+	&try !@tests.path(~module, ~inner, 1, %data)
+	~inner/owner = 1
+	&ret true
+}
+
 ; All source and domain metadata must survive worker destruction.
 define private i1 @check(&ref %Context ~ctx) {
 	&try icmp eq i64 &(@test.record_words(~ctx/module)), 12
@@ -50,7 +89,8 @@ define private i1 @check(&ref %Context ~ctx) {
 	&try icmp eq i64 %wide[]/words, 2
 	%pointer = @test.site(~ctx/module, 12)
 	&try icmp ne ptr %pointer, null
-	&ret %pointer[]/pointer
+	&try %pointer[]/pointer
+	&ret @paths(~ctx/module, %inner[])
 }
 
 define i32 @main(i32 %argc, ptr(ptr) %argv) {

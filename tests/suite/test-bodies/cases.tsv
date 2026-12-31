@@ -9,6 +9,7 @@ lower	json	stdout	/declarations/1	{"name":"@.xllc_.test.1","source":0,"name_rang
 lower	run	["./expand","expand","--no-config","{dir}/bodies.xlls","-o","tests.ll"]
 lower	count	tests.ll	5	"define private i1 @.xllc_.test."
 lower	absent	tests.ll	"&test"
+lower	count	tests.ll	1	"define internal ptr @.xllc_.test.claim("
 lower	run	["tee","-a","tests.ll"]
 lower	stdin-file	{dir}/runner.ll
 lower	run	["{lli}","tests.ll"]
@@ -33,8 +34,14 @@ records	run	["./metadata","expand","--no-config","{dir}/sites.xlls","-o","sites.
 records	count	sites.ll	9	"define private i1 @.xllc.test."
 records	count	sites.ll	2	"call i16 @wanted()"
 records	absent	sites.ll	"load i1, ptr %xllc."
+records	count	sites.ll	1	"define internal ptr @.xllc.test.claim("
+records	count	sites.ll	13	" = call ptr @.xllc.test.claim("
+records	absent	sites.ll	"discard"
+records	run	["tee","-a","sites.ll"]
+records	stdin-file	{dir}/claim.ll
 records	run	["tee","-a","sites.ll"]
 records	stdin-file	{dir}/records.ll
-records	run	["{lli}","sites.ll"]
-records	run	["{opt}","-O2","sites.ll","-o","optimized.bc"]
+records	run	["{opt}","-O0","sites.ll","-o","unoptimized.bc"]
+records	run	["{lli}","unoptimized.bc"]
+records	run	["{opt}","-O3","sites.ll","-o","optimized.bc"]
 records	run	["{lli}","optimized.bc"]
