@@ -88,3 +88,10 @@ arity	contains	stderr	"test expects one file or directory"
 foreign	run	["{xllc}","test","{dir}/pass.xlls","--target=wasm32-unknown-unknown"]
 foreign	exit	2
 foreign	contains	stderr	"test requires a host-compatible target"
+
+# A complete failure with the right case ID but the wrong site owner is incomplete.
+owner	run	["{xllc}","test","{dir}/owner.xlls"]
+owner	exit	1
+owner	contains	stderr	"INCOMPLETE duplicate"
+owner	absent	stderr	"FAIL duplicate"
+owner	contains	stderr	"error[test_incomplete]"
