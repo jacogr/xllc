@@ -158,13 +158,55 @@ define private i1 @tests.launch(&ref %Context ~ctx, &ref %TestRun ~run) {
 	&ret @tests.read(%err, ~run/error)
 }
 
-; Direct tests leave the forwarding count and every reserved site clear.
-define private i1 @tests.direct(ptr(i64) %record) {
+; Starts and passing tests leave the forwarding count and every reserved site clear.
+define private i1 @tests.empty_path(ptr(i64) %record) {
 	~i: i64 = 3
 	; Reject stale evidence before committing a case.
 	&while icmp ult i64 ~i, &Test.Payload {
 		&try icmp eq i64 %record[~i], 0
 		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Only helper sites can precede the selected test in a forwarding chain.
+define private i1 @tests.helper(&ref %Module ~module, &ref %TestSite ~site) {
+	; Compiler-owned sites are registered only for tests and instrumented helpers.
+	&try icmp ult i64 ~site/owner, ~module/len
+	%fn = ~module/data[~site/owner]/function
+	&try icmp ne ptr %fn, null
+	&ret xor i1 %fn[]/test, true
+}
+
+; Bound all reads by the four retained slots, even for an untrusted count.
+define internal i1 @tests.path(&ref %Module ~module, &ref %TestSite ~failure, i64 %owner, ptr(i64) %record) {
+	%count = %record[3]
+	; With no callers the failure itself must belong to this test.
+	&if icmp eq i64 %count, 0 {
+		&try icmp eq i64 ~failure/owner, %owner
+		&ret @tests.empty_path(%record)
+	}
+	&try @tests.helper(~module, ~failure)
+	%kept = select i1 &(icmp ult i64 %count, 4), i64 %count, i64 4
+	~i: i64 = 0
+	; Repeated helper IDs are valid for recursion. Unused slots stay zero.
+	&while icmp ult i64 ~i, 4 {
+		%id = %record[&(add i64 ~i, 4)]
+		~i = add i64 ~i, 1
+		; Unused IDs must never be treated as evidence.
+		&if icmp ugt i64 ~i, %kept {
+			&try icmp eq i64 %id, 0
+			&continue
+		}
+		%site = @test.site(~module, %id)
+		&try icmp ne ptr %site, null
+		; The last retained slot always holds the selected test.
+		&if icmp eq i64 ~i, %kept {
+			&try icmp eq i64 %site[]/owner, %owner
+		} &else {
+			; Earlier frames must come from registered helpers.
+			&try @tests.helper(~module, %site[])
+		}
 	}
 	&ret true
 }
@@ -182,7 +224,7 @@ define private i1 @tests.collect(&ref %Module ~module, &ref %TestRun ~run) {
 		%start = ptr(i64) &addr(~run/records/data[~offset])
 		&try icmp eq i64 %start[0], %id
 		&try icmp eq i64 %start[1], 0
-		&try @tests.direct(%start)
+		&try @tests.empty_path(%start)
 		&try icmp eq i64 %start[2], 0
 		~row/state = &TestState::Started
 		~offset = add i64 ~offset, ~run/stride
@@ -190,19 +232,20 @@ define private i1 @tests.collect(&ref %Module ~module, &ref %TestRun ~run) {
 		&try icmp uge i64 &(sub i64 ~run/records/len, ~offset), ~run/stride
 		%end = ptr(i64) &addr(~run/records/data[~offset])
 		&try icmp eq i64 %end[0], %id
-		&try @tests.direct(%end)
 		; Only a failing completion can claim a site.
 		&if icmp eq i64 %end[1], 1 {
 			; A passing test has no failure site.
+			&try @tests.empty_path(%end)
 			&try icmp eq i64 %end[2], 0
 			~row/state = &TestState::Passed
 			~run/passed = add i64 ~run/passed, 1
 		} &else {
-			; A valid site from another declaration cannot complete this test.
+			; Decode values only after validating their owner and both scalar slots.
 			&try icmp eq i64 %end[1], 2
 			~row/failure = @test.site(~module, %end[2])
 			&try icmp ne ptr ~row/failure, null
-			&try icmp eq i64 ~row/failure[]/owner, ~row/decl[]/function[]/decl
+			&try @tests.path(~module, ~row/failure[], ~row/decl[]/function[]/decl, %end)
+			&try icmp ule i64 ~row/failure[]/words, ~module/test_words
 			~row/values = &addr(%end[&Test.Payload])
 			~row/state = &TestState::Failed
 			~run/failed = add i64 ~run/failed, 1

@@ -4,7 +4,8 @@
 &import <lib:array> { %Array, @array.reserve }
 &import <lib:str> { %Str }
 &include "../diagnostics/diagnostic.xlls"
-&import <lib:buffer> { @buffer.append, @buffer.append_decimal, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.append, @buffer.append_decimal, @buffer.view }
+&include "conditional.xlls"
 &include "emitter.xlls"
 &include "section.xlls"
 &include "storage.xlls"
@@ -60,24 +61,45 @@ define private i1 @test.layout(&ref %FunctionEmitter ~work, &ref %TestSite ~row,
 	&ret true
 }
 
-; Address the record in words, independent of the selected scalar alignment.
-define private i1 @test.address(&ref %FunctionEmitter ~work, %Span %site, i64 %index, &ref %Str ~address) {
-	&try @name.temp(~work, ~address)
+; Use the same collision-free symbol in the definition and every call.
+define private i1 @test.claim_name(&ref %Buffer ~out, i64 %depth) {
+	&ret @name.family(~out, &"@.xllc", %depth, &".test.claim")
+}
+
+; Emit the claim routine once after all sites are known.
+define internal i1 @test.runtime(&ref %Section ~out, i64 %depth) {
+	~header: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~header)
+	&try @buffer.append(~header, &"\0Adefine internal ptr ")
+	&try @test.claim_name(~header, %depth)
+	&try @buffer.append(~header, &"(ptr %record, i1 %success, i64 %site) {\0A")
+	&try @section.synthetic(~out, @buffer.view(~header))
+	&ret @section.synthetic(~out, &embed s"test_claim.ll")
+}
+
+; A status-only rejection can ignore the returned pointer entirely.
+define private i1 @test.claim(&ref %FunctionEmitter ~work, %Span %site, i64 %id, %Str %success, %Str %payload) {
 	~work/scratch/len = 0
-	&try @buffer.append(~work/scratch, ~address)
-	&try @buffer.append(~work/scratch, &" = getelementptr i64, ptr ")
+	; Only sites with live scalar values need a named result.
+	&if icmp ne i64 %payload/len, 0 {
+		&try @buffer.append(~work/scratch, %payload)
+		&try @buffer.append(~work/scratch, &" = ")
+	}
+	&try @buffer.append(~work/scratch, &"call ptr ")
+	&try @test.claim_name(~work/scratch, ~work/inputs/module[]/global_depth)
+	&try @buffer.append(~work/scratch, &"(ptr ")
 	&try @buffer.append(~work/scratch, ~work/fn[]/record)
+	&try @buffer.append(~work/scratch, &", i1 ")
+	&try @buffer.append(~work/scratch, %success)
 	&try @buffer.append(~work/scratch, &", i64 ")
-	&try @buffer.append_decimal(~work/scratch, %index)
-	&try @buffer.append(~work/scratch, &"\0A\09")
+	&try @buffer.append_decimal(~work/scratch, %id)
+	&try @buffer.append(~work/scratch, &")\0A\09")
 	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }
 
 ; Zero-extend the original bit pattern to whole words. Both operands remain
 ; available even if a deferred call subsequently changes their source slots.
-define private i1 @test.scalar(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %type, %Str ~value, i64 %index) {
-	~address: %Str
-	&try @test.address(~work, ~row/site, %index, ~address)
+define private i1 @test.scalar(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %type, %Str ~value, %Str %address) {
 	%bits = mul i64 ~row/words, 64
 	&if or i1 ~row/pointer, &(icmp ne i64 ~row/bits, %bits) {
 		~wide: %Str
@@ -100,14 +122,14 @@ define private i1 @test.scalar(&ref %FunctionEmitter ~work, &ref %TestSite ~row,
 	&try @buffer.append(~work/scratch, &" ")
 	&try @buffer.append(~work/scratch, ~value)
 	&try @buffer.append(~work/scratch, &", ptr ")
-	&try @buffer.append(~work/scratch, ~address)
+	&try @buffer.append(~work/scratch, %address)
 	&try @buffer.append(~work/scratch, &", align 8\0A\09")
 	&ret @section.generated(~work/body, @buffer.view(~work/scratch), ~row/site)
 }
 
 ; A successful call rejected by a negative expectation has no live error.
 ; A mismatch already has both values, so it never reloads either output.
-define private i1 @test.observe(&ref %FunctionEmitter ~work, &ref %TestSite ~row, &ref %ResolvedCall ~call, ptr(%TestComparison) %pair, &ref %Storage ~error) {
+define private i1 @test.observe(&ref %FunctionEmitter ~work, &ref %TestSite ~row, &ref %ResolvedCall ~call, ptr(%TestComparison) %pair) {
 	&ref ~sig: %Signature = @call.signature(~call)
 	~row/call = ~call/site
 	~row/name = ~call/name
@@ -121,10 +143,7 @@ define private i1 @test.observe(&ref %FunctionEmitter ~work, &ref %TestSite ~row
 	}
 	&if icmp ne ptr %pair, null {
 		~row/kind = &TestFailure::Mismatch
-		&try @test.layout(~work, ~row, %pair[]/typ[])
-		%type = %pair[]/typ[]/llvm
-		&try @test.scalar(~work, ~row, %type, %pair[]/actual, &Test.Payload)
-		&ret @test.scalar(~work, ~row, %type, %pair[]/expected, &(add i64 &Test.Payload, ~row/words))
+		&ret @test.layout(~work, ~row, %pair[]/typ[])
 	}
 	&if or i1 &(icmp eq i32 ~row/expectation, &Expect::Failure), &(icmp eq i32 ~row/expectation, &Expect::None) {
 		~row/kind = &TestFailure::UnexpectedSuccess
@@ -137,12 +156,33 @@ define private i1 @test.observe(&ref %FunctionEmitter ~work, &ref %TestSite ~row
 	}
 	~row/kind = &TestFailure::Failure
 	&if icmp eq ptr ~sig/error_type, null { &ret true }
+	&ret @test.layout(~work, ~row, @type.canonical(~sig/error_type[]))
+}
+
+; Only the original failure may read a typed error or store comparison values.
+define private i1 @test.payload(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %payload, &ref %ResolvedCall ~call, ptr(%TestComparison) %pair, &ref %Storage ~error) {
+	; The expected operand follows all words of the evaluated actual operand.
+	&if icmp ne ptr %pair, null {
+		%type = %pair[]/typ[]/llvm
+		&try @test.scalar(~work, ~row, %type, %pair[]/actual, %payload)
+		~expected: %Str
+		&try @name.temp(~work, ~expected)
+		~work/scratch/len = 0
+		&try @buffer.append(~work/scratch, ~expected)
+		&try @buffer.append(~work/scratch, &" = getelementptr i64, ptr ")
+		&try @buffer.append(~work/scratch, %payload)
+		&try @buffer.append(~work/scratch, &", i64 ")
+		&try @buffer.append_decimal(~work/scratch, ~row/words)
+		&try @buffer.append(~work/scratch, &"\0A\09")
+		&try @section.generated(~work/body, @buffer.view(~work/scratch), ~row/site)
+		&ret @test.scalar(~work, ~row, %type, %pair[]/expected, ~expected)
+	}
 	; A typed failure exclusively publishes its private error slot.
 	~code: %Value
 	&try @storage.finish(~work, ~error, ~row/site, false, zeroinitializer, ~code)
+	&ref ~sig: %Signature = @call.signature(~call)
 	&ref ~typ: %Type = @type.canonical(~sig/error_type[])
-	&try @test.layout(~work, ~row, ~typ)
-	&ret @test.scalar(~work, ~row, ~typ/llvm, ~code/value, &Test.Payload)
+	&ret @test.scalar(~work, ~row, ~typ/llvm, ~code/value, %payload)
 }
 
 ; Called on the negative edge before any exit cleanup. Never keep pointers
@@ -154,20 +194,34 @@ define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%R
 	~row/kind = select i1 &(icmp eq ptr %error, null), i32 &TestFailure::Explicit, i32 &TestFailure::Predicate
 	; Only call sites need durable callee and outcome metadata.
 	&if icmp ne ptr %call, null {
-		&try @test.observe(~work, ~row, %call[], %pair, %error[])
+		&try @test.observe(~work, ~row, %call[], %pair)
 	}
 	; Append the complete row by value so growth cannot invalidate a live site.
 	&ref ~sites: %Array(%TestSite) = ~work/inputs/module[]/test_sites
 	&try @array.reserve(~sites/data, ~sites/cap, ~sites/len, 1)
 	~sites/data[~sites/len] = ~row
 	~sites/len = add i64 ~sites/len, 1
-	~address: %Str
-	&try @test.address(~work, %site, 2, ~address)
-	~work/scratch/len = 0
-	&try @buffer.append(~work/scratch, &"store i64 ")
-	&try @buffer.append_decimal(~work/scratch, ~sites/len)
-	&try @buffer.append(~work/scratch, &", ptr ")
-	&try @buffer.append(~work/scratch, ~address)
-	&try @buffer.append(~work/scratch, &"\0A\09")
-	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
+	; Status-only sites still forward their IDs without a payload branch.
+	&if icmp eq i64 ~row/words, 0 {
+		&ret @test.claim(~work, %site, ~sites/len, &"false", zeroinitializer)
+	}
+	~payload: %Str
+	&try @name.temp(~work, ~payload)
+	&try @test.claim(~work, %site, ~sites/len, &"false", ~payload)
+	; Null means another site already owns the payload or recording is off.
+	~live: %Str
+	~write: %Str
+	~done: %Str
+	&try @name.temp(~work, ~live)
+	&try @name.label(~work, ~write)
+	&try @name.label(~work, ~done)
+	&try @section.generated(~work/body, ~live, %site)
+	&try @section.generated(~work/body, &" = icmp ne ptr ", %site)
+	&try @section.generated(~work/body, ~payload, %site)
+	&try @section.generated(~work/body, &", null\0A\09", %site)
+	&try @block.branch(~work, %site, %site, ~live, ~write, ~done)
+	&try @block.label(~work, ~write, %site)
+	&try @test.payload(~work, ~row, ~payload, %call[], %pair, %error[])
+	&try @block.jump(~work, ~done, %site)
+	&ret @block.label(~work, ~done, %site)
 }
