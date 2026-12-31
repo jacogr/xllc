@@ -1,0 +1,134 @@
+<!--
+Copyright (c) 2026 xllc contributors
+SPDX-License-Identifier: MIT OR Apache-2.0
+-->
+
+# Native CLI compatibility matrix
+
+[CLI1](https://github.com/jacogr/xllc/issues/1327) records master at
+`d3deca73`. Run `make test TEST=driver/cli-matrix` for the
+[observations](../../tests/suite/driver/cli-matrix/cases.tsv).
+The [existing CLI cases](../../tests/suite/driver/cli/cases.tsv) also
+cover help, version, output restrictions, misspellings and missing names.
+
+## Current behavior
+
+The command comes first. Standalone `--help` and `--version` take no other
+arguments. Each source command takes one file, with directory input also
+available for `test`. The [common pass](../../stage-2/cli.xlls) removes
+options before the command sees the remaining words. Positions below refer
+to that shortened argument list.
+
+| Command | Current order and options | Output |
+|---|---|---|
+| `inspect` | Source first, then at most one of `--usage`, `--symbol NAME`, `--refs NAME`. Only a preceding reference query permits one `--tests`. | Text or final `--json` on stdout |
+| `check` | Source then optional `--json` | Silent on text success, JSON on stdout when requested |
+| `expand` | Source first. One each of `--function NAME`, `-o FILE` and `--mappings` in any order. Mappings require a function and report. | IR on stdout or in the file |
+| `build` | Options may precede the source. One `-o FILE` and one `--emit KIND` or `--emit=KIND`. Build alone accepts `--save-temps`, `--depfile PATH` and `--dep-target TARGET`. Either dependency pair may come first. | Artifact and requested sidecars |
+| `test` | Options may precede the root. One `--filter TEXT` and one `--json` in either order. No public output or emit option. Requires a host-compatible target. | Text or a single JSON case array and summary. A report requires one file. |
+
+All five recognize `-I DIR` or `-IDIR` (including named roots), `-Dname`,
+`--define=name`, `--target=TRIPLE`, `--no-config`, `--stats`, `--report PATH`
+and supported `--clang-arg=-m…` forwarding. Definitions retain first
+insertion order. Repeated `--no-config` is harmless. Duplicate targets,
+reports and stats are errors.
+
+[Build and test](../../stage-2/commands/driver.xlls) also parse
+`--verbose`, one of `-O0 -O1 -O2 -O3 -Os -Oz`, `--clang-arg=ARG`,
+`--link-arg=ARG`, `--link-input PATH`, `-Ldir` and `-lname`.
+Link items retain order and repetitions. Output, target, phase and forwarding
+restrictions still apply, including fixed unoptimized bitcode flags.
+
+### Errors and side effects
+
+- Success exits 0. Source or execution failure exits 1. For example, an
+  unreadable check input writes a requested failure report with stage
+  `load`. A directory filter matching nothing yields an empty case list,
+  zero totals and one `no_tests` diagnostic on stderr.
+- Usage errors exit 2 without publishing a report, depfile or artifact.
+  Invalid or conflicting import directories can fail during common
+  processing before a report is enabled. A missing `-I` operand is usage.
+- A selected JSON diagnostic goes to stdout. Text diagnostics use stderr.
+  Stats and verbose output also use stderr. The common pass pre-scans for
+  JSON, skipping literal operands. A test driver option error such as
+  `test missing.xlls --bad --json` still uses text. An earlier common
+  failure such as `test -D --filter --json --json` uses JSON.
+- `check FILE --report --json` writes a file named `--json` and leaves
+  stdout empty. `inspect FILE --refs --json` reports a missing name as
+  JSON. `test DIR --filter --json` consumes the string as filter text.
+  Appending a second `--json` selects the result format.
+
+### Inspection order experiment
+
+Run `inspect --no-config` with each ordering of four groups.
+**S** is `tests/suite/driver/answer.v1.xlls`, **R** is the adjacent pair
+`--refs @main`, **T** is `--tests` and **J** is `--json`.
+All 24 orders were exercised. Every rejection reported
+`unexpected_arguments` and left the other stream empty.
+
+| Observed result | Orders |
+|---|---|
+| 0, JSON stdout with target `@main` | SRTJ |
+| 2, JSON stdout | STRJ, RSTJ, RTSJ, TSRJ, TRSJ |
+| 2, text stderr with S first | SRJT, STJR, SJRT, SJTR |
+| 2, text stderr with R first | RSJT, RTJS, RJST, RJTS |
+| 2, text stderr with T first | TSJR, TRJS, TJSR, TJRS |
+| 2, text stderr with J first | JSRT, JSTR, JRST, JRTS, JTSR, JTRS |
+
+## Intended changes for CLI2 and CLI3
+
+These are review targets. Change the corresponding observations when the
+parser supports the new behavior.
+
+| Input or rule | Current | Intended |
+|---|---|---|
+| Inspection orders above | 1 of 24 succeeds | All 24 produce the same successful JSON. Repeat with `--refs=@main`. |
+| `check --json FILE`, `expand -o out.ll FILE` | Usage errors | Accept option groups on either side of the source. Keep command first. |
+| Long value options | Only `--emit` accepts both spellings | Accept an adjacent word or split at the first `=`. Preserve embedded equals such as `--clang-arg=-march=native`. |
+| `--refs -Dflag @main` or `--function -Dflag @main` after a source | Compaction silently supplies `@main` | Diagnose the missing adjacent operand. |
+| `inspect FILE --bad -D --json`, `build FILE --bad --target=` | Later common error wins | Report `unknown_option` first. Validate relationships after individual arguments. |
+| `test FILE --bad --json` | Usage text on stderr | Usage JSON on stdout, exit 2, no report |
+| `--tests` before `--refs NAME` | Rejected | Accept either order. Require references, reject repeats and conflicting modes. |
+
+Use one iterator for the successful pass and for locating an unconsumed
+`--json` in the remaining arguments after failure. The failure scan runs
+no handlers, reads no files and enables no sidecars. Preserve a selector
+already seen. Unknown options never take an inferred operand.
+
+- Ordinary values for `--refs`, `--symbol`, `--function`, `--target`,
+  `--define` and `--emit` leave a following switch available.
+- Literal values for `--filter`, `--report`, `--depfile`, `--dep-target`,
+  `--link-input`, `--clang-arg`, `--link-arg`, `-I` and `-o` consume the next
+  word even if flag-like. Apply each option's validation afterwards.
+  Distinguish an absent value from an empty one. An empty filter matches
+  all descriptions. Empty selectors are invalid.
+
+Retain short spellings and command restrictions. Direct machine options
+and wider optimization support are separate work.
+
+## Directory replay and warm baseline for CLI4
+
+The [test loop](../../stage-2/xllc.xlls) copies `argc` pointers and calls
+`@cli.run` once per discovered root, including roots without matching tests.
+Discovery happens once. An empty directory or a single file takes one pass.
+For [the three-root fixture](../../tests/suite/inline/selection/roots),
+both filters below therefore take three copies, three JSON pre-scans,
+three common passes and three driver parses. With seven argv entries
+including the executable and `--no-config`, that copies 21 pointers.
+Three stats sections confirm three contexts even on a miss. The matching
+filter runs three cases in two executables. CLI4 should retain those
+contexts and totals with one parse and no argv copies.
+
+Measured on Darwin arm64, LLVM 22.1.8, ordinary `make build`. From
+`build/cli1`, use absolute executable and fixture paths. Pass
+`--no-config` immediately after the command. Time a fresh process with
+both streams captured, one warm-up then 11 elapsed samples per row.
+Median peak RSS uses five separate Darwin `wait4` observations with output
+discarded. The matching run includes tool and test execution, so it
+cannot isolate parser cost.
+
+| Arguments after command and isolation flag | Exit | Median ms (min–max) | Median RSS bytes |
+|---|---:|---:|---:|
+| `inspect` with SRTJ above | 0 | 4.44 (3.96–5.09) | 2,523,136 |
+| `test` with roots, `--filter STATS --json` | 1 | 7.56 (4.36–9.04) | 2,048,000 |
+| `test` with roots, `--filter --stats --json` | 0 | 737.20 (638.19–1380.53) | 47,267,840 |
