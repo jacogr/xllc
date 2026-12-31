@@ -1,0 +1,45 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# No candidates still produces one empty summary and no compilation.
+empty	run	["mkdir","roots"]
+empty	run	["{xllc}","test","--json","roots","--verbose","--stats"]
+empty	exit	1
+empty	json	stdout	/success	false
+empty	json	stdout	/cases	[]
+empty	json	stdout	/summary	{"selected":0,"passed":0,"failed":0,"unfinished":0}
+empty	count	stderr	1	"error[no_tests]"
+empty	count	stderr	1	"xllc stats:"
+empty	absent	stderr	"\"stage\":"
+
+# A failed authored target must not change later roots or hide a prior pass.
+mixed	run	["mkdir","roots"]
+mixed	run	["cp","{dir}/../../driver/targets/authored.xlls","roots/a.xlls"]
+mixed	run	["cp","{dir}/native.xlls","roots/b.xlls"]
+mixed	run	["cp","{dir}/native.xlls","roots/c.xlls"]
+mixed	run	["{xllc}","test","--json","--define=selected","-I","lib={dir}/../../modules/roots/lib","roots","--filter=native","-O1","--clang-arg=-g","-L.","--stats","--verbose"]
+mixed	exit	1
+mixed	json	stdout	/success	false
+mixed	json	stdout	/summary	{"selected":2,"passed":2,"failed":0,"unfinished":0}
+mixed	json	stdout	/cases/0	{"description":"native helper","status":"passed"}
+mixed	json	stdout	/cases/1	{"description":"native helper","status":"passed"}
+mixed	count	stderr	1	"error[unsupported_target_command]"
+mixed	count	stderr	3	"xllc stats:"
+mixed	count	stderr	2	"\"stage\":\"compile\""
+mixed	count	stderr	2	"\"stage\":\"link\""
+mixed	count	stderr	2	"\"-O1\""
+mixed	count	stderr	2	"\"-g\""
+mixed	count	stderr	2	"\"-L.\""
+mixed	run	["mv","roots/a.xlls","roots/z.xlls"]
+mixed	run	["{xllc}","test","roots","-Dselected","-Ilib={dir}/../../modules/roots/lib","--filter","native","--json"]
+mixed	exit	1
+mixed	json	stdout	/success	false
+mixed	json	stdout	/summary	{"selected":2,"passed":2,"failed":0,"unfinished":0}
+mixed	count	stderr	1	"error[unsupported_target_command]"
+
+# A directory report is rejected before any candidate is compiled.
+report	run	["{xllc}","test","--json","--verbose","--report=unused.json","{dir}"]
+report	exit	2
+report	json	stdout	/diagnostics/0/code	"unexpected_arguments"
+report	eq	stderr	""
+report	missing	unused.json

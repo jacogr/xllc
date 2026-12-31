@@ -210,7 +210,7 @@ define private i32 @cli.option_group(&ref %Context ~ctx, &ref %CommandLine ~line
 		&if !@definition.valid(%flag) {
 			&ret @cli.option(~ctx, &"invalid_define", &"expected an ASCII identifier [A-Za-z_][A-Za-z0-9_]* without a value, got", %word)
 		}
-		; Replaying argv for a directory test never changes the first insertion order.
+		; Duplicate definitions retain their first insertion order across all roots.
 		&if icmp slt i64 &(@string_set.insert(~ctx/inputs/defines[], %flag)), 0 {
 			&ret @cli.usage(~ctx, &"define_failed", &"cannot store the compile definition")
 		}
@@ -463,7 +463,7 @@ define private i32 @cli.report(&ref %Context ~ctx, &ref %CommandLine ~line) {
 }
 
 ; Start measurements and bind report pointers only after parsing.
-define private i32 @cli.execute(&ref %Context ~ctx, &ref %CommandLine ~line, &ref %Snapshot ~snapshot) {
+define internal void @cli.measure(&ref %Context ~ctx, &ref %Snapshot ~snapshot) {
 	~ctx/report/enabled = or i1 ~ctx/report/workspace/save, &(icmp ne ptr ~ctx/report/path, null)
 	; Uninstrumented commands retain their clock-free path.
 	&if or i1 ~ctx/human, ~ctx/report/enabled {
@@ -476,6 +476,12 @@ define private i32 @cli.execute(&ref %Context ~ctx, &ref %CommandLine ~line, &re
 		~ctx/timing/clock = &CLOCK_MONOTONIC
 		~ctx/timing/start = @system.monotonic_ns(~ctx/timing/clock)
 	}
+	&ret
+}
+
+; All source commands arrive with validated selections and stable argv views.
+define private i32 @cli.execute(&ref %Context ~ctx, &ref %CommandLine ~line, &ref %Snapshot ~snapshot) {
+	@cli.measure(~ctx, ~snapshot)
 	; Raw IR publication bypasses the compiler driver.
 	&if icmp eq i32 ~line/kind, &CliCommand::Expand { &ret @cli.expand(~ctx, ~line/function) }
 	; Test and build share executable planning and workspace handling.
@@ -494,6 +500,8 @@ define internal i32 @cli.run(&ref %Context ~ctx, i32 %argc, ptr(ptr) %argv, &ref
 	%command = @machine.string(~ctx/report/command)
 	~line: %CommandLine = zeroinitializer
 	~line/kind = @cli.command(%command)
+	; Inspection can include test bodies without owning a test result stream.
+	&if icmp ne i32 ~line/kind, &CliCommand::Test { ~ctx/tests = null }
 	; Standalone options and misspellings never load project state.
 	&if icmp eq i32 ~line/kind, &CliCommand::Other { &ret @cli.info(~ctx, %argc, ~ctx/report/command) }
 	~args: %Arguments = zeroinitializer {

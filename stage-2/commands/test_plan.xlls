@@ -11,7 +11,7 @@
 
 ; Only paths, rendered results and totals survive a root's workspace.
 %TestPlan = &struct {
-	walk: %DirectoryWalk, roots: %StringSet, next: i64, directory: i1,
+	walk: %DirectoryWalk, roots: %StringSet, directory: i1,
 	cwd: %Str, json: i1, out: %Json, selected: i64, passed: i64, failed: i64
 }
 
