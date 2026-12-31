@@ -189,10 +189,13 @@ define private i32 @cli.option_group(&ref %Context ~ctx, &ref %CommandLine ~line
 	; All source commands accept the same level. Only build and test optimize.
 	%family = @option.family(%word)
 	&if icmp eq i32 %family, &OptionFamily::Optimization {
+		; Claim even -O0 so a second level cannot override the explicit default.
 		%fresh = @option.claim(~ctx/report/plan/explicitOptions, %family)
+		; Keep the existing usage error for repeated or wrong-width levels.
 		&if or i1 &(icmp ne i64 %word/len, 3), &(xor i1 %fresh, true) {
 			&ret @cli.usage(~ctx, &"invalid_optimization", &"expected one optimization level")
 		}
+		; Report the supported suffixes for an unknown single-byte level.
 		&if !@option.valid(%word, %family, true) {
 			&ret @cli.usage(~ctx, &"invalid_optimization", &"expected -O0, -O1, -O2, -O3, -Os or -Oz")
 		}
@@ -200,13 +203,16 @@ define private i32 @cli.option_group(&ref %Context ~ctx, &ref %CommandLine ~line
 		~ctx/report/plan/optimization = @str.slice(%word, 1, 3)
 		&ret &Status.Success
 	}
+	; Direct selectors enter the same ordered list as forwarded flags.
 	&if icmp ne i32 %family, &OptionFamily::Other {
 		&ret @driver.flag(~ctx, %arg, %word, %family, ~args/limit)
 	}
 	; Keep forwarding policy separate from the spelling of the operand.
 	&if @str.equal(~args/name, &"--clang-arg") {
+		; Reject a missing operand before decoding its C string.
 		&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &"invalid_clang_arg", &"expected one Clang argument") }
 		%forwarded = @machine.string(~args/value)
+		; Only build and test accept general compile flags. Other commands share machine selection for guards.
 		&if or i1 %driver, &(@option.machine(%forwarded)) {
 			&ret @driver.flag(~ctx, ~args/value, %forwarded, @option.family(%forwarded), ~args/limit)
 		}

@@ -14,38 +14,54 @@ define internal i1 @option.machine(%Str %word) {
 
 ; Classify a whole argument, including a selector missing its value.
 define internal i32 @option.family(%Str %word) {
+	; Reserve the whole prefix so malformed levels receive the optimization diagnostic.
 	&if @forward.starts(%word, &"-O") { &ret &OptionFamily::Optimization }
+	; Leave unrelated arguments to the command parser.
 	&if !@option.machine(%word) { &ret &OptionFamily::Other }
 	~name: %Str = %word
 	%equal = @str.find_byte(%word, '=')
+	; Strip only the value. Bare names must reach validation as missing a value.
 	&if icmp ne i64 %equal, -1 { ~name = @str.slice(%word, 0, %equal) }
+	; Match the exact architecture key so longer feature names stay forwardable.
 	&if @str.equal(~name, &"-march") { &ret &OptionFamily::Arch }
+	; CPU selection has its own slot alongside architecture.
 	&if @str.equal(~name, &"-mcpu") { &ret &OptionFamily::Cpu }
+	; Tuning can accompany either selector without claiming its slot.
 	&if @str.equal(~name, &"-mtune") { &ret &OptionFamily::Tune }
+	; Other machine switches can repeat in encounter order.
 	&ret &OptionFamily::Other
 }
 
 ; The caller supplies the family of this word. Clang validates CPU models.
 define internal i1 @option.valid(%Str %word, i32 %family, i1 %allow_native) {
+	; Project options are limited to recognized families.
 	&try icmp ne i32 %family, &OptionFamily::Other
+	; Optimization takes exactly one suffix byte from the shared set.
 	&if icmp eq i32 %family, &OptionFamily::Optimization {
 		&try icmp eq i64 %word/len, 3
 		&ret icmp ne i64 &(@str.find_byte(&"0123sz", %word/data[2])), -1
 	}
+	; Selectors require a joined value so they cannot consume the next argument.
 	%equal = @str.find_byte(%word, '=')
+	; Reject a bare selector before computing the value offset.
 	&try icmp ne i64 %equal, -1
 	~i: i64 = add i64 %equal, 1
+	; A trailing equals sign leaves no CPU name.
 	&try icmp ult i64 ~i, %word/len
 	; A host-derived CPU with feature modifiers is still host-dependent.
 	&if !%allow_native {
 		%value = @str.slice(%word, ~i, %word/len)
+		; A project cannot assume the compiler host is the target.
 		&if @str.equal(%value, &"native") { &ret false }
+		; Appending feature modifiers still selects the host CPU.
 		&if @forward.starts(%value, &"native+") { &ret false }
 	}
 	; Keep a decoded project string and its NUL-terminated argv spelling identical.
 	&while icmp ult i64 ~i, %word/len {
 		%byte = %word/data[~i]
+		; Exclude whitespace and control bytes, including embedded NUL.
 		&try icmp ugt i8 %byte, 32
+		; DEL is the remaining ASCII control byte.
 		&try icmp ne i8 %byte, 127
 		~i = add i64 ~i, 1
 	}
@@ -55,6 +71,7 @@ define internal i1 @option.valid(%Str %word, i32 %family, i1 %allow_native) {
 ; Record explicit choices independently of defaults, including explicit -O0.
 define internal i1 @option.claim(&ref i32 ~seen, i32 %family) {
 	%bit = shl i32 1, %family
+	; A second spelling in this layer cannot replace an explicit choice.
 	&try icmp eq i32 &(and i32 ~seen, %bit), 0
 	~seen = or i32 ~seen, %bit
 	&ret true

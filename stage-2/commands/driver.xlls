@@ -91,13 +91,16 @@ define internal i32 @driver.flag(&ref %Context ~ctx, ptr(i8) ~arg, %Str %value, 
 	}
 	; Direct selectors and their forwarded spellings share one duplicate check.
 	&if icmp ne i32 %family, &OptionFamily::Other {
+		; CLI users may select the host CPU but must supply a complete selector.
 		&if !@option.valid(%value, %family, true) {
 			&ret @cli.usage(~ctx, &"invalid_clang_arg", &"expected -march=CPU, -mcpu=CPU or -mtune=CPU with a nonempty value")
 		}
+		; Check both spellings before appending so Clang cannot silently pick the last one.
 		&if !@option.claim(~run/plan/explicitOptions, %family) {
 			&ret @cli.usage(~ctx, &"duplicate_machine_option", &"specify each of -march, -mcpu and -mtune at most once")
 		}
 	}
+	; Size the feature query for machine flags alone while preserving the full compile order.
 	&if @option.machine(%value) { ~run/plan/machineCount = add i64 ~run/plan/machineCount, 1 }
 	; One slot per command argument bounds even a fully repeated option list.
 	&if icmp eq ptr ~run/plan/flags, null {
