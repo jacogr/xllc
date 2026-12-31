@@ -82,6 +82,8 @@ define private i32 @command.root(&ref %Context ~base, ptr(&const i8) %path) {
 		report/plan/optimization = ~base/report/plan/optimization,
 		report/plan/level = ~base/report/plan/level,
 		report/plan/verbose = ~base/report/plan/verbose,
+		report/plan/explicitOptions = ~base/report/plan/explicitOptions,
+		report/plan/machineCount = ~base/report/plan/machineCount,
 		report/plan/flags = ~base/report/plan/flags,
 		report/plan/flagCount = ~base/report/plan/flagCount,
 		report/plan/links = ~base/report/plan/links,

@@ -7,10 +7,15 @@
 ; Only these families are singletons within an option layer.
 &enum OptionFamily { Other, Optimization, Arch, Cpu, Tune }
 
+; Only validated forwarded machine arguments join the selector group.
+define internal i1 @option.machine(%Str %word) {
+	&ret @forward.starts(%word, &"-m")
+}
+
 ; Classify a whole argument, including a selector missing its value.
 define internal i32 @option.family(%Str %word) {
 	&if @forward.starts(%word, &"-O") { &ret &OptionFamily::Optimization }
-	&if !@forward.starts(%word, &"-m") { &ret &OptionFamily::Other }
+	&if !@option.machine(%word) { &ret &OptionFamily::Other }
 	~name: %Str = %word
 	%equal = @str.find_byte(%word, '=')
 	&if icmp ne i64 %equal, -1 { ~name = @str.slice(%word, 0, %equal) }

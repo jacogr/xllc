@@ -17,7 +17,7 @@
 ; Build planning is separate from the record of actual tool invocations.
 ; The optional SDK argument is NUL-terminated in the context arena.
 %BuildPlan = &struct { emit: %Str, optimization: %Str, level: ptr(i8), clang: %Buffer, selection: %Str, sdk: ptr(i8),
-	verbose: i1, flags: ptr(ptr), flagCount: i64, links: ptr(ptr(i8)), linkCount: i64, files: %StringSet }
+	verbose: i1, explicitOptions: i32, flags: ptr(ptr), flagCount: i64, machineCount: i64, links: ptr(ptr(i8)), linkCount: i64, files: %StringSet }
 ; Only owned paths may be removed. The complete name may still be prospective.
 %Artifact = &struct { owned: ptr(i8), complete: ptr(i8) }
 %Workspace = &struct { save: i1, created: i1, finished: i1, directory: %Buffer, expanded: %Artifact, compiled: %Artifact, linked: %Artifact, product: %Str, published: i1 }

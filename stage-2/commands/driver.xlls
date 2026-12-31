@@ -9,6 +9,7 @@
 &include "usage.xlls"
 &include "verify.xlls"
 &include "forward.xlls"
+&include "options.xlls"
 &include "machine.xlls"
 &include "report.xlls"
 &include "../source/project.xlls"
@@ -82,15 +83,22 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 }
 
 ; Preserve validated options in argv order for compilation and feature selection.
-define internal i32 @driver.flag(&ref %Context ~ctx, ptr(i8) ~arg, i64 %limit) {
+define internal i32 @driver.flag(&ref %Context ~ctx, ptr(i8) ~arg, %Str %value, i32 %family, i64 %limit) {
 	&ref ~run: %RunReport = ~ctx/report
-	; A missing argument has no string to validate.
-	&if icmp eq ptr ~arg, null { &ret @cli.usage(~ctx, &"invalid_clang_arg", &"expected one Clang argument") }
-	%value = @machine.string(~arg)
 	; Reject attempts to replace xllc's selected phase or files before loading inputs.
 	&if !@forward.allowed(%value, false) {
 		&ret @cli.usage(~ctx, &s"invalid_clang_arg", &s"expected one self-contained Clang option preserving the build phase and files")
 	}
+	; Direct selectors and their forwarded spellings share one duplicate check.
+	&if icmp ne i32 %family, &OptionFamily::Other {
+		&if !@option.valid(%value, %family, true) {
+			&ret @cli.usage(~ctx, &"invalid_clang_arg", &"expected -march=CPU, -mcpu=CPU or -mtune=CPU with a nonempty value")
+		}
+		&if !@option.claim(~run/plan/explicitOptions, %family) {
+			&ret @cli.usage(~ctx, &"duplicate_machine_option", &"specify each of -march, -mcpu and -mtune at most once")
+		}
+	}
+	&if @option.machine(%value) { ~run/plan/machineCount = add i64 ~run/plan/machineCount, 1 }
 	; One slot per command argument bounds even a fully repeated option list.
 	&if icmp eq ptr ~run/plan/flags, null {
 		~run/plan/flags = @arena.alloc(~ctx/arena, %limit)
@@ -188,23 +196,6 @@ define internal i32 @driver.option(&ref %Context ~ctx, &ref %Arguments ~args) {
 		~run/plan/links[~run/plan/linkCount] = ~arg
 		~run/plan/linkCount = add i64 ~run/plan/linkCount, 1
 		&ret &Status.Success
-	}
-	; Recognize optimization options without treating ordinary files as flags.
-	&if icmp uge i64 %word/len, 2 {
-		; Optimization is a single closed set of target-aware Clang levels.
-		&if @str.equal(@str.slice(%word, 0, 2), &s"-O") {
-			; Reject a second level and malformed widths before reading byte two.
-			&if or i1 &(icmp ne i64 ~run/plan/optimization/len, 0), &(icmp ne i64 %word/len, 3) {
-				&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected one optimization level")
-			}
-			; Only these levels belong to the native build contract.
-			&if icmp eq i64 &(@str.find_byte(&s"0123sz", %word/data[2])), -1 {
-				&ret @cli.usage(~ctx, &s"invalid_optimization", &s"expected -O0, -O1, -O2, -O3, -Os or -Oz")
-			}
-			~run/plan/level = ~arg
-			~run/plan/optimization = @str.slice(%word, 1, 3)
-			&ret &Status.Success
-		}
 	}
 	; Any remaining group is invalid for this driver command.
 	&ret @cli.option(~ctx, &"unknown_option", &(select i1 ~ctx/testing, &typeof(%Str) &"unknown test option", &typeof(%Str) &"unknown build option"), ~args/word)
