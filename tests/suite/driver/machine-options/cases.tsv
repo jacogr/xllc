@@ -29,7 +29,7 @@ native	contains	stderr	"PASS compiler feature"
 native	contains	test.json	"\"-Os\""
 native	contains	test.json	"\"-mtune=generic\""
 
-fixed	run	["{xllc}","build","{dir}/../feature-guards/main.xlls","-O0","-march=native","-o","main.bc"]
+fixed	run	["{xllc}","build","{dir}/../feature-guards/main.xlls","-O0","-march=native","--clang-arg=-g","-o","main.bc"]
 fixed	exit	2
 fixed	contains	stderr	"unexpected_clang_arg"
 fixed	missing	main.bc
@@ -65,3 +65,49 @@ invalid	contains	stderr	"invalid_clang_arg"
 invalid	run	["{xllc}","inspect","missing.xlls","-mavx2"]
 invalid	exit	2
 invalid	contains	stderr	"unknown_option"
+
+mixed	run	["{xllc}","build","{dir}/../answer.v1.xlls","--clang-arg=-g","--clang-arg=-mavx2","-o","main.bc"]
+mixed	exit	2
+mixed	contains	stderr	"unexpected_clang_arg"
+mixed	missing	main.bc
+
+plain	run	["{xllc}","build","{dir}/../answer.v1.xlls","--target=x86_64-unknown-linux-gnu","-o","base.bc"]
+plain	run	["{xllc}","build","{dir}/../answer.v1.xlls","--target=x86_64-unknown-linux-gnu","-O0","-march=x86-64-v3","--clang-arg=-mno-avx2","-mtune=generic","-o","selected.bc","--report","build.json"]
+plain	json	build.json	/optimization	"O0"
+plain	contains	build.json	"\"-disable-llvm-passes\""
+plain	count	build.json	1	"\"-march=x86-64-v3\",\"-mno-avx2\",\"-mtune=generic\""
+plain	same	base.bc	selected.bc
+plain	run	["{dis}","selected.bc","-o","-"]
+plain	absent	stdout	"target-cpu"
+plain	absent	stdout	"target-features"
+plain	absent	stdout	"tune-cpu"
+
+avx2	run	["{xllc}","build","{dir}/avx2.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v2","-o","baseline.bc"]
+avx2	run	["{xllc}","build","{dir}/avx2.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v3","--clang-arg=-mno-avx2","-o","disabled.bc"]
+avx2	same	baseline.bc	disabled.bc
+avx2	run	["{dis}","disabled.bc","-o","-"]
+avx2	absent	stdout	"@shuffle"
+avx2	run	["{xllc}","build","{dir}/avx2.xlls","--target=x86_64-unknown-linux-gnu","--clang-arg=-march=x86-64-v3","-o","fast.bc"]
+avx2	run	["{dis}","fast.bc","-o","-"]
+avx2	contains	stdout	"@shuffle"
+avx2	absent	stdout	"target-features"
+avx2	run	["{clang}","--target=x86_64-unknown-linux-gnu","-march=x86-64-v3","-O0","-c","fast.bc","-o","via.o"]
+avx2	run	["{xllc}","build","{dir}/avx2.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v3","-o","direct.o"]
+avx2	same	direct.o	via.o
+
+sha3	run	["{xllc}","build","{dir}/sha3.xlls","--target=aarch64-unknown-linux-gnu","-mcpu=generic","-o","base.bc"]
+sha3	run	["{dis}","base.bc","-o","-"]
+sha3	absent	stdout	"@hash"
+sha3	run	["{xllc}","build","{dir}/sha3.xlls","--target=aarch64-unknown-linux-gnu","-march=armv8.2-a+sha3","-O0","-o","fast.bc"]
+sha3	run	["{dis}","fast.bc","-o","-"]
+sha3	contains	stdout	"@hash"
+sha3	absent	stdout	"target-features"
+sha3	run	["{clang}","--target=aarch64-unknown-linux-gnu","-march=armv8.2-a+sha3","-O0","-c","fast.bc","-o","via.o"]
+sha3	run	["{xllc}","build","{dir}/sha3.xlls","--target=aarch64-unknown-linux-gnu","-march=armv8.2-a+sha3","-o","direct.o"]
+sha3	same	direct.o	via.o
+
+authored	run	["{xllc}","build","{dir}/authored.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v2","-mtune=haswell","-o","authored.bc"]
+authored	run	["{dis}","authored.bc","-o","-"]
+authored	contains	stdout	"\"target-cpu\"=\"x86-64-v3\""
+authored	contains	stdout	"\"target-features\"=\"+avx2\""
+authored	contains	stdout	"\"tune-cpu\"=\"generic\""

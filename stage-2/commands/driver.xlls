@@ -253,11 +253,11 @@ define internal i32 @driver.build(&ref %Context ~ctx, i1 %json) {
 			&ret @cli.usage(~ctx, &"unsupported_target_command", &"target cannot use the native linker, use --emit=obj or a registered host-compatible target")
 		}
 	}
-	; Keep direct bitcode reproducible with the fixed bootstrap flags.
-	&if icmp ne i64 ~run/plan/flagCount, 0 {
-		; Forwarding remains limited to backend outputs.
+	; Only machine flags used for feature selection may accompany fixed O0 bitcode.
+	&if icmp ne i64 ~run/plan/flagCount, ~run/plan/machineCount {
+		; Reject even one unrelated flag after output and optimization defaults resolve.
 		&if and i1 &(@str.equal(~run/plan/emit, &s"bc")), &(@str.equal(~run/plan/optimization, &s"O0")) {
-			&ret @cli.usage(~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode requires fixed Clang arguments")
+			&ret @cli.usage(~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode accepts only machine options as Clang arguments")
 		}
 	}
 	; A non-linking build must never silently discard requested dependencies.

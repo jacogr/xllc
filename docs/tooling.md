@@ -387,6 +387,23 @@ Use `xllc build input.xlls -O2 -o output.bc` for optimized bitcode or `xllc buil
 
 Run `xllc build input.xlls -o output.bc` to publish the same module verified by `check`. Alternatively, use `xllc build input.xlls --emit=bc` to write `input.bc` in the working directory. Without a format or destination the planner selects an executable. See [output and tool selection](driver.md#output-and-tool-selection) for suffixes, optimization levels and Clang configuration. Tools write to private staging files. The driver renames the final artifact after all stages succeed and the file is synchronized and closed. A failed build preserves any earlier output. Use [`--save-temps`](driver.md#saved-workspaces) to retain intermediates, raw per-stage stderr and a full `build.json` report on success or failure. The driver prints the workspace path to stderr. Adding `--report PATH` also writes the same report bytes to that destination. The driver rejects destinations that resolve to any source, embedded input or explicit link input.
 
+For unoptimized bitcode, machine options select feature guards during
+expansion. XLLC keeps `-Xclang -disable-llvm-passes` and preserves authored
+function attributes without adding CPU, feature or tuning attributes.
+Plain IR can produce identical bitcode under different CPU selections.
+A guard can also select an intrinsic that requires a particular CPU feature.
+
+Pass compatible target and machine options to the final backend. For example,
+if a guard selects AVX2 code, keep AVX2 enabled when compiling the bitcode.
+
+```sh
+xllc build input.xlls --target=x86_64-unknown-linux-gnu -march=x86-64-v3 -O0 -o output.bc
+clang --target=x86_64-unknown-linux-gnu -march=x86-64-v3 -O0 -c output.bc -o output.o
+```
+
+Use `xllc build` with the same options and `-o output.o` to complete machine
+code generation in one command.
+
 ## Native verification
 
 Run `xllc check input.xlls` to verify expanded IR through one Clang invocation. A nonempty `CLANG` names a single executable. Otherwise the driver selects `LLVM_BIN/clang` or searches `PATH` for `clang`. Check runs the IR reader without optimization, code generation or a published artifact. It returns 0 silently on success, 1 on failure and 2 for invalid usage.

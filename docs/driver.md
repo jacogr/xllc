@@ -32,8 +32,8 @@ Pass the same machine options to each command. For example, use
 once. Direct and forwarded forms such as `-march=native` and
 `--clang-arg=-march=native` count as the same selector. Clang validates
 CPU support. Other supported machine options still use `--clang-arg`,
-and all keep their command-line order. Unoptimized bitcode still requires
-fixed Clang arguments and rejects machine options.
+and all keep their command-line order. Unoptimized bitcode accepts
+these machine options and keeps LLVM passes disabled.
 XLLC definitions, optimization levels and link flags do not select features.
 The inventory contains raw predefined macros followed by a completion marker.
 A missing marker triggers a fresh query. Explicit targets that must clear
@@ -123,7 +123,7 @@ xllc build main.xlls -O2 --clang-arg=-g --clang-arg=-fno-omit-frame-pointer -o m
 xllc build main.xlls '--link-arg=-Wl,-rpath,/opt/example libs' -Llib -lhelpers --verbose -o main
 ```
 
-Compilation options follow the driver options in occurrence order. Link options keep their position relative to `--link-input`, `-L` and `-l` after the generated object. The fixed bootstrap invocation for `-O0` bitcode rejects `--clang-arg`. An object build rejects `--link-arg`.
+Compilation options follow the driver options in occurrence order. Link options keep their position relative to `--link-input`, `-L` and `-l` after the generated object. For `-O0` bitcode, only validated machine options can pass through `--clang-arg`. See [machine selection for bitcode](tooling.md#native-bitcode-builds) before compiling that output. An object build rejects `--link-arg`.
 
 Use trusted toolchain configuration. The [option checks](../stage-2/commands/forward.xlls) reserve the input files, output path, optimization level, phase, target, deployment version and SDK for xllc. These restrictions also apply to linker options inside `-Wl,` lists. Positional files, response files, help and completion actions such as `--help-hidden` and `--autocomplete=`, options such as `-o`, `-x` and `-c`, indirect switches such as `-Xclang`, and linker output overrides such as `-Wl,-o,other` are usage errors. Supply objects with `--link-input`. These checks do not sandbox Clang or its linker.
 

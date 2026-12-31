@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Deliberately differ from the CLI CPU and tune so an attribute overwrite is visible.
+define i32 @identity(i32 %x) "target-cpu"="x86-64-v3" "target-features"="+avx2" "tune-cpu"="generic" {
+	&ret %x
+}

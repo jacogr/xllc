@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The AArch64 SHA3 extension supplies the SHA-512 compression instruction.
+&cfg(feature = "__ARM_FEATURE_SHA3") {
+	declare <2 x i64> @llvm.aarch64.crypto.sha512h(<2 x i64>, <2 x i64>, <2 x i64>)
+
+	; Exercise SHA-512 lowering with the same extension used to select this function.
+	define <2 x i64> @hash(<2 x i64> %x, <2 x i64> %y, <2 x i64> %z) {
+		&ret @llvm.aarch64.crypto.sha512h(%x, %y, %z)
+	}
+}
