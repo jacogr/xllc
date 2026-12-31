@@ -561,16 +561,22 @@ define internal ptr(&const %PathState) @call.result(&ref %FunctionEmitter ~work,
 	&ret @path_state.freeze(~work/arena, ~set/items, ~set/len, &Initialization::Inherit, ~set/known)
 }
 
-; Recognize only the complete two statements "parameter/field = zeroinitializer"
-; and "&ret". Stop at the first other token, without emitting the callee.
-define private i1 @call.zero_field(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Value ~value) {
+; Match only a complete field assignment and bare return. A writable
+; reference must clear the field. An output must copy the second formal.
+define private i1 @call.written_field(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call, &ref %Value ~value) {
 	%fn = ~call/fn
 	&try icmp ne ptr %fn, null
 	&try icmp eq ptr ~call/dispatch, null
 	&try icmp eq ptr ~call/callback, null
 	&try icmp eq ptr ~call/receiver/actual, null
 	&try %fn[]/definition
-	&try @operand.member(%fn[]/linkage, &s"internal private")
+	%copy = icmp eq i64 %fn[]/signature/count, 2
+	; An external body is evidence of a possible copy, never proof of a
+	; repair. Weak and replaceable definitions remain opaque.
+	&if !@operand.member(%fn[]/linkage, &s"internal private") {
+		&try %copy
+		&try @str.equal(%fn[]/linkage, &s"external")
+	}
 	&ref ~decl: %Decl = ~work/inputs/module[]/data[%fn[]/decl]
 	&try icmp eq i32 ~decl/body/file, ~call/site/file
 	&try @str.equal(~decl/name, ~call/name)
@@ -580,7 +586,16 @@ define private i1 @call.zero_field(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 	&try icmp eq i32 ~sig/outcome, &Outcome::Ordinary
 	&try @str.equal(~sig/result/llvm, &s"void")
 	&ref ~param: %Parameter = ~sig/args[0]
-	&try icmp eq i32 ~param/invalidation, &InvalidateWhen::None
+	~rhs: %Str = &s"zeroinitializer"
+	&if %copy {
+		&ref ~input: %Parameter = ~sig/args[1]
+		&try icmp eq i32 ~input/mode, &Parameter::Ordinary
+		&try icmp eq i32 ~input/passing, &Passing::Direct
+		&try icmp eq i32 ~input/invalidation, &InvalidateWhen::None
+		~rhs = ~input/name
+	} &else {
+		&try icmp eq i32 ~param/invalidation, &InvalidateWhen::None
+	}
 	; Only a named object of this exact layout has a unique field path.
 	&try ~value/address_of
 	&try icmp eq i32 ~value/captured/kind, &StorageSelection::Named
@@ -608,10 +623,11 @@ define private i1 @call.zero_field(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 	&try icmp eq i64 ~token/span/start, &(add i64 %slash, 1)
 	%field = @typedef.find(%layout[], @span.bytes(~files, ~token/span))
 	&try icmp ne ptr %field, null
+	&if %copy { &try @type.equal(%field[]/typ, ~sig/args[1]/typ) }
 	&try @scanner.step(~scan, false, ~statement, ~token)
 	&try @str.equal(@span.bytes(~files, ~token/span), &s"=")
 	&try @scanner.step(~scan, false, ~statement, ~token)
-	&try @str.equal(@span.bytes(~files, ~token/span), &s"zeroinitializer")
+	&try @str.equal(@span.bytes(~files, ~token/span), ~rhs)
 	&try @scanner.step(~scan, false, ~statement, ~token)
 	&try icmp eq i32 ~token/kind, &Token::Eof
 	~statement = zeroinitializer
@@ -622,7 +638,7 @@ define private i1 @call.zero_field(&ref %FunctionEmitter ~work, &ref %ResolvedCa
 	&try icmp eq i32 ~token/kind, &Token::Eof
 	~selection = ~value/captured
 	@storage_path.field(~work/arena, ~selection, %field[])
-	~call/zero_field = ~selection/path
+	~call/written_field = ~selection/path
 	&ret true
 }
 
@@ -690,8 +706,10 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			}
 		}
 		; Retain the selected path until the call completes.
-		&if and i1 &(icmp eq i64 ~signature/count, 1), &(icmp eq i32 ~param/mode, &Parameter::Reference) {
-			%matched = @call.zero_field(~work, ~call, ~value)
+		&if icmp eq i64 ~i, 0 {
+			%clear = and i1 &(icmp eq i64 ~signature/count, 1), &(icmp eq i32 ~param/mode, &Parameter::Reference)
+			%copy = and i1 &(icmp eq i64 ~signature/count, 2), &(icmp eq i32 ~param/mode, &Parameter::Output)
+			&if or i1 %clear, %copy { %matched = @call.written_field(~work, ~call, ~value) }
 		}
 		; A read-only reference exposes the contents to the callee. Taking
 		; an address alone still leaves the descriptor unread.
@@ -766,7 +784,8 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			@initialization.escape(~work, ~value/captured/path, ~edits/escapes)
 			%path = ~value/captured/path
 			; The exact zero helper already has a narrower, proven effect.
-			&if and i1 &(icmp ne ptr %path, null), &(icmp eq ptr ~call/zero_field, null) {
+			%ordinary = or i1 &(icmp ne i64 ~i, 0), &(icmp eq ptr ~call/written_field, null)
+			&if and i1 &(icmp ne ptr %path, null), %ordinary {
 				%tracked = or i1 %path[]/participating, %path[]/views_below
 				; A deferred call may precede the first assignment.
 				&if or i1 %tracked, &(icmp ne ptr ~work/registering, null) {
@@ -1024,13 +1043,14 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	~success: ptr(%BorrowEffect) = null
 	; A completed call can end backing guarantees even when it fails.
 	&if icmp ne ptr %args, null { @call.effects(~work, ~call, %args, ~success) }
-	; A registered call has not run yet. Replay the store at its cleanup step.
-	&if icmp ne ptr ~call/zero_field, null {
-		&if icmp ne ptr ~work/registering, null {
-			@borrow.stage(~work, &BorrowAction::ZeroField, ~call/zero_field, %site, null)
-		} &else {
-			@borrow.store(~work, ~call/zero_field, null, null, zeroinitializer)
-		}
+	; Output readiness clears prior dependencies. Publish the captured
+	; replacement afterwards, in the same order during deferred replay.
+	&if icmp ne ptr ~call/written_field, null {
+		~input: ptr(%BorrowActual) = null
+		&if icmp eq i64 ~signature/count, 2 { ~input = &addr(%args[1]) }
+		; A public symbol can be interposed at link or load time.
+		%public = @str.equal(~call/fn[]/linkage, &s"external")
+		@borrow.field_write(~work, ~call/written_field, %site, ~input, %public)
 	}
 	~payload: %Str = zeroinitializer
 	; Compare once and reuse the ordinary presence edges.
