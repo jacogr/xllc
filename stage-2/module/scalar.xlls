@@ -886,8 +886,8 @@ define private i64 @scalar.zero_leaves(&ref %Type ~source, i1 %known, &ref i64 ~
 }
 
 ; Keep ordinary scalar arrays and raw LLVM stores on their existing paths.
-define private i1 @scalar.bulk_zero(&ref %FunctionEmitter ~work, i1 %annotated, &ref %Type ~typ, %Str %value) {
-	&try %annotated
+define private i1 @scalar.bulk_zero(&ref %FunctionEmitter ~work, i1 %whole_local, &ref %Type ~typ, %Str %value) {
+	&try %whole_local
 	&try icmp eq i32 ~typ/kind, &Type::Array
 	&try @str.equal(%value, &s"zeroinitializer")
 	&if @scalar.large_bytes(~typ) { &ret true }
@@ -906,7 +906,7 @@ define private i1 @scalar.bulk_zero(&ref %FunctionEmitter ~work, i1 %annotated, 
 	&ret icmp uge i64 &(@scalar.zero_leaves(~typ, %known, ~budget)), 1000
 }
 
-; Keep the write at the declaration, including each visit to a loop body.
+; Keep the write at the original statement, including each visit to a loop body.
 define private i1 @scalar.zero(&ref %FunctionEmitter ~work, &ref %Storage ~target, %Span %site) {
 	~size: %Str
 	&try @type.layout(~work, ~target/type[], %site, &addr(~size), null, zeroinitializer)
@@ -928,8 +928,10 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 	~restore: ptr(%Owner) = null
 	~replace: i1 = false
 	~declare: i1 = %annotated
+	~whole_local: i1 = %annotated
 	; Only a bare mutable name immediately followed by '=' can introduce a slot.
-	&if and i1 &(icmp eq i8 %name/data[0], '~'), &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
+	%bare = and i1 &(icmp eq i8 %name/data[0], '~'), &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start)
+	&if %bare {
 		; A visible binding receives an assignment even from a nested scope.
 		~declare = or i1 &(or i1 ~stmt/reference, ~stmt/owned), &(icmp eq ptr &(@bindings.find(~work/bindings, %name)), null)
 	}
@@ -992,6 +994,14 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		} &else {
 			; The destination root stays borrowed through index evaluation and the store.
 			&try @lifetime.capture(~work, ~lhs, ~target, &addr(~stmt/rhs))
+			; Capture marks references and owners as managed. Exclude parameter
+			; slots too, even when a mutable parameter has a private copy.
+			&if and i1 %bare, &(xor i1 ~target/managed, true) {
+				%root = ~target/selection/path
+				&if icmp ne ptr %root, null {
+					~whole_local = icmp uge i64 %root[]/site/start, ~work/fn[]/signature/parameters/end
+				}
+			}
 		}
 		; An external slot can receive an owned producer after successful evaluation.
 		&if %indexed {
@@ -1111,7 +1121,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&if icmp ne ptr ~copy/type, null {
 				&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~target/type[], ~stmt/span)
 				&try @erased.copy(~work, ~target, ~copy, ~stmt/rhs, ~stmt/span)
-			} &else &if @scalar.bulk_zero(~work, %annotated, ~target/type[], ~value/value) {
+			} &else &if @scalar.bulk_zero(~work, ~whole_local, ~target/type[], ~value/value) {
 				&try @scalar.zero(~work, ~target, ~stmt/span)
 			} &else {
 				&try @storage.store(~work, ~target, ~value/value, ~stmt/span)

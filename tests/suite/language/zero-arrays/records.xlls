@@ -16,6 +16,14 @@ define i32 @main() {
 		~entries[0]/present = true
 		~entries[199]/views[1]/data = &addr(~byte)
 		~entries[199]/views[1]/len = 1
+		~entries = zeroinitializer
+		&if ~entries[0]/present { &ret 4 }
+		&if icmp ne ptr ~entries[199]/views[1]/data, null { &ret 5 }
+		&if icmp ne i64 ~entries[199]/views[1]/len, 0 { &ret 6 }
+		; Leave the slot dirty for the next declaration.
+		~entries[0]/present = true
+		~entries[199]/views[1]/data = &addr(~byte)
+		~entries[199]/views[1]/len = 1
 		~i = add i32 ~i, 1
 	}
 	&ret 42

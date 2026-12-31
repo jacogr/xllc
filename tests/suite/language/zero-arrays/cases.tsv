@@ -13,13 +13,13 @@ edges	exit	42
 
 fallback	run	["{xllc}","expand","{dir}/fallback.xlls","-o","out.ll"]
 fallback	absent	out.ll	"@llvm.memset"
-fallback	contains	out.ll	"store [999 x i8] zeroinitializer"
+fallback	count	out.ll	2	"store [999 x i8] zeroinitializer"
 fallback	contains	out.ll	"store [0 x i8] zeroinitializer"
 fallback	contains	out.ll	"store [2 x %Native] zeroinitializer"
-fallback	contains	out.ll	"store [2 x %Linked] zeroinitializer"
+fallback	count	out.ll	2	"store [2 x %Linked] zeroinitializer"
 fallback	contains	out.ll	"store [1000 x i32] zeroinitializer"
-# Only the later assignment and the raw store write a 1,000-byte value.
-fallback	count	out.ll	2	"store [1000 x i8] zeroinitializer"
+# Keep the raw store, alias, reference, parameter, field and index stores.
+fallback	count	out.ll	6	"store [1000 x i8] zeroinitializer"
 fallback	contains	out.ll	"store [1000 x i8] zeroinitializer, ptr %raw"
 fallback	run	["{opt}","-passes=verify","-disable-output","out.ll"]
 
@@ -31,10 +31,19 @@ imported	absent	out.ll	"store ["
 imported	run	["{opt}","-passes=verify","-disable-output","out.ll"]
 
 records	run	["{xllc}","expand","{dir}/records.xlls","-o","out.ll"]
-records	contains	out.ll	"getelementptr ([200 x %Entry], ptr null, i32 1)"
+records	count	out.ll	2	"getelementptr ([200 x %Entry], ptr null, i32 1)"
 records	absent	out.ll	"store [200 x %Entry]"
 records	run	["{lli}","out.ll"]
 records	exit	42
 records	run	["{xllc}","expand","{dir}/records.xlls","--target=custom-V1"]
-records	contains	stdout	"store [200 x %Entry] zeroinitializer"
+records	count	stdout	2	"store [200 x %Entry] zeroinitializer"
 records	absent	stdout	"@llvm.memset"
+
+later	run	["{xllc}","expand","{dir}/later.xlls","-o","out.ll"]
+later	count	out.ll	3	"call void @llvm.memset.p0.i64(ptr "
+later	contains	out.ll	"getelementptr ([1023 x [144 x i8]], ptr null, i32 1)"
+later	contains	out.ll	"getelementptr ([5 x [343730 x i8]], ptr null, i32 1)"
+later	contains	out.ll	"getelementptr ([1000 x i8], ptr null, i32 1)"
+later	absent	out.ll	"store ["
+later	run	["{lli}","out.ll"]
+later	exit	42

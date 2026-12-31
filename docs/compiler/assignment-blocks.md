@@ -69,7 +69,7 @@ declarations, updates to existing roots, nested shorthand and free statements.
 ### [Z1](https://github.com/jacogr/xllc/issues/1312) — Reuse bulk zeroing for later whole-local assignments
 
 Independent of AB1–AB3. Follow up on #1310 and #1311 in the native compiler.
-Today the declaration annotation gate in `@scalar.bulk_zero` excludes this case.
+Before Z1, the declaration annotation gate in `@scalar.bulk_zero` excluded this case.
 
 ```llvm
 ~data: [5 x [343730 x i8]]
