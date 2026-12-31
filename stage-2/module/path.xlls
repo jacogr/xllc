@@ -538,17 +538,114 @@ define private void @path.type_prefix(&ref %FunctionEmitter ~work, &ref %Type ~t
 	&ret
 }
 
+; Borrow the immediately preceding selection for this path walk only.
+%Path.Field = &struct { relative: %Span, field: ptr(%Field), owner: %Str }
+
+; A parameter already has an authored type. For local bindings, find the
+; nearest recorded annotation and require exactly a colon and one name.
+define private i1 @path.annotation(&ref %FunctionEmitter ~work, %Span %binding, &ref %Span ~written) {
+	&ref ~sig: %Signature = &addr(~work/fn[]/signature)
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~sig/count {
+		&ref ~arg: %Parameter = ~sig/args[~i]
+		&if and i1 &(icmp eq i32 ~arg/name_span/file, %binding/file), &(icmp eq i64 ~arg/name_span/start, %binding/start) {
+			~written = ~arg/typ/span
+			&ret true
+		}
+		~i = add i64 ~i, 1
+	}
+	~entry: ptr(%TypeSite) = ~work/type_sites
+	~range: %Span = %binding
+	~range/start = %binding/end
+	~range/end = -1
+	&while icmp ne ptr ~entry, null {
+		%site = ~entry[]/span
+		~entry = ~entry[]/next
+		&if icmp ne i32 %site/file, %binding/file { &continue }
+		&if icmp ult i64 %site/start, %binding/end { &continue }
+		&if icmp ult i64 %site/end, ~range/end { ~range/end = %site/end }
+	}
+	&try icmp ne i64 ~range/end, -1
+	~ignored: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~ignored)
+	~parser = @type.init(~work/inputs/sources[], ~ignored, ~work/arena)
+	~parts: %Type.Parts
+	&try @type.parts(~parser, ~range, ~parts)
+	&try icmp eq i64 ~parts/len, 2
+	&try @str.equal(@span.bytes(~work/inputs/sources[], ~parts/first[0]), &":")
+	~written = ~parts/last
+	&ret true
+}
+
+; Match the actual resolved target, never a coincidental representation.
+define private void @path.alias_note(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %written, %Str %representation, &ref %Diagnostic ~item) {
+	&if icmp uge i64 %written/start, %written/end { &ret }
+	%name = @span.bytes(~work/inputs/sources[], %written)
+	%word = @lexical.local(%name)
+	&if icmp ne i8 %word/data[0], '%' { &ret }
+	~site: %Span
+	%local = @alias.local(&addr(~work/aliases), &addr(~work/arena), %name)
+	&if icmp ne ptr %local, null {
+		&if icmp ne ptr %local[]/typ, &addr(~typ) { &ret }
+		&if icmp ne i32 %local[]/site/file, %written/file { &ret }
+		&if icmp uge i64 %local[]/site/start, %written/start { &ret }
+		~site = %local[]/site
+	} &else {
+		&ref ~module: %Module = &addr(~work/inputs/module[])
+		%def = @module.find_type(~module, %word)
+		&if icmp eq ptr %def, null { &ret }
+		&if icmp eq ptr %def[]/target, null { &ret }
+		&if icmp eq ptr ~module/access/view, null { &ret }
+		&if !@access.visible(~module, %written/file, %def[]/decl) { &ret }
+		&if icmp ne ptr &(@type.canonical(%def[]/target[])), &addr(~typ) { &ret }
+		~site = ~module/data[%def[]/decl]/name_span
+	}
+	~work/scratch/len = 0
+	&if icmp eq i32 &(@fmt.write2(~work/scratch, &"alias '{}' represents '{}' here", %name, %representation)), &Fmt::Ok {
+		~item/secondary = ~site
+		~item/secondary_note = @buffer.view(~work/scratch)
+		@diagnostic.string(~item, &"alias", %name)
+		@diagnostic.string(~item, &"representation", %representation)
+	}
+	&ret
+}
+
 ; The root of a relative assignment is separate from the written field.
 ; Never slice across the intervening initializer to manufacture a path.
-define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~root, %Span %field, i1 %bare) {
+define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~root, %Span %field, i1 %bare, &ref %Path.Field ~prior) {
 	~item: %Diagnostic = zeroinitializer {
 		code = &"invalid_field_base", primary = %field,
 		message = &"field selection requires a type with named fields",
 		help = &"check the type spelling or use a labelled &struct",
 	}
-	@path.declaration(~work, ~root, ~item)
+	&owned ~note: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~note)
+	~written: %Span = zeroinitializer
+	&if icmp ne ptr ~prior/field, null {
+		~item/related = ~prior/field[]/name_span
+		~item/note = &"field declared here"
+		&if icmp eq i32 &(@fmt.write2(~note, &"field '{}' declared here in '{}'", ~prior/field[]/name, ~prior/owner)), &Fmt::Ok {
+			~item/note = @buffer.view(~note)
+		}
+		~written = ~prior/field[]/typ/span
+		@diagnostic.string(~item, &"base_field", ~prior/field[]/name)
+		@diagnostic.string(~item, &"containing_type", ~prior/owner)
+	} &else {
+		@path.declaration(~work, ~root, ~item)
+		; An intervening index or dereference changes the type of the root.
+		%direct = or i1 %bare, &(icmp eq i64 ~root/end, &(sub i64 %field/start, 1))
+		&if and i1 %direct, &(icmp ne i64 ~item/note/len, 0) {
+			@path.annotation(~work, ~item/related, ~written)
+		}
+	}
 	&if !%bare { ~root/end = sub i64 %field/start, 1 }
-	%base = @span.bytes(~work/inputs/sources[], ~root)
+	~base = @span.bytes(~work/inputs/sources[], ~root)
+	&owned ~path: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~path)
+	&if and i1 &(xor i1 %bare, true), &(icmp ne i64 ~prior/relative/end, 0) {
+		%prefix = @span.bytes(~work/inputs/sources[], ~prior/relative)
+		&if icmp eq i32 &(@fmt.write2(~path, &"{}/{}", %prefix, ~base)), &Fmt::Ok { ~base = @buffer.view(~path) }
+	}
 	%name = @span.bytes(~work/inputs/sources[], %field)
 	~reason: %Str = &"unresolved"
 	~format: %Str = &"cannot select '{}' on '{}' because '{}' did not resolve to a type with named fields"
@@ -573,7 +670,7 @@ define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~ty
 		~format = &"cannot select '{}' on '{}' because native type '{}' has no named fields"
 		~item/help = &"use an explicit LLVM getelementptr"
 	}
-	@diagnostic.string(~item, &"base", %base)
+	@diagnostic.string(~item, &"base", ~base)
 	@diagnostic.string(~item, &"field", %name)
 	@diagnostic.string(~item, &"reason", ~reason)
 	&owned ~description: %Buffer = zeroinitializer
@@ -583,17 +680,20 @@ define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~ty
 	&if @type.describe(~description, ~work/inputs/sources[], ~typ, false) {
 		%type = @buffer.view(~description)
 		@diagnostic.string(~item, &"type", %type)
-		&if icmp eq i32 &(@fmt.write3(~message, ~format, %name, %base, %type)), &Fmt::Ok {
+		@path.alias_note(~work, ~typ, ~written, %type, ~item)
+		&if icmp eq i32 &(@fmt.write3(~message, ~format, %name, ~base, %type)), &Fmt::Ok {
 			~item/message = @buffer.view(~message)
 		}
 	}
-	&if @str.equal(~reason, &"unresolved") { @path.type_prefix(~work, ~typ, ~item) }
+	&if icmp eq i64 ~item/secondary_note/len, 0 {
+		&if @str.equal(~reason, &"unresolved") { @path.type_prefix(~work, ~typ, ~item) }
+	}
 	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }
 
 ; Resolve exactly one slash field. Receiver selection already removed the operation.
-define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, %Span %root, i1 %emit, ptr(%Buffer) %indices) {
+define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, %Span %root, i1 %emit, ptr(%Buffer) %indices, &ref %Path.Field ~prior) {
 	; A dot after storage or inside a field is never part of the LLVM root.
 	&if icmp ne i64 &(@str.find_byte(@span.bytes(~work/inputs/sources[], ~group), '.')), -1 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_name", &s"dot in field selection", &s"use / before each field, as in ~value/outer/inner")
@@ -611,17 +711,17 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&if icmp eq i32 ~typ/kind, &Type::Pointer {
 		; There is no written pointer prefix to edit for a bare field.
 		&if %bare {
-			&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare)
+			&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare, ~prior)
 		}
 		; The root excludes an enclosing &addr, which remains in the IR mapping.
 		&ret @path.pointer_field(~work, ~typ, %root, ~group, %name)
 	}
 	; Neither anonymous values nor native definitions have a managed field table.
 	&if icmp eq ptr ~typ/identity, null {
-		&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare)
+		&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare, ~prior)
 	}
 	&if ~typ/identity[]/native {
-		&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare)
+		&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare, ~prior)
 	}
 	~field: ptr(%Field) = @typedef.find(~typ/identity[], %name)
 	; Keep the failed component distinct from earlier successful selections.
@@ -635,6 +735,12 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&if ~work/tracking {
 		; The field ordinal is stable even when the GEP gets a fresh name.
 		&try @origin.step(~work, ~object/origin, ~field[]/ordinal, ~object/origin)
+	}
+	; Retain the physical field declaration only for the next slash component.
+	~prior/field = null
+	&if icmp ult i64 ~field[]/name_span/start, ~field[]/name_span/end {
+		~prior/field = ~field
+		~prior/owner = @type.owner_name(~typ)
 	}
 	; Discovery and emission use the same instantiated field annotation.
 	&try @type.field(~work, ~typ, ~field[], ~group, ~object/type)
@@ -767,10 +873,11 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 	~ssa: i1 = icmp eq i8 ~scan/data[~root/span/start], '%'
 	~aggregate: %Str = zeroinitializer
 	~ordinals: ptr(%Buffer) = null
+	~prior: %Path.Field = zeroinitializer { relative = ~context/relative_root }
 	; Look up the declaration afresh. Only the written field belongs to the path.
 	&if icmp ne i64 ~context/relative_root/end, 0 {
 		&try @storage.binding(~work, ~context/relative_root, ~object)
-		&try @path.field(~work, ~object, ~root/span, zeroinitializer, ~root/span, ~context/relative_root, %emit, null)
+		&try @path.field(~work, ~object, ~root/span, zeroinitializer, ~root/span, ~context/relative_root, %emit, null, ~prior)
 	} &else &if icmp eq i8 ~scan/data[~root/span/start], '(' {
 		; Resolve the complete inner selection before consuming its suffixes.
 		&try @path.typed_root(~work, ~scan, ~root/span, ~object, %emit, %query, ~ssa)
@@ -832,6 +939,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		&if and i1 %last, &(icmp eq ptr %direct, null) { ~target = %dest }
 		; A bracket consumes an SSA pointer or an addressable storage level.
 		&if icmp eq i8 ~scan/data[~group/start], '[' {
+			~prior/field = null
 			; The selected pointee is storage for all subsequent steps.
 			&try @path.step(~work, ~object, ~captured, ~ssa, ~group, ~target, ~site, %emit, %query, &(select i1 %last, ptr &addr(~context), ptr null))
 			~captured = zeroinitializer
@@ -842,7 +950,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 		; Embedded fields never become independent lifetime destinations.
 		~object/external = false
 		; Both storage and SSA fields share layout lookup and substitution.
-		&try @path.field(~work, ~object, ~group, ~target, ~site, ~root/span, %emit, ~ordinals)
+		&try @path.field(~work, ~object, ~group, ~target, ~site, ~root/span, %emit, ~ordinals, ~prior)
 		; Storage selections already have an address.
 		&if !~ssa { &continue }
 		; Extend a contiguous field run without emitting partial extractions.

@@ -65,3 +65,38 @@ aligned	run	["{xllc}","expand","--no-config","{dir}/aligned.xlls","-o","out.ll"]
 aligned	count	out.ll	2	"alloca %Thread"
 aligned	count	out.ll	1	"alloca %Thread, align 16"
 aligned	count	out.ll	1	"alloca %Native"
+
+nested	run	["{xllc}","check","--no-config","{dir}/nested.xlls","-Dwide","--json"]
+nested	exit	1
+nested	count	stdout	7	"\"code\":\"invalid_field_base\""
+nested	json	stdout	/diagnostics/0	{"location":{"line":8,"column":22},"related":{"message":"field 'slot' declared here in '%History'","location":{"line":6,"column":22}},"data":{"base":"~state/history/slot","field":"value","type":"i32","base_field":"slot","containing_type":"%History"}}
+nested	json	stdout	/diagnostics/1	{"location":{"line":14,"column":50},"data":{"base":"~state/history/slot","field":"value","base_field":"slot"}}
+nested	json	stdout	/diagnostics/2	{"location":{"line":19,"column":25},"data":{"base":"%state/history/id","type":"i64","alias":"%Handle","representation":"i64"},"secondary":{"location":{"line":4,"column":25}}}
+nested	json	stdout	/diagnostics/3	{"related":{"message":"storage declared here"},"data":{"base":"~id","alias":"%Handle","representation":"i64"}}
+nested	json	stdout	/diagnostics/4	{"related":{"message":"SSA value defined here"},"data":{"base":"%id","alias":"%Handle","representation":"i64"}}
+nested	json	stdout	/diagnostics/5	{"related":{"message":"storage declared here","location":{"line":33}},"data":{"base":"~state/history/items[0]","type":"i32"}}
+nested	json	stdout	/diagnostics/6	{"related":{"location":{"line":40}},"secondary":{"location":{"line":39}},"data":{"base":"%id","alias":"%Id","representation":"i32"}}
+nested	count	stdout	3	"\"base_field\""
+nested	count	stdout	4	"\"alias\""
+
+provider	run	["{xllc}","inspect","--no-config","{dir}/nested.xlls","--symbol","@read"]
+provider	exit	1
+provider	contains	stderr	"nested.xlls:19:25: error[invalid_field_base]: cannot select 'value' on '%state/history/id' because scalar type 'i32' has no named fields"
+provider	contains	stderr	"provider.xlls:6:33: note: field 'id' declared here in '%History'"
+provider	contains	stderr	"handles.xlls:5:26: note: alias '%Handle' represents 'i32' here"
+provider	run	["{xllc}","inspect","--no-config","{dir}/nested.xlls","--symbol","@read","--json"]
+provider	exit	1
+provider	count	stdout	1	"\"code\":\"invalid_field_base\""
+provider	json	stdout	/diagnostics/0	{"related":{"location":{"line":6,"column":33}},"secondary":{"location":{"line":5,"column":26}},"data":{"base_field":"id","containing_type":"%History","alias":"%Handle","representation":"i32"}}
+
+valid	run	["{xllc}","expand","--no-config","{dir}/valid.xlls","-Dwide","-o","wide.ll"]
+valid	contains	wide.ll	"define i64 @read(%State %state)"
+valid	contains	wide.ll	"extractvalue %State %state, 0, 1"
+valid	run	["{xllc}","expand","--no-config","{dir}/valid.xlls","-o","default.ll"]
+valid	contains	default.ll	"define i32 @read(%State %state)"
+
+notes	run	["{xllc}","check","--no-config","{dir}/nested.xlls","-Dwide"]
+notes	exit	1
+notes	contains	stderr	"nested.xlls:14:50: error[invalid_field_base]: cannot select 'value' on '~state/history/slot' because scalar type 'i32' has no named fields"
+notes	count	stderr	2	"provider.xlls:6:22: note: field 'slot' declared here in '%History'"
+notes	contains	stderr	"handles.xlls:4:25: note: alias '%Handle' represents 'i64' here"

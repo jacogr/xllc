@@ -1,0 +1,42 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "provider.xlls" { %Handle, %State }
+
+define void @nested() {
+	~state: %State = zeroinitializer
+	~state/history/slot/value = 1
+	~state/history/slot/other = 2
+	&ret
+}
+
+define void @relative() {
+	~state: %State = zeroinitializer { history/slot/value = 1 }
+	&ret
+}
+
+define i32 @read(%State %state) {
+	&ret %state/history/id/value
+}
+
+define void @local() {
+	~id: %Handle = 0
+	~id/value = 1
+	&ret
+}
+
+define i32 @parameter(%Handle %id) {
+	&ret %id/value
+}
+
+define void @indexed() {
+	~state: %State = zeroinitializer
+	~state/history/items[0]/value = 1
+	&ret
+}
+
+define i32 @lexical() {
+	%Id = &alias i32
+	%id: %Id = add i32 1, 2
+	&ret %id/value
+}
