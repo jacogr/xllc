@@ -167,7 +167,44 @@ Tests run in source order. Failed expectations report their locations and availa
 
 With `--json`, stdout carries a single object. Both captured program streams are replayed on stderr alongside diagnostics. The `cases` array follows execution order. Each item has a `description`, a `location` with canonical path, one-based line and byte column and half-open byte range, and a `status` of `passed`, `failed`, `incomplete` or `not_run`. The path and declaration range identify the case. A `failure` object records the failing site and kind, with `expected` and `actual` as strings when available.
 
-The `summary` counts `selected`, `passed`, `failed` and `unfinished` cases. Unfinished includes interrupted and unstarted tests. Check `success` and the exit status too. A load or tool failure can occur without any failed expectation. A crash leaves later roots eligible to run. Any failure keeps the overall exit at 1. Usage errors exit 2.
+The `summary` counts `selected`, `passed`, `failed` and `unfinished` cases.
+When `unfinished` is nonzero, the summary also gives `incomplete` (started
+without a valid completion) and `not_run` (no validated start). These add
+up to `unfinished`. For example, a stopped root followed by a passing root
+can produce this text summary.
+
+```text
+4 selected, 2 passed, 0 failed, 1 incomplete, 1 not run
+```
+
+Check `success` and the exit status too. A load or tool failure can occur
+without any failed expectation. A process can die after every case passed.
+A crash leaves later roots eligible to run. Any failure keeps the overall
+exit at 1. Usage errors exit 2.
+
+#### Interrupted test executables
+
+The driver prints the signal number and a known host signal name, such as
+`signal 9 (SIGKILL)`. When a start record lacks a valid completion, the
+diagnostic identifies the last active test and its declaration. A process
+that exits with missing or malformed records gets `test_incomplete` and
+the exit code, even when the code is zero.
+
+The suggested `rerun` command is for a POSIX shell in the original working
+directory with the same environment and project files. It selects the
+affected file, keeps the original build and link options and omits `--json`
+and `--report` so the earlier report survives. When available, the full
+active description replaces the filter. Substring matches and duplicate
+descriptions can select several tests. Without an active case the original
+filter is preserved. The driver never executes the suggestion.
+
+In JSON, `interruptions` appears only for these process failures. Each entry
+in root order has `source`, `rerun` and either `code: "test_signaled"` with
+`signal` and optional `signal_name`, or `code: "test_incomplete"` with
+`exit_code`. Use the optional zero-based `case_index` to look up the
+description and location in `cases`. A signal before the first start or
+after a completed case has no index. Single-file reports also include the
+status and rerun command in diagnostic data.
 
 ### Other native commands
 

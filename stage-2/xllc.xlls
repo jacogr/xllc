@@ -114,7 +114,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&defer @buffer.reset(~features/bytes)
 	~defines: %StringSet = zeroinitializer
 	&defer @string_set.destroy(~defines)
-	~plan: %TestPlan = zeroinitializer
+	~plan: %TestPlan = zeroinitializer { argc = zext i32 %argc to i64, argv = %argv }
 	&defer @tests.destroy(~plan)
 	~ctx: %Context = zeroinitializer {
 		project = &addr(~project),

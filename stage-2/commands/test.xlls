@@ -11,6 +11,7 @@
 	@json.field.object, @json.field.string, @json.field.unsigned, @json.finish
 }
 &include "stage.xlls"
+&include "test_stop.xlls"
 &include "../diagnostics/json.xlls"
 &include "../diagnostics/text.xlls"
 &include "../lib/process.xlls"
@@ -310,7 +311,17 @@ define internal i1 @tests.totals(&ref %TestPlan ~run) {
 	&try @buffer.append_decimal(~out, ~run/passed)
 	&try @buffer.append(~out, &" passed, ")
 	&try @buffer.append_decimal(~out, ~run/failed)
-	&try @buffer.append(~out, &" failed\0A")
+	&try @buffer.append(~out, &" failed")
+	%unfinished = sub i64 ~run/selected, &(add i64 ~run/passed, ~run/failed)
+	; Keep the usual three counts when every case has an outcome.
+	&if icmp ne i64 %unfinished, 0 {
+		&try @buffer.append(~out, &", ")
+		&try @buffer.append_decimal(~out, ~run/incomplete)
+		&try @buffer.append(~out, &" incomplete, ")
+		&try @buffer.append_decimal(~out, &(sub i64 %unfinished, ~run/incomplete))
+		&try @buffer.append(~out, &" not run")
+	}
+	&try @buffer.append_byte(~out, 10)
 	&ret @file.write_all(2, @buffer.view(~out))
 }
 
@@ -325,13 +336,21 @@ define internal i1 @tests.execute(&ref %Context ~ctx, &ref %TestRun ~run) {
 	&if icmp eq i32 ~run/process/kind, &Process::Failed {
 		&ret @stage.error(~ctx/diagnostics, &"test_launch_failed", &"cannot run test executable", &"check host execution permissions")
 	}
-	; A signal is more specific than the interrupted record sequence.
-	&if icmp eq i32 ~run/process/kind, &Process::Signaled {
-		&ret @stage.error(~ctx/diagnostics, &"test_signaled", &"test executable terminated by signal", &"check the last started test")
-	}
-	; A zero exit still requires one pair per selected case.
-	&if !%complete {
-		&ret @stage.error(~ctx/diagnostics, &"test_incomplete", &"missing or invalid test records", &"check for early exit or writes to descriptor 3")
+	; A trusted start without its completion can only be the first unfinished case.
+	%signaled = icmp eq i32 ~run/process/kind, &Process::Signaled
+	&if or i1 %signaled, &(xor i1 %complete, true) {
+		%done = add i64 ~run/passed, ~run/failed
+		~active: %Span = zeroinitializer
+		; A shutdown signal can arrive after the final completion.
+		&if icmp ult i64 %done, ~run/len {
+			; Never attribute a process failure to a pending case.
+			&if icmp eq i32 ~run/cases[%done]/state, &TestState::Started {
+				~active = ~run/cases[%done]/decl[]/name_span
+				~ctx/tests[]/incomplete = add i64 ~ctx/tests[]/incomplete, 1
+			}
+		}
+		&try @tests.interruption(~ctx, %signaled, ~run/process/code, ~active, %done)
+		&ret false
 	}
 	; A failure during shutdown can follow the final record.
 	&if icmp ne i32 ~run/process/code, 0 {
@@ -421,12 +440,19 @@ define private i1 @tests.json(&ref %Json ~out, &ref %Context ~ctx, &ref %TestRun
 ; Publish once after every root's cleanup, even when execution failed.
 define internal i1 @tests.summary(&ref %TestPlan ~plan, i1 %success) {
 	&try @json.end_array(~plan/out)
+	&try @tests.stops(~plan)
 	&try @json.field.boolean(~plan/out, &"success", %success)
 	&try @json.field.object(~plan/out, &"summary")
 	&try @json.field.unsigned(~plan/out, &"selected", ~plan/selected)
 	&try @json.field.unsigned(~plan/out, &"passed", ~plan/passed)
 	&try @json.field.unsigned(~plan/out, &"failed", ~plan/failed)
-	&try @json.field.unsigned(~plan/out, &"unfinished", &(sub i64 ~plan/selected, &(add i64 ~plan/passed, ~plan/failed)))
+	%unfinished = sub i64 ~plan/selected, &(add i64 ~plan/passed, ~plan/failed)
+	&try @json.field.unsigned(~plan/out, &"unfinished", %unfinished)
+	; Preserve complete-run JSON and split the existing count on partial runs.
+	&if icmp ne i64 %unfinished, 0 {
+		&try @json.field.unsigned(~plan/out, &"incomplete", ~plan/incomplete)
+		&try @json.field.unsigned(~plan/out, &"not_run", &(sub i64 %unfinished, ~plan/incomplete))
+	}
 	&try @json.end_object(~plan/out)
 	&try @json.end_object(~plan/out)
 	&try @json.finish(~plan/out)
