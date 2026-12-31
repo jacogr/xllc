@@ -16,7 +16,8 @@
 ; A typed call already knows its domain. Native icmp supplies only LLVM spelling.
 %TestComparison = &struct {
 	typ: ptr(%Type), actual: %Str, expected: %Str,
-	llvm: %Str, predicate: %Str, inverted: i1, left: %Span, right: %Span
+	llvm: %Str, predicate: %Str, inverted: i1, left: %Span, right: %Span,
+	indices: %TestIndices, widths: [4 x %Str], values: [4 x %Str]
 }
 
 ; Match the expression including its wrapper, not just the instruction inside.
@@ -94,10 +95,60 @@ define internal ptr(%TestComparison) @test.pair(&ref %TestComparison ~pair) {
 ; The fixed header includes the forwarding count and four site IDs.
 &const Test.Payload = 8
 
-; Reserve two equal scalar slots, using one stride throughout the executable.
+define private i1 @test.contains(%Span %outer, %Span %inner) {
+	&try icmp eq i32 %outer/file, %inner/file
+	&try icmp ule i64 %outer/start, %inner/start
+	&ret icmp ule i64 %inner/end, %outer/end
+}
+
+; The caller has validated the integer spelling. Stop before decimal overflow.
+define private i64 @test.bits(%Str %word) {
+	~bits: i64 = 0
+	~i: i64 = 1
+	&while icmp ult i64 ~i, %word/len {
+		%digit = zext i8 &(sub i8 %word/data[~i], '0') to i64
+		~bits = add i64 &(mul i64 ~bits, 10), %digit
+		&if icmp ugt i64 ~bits, 8388608 { &break }
+		~i = add i64 ~i, 1
+	}
+	&ret ~bits
+}
+
+; Keep evaluated SSA values only. Repeated source spellings are separate events.
+define internal void @test.index(&ref %TestComparison ~pair, %Span %span, %Str %width, %Str %value) {
+	&if icmp eq i64 ~pair/predicate/len, 0 { &ret }
+	&if icmp eq i64 %value/len, 0 { &ret }
+	&if icmp ne i8 %value/data[0], '%' { &ret }
+	%right = @test.contains(~pair/right, %span)
+	&if !%right {
+		&if !@test.contains(~pair/left, %span) { &ret }
+	}
+	%bits = @test.bits(%width)
+	&if icmp ugt i64 &(sub i64 %bits, 1), 63 { &ret }
+	%n = ~pair/indices/total
+	%slot = select i1 &(icmp ult i64 %n, 3), i64 %n, i64 3
+	~pair/indices/entries[%slot]/span = %span
+	~pair/indices/entries[%slot]/bits = %bits
+	~pair/indices/entries[%slot]/right = %right
+	~pair/widths[%slot] = %width
+	~pair/values[%slot] = %value
+	~pair/indices/total = add i64 %n, 1
+	&ret
+}
+
+define internal i64 @test.retained(&ref %TestSite ~row) {
+	%n = ~row/indices/total
+	&ret select i1 &(icmp ult i64 %n, 4), i64 %n, i64 4
+}
+
+; Reserve both scalar slots and the retained indices together for each site.
+define internal i64 @test.payload_words(&ref %TestSite ~row) {
+	&ret add i64 &(mul i64 2, ~row/words), &(@test.retained(~row))
+}
+
 define internal i64 @test.record_words(&ref %Module ~module) {
-	%words = select i1 &(icmp eq i64 ~module/test_words, 0), i64 1, i64 ~module/test_words
-	&ret add i64 &Test.Payload, &(mul i64 2, %words)
+	%words = select i1 &(icmp ult i64 ~module/test_words, 2), i64 2, i64 ~module/test_words
+	&ret add i64 &Test.Payload, %words
 }
 
 ; IDs are one-based across the module. Borrow rows only after emission ends.
@@ -115,20 +166,15 @@ define private i1 @test.width(&ref %FunctionEmitter ~work, &ref %TestSite ~row, 
 		~row/bits = 64
 	} &else {
 		&try @type.integer(%word)
-		~i: i64 = 1
-		; LLVM IntegerType::MAX_INT_BITS bounds each width before rounding.
-		&while icmp ult i64 ~i, %word/len {
-			%digit = zext i8 &(sub i8 %word/data[~i], '0') to i64
-			~row/bits = add i64 &(mul i64 ~row/bits, 10), %digit
-			&if icmp ugt i64 ~row/bits, 8388608 {
-				&ret @diagnostics.error(~work/inputs/diagnostics[], ~row/site, &"invalid_test_width", &"integer exceeds LLVM width", &"use a supported integer width")
-			}
-			~i = add i64 ~i, 1
+		~row/bits = @test.bits(%word)
+		&if icmp ugt i64 ~row/bits, 8388608 {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~row/site, &"invalid_test_width", &"integer exceeds LLVM width", &"use a supported integer width")
 		}
 	}
 	~row/words = lshr i64 &(add i64 ~row/bits, 63), 6
 	&ref ~module: %Module = &addr(~work/inputs/module[])
-	&if icmp ugt i64 ~row/words, ~module/test_words { ~module/test_words = ~row/words }
+	%words = @test.payload_words(~row)
+	&if icmp ugt i64 %words, ~module/test_words { ~module/test_words = %words }
 	&ret true
 }
 
@@ -178,21 +224,21 @@ define private i1 @test.claim(&ref %FunctionEmitter ~work, %Span %site, i64 %id,
 
 ; Zero-extend the original bit pattern to whole words. Both operands remain
 ; available even if a deferred call subsequently changes their source slots.
-define private i1 @test.scalar(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %type, %Str ~value, %Str %address) {
-	%bits = mul i64 ~row/words, 64
-	&if or i1 ~row/pointer, &(icmp ne i64 ~row/bits, %bits) {
+define private i1 @test.scalar(&ref %FunctionEmitter ~work, %Span %site, i64 %width, i1 %pointer, %Str %type, %Str ~value, %Str %address) {
+	%bits = and i64 &(add i64 %width, 63), -64
+	&if or i1 %pointer, &(icmp ne i64 %width, %bits) {
 		~wide: %Str
 		&try @name.temp(~work, ~wide)
 		~work/scratch/len = 0
 		&try @buffer.append(~work/scratch, ~wide)
-		&try @buffer.append(~work/scratch, &(select i1 ~row/pointer, &typeof(%Str) &" = ptrtoint ", &typeof(%Str) &" = zext "))
+		&try @buffer.append(~work/scratch, &(select i1 %pointer, &typeof(%Str) &" = ptrtoint ", &typeof(%Str) &" = zext "))
 		&try @buffer.append(~work/scratch, %type)
 		&try @buffer.append(~work/scratch, &" ")
 		&try @buffer.append(~work/scratch, ~value)
 		&try @buffer.append(~work/scratch, &" to i")
 		&try @buffer.append_decimal(~work/scratch, %bits)
 		&try @buffer.append(~work/scratch, &"\0A\09")
-		&try @section.generated(~work/body, @buffer.view(~work/scratch), ~row/site)
+		&try @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 		~value = ~wide
 	}
 	~work/scratch/len = 0
@@ -203,7 +249,7 @@ define private i1 @test.scalar(&ref %FunctionEmitter ~work, &ref %TestSite ~row,
 	&try @buffer.append(~work/scratch, &", ptr ")
 	&try @buffer.append(~work/scratch, %address)
 	&try @buffer.append(~work/scratch, &", align 8\0A\09")
-	&ret @section.generated(~work/body, @buffer.view(~work/scratch), ~row/site)
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
 }
 
 ; A successful call rejected by a negative expectation has no live error.
@@ -238,30 +284,46 @@ define private i1 @test.observe(&ref %FunctionEmitter ~work, &ref %TestSite ~row
 	&ret @test.layout(~work, ~row, @type.canonical(~sig/error_type[]))
 }
 
+; All payload offsets are in native record words.
+define private i1 @test.offset(&ref %FunctionEmitter ~work, %Span %site, %Str %payload, i64 %offset, &ref %Str ~address) {
+	&try @name.temp(~work, ~address)
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, ~address)
+	&try @buffer.append(~work/scratch, &" = getelementptr i64, ptr ")
+	&try @buffer.append(~work/scratch, %payload)
+	&try @buffer.append(~work/scratch, &", i64 ")
+	&try @buffer.append_decimal(~work/scratch, %offset)
+	&try @buffer.append(~work/scratch, &"\0A\09")
+	&ret @section.generated(~work/body, @buffer.view(~work/scratch), %site)
+}
+
 ; Only the original failure may read a typed error or store comparison values.
 define private i1 @test.payload(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %payload, ptr(%ResolvedCall) %call, ptr(%TestComparison) %pair, ptr(%Storage) %error) {
 	; The expected operand follows all words of the evaluated actual operand.
 	&if icmp ne ptr %pair, null {
 		%type = %pair[]/llvm
-		&try @test.scalar(~work, ~row, %type, %pair[]/actual, %payload)
+		&try @test.scalar(~work, ~row/site, ~row/bits, ~row/pointer, %type, %pair[]/actual, %payload)
 		~expected: %Str
-		&try @name.temp(~work, ~expected)
-		~work/scratch/len = 0
-		&try @buffer.append(~work/scratch, ~expected)
-		&try @buffer.append(~work/scratch, &" = getelementptr i64, ptr ")
-		&try @buffer.append(~work/scratch, %payload)
-		&try @buffer.append(~work/scratch, &", i64 ")
-		&try @buffer.append_decimal(~work/scratch, ~row/words)
-		&try @buffer.append(~work/scratch, &"\0A\09")
-		&try @section.generated(~work/body, @buffer.view(~work/scratch), ~row/site)
-		&ret @test.scalar(~work, ~row, %type, %pair[]/expected, ~expected)
+		&try @test.offset(~work, ~row/site, %payload, ~row/words, ~expected)
+		&try @test.scalar(~work, ~row/site, ~row/bits, ~row/pointer, %type, %pair[]/expected, ~expected)
+		; Index values follow both complete operands, still under the claim guard.
+		~i: i64 = 0
+		&while icmp ult i64 ~i, &(@test.retained(~row)) {
+			&ref ~entry: %TestIndex = ~row/indices/entries[~i]
+			~address: %Str
+			%offset = add i64 &(mul i64 2, ~row/words), ~i
+			&try @test.offset(~work, ~entry/span, %payload, %offset, ~address)
+			&try @test.scalar(~work, ~entry/span, ~entry/bits, false, %pair[]/widths[~i], %pair[]/values[~i], ~address)
+			~i = add i64 ~i, 1
+		}
+		&ret true
 	}
 	; A typed failure exclusively publishes its private error slot.
 	~code: %Value
 	&try @storage.finish(~work, %error[], ~row/site, false, zeroinitializer, ~code)
 	&ref ~sig: %Signature = @call.signature(%call[])
 	&ref ~typ: %Type = @type.canonical(~sig/error_type[])
-	&ret @test.scalar(~work, ~row, ~typ/llvm, ~code/value, %payload)
+	&ret @test.scalar(~work, ~row/site, ~row/bits, ~row/pointer, ~typ/llvm, ~code/value, %payload)
 }
 
 ; Called on the negative edge before any exit cleanup. Never keep pointers
@@ -276,6 +338,7 @@ define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%R
 		&try @test.observe(~work, ~row, %call[], %pair)
 	} &else &if icmp ne ptr %pair, null {
 		~row/kind = &TestFailure::Mismatch
+		~row/indices = %pair[]/indices
 		~row/predicate = %pair[]/predicate
 		~row/inverted = %pair[]/inverted
 		~row/pointer = @str.equal(%pair[]/llvm, &"ptr")

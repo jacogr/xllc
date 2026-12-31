@@ -7,7 +7,7 @@
 &import <lib:slice> { @slice.from }
 &import <lib:str> { %Str, @str.equal, @str.slice }
 &import <lib:encoding/json> {
-	%Json, @json.object, @json.end_object, @json.end_array, @json.field.boolean,
+	%Json, @json.field.array, @json.object, @json.end_object, @json.end_array, @json.field.boolean,
 	@json.field.object, @json.field.string, @json.field.unsigned, @json.finish
 }
 &include "stage.xlls"
@@ -245,7 +245,7 @@ define private i1 @tests.collect(&ref %Module ~module, &ref %TestRun ~run) {
 			~row/failure = @test.site(~module, %end[2])
 			&try icmp ne ptr ~row/failure, null
 			&try @tests.path(~module, ~row/failure[], ~row/decl[]/function[]/decl, %end)
-			&try icmp ule i64 ~row/failure[]/words, ~module/test_words
+			&try icmp ule i64 &(@test.payload_words(~row/failure[])), ~module/test_words
 			~row/values = &addr(%end[&Test.Payload])
 			~row/state = &TestState::Failed
 			~run/failed = add i64 ~run/failed, 1
@@ -257,6 +257,17 @@ define private i1 @tests.collect(&ref %Module ~module, &ref %TestRun ~run) {
 	&ret icmp eq i64 ~offset, ~run/records/len
 }
 
+; GEP indices and signed predicates interpret the original sign bit.
+define private i1 @tests.signed(&ref %Buffer ~out, i64 %bits, i64 %word) {
+	%extend = sub i64 64, %bits
+	%signed = ashr i64 &(shl i64 %word, %extend), %extend
+	&if icmp slt i64 %signed, 0 {
+		&try @buffer.append_byte(~out, '-')
+		&ret @buffer.append_decimal(~out, &(sub i64 0, %signed))
+	}
+	&ret @buffer.append_decimal(~out, %signed)
+}
+
 ; Signed predicates use signed decimal within one word. Preserve every bit of wide values and addresses.
 define private i1 @tests.value(&ref %Buffer ~out, &ref %TestSite ~site, ptr(i64) %words) {
 	; The normal decimal path can represent a complete non-pointer word.
@@ -264,12 +275,7 @@ define private i1 @tests.value(&ref %Buffer ~out, &ref %TestSite ~site, ptr(i64)
 		; Compare the original sign bit before extending a narrow negative value.
 		&if icmp ne i64 ~site/predicate/len, 0 {
 			&if icmp eq i8 ~site/predicate/data[0], 's' {
-				%extend = sub i64 64, ~site/bits
-				%signed = ashr i64 &(shl i64 %words[], %extend), %extend
-				&if icmp slt i64 %signed, 0 {
-					&try @buffer.append_byte(~out, '-')
-					&ret @buffer.append_decimal(~out, &(sub i64 0, %signed))
-				}
+				&ret @tests.signed(~out, ~site/bits, %words[])
 			}
 		}
 		&ret @buffer.append_decimal(~out, %words[])
@@ -307,6 +313,56 @@ define private i1 @tests.position(&ref %Buffer ~out, &ref %Context ~ctx, i32 %fi
 	&ret @text.path_position(~out, %path, %loc)
 }
 
+; Report indices in evaluation order even when their source ranges overlap.
+define private i1 @tests.indices(&ref %Context ~ctx, &ref %TestCase ~row, ptr(%Buffer) %text, ptr(%Json) %json) {
+	&ref ~site: %TestSite = &addr(~row/failure[])
+	%total = ~site/indices/total
+	&if icmp eq i64 %total, 0 { &ret true }
+	%count = @test.retained(~site)
+	%omitted = sub i64 %total, %count
+	&if icmp ne ptr %json, null {
+		&try @json.field.unsigned(%json[], &"index_count", %total)
+		&try @json.field.unsigned(%json[], &"indices_omitted", %omitted)
+		&try @json.field.array(%json[], &"indices")
+	}
+	~value: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~value)
+	~i: i64 = 0
+	&while icmp ult i64 ~i, %count {
+		&ref ~entry: %TestIndex = ~site/indices/entries[~i]
+		%offset = add i64 &(mul i64 2, ~site/words), ~i
+		~value/len = 0
+		&try @tests.signed(~value, ~entry/bits, ~row/values[%offset])
+		%side = select i1 ~entry/right, &typeof(%Str) &"right", &typeof(%Str) &"left"
+		%expr = @span.bytes(~ctx/sources, ~entry/span)
+		&if icmp ne ptr %json, null {
+			&try @json.object(%json[])
+			&try @diagnostic.json.location(%json[], ~ctx/sources, ~entry/span)
+			&try @json.field.string(%json[], &"side", %side)
+			&try @json.field.string(%json[], &"expression", %expr)
+			&try @json.field.unsigned(%json[], &"bits", ~entry/bits)
+			&try @json.field.string(%json[], &"value", @buffer.view(~value))
+			&try @json.end_object(%json[])
+		} &else {
+			&if and i1 &(icmp eq i64 ~i, 3), &(icmp ne i64 %omitted, 0) {
+				&try @buffer.append(%text[], &"  omitted indices: ")
+				&try @buffer.append_decimal(%text[], %omitted)
+				&try @buffer.append_byte(%text[], 10)
+			}
+			&try @buffer.append(%text[], &"  ")
+			&try @buffer.append(%text[], %side)
+			&try @buffer.append(%text[], &" index ")
+			&try @buffer.append(%text[], %expr)
+			&try @buffer.append(%text[], &" = ")
+			&try @buffer.append(%text[], @buffer.view(~value))
+			&try @buffer.append_byte(%text[], 10)
+		}
+		~i = add i64 ~i, 1
+	}
+	&if icmp ne ptr %json, null { &ret @json.end_array(%json[]) }
+	&ret true
+}
+
 ; Use the authored expectation location even if a deferred action changed the value.
 define private i1 @tests.failure(&ref %Buffer ~out, &ref %Context ~ctx, &ref %TestCase ~row) {
 	&ref ~site: %TestSite = &addr(~row/failure[])
@@ -335,7 +391,8 @@ define private i1 @tests.failure(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Te
 		&try @buffer.append(~out, @buffer.view(~actual))
 	}
 	&try @buffer.append_byte(~out, 10)
-	&ret @text.excerpt(~out, ~ctx/sources, ~site/site, %loc/line)
+	&try @text.excerpt(~out, ~ctx/sources, ~site/site, %loc/line)
+	&ret @tests.indices(~ctx, ~row, &addr(~out), null)
 }
 
 ; Pending cases are never counted as completed or shown as successes.
@@ -455,6 +512,7 @@ define private i1 @tests.outcome(&ref %Json ~out, &ref %Context ~ctx, &ref %Test
 		&try @json.field.boolean(~out, &"inverted", ~site/inverted)
 		&try @json.field.unsigned(~out, &"bits", ~site/bits)
 		&try @json.field.boolean(~out, &"pointer", ~site/pointer)
+		&try @tests.indices(~ctx, ~row, null, &addr(~out))
 	}
 	&try @json.field.string(~out, &"expected", @buffer.view(~expected))
 	&try @json.field.string(~out, &"actual", @buffer.view(~actual))
