@@ -15,6 +15,10 @@ lower	stdin-file	{dir}/runner.ll
 lower	run	["{lli}","tests.ll"]
 lower	run	["{opt}","-O2","tests.ll","-o","optimized.bc"]
 lower	run	["{lli}","optimized.bc"]
+lower	run	["./expand","expand","--no-config","{dir}/unsafe.xlls","-o","unsafe.ll"]
+lower	count	unsafe.ll	1	"icmp eq i32 undef, 2"
+lower	count	unsafe.ll	1	"icmp eq i32 1, poison"
+lower	absent	unsafe.ll	"zext i32"
 
 # Open tests discharge ordinary ownership obligations at the closing brace.
 errors	run	["{xllc}","build","{dir}/expand.xlls","-I","{bindings}","-I","lib={lib}","-I","llvm={llvm_bindings}","-o","expand"]

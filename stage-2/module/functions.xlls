@@ -54,7 +54,7 @@ define internal i1 @parameter.transfers(i32 %mode) {
 &enum TestFailure { Explicit, Predicate, Failure, Absent, UnexpectedSuccess, Mismatch }
 %TestSite = &struct {
 	owner: i64, site: %Span, call: %Span, name: %Str, error_domain: %Str, domain: %Str,
-	kind: i32, outcome: i32, expectation: i32, expected: %Span, bits: i64, words: i64, pointer: i1
+	kind: i32, outcome: i32, expectation: i32, expected: %Span, predicate: %Str, inverted: i1, bits: i64, words: i64, pointer: i1
 }
 ; A declaration keeps its identity, body and emission names.
 %Function = &struct {

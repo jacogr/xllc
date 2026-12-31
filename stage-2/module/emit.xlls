@@ -505,6 +505,15 @@ define private i1 @operand.replay(&ref %FunctionEmitter ~work, %Span %range, %Sp
 ; Isolate one instruction's pending replacements on both exit paths.
 define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %Span %origin, %Str %dest) {
 	%mark = ~work/replacements/len
+	%pair = ~work/comparison
+	; Only the owning instruction may capture its staged replacements.
+	~capture: i1 = false
+	&if icmp ne ptr %pair, null {
+		&if icmp eq i64 %pair[]/predicate/len, 0 {
+			&try @test.comparison(~work, %range, %origin, %pair[])
+			~capture = icmp ne i64 %pair[]/predicate/len, 0
+		}
+	}
 	~edits: %Edits = zeroinitializer {
 		files = ~work/inputs/sources,
 		out = &addr(~work/body),
@@ -518,6 +527,7 @@ define internal i1 @operand.rewrite(&ref %FunctionEmitter ~work, %Span %range, %
 	; All operand reads precede native writes. A failed operand prevents replay.
 	&if ~ok {
 		@initialization.commit(~work, ~edits/escapes)
+		&if ~capture { @test.capture(~work, %pair[], %mark) }
 		~ok = @operand.replay(~work, %range, %origin, %dest, %mark)
 	}
 	~work/replacements/len = %mark

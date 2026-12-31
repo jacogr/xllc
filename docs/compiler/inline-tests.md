@@ -148,6 +148,15 @@ zero has a nonzero bit width. Missing optionals and unexpected successes
 leave both value slots untouched. The test stores live values and the site
 before running any failure cleanup.
 
+For a direct scalar `icmp` guard, retain the two evaluated operands before
+the instruction's pending replacements are discarded. The left operand is
+`actual` and the right is `expected`. The report includes the LLVM predicate,
+whether the guard was inverted, the bit width and the pointer flag. Signed
+predicates display signed decimal through 64 bits. Wider values and pointers
+retain their hexadecimal bit patterns. A nested instruction cannot replace
+the outer predicate. If either operand is unavailable or unsafe to repeat
+(such as `undef` or `poison`), report the boolean outcome alone.
+
 Each rejection calls the module's internal `@.xllc.test.claim` routine.
 A null record or a successful observation returns null without touching
 the record. The first rejection writes word 2 and returns the address of

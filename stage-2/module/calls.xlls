@@ -876,8 +876,8 @@ define private i1 @call.compare_expected(&ref %FunctionEmitter ~work, &ref %Reso
 	&try @section.generated(~work/body, ~expected/value, %expr)
 	~unused: %Storage = zeroinitializer
 	; Use the exact SSA values compared above, including effectful expectations.
-	~pair: %TestComparison {
-		typ = &addr(~typ),
+	~pair: %TestComparison = zeroinitializer {
+		typ = &addr(~typ), llvm = ~typ/llvm,
 		actual = ~actual/value,
 		expected = ~expected/value,
 	}
