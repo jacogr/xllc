@@ -43,10 +43,11 @@ define private i1 @clang.ir_outcome(&ref %Context ~ctx, &ref %Section ~ir, &ref 
 		&if and i1 &(or i1 %explicit, &(xor i1 %fixed, true)), &(icmp ne i32 ~result/process/code, 0) {
 			&ret @clang.outcome(~ctx, ~result/process)
 		}
-		~item: %Diagnostic = zeroinitializer
-		~item/unlocated = true
-		~item/code = &"unsupported_clang"
-		~item/message = @buffer.view(~result/process/stderr)
+		~item: %Diagnostic = zeroinitializer {
+			unlocated = true,
+			code = &"unsupported_clang",
+			message = @buffer.view(~result/process/stderr),
+		}
 		; A silent wrapper still needs an actionable diagnostic.
 		&if icmp eq i64 ~item/message/len, 0 { ~item/message = &"missing Clang frontend identity" }
 		~item/help = &"select upstream Clang 21+ or Apple clang-2100.4.1.1 with CLANG, LLVM_BIN or PATH"

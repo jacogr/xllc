@@ -74,12 +74,13 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	~seen[]/mutation = %dep/invalidated/start
 	~seen[]/next = ~work/reported_uses
 	~work/reported_uses = ~seen
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %site
-	~item/related = %dep/acquired
-	~item/note = &s"view acquired here"
-	~item/secondary = %dep/invalidated
-	~item/help = &s"refresh the view after mutation or copy its contents first"
+	~item: %Diagnostic = zeroinitializer {
+		primary = %site,
+		related = %dep/acquired,
+		note = &s"view acquired here",
+		secondary = %dep/invalidated,
+		help = &s"refresh the view after mutation or copy its contents first",
+	}
 	~note: %Buffer = zeroinitializer
 	&defer @buffer.reset(~note)
 	~reason: %Str = &s"mutate"

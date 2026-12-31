@@ -25,13 +25,14 @@ define private %Str @obligation.name(&ref %FunctionEmitter ~work, &ref %Owner ~o
 
 ; Keep the established conflict location and add the origin of the obligation.
 define internal i1 @obligation.conflict(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Span %site, %Span %prior, %Str %note, %Str %code, %Str %message, %Str %help, %Str %exit, i32 %outcome) {
-	~item: %Diagnostic = zeroinitializer
-	~item/code = %code
-	~item/primary = %site
-	~item/message = %message
-	~item/related = %prior
-	~item/note = %note
-	~item/help = %help
+	~item: %Diagnostic = zeroinitializer {
+		code = %code,
+		primary = %site,
+		message = %message,
+		related = %prior,
+		note = %note,
+		help = %help,
+	}
 	%name = @obligation.name(~work, ~owner)
 	; Stabilize the composed note along with the diagnostic before returning.
 	&if icmp ne i64 %name/len, 0 {
@@ -142,11 +143,12 @@ define private void @obligation.edge(&ref %Diagnostic ~item, %Str %kind, %Str %s
 
 ; Report the actual exit and the acquisition independently of inspection mode.
 define internal i1 @obligation.exit(&ref %FunctionEmitter ~work, &ref %Owner ~owner, %Span %site, %Str %kind, i32 %outcome, %Str %code) {
-	~item: %Diagnostic = zeroinitializer
-	~item/code = %code
-	~item/primary = %site
-	~item/related = ~owner/state/acquired
-	~item/note = &s"owner acquired here"
+	~item: %Diagnostic = zeroinitializer {
+		code = %code,
+		primary = %site,
+		related = ~owner/state/acquired,
+		note = &s"owner acquired here",
+	}
 	%name = @obligation.name(~work, ~owner)
 	%status = @observation.when(%outcome)
 	@obligation.edge(~item, %kind, %status)

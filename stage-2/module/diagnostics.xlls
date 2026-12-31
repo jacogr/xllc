@@ -13,11 +13,12 @@ define internal i1 @resolve.unknown(&ref %Diagnostics ~items, &ref %Sources ~fil
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	&try icmp eq i32 &(@fmt.write1(~message, %format, %name)), &Fmt::Ok
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %site
-	~item/code = %code
-	~item/message = @buffer.view(~message)
-	~item/help = %help
+	~item: %Diagnostic = zeroinitializer {
+		primary = %site,
+		code = %code,
+		message = @buffer.view(~message),
+		help = %help,
+	}
 	@diagnostic.string(~item, &s"name", %name)
 	; The diagnostic retains both strings before the message buffer is released.
 	@diagnostics.add(~items, ~item)
@@ -26,23 +27,25 @@ define internal i1 @resolve.unknown(&ref %Diagnostics ~items, &ref %Sources ~fil
 
 ; Point at the later occurrence while keeping the first source site accessible.
 define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %later
-	~item/code = %code
-	~item/message = %message
-	~item/related = %first
-	~item/note = &s"first declaration here"
-	~item/help = %help
+	~item: %Diagnostic = zeroinitializer {
+		primary = %later,
+		code = %code,
+		message = %message,
+		related = %first,
+		note = &s"first declaration here",
+		help = %help,
+	}
 	@diagnostics.add(~items, ~item)
 	&ret false
 }
 
 ; Two bodies need distinct physical names even if their signatures agree.
 define internal i1 @resolve.definitions(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %name, i1 %mismatch) {
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %later
-	~item/related = %first
-	~item/note = &s"first definition here"
+	~item: %Diagnostic = zeroinitializer {
+		primary = %later,
+		related = %first,
+		note = &s"first definition here",
+	}
 	@diagnostic.string(~item, &s"name", %name)
 	; Preserve the code selected by the original signature check.
 	&if %mismatch {

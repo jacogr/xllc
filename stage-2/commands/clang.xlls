@@ -213,10 +213,11 @@ define internal i1 @clang.outcome(&ref %Context ~ctx, &ref %Process.Result ~resu
 	; Warnings alone do not reject a completed process.
 	&if and i1 %normal, &(icmp eq i32 ~result/code, 0) { &ret true }
 	&ref ~plan: %BuildPlan = ~ctx/report/plan
-	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = true
-	~item/message = @buffer.view(~result/stderr)
-	~item/help = &s"check CLANG, LLVM_BIN or PATH and LLVM version compatibility"
+	~item: %Diagnostic = zeroinitializer {
+		unlocated = true,
+		message = @buffer.view(~result/stderr),
+		help = &s"check CLANG, LLVM_BIN or PATH and LLVM version compatibility",
+	}
 	; Link errors commonly identify a missing library or unresolved symbol.
 	&if @str.equal(~ctx/report/stage, &s"link") {
 		~item/help = &s"check Clang, SDKROOT and the ordered link inputs"
