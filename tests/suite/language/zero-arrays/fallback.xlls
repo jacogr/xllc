@@ -2,7 +2,8 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 %Native = type { [1024 x i8], i32 }
-%Linked = &struct { bytes: [1024 x i8], link: ptr }
+%Pair = &struct { left: i32, right: i32 }
+%Linked = &struct { bytes: [1024 x i8], link: ptr addrspace(1) }
 
 define void @fallback() {
 	~small: [999 x i8] = zeroinitializer
@@ -13,6 +14,7 @@ define void @fallback() {
 	~untouched: [1000 x i8]
 	~later: [1000 x i8]
 	~later = zeroinitializer
+	~pairs: [499 x %Pair] = zeroinitializer
 	~native: [2 x %Native] = zeroinitializer
 	~linked: [2 x %Linked] = zeroinitializer
 	~wide: [1000 x i32] = zeroinitializer
