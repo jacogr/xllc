@@ -119,6 +119,22 @@ Lower each test as a private `!void` body. Insert a successful `&ret` only at re
 
 Retain static site IDs with source spans, expected outcomes and error domains. Capture the failing ID and required dynamic scalar values before unwinding once through normal cleanup. Preserve the width of observed values. Distinguish shared return sites in test code without changing ordinary lowering. Report the propagating test call when a helper fails. Do not infer the original helper line from a returned status.
 
+## Helper scheduling
+
+In native tests the emitter defers eligible private and internal ordinary
+`i1` definitions. It queues a resolved physical definition once when a test
+or another requested body uses it as a whole positive guard or boolean
+return. The queue grows during lowering. Remaining definitions still go
+through the ordinary worker in declaration order, including diagnostics,
+literal commits and section release.
+
+A requested definition keeps its original symbol as a null-record adapter.
+Its collision-safe implementation takes the record after the ordinary
+arguments, generic layout pairs and bound tables. Native block references
+and mandatory tail calls require the body to stay at its original symbol.
+Public, indirect and unsupported ABI calls retain their original contract.
+Ordinary compilation skips scheduling.
+
 ## Failure record
 
 Each private test returns `i1` and takes a pointer to a zeroed, eight-byte

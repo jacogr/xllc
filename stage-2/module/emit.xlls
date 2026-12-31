@@ -29,6 +29,7 @@
 &include "scalar.xlls"
 &include "storage.xlls"
 &include "test_sites.xlls"
+&include "test_helpers.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
 &include "origins.xlls"
@@ -560,7 +561,8 @@ define internal i1 @emit.span(&ref %Emission ~ctx, &ref %Section ~out, %Span ~sp
 			}
 		} &else &if icmp eq i32 %kind, &Decl::Function {
 			; A native header needs only ordinary symbolic substitution.
-			&if ~interface[]/function[]/header_rewrite {
+			&if or i1 ~interface[]/function[]/header_rewrite, &(icmp ne i64 ~interface[]/function[]/helper/len, 0) {
+				~edits/list_start = ~interface[]/name_span/start
 				~edits/function = ~interface[]/function
 				~edits/list_end = ~edits/function[]/signature/parameters/end
 			}
@@ -668,6 +670,8 @@ define internal i1 @emit.definition(&ref %FunctionEmitter ~work, &ref %Decl ~ite
 		&try @section.generated(~work/header, ~fn/record, ~item/header)
 		&try @section.generated(~work/header, &") ", ~item/header)
 	} &else {
+		; Preserve the original ABI before lowering a requested body once.
+		&if icmp ne i64 ~fn/helper/len, 0 { &try @helper.adapter(~work, ~item) }
 		; Scan attributes for symbolic operands even in native signatures.
 		&try @emit.span(~work/inputs, ~work/header, ~item/header, null, &addr(~item))
 	}
@@ -980,6 +984,37 @@ define private i1 @emit.directive(&ref %Context ~ctx, &ref %Section ~out, %Span 
 	&ret @section.synthetic(~out, &"\0A")
 }
 
+; Append deferred definitions with their normal transactional worker. A
+; separator protects the next header from an unterminated source comment.
+define private i1 @emit.helper(&ref %Context ~ctx, &ref %ModuleEmitter ~out, i64 %id) {
+	&try @section.synthetic(~out/output, &"\0A")
+	&ret @emit.item(~out, ~ctx/module/data[%id], ~ctx/snapshot)
+}
+
+; New requests extend the queue during emission. Unrequested bodies still
+; receive normal validation and release their sections after each commit.
+define private i1 @emit.helpers(&ref %Context ~ctx, &ref %ModuleEmitter ~out, i64 %ordinary) {
+	~i: i64 = 0
+	; Read the live length to discover transitive and recursive calls once.
+	&while icmp ult i64 ~i, ~ctx/module/helpers/len {
+		&try @emit.helper(~ctx, ~out, ~ctx/module/helpers/data[~i])
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Preserve declaration order for the remaining ordinary definitions.
+	&while icmp ult i64 ~i, %ordinary {
+		%id = ~i
+		~i = add i64 ~i, 1
+		%fn = ~ctx/module/data[%id]/function
+		; Only deferred definitions with no generated name remain.
+		&if icmp eq ptr %fn, null { &continue }
+		&if and i1 %fn[]/deferred, &(icmp eq i64 %fn[]/helper/len, 0) {
+			&try @emit.helper(~ctx, ~out, %id)
+		}
+	}
+	&ret true
+}
+
 ; Advance both cursors in include order, preserving gaps after failed items.
 define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	%ordinary = sub i64 ~ctx/module/len, ~ctx/module/imported
@@ -987,6 +1022,8 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 	~next: ptr(%Omission) = ~ctx/imports/omitted
 	; Initialize module-wide inputs before staging any fragments.
 	&try @emit.prepare(~ctx, ~out)
+	; Ordinary commands keep their single authored traversal.
+	&if ~ctx/testing { &try @helper.prepare(~ctx, %ordinary) }
 	; Establish the ABI before committing any layout, function range or global.
 	&if icmp ne i64 ~ctx/inputs/target/triple/len, 0 {
 		; Keep standalone headers intact unless generated code needs a missing layout.
@@ -1035,8 +1072,11 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 			}
 			; Advance over relocated types while still consuming their prefix edits.
 			&if or i1 &(icmp ult i64 ~i, %layouts), &(icmp ne i32 ~item/kind, &Decl::Type) {
-				; Bodies and all other declarations retain their relative order.
-				&try @emit.item(~out, ~item, ~ctx/snapshot)
+				; Consume a deferred body's gap now, leaving its worker for the queue.
+				~deferred: i1 = false
+				&if icmp ne ptr ~item/function, null { ~deferred = ~item/function[]/deferred }
+				; Non-helper items stay on the original cursor.
+				&if !~deferred { &try @emit.item(~out, ~item, ~ctx/snapshot) }
 			}
 			~gap/start = ~item/full/end
 			~i = add i64 ~i, 1
@@ -1046,6 +1086,8 @@ define internal i1 @emit.module(&ref %Context ~ctx, &ref %ModuleEmitter ~out) {
 		&try @emit.gap(~out, ~gap, ~next)
 		~part = add i64 ~part, 1
 	}
+	; Run deferred validation even when a sibling already reported an error.
+	&if icmp ne i64 ~ctx/module/helpers/cap, 0 { &try @emit.helpers(~ctx, ~out, %ordinary) }
 	; Recovery collects errors but never authorizes publication.
 	&try icmp eq i64 ~ctx/diagnostics/len, 0
 	; Every ordinary declaration must belong to a consumed fragment.

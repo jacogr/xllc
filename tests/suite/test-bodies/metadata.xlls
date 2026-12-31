@@ -6,7 +6,7 @@
 &include "../../../stage-2/cli.xlls"
 &import <lib:str> { @str.equal }
 
-; Model one registered helper before helper scheduling is enabled. Site 4
+; Use a scheduled helper as the synthetic origin until propagation. Site 4
 ; belongs to test 1 and site 6 belongs to another test.
 define private i1 @paths(&ref %Module ~module, &ref %TestSite ~inner) {
 	~record: [10 x i64] = zeroinitializer
@@ -15,6 +15,9 @@ define private i1 @paths(&ref %Module ~module, &ref %TestSite ~inner) {
 	~record[3] = 1
 	~record[4] = 4
 	; A test cannot start a forwarded chain.
+	&try !@tests.path(~module, ~inner, 1, %data)
+	~inner/owner = @module.find(~module, &"@wanted")
+	; An ordinary function with no helper entry cannot own evidence.
 	&try !@tests.path(~module, ~inner, 1, %data)
 	~inner/owner = @module.find(~module, &"@accept")
 	&try @tests.path(~module, ~inner, 1, %data)

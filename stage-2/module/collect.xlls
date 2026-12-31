@@ -24,7 +24,30 @@
 ; A balanced top-level group counts as one unit, regardless of its contents.
 %Head = &struct {
 	generics: ptr(%Generics), full: %Span, first: [6 x %Span], byte_string: i64, managed_linkage: %Str, count: i64,
-	name: %Span, qualified: i1, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, facts: %Lexical, global: %Global.Prefix
+	name: %Span, qualified: i1, name_unit: i64, parameters: %Span, body: %Span, split_body: i1, musttail: i1, label_owner: i1, facts: %Lexical, global: %Global.Prefix
+}
+
+; Keep bodies with mandatory tail calls or externally named blocks on the
+; ordinary ABI. References can occur before or after their target definition.
+define private i1 @collect.test_abi(&ref %Context ~ctx, &ref %Head ~head, %Span %site) {
+	%word = @span.bytes(~ctx/sources, %site)
+	; The next global names the function whose label must stay in place.
+	&if ~head/label_owner {
+		; Skip the blockaddress opener but never cross another operand.
+		&if @str.equal(%word, &"(") { &ret true }
+		~head/label_owner = false
+		&if icmp eq i8 %word/data[0], '@' {
+			%label = @arena.create<%TestLabel>(~ctx/arena)
+			&try icmp ne ptr %label, null
+			%label[]/name = %word
+			%label[]/next = ~ctx/module/test_labels
+			~ctx/module/test_labels = %label
+		}
+	}
+	; A mandatory tail call requires the original caller signature.
+	&if @str.equal(%word, &"musttail") { ~head/musttail = true }
+	~head/label_owner = or i1 &(@str.equal(%word, &"blockaddress")), &(@str.equal(%word, &"uselistorder_bb"))
+	&ret true
 }
 
 ; Observe lexical facts at every depth but identify header groups only at
@@ -194,6 +217,7 @@ define internal i1 @collect.function(&ref %Context ~ctx, &ref %Head ~head, i1 %d
 	&ref ~fn: %Function = %fn
 	~fn/signature/parameters = ~head/parameters
 	~fn/definition = %definition
+	~fn/test_pinned = ~head/musttail
 	~fn/body_candidate = and i1 %definition, ~head/facts/candidate
 	~fn/local_depth = ~head/facts/local_depth
 	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
@@ -922,6 +946,8 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 				; Capture references at every depth without parsing body expressions.
 				&try @imports.observe(~ctx, ~scan, ~token/span, ~token/split, ~head/full/start)
 			}
+			; Native block identities matter only when a test may redirect a body.
+			&if ~ctx/testing { &try @collect.test_abi(~ctx, ~head, ~token/span) }
 			@collect.observe(~ctx, ~head, ~scan, ~token)
 		}
 		; An empty item marks the end of this original source fragment.

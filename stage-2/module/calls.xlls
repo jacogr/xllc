@@ -20,6 +20,7 @@
 &include "evidence.xlls"
 &include "functions.xlls"
 &include "loops.xlls"
+&include "test_helpers.xlls"
 &include "lexical.xlls"
 &include "module.xlls"
 &include "outcomes.xlls"
@@ -933,6 +934,9 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	%use = ~call/use
 	~result: %Storage = zeroinitializer
 	~callee: %Str = %name
+	; Discover only resolved calls from tests or requested definitions.
+	%helper = @helper.target(~work, ~call)
+	&if icmp ne ptr %helper, null { &try @helper.request(~work, %helper[]) }
 	; An indirect slot is loaded only during final materialization.
 	&if icmp ne ptr ~call/dispatch, null {
 		; Finish both SSA instructions before naming a call result.
