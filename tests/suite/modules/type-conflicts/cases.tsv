@@ -1,0 +1,42 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+private	run	["{xllc}","check","--no-config","{dir}/both.xlls"]
+private	exit	1
+private	contains	stderr	"b.xlls:4:9: error[duplicate_type_definition]: duplicate type definition"
+private	contains	stderr	"a.xlls:4:9: note: first declaration here"
+private	contains	stderr	"private visibility and import namespaces preserve physical type names in one LLVM module"
+private	contains	stderr	"Rename one independent type and update its uses, or share a single definition"
+private	run	["{xllc}","check","--no-config","{dir}/both.xlls","--json"]
+private	exit	1
+private	json	stdout	/diagnostics	[{"code":"duplicate_type_definition","location":{"range":[93,100]},"related":{"location":{"range":[93,100]}},"data":{"name":"%Buffer"}}]
+
+selective	run	["{xllc}","check","--no-config","{dir}/selective.xlls"]
+selective	exit	1
+selective	contains	stderr	"second.xlls:4:1: error[duplicate_type_definition]"
+selective	contains	stderr	"first.xlls:4:1: note: first declaration here"
+selective	contains	stderr	"wrapper.xlls:4:1: note: included from here"
+selective	contains	stderr	"selective.xlls:5:1: note: included from here"
+selective	run	["{xllc}","inspect","--no-config","{dir}/selective.xlls","--json"]
+selective	exit	1
+selective	json	stdout	/diagnostics	[{"code":"duplicate_type_definition","location":{"line":4,"column":1},"related":{"message":"first declaration here"},"data":{"name":"%Buffer"}}]
+selective	contains	stdout	"share a single definition"
+
+same	run	["{xllc}","check","--no-config","{dir}/same.xlls","--json"]
+same	exit	1
+same	json	stdout	/diagnostics	[{"code":"duplicate_type_definition","location":{"line":5},"related":{"location":{"line":4}},"help":"keep one definition of this type"}]
+
+opaque	run	["{xllc}","check","--no-config","{dir}/../opaque/conflict.xlls","--json"]
+opaque	exit	1
+opaque	json	stdout	/diagnostics	[{"code":"duplicate_type_definition","help":"keep one definition of this type"}]
+
+renamed	run	["{xllc}","check","--no-config","{dir}/distinct.xlls"]
+renamed	run	["{xllc}","expand","--no-config","{dir}/distinct.xlls"]
+renamed	contains	stdout	"%Buffer = type { i64 }"
+renamed	contains	stdout	"%Queue = type { i64 }"
+renamed	contains	stdout	"extractvalue %Queue %q, 0"
+
+shared	run	["{xllc}","check","--no-config","{dir}/shared.xlls"]
+shared	run	["{xllc}","expand","--no-config","{dir}/shared.xlls"]
+shared	count	stdout	1	"%Buffer = type { i64 }"
+shared	contains	stdout	"extractvalue %Buffer %b, 0"
