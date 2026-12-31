@@ -217,7 +217,11 @@ Use `--mappings` once with both `--function` and `--report`. The [report](driver
 ## Explicit targets
 
 Native source commands warm the [target feature cache](driver.md#target-feature-cache)
-even without guards. Use `--clang-arg=-m...` consistently across commands.
+even without guards. Use the same `-march=`, `-mcpu=`, `-mtune=` and
+forwarded machine options across commands. All five commands accept one
+of `-O0`, `-O1`, `-O2`, `-O3`, `-Os` or `-Oz`. Only build and test use the
+level for optimization. Check keeps its fixed verification path, and
+inspect and expand still operate on unoptimized source.
 Only evaluated `feature` guards require a successful inventory lookup during
 inspection or expansion.
 

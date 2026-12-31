@@ -1,0 +1,67 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+equivalent	run	["{xllc}","inspect","{dir}/../feature-guards/main.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v3","-O1"]
+equivalent	contains	stdout	"@has_avx2"
+equivalent	run	["{xllc}","expand","-O2","{dir}/../feature-guards/main.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v3","-o","direct.ll"]
+equivalent	run	["{xllc}","expand","{dir}/../feature-guards/main.xlls","--target=x86_64-unknown-linux-gnu","--clang-arg=-march=x86-64-v3","-o","forwarded.ll"]
+equivalent	same	direct.ll	forwarded.ll
+equivalent	run	["{xllc}","check","{dir}/../feature-guards/main.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v3","-O3","--report","check.json"]
+equivalent	contains	check.json	"\"-O0\""
+equivalent	contains	check.json	"\"-disable-llvm-passes\""
+equivalent	absent	check.json	"\"-O3\""
+equivalent	count	check.json	1	"\"-march=x86-64-v3\""
+equivalent	run	["find",".xllc-cache/features","-name","*.txt","-print"]
+equivalent	count	stdout	1	"\n"
+
+ordered	run	["{xllc}","expand","{dir}/../feature-guards/main.xlls","--target=x86_64-unknown-linux-gnu","-march=x86-64-v3","--clang-arg=-mno-avx2","-mtune=generic"]
+ordered	absent	stdout	"@has_avx2"
+ordered	run	["{xllc}","build","{dir}/../feature-guards/main.xlls","--target=x86_64-unknown-linux-gnu","-Oz","-march=x86-64-v3","--clang-arg=-mno-avx2","-mtune=generic","--report","build.json","-o","main.o"]
+ordered	json	build.json	/optimization	"Oz"
+ordered	contains	build.json	"\"-march=x86-64-v3\",\"-mno-avx2\",\"-mtune=generic\""
+
+cpu	run	["{xllc}","check","{dir}/../feature-guards/main.xlls","--target=aarch64-unknown-linux-gnu","-mcpu=generic","-mtune=generic","--report","check.json"]
+cpu	contains	check.json	"\"-mcpu=generic\",\"-mtune=generic\""
+
+native	run	["{xllc}","inspect","{dir}/../feature-guards/main.xlls","-march=native"]
+native	run	["{xllc}","test","{dir}/../feature-guards/main.xlls","-mtune=generic","-Os","--report","test.json"]
+native	contains	stderr	"PASS compiler feature"
+native	contains	test.json	"\"-Os\""
+native	contains	test.json	"\"-mtune=generic\""
+
+fixed	run	["{xllc}","build","{dir}/../feature-guards/main.xlls","-O0","-march=native","-o","main.bc"]
+fixed	exit	2
+fixed	contains	stderr	"unexpected_clang_arg"
+fixed	missing	main.bc
+
+duplicates	run	["{xllc}","check","missing.xlls","-O0","-O3"]
+duplicates	exit	2
+duplicates	contains	stderr	"invalid_optimization"
+duplicates	run	["{xllc}","expand","missing.xlls","-march=native","--clang-arg=-march=native"]
+duplicates	exit	2
+duplicates	contains	stderr	"duplicate_machine_option"
+duplicates	run	["{xllc}","inspect","--clang-arg","-mcpu=generic","missing.xlls","-mcpu=native"]
+duplicates	exit	2
+duplicates	contains	stderr	"duplicate_machine_option"
+duplicates	run	["{xllc}","test","missing.xlls","-mtune=native","-mtune=generic"]
+duplicates	exit	2
+duplicates	contains	stderr	"duplicate_machine_option"
+
+invalid	run	["{xllc}","inspect","missing.xlls","-O4"]
+invalid	exit	2
+invalid	contains	stderr	"invalid_optimization"
+invalid	run	["{xllc}","check","missing.xlls","-march="]
+invalid	exit	2
+invalid	contains	stderr	"invalid_clang_arg"
+invalid	run	["{xllc}","build","missing.xlls","--clang-arg=-mtune="]
+invalid	exit	2
+invalid	contains	stderr	"invalid_clang_arg"
+invalid	run	["{xllc}","expand","missing.xlls","-mcpu=bad value"]
+invalid	exit	2
+invalid	contains	stderr	"invalid_clang_arg"
+invalid	run	["{xllc}","check","missing.xlls","--clang-arg=-mllvm"]
+invalid	exit	2
+invalid	contains	stderr	"invalid_clang_arg"
+invalid	run	["{xllc}","inspect","missing.xlls","-mavx2"]
+invalid	exit	2
+invalid	contains	stderr	"unknown_option"

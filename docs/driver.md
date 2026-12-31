@@ -26,8 +26,14 @@ and the Python bootstrap skip discovery.
 
 The fingerprint includes host defaults for an implicit target, the selected
 driver spelling, its search path for a bare name, and the query arguments.
-Pass the same `--clang-arg=-m...` options to each command, for example
-`--clang-arg=-march=native`. Existing build output restrictions still apply.
+Pass the same machine options to each command. For example, use
+`-march=x86-64-v3 -mtune=generic` with an x86-64 Linux target. Each of
+`-march=`, `-mcpu=` and `-mtune=` takes one nonempty value and can appear
+once. Direct and forwarded forms such as `-march=native` and
+`--clang-arg=-march=native` count as the same selector. Clang validates
+CPU support. Other supported machine options still use `--clang-arg`,
+and all keep their command-line order. Unoptimized bitcode still requires
+fixed Clang arguments and rejects machine options.
 XLLC definitions, optimization levels and link flags do not select features.
 The inventory contains raw predefined macros followed by a completion marker.
 A missing marker triggers a fresh query. Explicit targets that must clear
