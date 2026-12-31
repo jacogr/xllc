@@ -1046,11 +1046,14 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	; Output readiness clears prior dependencies. Publish the captured
 	; replacement afterwards, in the same order during deferred replay.
 	&if icmp ne ptr ~call/written_field, null {
-		~input: ptr(%BorrowActual) = null
-		&if icmp eq i64 ~signature/count, 2 { ~input = &addr(%args[1]) }
-		; A public symbol can be interposed at link or load time.
-		%public = @str.equal(~call/fn[]/linkage, &s"external")
-		@borrow.field_write(~work, ~call/written_field, %site, ~input, %public)
+		; Only a proven clear can write without a captured input.
+		&if icmp eq i64 ~signature/count, 1 {
+			@borrow.field_write(~work, ~call/written_field, %site, null, false)
+		} &else &if icmp ne ptr %args, null {
+			; A public symbol can be interposed at link or load time.
+			%public = @str.equal(~call/fn[]/linkage, &s"external")
+			@borrow.field_write(~work, ~call/written_field, %site, &addr(%args[1]), %public)
+		}
 	}
 	~payload: %Str = zeroinitializer
 	; Compare once and reuse the ordinary presence edges.
