@@ -1,0 +1,47 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+~s: %State { capacity = mul i64 ~s/count, 2, list[~i]/value = @read(), }
+~s: %State = %previous { ; not = },,
+    count = 3,
+    capacity = mul i64 ~s/count, ; not = 4,
+        2, ; a = }
+    list[@index(~a[~i], @next(1, 2))]/value = @read(),
+    history/services = ~view, ; trailing
+}
+~out: %AssuranceOutcome = zeroinitializer {
+    assignments = &try @slice.sub(%slots/assignments, 0, %n),
+    available = &try @slice.sub(%slots/available, 0, ~count)
+}
+~s: %State = ; continue
+    { i32 1, i32 2 } { tag = 42 }
+~s: %State { pair = { i32 1, i32 2 }, text = &s", } ; fake = ", ch = ',', q = @"x, field = }"() }
+~s: %State { a = , b = 1 c = 2, d = mul i64 1, e = }
+~s: %State { a = @call(1, 2), 3, %x, next[0] ; before equal
+    = 4 }
+~a: { i32, { i8, i8 } } = { i32 1, { i8, i8 } { i8 2, i8 3 } }
+~b: {} = {}
+~c: <{ i32, i32 }>
+~d: %State = { tag = 42 }
+~e: %State {}
+~f: %State { i32 1, i32 2 }
+~g: %State { tag = 1 } ; trailing comment
+~h: %State
+{ tag = 1 }
+~i = %previous { tag = 1 }
+&ref ~j: %State = ~s { tag = 1 }
+&owned ~k: %State { tag = 1 }
+~l: %State { tag = 1 } extra
+~m: %State { ~tag = 1 }
+~n: %State { @call() }
+~o: %State { tag += 1 }
+~p: %State { tag = 1 } { i32 1 }
+~q: %State { tag == 42 }
+~r: %State { tag = 1, other == 42 }
+~t: %State = mul i64 1, { tag = 42 }
+~u: %State { data[~i] = 1, data[~i]/value = 2 }
+~v: %State = {} { x = 1 }
+~w: %State { x = { y = 2 } }
+~x: %State { field = select i1 %cond, i64 2, i64 3, tag = 4 }
+~y: %State { x = 1,, tag = 2 }
+~z: { tag = 42 }

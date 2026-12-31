@@ -1,0 +1,130 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "lexical.xlls"
+&include "../source/span.xlls"
+
+%RelativeWrite = &struct { destination: %Span, equal: %Span, rhs: %Span }
+
+; Read a significant token or a whole balanced group within a bounded statement.
+; Every successful return is at depth zero, including after a nested index.
+define private i1 @writes.unit(&ref %Scanner ~scan, &ref %Span ~unit) {
+	~token: %Token
+	&while true {
+		&try @scanner.next(~scan, ~token)
+		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
+		&if icmp ne i32 ~token/kind, &Token::Newline { &break }
+	}
+	~unit = ~token/span
+	&while icmp ne i64 ~scan/depth, 0 {
+		&try @scanner.next(~scan, ~token)
+		~unit/end = ~token/span/end
+	}
+	&ret true
+}
+
+; Match a field, optional selectors and a single '='. An empty destination means EOF.
+; An absent equal means no match. Stop before the operand on success.
+define private i1 @writes.head(&ref %Sources ~files, &ref %Scanner ~scan, &ref %RelativeWrite ~entry) {
+	~entry = zeroinitializer
+	~field: i1 = true
+	~part: %Span
+	&while true {
+		&try @writes.unit(~scan, ~part)
+		&if icmp eq i64 ~part/start, ~part/end { &ret true }
+		&if icmp eq i64 ~entry/destination/end, 0 { ~entry/destination = ~part }
+		%byte = ~scan/data[~part/start]
+		&if ~field {
+			&if !@lexical.storage_name(@span.bytes(~files, ~part)) { &ret true }
+			~field = false
+		} &else &if icmp eq i8 %byte, '=' {
+			; The scanner exposes each punctuation byte separately.
+			&if icmp ult i64 ~scan/pos, ~scan/end {
+				&if icmp eq i8 ~scan/data[~scan/pos], '=' { &ret true }
+			}
+			~entry/equal = ~part
+			&ret true
+		} &else &if icmp eq i8 %byte, '/' {
+			~field = true
+		} &else &if icmp ne i8 %byte, '[' {
+			&ret true
+		}
+		~entry/destination/end = ~part/end
+	}
+	&ret true
+}
+
+; The caller supplies one logical statement. Keep the whole statement unless
+; the last outer group starts with a write and leaves both type and (if
+; present) initializer in the prefix. The ordinary parser validates that prefix.
+define internal i1 @writes.split(&ref %Sources ~files, &ref %Diagnostics ~items, %Span %statement, &ref %Span ~base, &ref %Span ~body) {
+	~base = %statement
+	~body = zeroinitializer
+	&if icmp eq i64 %statement/start, %statement/end { &ret true }
+	~scan = @scanner.init(~files, ~items, %statement)
+	&defer @scanner.destroy(~scan)
+	&if icmp ne i8 ~scan/data[%statement/start], '~' { &ret true }
+	&if icmp ne i8 ~scan/data[&(sub i64 %statement/end, 1)], '}' { &ret true }
+	~part: %Span
+	&try @writes.unit(~scan, ~part)
+	~part/start = add i64 ~part/start, 1
+	&if !@lexical.storage_name(@span.bytes(~files, ~part)) { &ret true }
+	&try @writes.unit(~scan, ~part)
+	&if icmp eq i64 ~part/start, ~part/end { &ret true }
+	&if icmp ne i8 ~scan/data[~part/start], ':' { &ret true }
+	~complete: i1 = false
+	&while icmp ult i64 ~scan/pos, ~scan/end {
+		%prior = ~part/end
+		&try @writes.unit(~scan, ~part)
+		&if icmp eq i64 ~part/start, ~part/end { &ret true }
+		%byte = ~scan/data[~part/start]
+		&if icmp eq i64 ~part/end, ~scan/end {
+			&if !~complete { &ret true }
+			&if icmp ne i8 %byte, '{' { &ret true }
+			; The balanced group is known. Bound the head probe inside the braces.
+			~scan/pos = add i64 ~part/start, 1
+			~scan/end = sub i64 ~part/end, 1
+			~entry: %RelativeWrite
+			&try @writes.head(~files, ~scan, ~entry)
+			&if icmp ne i64 ~entry/equal/end, 0 {
+				~base/end = %prior
+				~body = ~part
+				~body/start = add i64 ~part/start, 1
+				~body/end = ~scan/end
+			}
+			&ret true
+		}
+		&if icmp eq i8 %byte, '=' {
+			&if !~complete { &ret true }
+			~complete = false
+		} &else {
+			~complete = icmp ne i8 %byte, ','
+		}
+	}
+	&ret true
+}
+
+; Iterate a recognized interior. A failed lookahead visits at most a path
+; and its terminator, never the rest of the operand. Rewind only at depth zero.
+define internal i1 @writes.next(&ref %Sources ~files, &ref %Scanner ~scan, &ref %RelativeWrite ~entry) {
+	&try @writes.head(~files, ~scan, ~entry)
+	&if icmp eq i64 ~entry/equal/end, 0 { &ret true }
+	~entry/rhs = ~entry/equal
+	~entry/rhs/start = ~entry/equal/end
+	~part: %Span
+	&while true {
+		&try @writes.unit(~scan, ~part)
+		&if icmp eq i64 ~part/start, ~part/end { &ret true }
+		&if icmp eq i8 ~scan/data[~part/start], ',' {
+			%resume = ~scan/pos
+			~next: %RelativeWrite
+			&try @writes.head(~files, ~scan, ~next)
+			~scan/pos = %resume
+			&if icmp ne i64 ~next/equal/end, 0 { &ret true }
+			&if icmp eq i64 ~next/destination/end, 0 { &ret true }
+		}
+		&if icmp eq i64 ~entry/rhs/start, ~entry/rhs/end { ~entry/rhs/start = ~part/start }
+		~entry/rhs/end = ~part/end
+	}
+	&ret true
+}
