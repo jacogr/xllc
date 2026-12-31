@@ -750,6 +750,14 @@ help: dereference the pointer first with '~obj/next[]/value'
 
 With `--json`, `data.path` selects the pointer expression, `data.type` describes its type and `data.field` names the requested field. The related location identifies the pointer type when available. The compiler suggests inserting `[]` only when the immediate pointee declares that field. An opaque pointer needs an element annotation first. A scalar pointee has no named fields.
 
+For `invalid_field_base`, start at the highlighted field. The related note
+points to the active storage binding or SSA definition when known. In
+`~count/len` with `~count: i64`, use the scalar directly or select the
+intended struct. For an array, select an element first. JSON reports
+`data.base`, `data.field`, `data.type` and `data.reason`. An `unresolved`
+reason means the compiler could not establish a named layout for the
+complete spelling. Check the declaration before changing the access.
+
 ### Diagnostic codes
 
 Starting in [I12a](https://github.com/jacogr/xllc/issues/78), give every native primary diagnostic a stable, nonempty lower snake_case identifier. Render `error[duplicate_field]: ...` in text and `"code": "duplicate_field"` in JSON. Unlocated failures follow the same rule. Attached notes and help belong to their parent.

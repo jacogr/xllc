@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import <lib:fmt> { &Fmt::Ok, @fmt.write2 }
+&import <lib:fmt> { &Fmt::Ok, @fmt.write2, @fmt.write3 }
 &import <lib:memory/arena> { @arena.alloc }
 &import <lib:str> { %Str, @str.equal, @str.find_byte }
 &include "access.xlls"
@@ -467,6 +467,81 @@ define private i1 @path.pointer_field(&ref %FunctionEmitter ~work, &ref %Type ~t
 	&ret false
 }
 
+; Look up the active declaration only on a failed selection. An expression
+; root need not denote a binding, and a quoted SSA name needs its decoded key.
+define private void @path.declaration(&ref %FunctionEmitter ~work, %Span %root, &ref %Diagnostic ~item) {
+	%word = @span.bytes(~work/inputs/sources[], %root)
+	&if icmp eq i8 %word/data[0], '~' {
+		%binding = @bindings.find(~work/bindings, %word)
+		&if icmp ne ptr %binding, null {
+			~item/related = %binding[]/site
+			~item/note = &"storage declared here"
+		}
+	} &else &if icmp eq i8 %word/data[0], '%' {
+		~key: %Str
+		&if !@module.key(~work/arena, %word, ~key) { &ret }
+		%def = @definitions.find(~work/definitions, ~key)
+		&if icmp ne ptr %def, null {
+			~item/related = %def[]/site
+			~item/note = &"SSA value defined here"
+		}
+	}
+	&ret
+}
+
+; The root of a relative assignment is separate from the written field.
+; Never slice across the intervening initializer to manufacture a path.
+define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~root, %Span %field, i1 %bare) {
+	~item: %Diagnostic = zeroinitializer {
+		code = &"invalid_field_base", primary = %field,
+		message = &"field selection requires a type with named fields",
+		help = &"check the type spelling or use a labelled &struct",
+	}
+	@path.declaration(~work, ~root, ~item)
+	&if !%bare { ~root/end = sub i64 %field/start, 1 }
+	%base = @span.bytes(~work/inputs/sources[], ~root)
+	%name = @span.bytes(~work/inputs/sources[], %field)
+	~reason: %Str = &"unresolved"
+	~format: %Str = &"cannot select '{}' on '{}' because '{}' did not resolve to a type with named fields"
+	&if icmp eq i32 ~typ/kind, &Type::Pointer {
+		~reason = &"pointer"
+		~format = &"cannot select '{}' on '{}' because '{}' is a pointer"
+		~item/help = &"use a struct local or write the full dereferenced path separately"
+	} &else &if icmp eq i32 ~typ/kind, &Type::Array {
+		~reason = &"array"
+		~format = &"cannot select '{}' on '{}' because array type '{}' has elements instead of named fields"
+		~item/help = &"select an element with [index] first"
+	} &else &if icmp eq i32 ~typ/kind, &Type::Aggregate {
+		~reason = &"unlabelled"
+		~format = &"cannot select '{}' on '{}' because aggregate '{}' has no shared field names"
+		~item/help = &"supply an explicit labelled type argument or bind the result to a labelled alias"
+	} &else &if @type.scalar(~typ/llvm) {
+		~reason = &"scalar"
+		~format = &"cannot select '{}' on '{}' because scalar type '{}' has no named fields"
+		~item/help = &"use the scalar directly or select a field on a &struct object"
+	} &else &if or i1 &(icmp ne ptr ~typ/identity, null), &(or i1 &(icmp eq i32 ~typ/kind, &Type::Vector), &(icmp eq i32 ~typ/kind, &Type::Packed)) {
+		~reason = &"native"
+		~format = &"cannot select '{}' on '{}' because native type '{}' has no named fields"
+		~item/help = &"use an explicit LLVM getelementptr"
+	}
+	@diagnostic.string(~item, &"base", %base)
+	@diagnostic.string(~item, &"field", %name)
+	@diagnostic.string(~item, &"reason", ~reason)
+	&owned ~description: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~description)
+	&owned ~message: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	&if @type.describe(~description, ~work/inputs/sources[], ~typ, false) {
+		%type = @buffer.view(~description)
+		@diagnostic.string(~item, &"type", %type)
+		&if icmp eq i32 &(@fmt.write3(~message, ~format, %name, %base, %type)), &Fmt::Ok {
+			~item/message = @buffer.view(~message)
+		}
+	}
+	@diagnostics.add(~work/inputs/diagnostics[], ~item)
+	&ret false
+}
+
 ; Resolve exactly one slash field. Receiver selection already removed the operation.
 define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~group, %Str %dest, %Span ~site, %Span %root, i1 %emit, ptr(%Buffer) %indices) {
 	; A dot after storage or inside a field is never part of the LLVM root.
@@ -486,22 +561,17 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&if icmp eq i32 ~typ/kind, &Type::Pointer {
 		; There is no written pointer prefix to edit for a bare field.
 		&if %bare {
-			&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &"invalid_field_base", &"expected named struct storage", &"use a struct local or write the full dereferenced path separately")
+			&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare)
 		}
 		; The root excludes an enclosing &addr, which remains in the IR mapping.
 		&ret @path.pointer_field(~work, ~typ, %root, ~group, %name)
 	}
-	; An inferred literal has names only when every contributor agrees.
-	&if and i1 &(icmp eq i32 ~typ/kind, &Type::Aggregate), &(icmp eq ptr ~typ/identity, null) {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_base", &s"aggregate has no shared field names", &s"supply an explicit labelled type argument or bind the result to a labelled alias")
-	}
-	; Scalar and anonymous types have no managed field table.
+	; Neither anonymous values nor native definitions have a managed field table.
 	&if icmp eq ptr ~typ/identity, null {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_base", &s"expected named struct storage", &s"select a field on a &struct object")
+		&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare)
 	}
-	; A native type has an identity but no source field names.
 	&if ~typ/identity[]/native {
-		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_base", &s"native type has no named fields", &s"use an explicit LLVM getelementptr")
+		&ret @path.invalid_base(~work, ~typ, %root, ~group, %bare)
 	}
 	~field: ptr(%Field) = @typedef.find(~typ/identity[], %name)
 	; Keep the failed component distinct from earlier successful selections.
@@ -650,7 +720,7 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 	; Look up the declaration afresh. Only the written field belongs to the path.
 	&if icmp ne i64 ~context/relative_root/end, 0 {
 		&try @storage.binding(~work, ~context/relative_root, ~object)
-		&try @path.field(~work, ~object, ~root/span, zeroinitializer, ~root/span, ~root/span, %emit, null)
+		&try @path.field(~work, ~object, ~root/span, zeroinitializer, ~root/span, ~context/relative_root, %emit, null)
 	} &else &if icmp eq i8 ~scan/data[~root/span/start], '(' {
 		; Resolve the complete inner selection before consuming its suffixes.
 		&try @path.typed_root(~work, ~scan, ~root/span, ~object, %emit, %query, ~ssa)

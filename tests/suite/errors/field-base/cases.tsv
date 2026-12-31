@@ -1,0 +1,34 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+bindings	run	["{xllc}","check","--no-config","{dir}/bases.xlls","--json"]
+bindings	exit	1
+bindings	count	stdout	6	"\"code\":\"invalid_field_base\""
+bindings	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":8,"column":9},"related":{"message":"storage declared here","location":{"line":7,"column":2}},"data":{"base":"~count","field":"len","type":"i64","reason":"scalar"}}
+bindings	json	stdout	/diagnostics/1	{"location":{"line":13,"column":20},"related":{"location":{"line":13,"column":2}},"data":{"base":"~count","field":"len","type":"i16","reason":"scalar"}}
+bindings	json	stdout	/diagnostics/2	{"location":{"line":18,"column":14},"related":{"message":"SSA value defined here","location":{"line":17}},"data":{"base":"%count","field":"len","type":"i32","reason":"scalar"}}
+bindings	json	stdout	/diagnostics/3	{"data":{"base":"~items","field":"n","type":"[3 x i32]","reason":"array"}}
+bindings	json	stdout	/diagnostics/4	{"data":{"type":"%Raw","reason":"native"},"help":"use an explicit LLVM getelementptr"}
+bindings	json	stdout	/diagnostics/5	{"data":{"type":"%Missing extra","reason":"unresolved"}}
+
+text	run	["{xllc}","check","--no-config","{dir}/bases.xlls"]
+text	exit	1
+text	contains	stderr	"bases.xlls:8:9: error[invalid_field_base]: cannot select 'len' on '~count' because scalar type 'i64' has no named fields"
+text	contains	stderr	"bases.xlls:7:2: note: storage declared here"
+text	contains	stderr	"array type '[3 x i32]' has elements instead of named fields"
+
+focus	run	["{xllc}","inspect","--no-config","{dir}/bases.xlls","--symbol","@relative"]
+focus	exit	1
+focus	count	stderr	1	"error[invalid_field_base]"
+focus	contains	stderr	"cannot select 'len' on '~count' because scalar type 'i16' has no named fields"
+focus	contains	stderr	"bases.xlls:13:2: note: storage declared here"
+focus	run	["{xllc}","inspect","--no-config","{dir}/bases.xlls","--symbol","@read","--json"]
+focus	exit	1
+focus	json	stdout	/diagnostics/0	{"code":"invalid_field_base","related":{"message":"SSA value defined here","location":{"line":17}},"data":{"base":"%count","field":"len","type":"i32","reason":"scalar"}}
+
+erased	run	["{xllc}","check","--no-config","{dir}/erased.xlls","--json"]
+erased	exit	1
+erased	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":6,"column":12},"related":{"message":"SSA value defined here","location":{"line":5}},"data":{"base":"%p[]","field":"field","type":"T","reason":"unresolved"}}
+erased	run	["{xllc}","inspect","--no-config","{dir}/erased.xlls","--symbol","@read","--json"]
+erased	exit	1
+erased	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":6,"column":12},"related":{"message":"SSA value defined here","location":{"line":5}},"data":{"base":"%p[]","field":"field","type":"T","reason":"unresolved"}}

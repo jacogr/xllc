@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; T has a source name but no concrete LLVM spelling.
+define<T> internal i32 @read(ptr(T) %p) {
+	&ret %p[]/field
+}

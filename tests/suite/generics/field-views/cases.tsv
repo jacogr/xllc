@@ -3,7 +3,7 @@
 
 forward	run	["{xllc}","check","{dir}/forward.xlls","--json"]
 forward	exit	1
-forward	json	stdout	/diagnostics/0	{"code":"invalid_field_base","help":"supply an explicit labelled type argument or bind the result to a labelled alias"}
+forward	json	stdout	/diagnostics/0	{"code":"invalid_field_base","data":{"reason":"unlabelled","field":"first","base":"%p[]"},"help":"supply an explicit labelled type argument or bind the result to a labelled alias"}
 forward	run	["python3","{bootstrap}","build","{dir}/forward.xlls","-o","out.bc"]
 forward	exit	1
 forward	contains	stderr	"explicit labelled type argument"
