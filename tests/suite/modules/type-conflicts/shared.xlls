@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "left.xlls" as a
+&import "first.xlls" as b
+
+define i64 @read(b::%Buffer %b) { &ret %b/len }

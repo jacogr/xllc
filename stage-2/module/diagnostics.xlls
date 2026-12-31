@@ -39,6 +39,25 @@ define internal i1 @resolve.conflict(&ref %Diagnostics ~items, %Span %later, %Sp
 	&ret false
 }
 
+; Independent providers still contribute their types to one LLVM module.
+define internal i1 @resolve.type_conflict(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %name, i1 %opaque) {
+	~item: %Diagnostic = zeroinitializer {
+		code = &"duplicate_type_definition",
+		message = &"duplicate type definition",
+		primary = %later,
+		related = %first,
+		note = &"first declaration here",
+		help = &"keep one definition of this type",
+	}
+	; A concrete definition cannot complete an opaque type across files.
+	&if and i1 &(icmp ne i32 %later/file, %first/file), &(xor i1 %opaque, true) {
+		@diagnostic.string(~item, &"name", %name)
+		~item/help = &"private visibility and import namespaces preserve physical type names in one LLVM module. Rename one independent type and update its uses, or share a single definition"
+	}
+	@diagnostics.add(~items, ~item)
+	&ret false
+}
+
 ; Two bodies need distinct physical names even if their signatures agree.
 define internal i1 @resolve.definitions(&ref %Diagnostics ~items, %Span %later, %Span %first, %Str %name, i1 %mismatch) {
 	~item: %Diagnostic = zeroinitializer {

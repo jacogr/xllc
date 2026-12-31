@@ -703,8 +703,7 @@ define private i1 @resolve.declaration(&ref %Type.Parser ~parser, &ref %Module ~
 				}
 			}
 			; A managed type has exactly one field table.
-			&ret @resolve.conflict(~parser/diagnostics[], ~item/name_span, ~prior/name_span,
-				&s"duplicate_type_definition", &s"duplicate type definition", &s"keep one definition of this type")
+			&ret @resolve.type_conflict(~parser/diagnostics[], ~item/name_span, ~prior/name_span, ~item/name, &(or i1 ~item/opaque, ~prior/opaque))
 		}
 	}
 	; Parse slots only after collecting every type and function name.
