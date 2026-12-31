@@ -19,6 +19,18 @@ scanner	run	["{lli}","probe.bc"]
 scanner	exit	1
 scanner	eq	stderr	"scan.bin:11:3: error[mismatched_closing_delimiter]: mismatched closing delimiter\n  | ([)\n  |   ^\nscan.bin:11:2: note: group opened here\nhelp: close this group with ']'\n"
 
+# Preserve native braces and operand commas before lowering relative writes.
+writes	run	["{xllc}","build","{dir}/native_writes.xlls","-I","{bindings}","-I","lib={lib}","-o","probe.bc"]
+writes	run	["cp","{dir}/data/writes.bin","writes.bin"]
+writes	run	["{lli}","probe.bc"]
+writes	same	stdout	{dir}/data/writes-expected.bin
+writes	eq	stderr	""
+writes	run	["cp","{dir}/data/writes-bad.bin","writes.bin"]
+writes	run	["{lli}","probe.bc"]
+writes	exit	3
+writes	contains	stderr	"writes.bin:4:47: error[mismatched_closing_delimiter]"
+writes	contains	stderr	"writes.bin:4:46: note: group opened here"
+
 # The same four-byte range covers two UTF-8 characters or four ASCII characters.
 diagnostic	run	["{xllc}","build","{dir}/native_diagnostic.xlls","-I","{bindings}","-I","lib={lib}","-o","probe.bc"]
 diagnostic	run	["cp","{dir}/data/decl.bin","{dir}/data/use.bin","."]

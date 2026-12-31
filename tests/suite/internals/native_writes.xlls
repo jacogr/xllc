@@ -1,0 +1,53 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../../../stage-2/context.xlls"
+&include "../../../stage-2/module/writes.xlls"
+
+; Print the original spans, including trivia inside an operand but not around it.
+define private i1 @probe.entries(&ref %Context ~ctx, %Span %body) {
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, %body)
+	&defer @scanner.destroy(~scan)
+	~entry: %RelativeWrite
+	&while true {
+		&try @writes.next(~ctx/sources, ~scan, ~entry)
+		&if icmp eq i64 ~entry/equal/end, 0 { &break }
+		&try @file.write_all(1, &s"  [")
+		&try @file.write_all(1, @span.bytes(~ctx/sources, ~entry/destination))
+		&try @file.write_all(1, &s"]")
+		&try @file.write_all(1, @span.bytes(~ctx/sources, ~entry/equal))
+		&try @file.write_all(1, &s"[")
+		&try @file.write_all(1, @span.bytes(~ctx/sources, ~entry/rhs))
+		&try @file.write_all(1, &s"]\0A")
+	}
+	&ret icmp eq i64 ~scan/pos, ~scan/end
+}
+
+define private i1 @probe.statements(&ref %Context ~ctx, %Span %range) {
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, %range)
+	&defer @scanner.destroy(~scan)
+	~statement: %Span
+	~base: %Span
+	~body: %Span
+	&while true {
+		&try @scanner.statement(~scan, ~statement)
+		&if icmp eq i64 ~statement/start, ~statement/end { &break }
+		&try @writes.split(~ctx/sources, ~ctx/diagnostics, ~statement, ~base, ~body)
+		&try @file.write_all(1, @span.bytes(~ctx/sources, ~base))
+		&try @file.write_all(1, &s"\0A")
+		&if icmp ne i64 ~body/end, 0 { &try @probe.entries(~ctx, ~body) }
+	}
+	&ret true
+}
+
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	~range: %Span = zeroinitializer
+	%status = @sources.load(~ctx/sources, ~ctx/inputs, &s"writes.bin", zeroinitializer, &addr(~range/file))
+	&if icmp ne i32 %status, &File::Ok { &ret @context.finish(~ctx, 2) }
+	~range/end = ~ctx/sources/data[0]/bytes/len
+	%ok = @probe.statements(~ctx, ~range)
+	%result = @context.finish(~ctx, 0)
+	&if !%ok { &ret 3 }
+	&ret %result
+}
