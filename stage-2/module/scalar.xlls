@@ -373,6 +373,10 @@ define private i1 @value.emit(&ref %FunctionEmitter ~work, &ref %Type.Parser ~pa
 				&try @value.check(~work, %expr, %expected, ~out/type)
 				&ret @diagnostics.error(~parser/diagnostics[], %expr, &s"invalid_ssa_operand", &s"operand does not define an SSA instruction", &s"use a storage binding or pass the typed operand directly")
 			}
+			; Preserve the more specific owner rename error in scalar.ssa.
+			&if or i1 &(icmp eq ptr ~out/owner, null), ~out/borrowed {
+				&ret @diagnostics.error(~parser/diagnostics[], %expr, &"unsupported_ssa_copy", &"bare SSA copy does not define an instruction", &"use the original SSA value directly")
+			}
 		}
 	} &else &if and i1 &(icmp eq i64 ~parts/len, 2), &(@str.equal(%word, &s"c")) {
 		; The scanner separates LLVM's c prefix from its quoted array payload.
