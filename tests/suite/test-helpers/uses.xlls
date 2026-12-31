@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@value = internal global i1 true
+
+; The use-list directive requires both this read and the following address.
+define private i1 @one() {
+	%v = load i1, ptr @value
+	&ret %v
+}
+
+@a = internal global ptr @value
+uselistorder ptr @value, { 1, 0 }
+
+&test "ordinary" { &try @one() }

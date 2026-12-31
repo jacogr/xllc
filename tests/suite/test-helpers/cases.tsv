@@ -1,0 +1,53 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Physical requests share bodies across recursion, generic instantiations and ABI adapters.
+queue	run	["{xllc}","build","{dir}/../test-bodies/expand.xlls","-I","{bindings}","-I","lib={lib}","-I","llvm={llvm_bindings}","-o","expand"]
+queue	run	["./expand","expand","--no-config","{dir}/queue.xlls","-o","queue.ll"]
+queue	run	["./expand","expand","--no-config","{dir}/queue.xlls","-o","again.ll"]
+queue	same	queue.ll	again.ll
+queue	contains	queue.ll	"source_filename = \"helpers\""
+queue	count	queue.ll	4	"define internal i1 @.xllc_.helper."
+queue	count	queue.ll	2	"define private i1 @.xllc_.helper."
+queue	count	queue.ll	1	"define internal i1 @even("
+queue	count	queue.ll	1	"define private i1 @odd("
+queue	contains	queue.ll	"@address = internal constant ptr @positive"
+queue	contains	queue.ll	"@native = internal alias i1 (i32), ptr @positive"
+queue	contains	queue.ll	"i64 %xllc.align.0, ptr %xllc.impl.0, ptr %xllc.record.0)"
+queue	contains	queue.ll	"i64 %arg.2, ptr %arg.3, ptr null)"
+queue	contains	queue.ll	"define private i1 @tail(i32 %n)"
+queue	contains	queue.ll	"define private i1 @attribute() memory(none)"
+queue	count	queue.ll	1	"define internal i1 @unused()"
+queue	count	queue.ll	1	"@.xllc_.str.1 = private unnamed_addr constant"
+queue	count	queue.ll	1	"@.xllc_.embed.2 = private unnamed_addr constant"
+queue	run	["{opt}","-passes=verify","-disable-output","queue.ll"]
+# Use-list directives can depend on earlier uses in unrelated bodies.
+queue	run	["./expand","expand","--no-config","{dir}/blocks.xlls"]
+queue	absent	stdout	".helper."
+queue	run	["{xllc}","expand","--no-config","{dir}/queue.xlls"]
+queue	absent	stdout	"@.xllc_.helper."
+queue	absent	stdout	".test.claim"
+queue	run	["{xllc}","test","{dir}/queue.xlls","-O0"]
+queue	contains	stderr	"PASS queue"
+queue	run	["{xllc}","test","{dir}/queue.xlls","-O3"]
+queue	contains	stderr	"PASS queue"
+
+# Preserve the body named by a native blockaddress.
+pinned	run	["{xllc}","test","{dir}/pinned.xlls"]
+pinned	contains	stderr	"PASS labels"
+
+# Keep original diagnostics even after moving worker commits.
+mapping	run	["{xllc}","test","{dir}/mapping.xlls"]
+mapping	exit	1
+mapping	contains	stderr	"mapping.xlls:6:"
+mapping	contains	stderr	"error[llvm_rejected_ir]"
+recovery	run	["{xllc}","test","{dir}/recovery.xlls"]
+recovery	exit	1
+recovery	contains	stderr	"recovery.xlls:8:40: error[unknown_function]"
+recovery	contains	stderr	"recovery.xlls:5:36: error[unknown_function]"
+
+# Both forms of native use-list directives must see all prior users.
+uses	run	["{xllc}","test","{dir}/uses.xlls"]
+uses	contains	stderr	"PASS ordinary"
+uses	run	["{xllc}","test","{dir}/blocks.xlls"]
+uses	contains	stderr	"PASS blocks"

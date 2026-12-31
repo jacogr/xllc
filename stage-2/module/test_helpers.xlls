@@ -1,0 +1,169 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_decimal, @buffer.view, @buffer.destroy }
+&import <lib:memory/arena> { @arena.alloc }
+&import <lib:str> { %Str, @str.equal }
+&include "emitter.xlls"
+&include "functions.xlls"
+&include "section.xlls"
+
+; Only local source predicates may acquire a second physical entry. In
+; particular, an erased result instantiated with i1 still returns void.
+define private i1 @helper.eligible(&ref %Function ~fn) {
+	&try ~fn/definition
+	&try !~fn/test
+	&try ~fn/eligible
+	&try !~fn/test_pinned
+	&try !~fn/extended
+	&try !~fn/signature/contracted
+	&try !~fn/signature/optimized
+	&try !~fn/signature/owned
+	&try icmp eq i32 ~fn/signature/outcome, &Outcome::Ordinary
+	&try or i1 &(@str.equal(~fn/linkage, &"private")), &(@str.equal(~fn/linkage, &"internal"))
+	&ret @type.boolean(~fn/signature/result)
+}
+
+; Count physical definitions before any test can reference a later helper.
+; One queue slot per eligible declaration bounds even mutually recursive work.
+define internal i1 @helper.prepare(&ref %Context ~ctx, i64 %ordinary) {
+	; Moving any body can change the set or order of uses LLVM has parsed.
+	&if ~ctx/module/use_list_order { &ret true }
+	~label: ptr(%TestLabel) = ~ctx/module/test_labels
+	; Resolve native label owners after prototypes have acquired their bodies.
+	&while icmp ne ptr ~label, null {
+		%first = @module.find_function(~ctx/module, ~label[]/name)
+		~label = ~label[]/next
+		; LLVM still diagnoses unknown targets and missing definitions.
+		&if icmp eq ptr %first, null { &continue }
+		&if icmp ne ptr %first[]/implementation, null { %first[]/implementation[]/test_pinned = true }
+	}
+	~i: i64 = 0
+	; No provider prototype or external symbol can enter this queue.
+	&while icmp ult i64 ~i, %ordinary {
+		&ref ~item: %Decl = ~ctx/module/data[~i]
+		~i = add i64 ~i, 1
+		; Raw data and type declarations keep their authored placement.
+		&if icmp ne i32 ~item/kind, &Decl::Function { &continue }
+		; Ineligible bodies are emitted on the ordinary fragment cursor.
+		&if !@helper.eligible(~item/function[]) { &continue }
+		~item/function[]/deferred = true
+		~ctx/module/helpers/cap = add i64 ~ctx/module/helpers/cap, 1
+	}
+	; Avoid allocating a zero-sized queue for test-only roots.
+	&if icmp eq i64 ~ctx/module/helpers/cap, 0 { &ret true }
+	~ctx/module/helpers/data = @arena.alloc<i64>(~ctx/arena, ~ctx/module/helpers/cap)
+	&ret icmp ne ptr ~ctx/module/helpers/data, null
+}
+
+; Match the entire operand so an argument, inversion or conditional use
+; cannot inherit the record of an enclosing rejection.
+define private i1 @helper.whole(%Span %outer, %Span %inner) {
+	&try icmp eq i32 %outer/file, %inner/file
+	&try icmp eq i64 %outer/start, %inner/start
+	&ret icmp eq i64 %outer/end, %inner/end
+}
+
+; Follow the already validated physical spelling, including a prototype's
+; implementation. This lookup grants no extra source visibility.
+define internal ptr(%Function) @helper.target(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~call) {
+	; Most calls are ordinary and need no queue or symbol lookup.
+	&if icmp eq i64 ~work/fn[]/record/len, 0 { &ret null }
+	; Callbacks and implementation table loads retain their original ABI.
+	&if or i1 &(icmp ne ptr ~call/callback, null), &(icmp ne ptr ~call/dispatch, null) { &ret null }
+	; Only a positive direct guard or an entire boolean return propagates.
+	&if !@helper.whole(~work/boolean_return, ~call/site) {
+		; Value comparisons and negative expectations may accept false.
+		&if icmp ne i32 ~work/guard, &Guard::Candidate { &ret null }
+		&if icmp ne i64 ~call/expect/value/end, 0 { &ret null }
+		&if !@helper.whole(~work/propagation, ~call/site) { &ret null }
+	}
+	%first = @module.find_function(~work/inputs/module[], ~call/name)
+	; An imported declaration may have no local definition.
+	&if icmp eq ptr %first, null { &ret null }
+	%body = %first[]/implementation
+	; Only a definition marked before fragment traversal may move.
+	&if icmp eq ptr %body, null { &ret null }
+	&if !%body[]/deferred { &ret null }
+	&ret %body
+}
+
+; Mark before enqueueing, so back edges cannot schedule another body.
+define internal i1 @helper.request(&ref %FunctionEmitter ~work, &ref %Function ~fn) {
+	; An existing entry is also the mark for a body currently being lowered.
+	&if icmp ne i64 ~fn/helper/len, 0 { &ret true }
+	&ref ~module: %Module = ~work/inputs/module[]
+	~work/scratch/len = 0
+	&try @name.write(~work/scratch, &"@.xllc", ~module/global_depth, &".helper.", ~fn/decl)
+	~fn/helper = @buffer.view(~work/scratch)
+	&try @diagnostics.copy(~work/inputs/permanent[], ~fn/helper)
+	~work/scratch/len = 0
+	&try @name.write(~work/scratch, &"%xllc", ~fn/local_depth, &".record.", 0)
+	~fn/record = @buffer.view(~work/scratch)
+	&try @diagnostics.copy(~work/inputs/permanent[], ~fn/record)
+	&try icmp ult i64 ~module/helpers/len, ~module/helpers/cap
+	~module/helpers/data[~module/helpers/len] = ~fn/decl
+	~module/helpers/len = add i64 ~module/helpers/len, 1
+	&ret true
+}
+
+; The original symbol and the adapter call share an identical ABI prefix.
+define private i1 @helper.argument(&ref %Buffer ~args, %Str %abi, i64 %ordinal) {
+	; Each scalar occupies its own physical position.
+	&if icmp ne i64 %ordinal, 0 { &try @buffer.append(~args, &", ") }
+	&try @buffer.append(~args, %abi)
+	&try @buffer.append(~args, &" %arg.")
+	&ret @buffer.append_decimal(~args, %ordinal)
+}
+
+; Address-taken, indirect and ordinary calls enter with recording disabled.
+define internal i1 @helper.adapter(&ref %FunctionEmitter ~work, &ref %Decl ~item) {
+	&ref ~fn: %Function = ~item/function[]
+	~args: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~args)
+	~i: i64 = 0
+	; Mutable and erased parameters use the resolved physical type.
+	&while icmp ult i64 ~i, ~fn/signature/count {
+		&try @helper.argument(~args, ~fn/signature/args[~i]/abi, ~i)
+		~i = add i64 ~i, 1
+	}
+	%scope = ~fn/signature/generics
+	; Every binder contributes size and alignment before the bound tables.
+	&if icmp ne ptr %scope, null {
+		~j: i64 = 0
+		; All layout operands have the same native width.
+		&while icmp ult i64 ~j, %scope[]/len {
+			&try @helper.argument(~args, &"i64", ~i)
+			&try @helper.argument(~args, &"i64", &(add i64 ~i, 1))
+			~i = add i64 ~i, 2
+			~j = add i64 ~j, 1
+		}
+		~j = 0
+		; Tables follow in binder order, independent of uses in the body.
+		&while icmp ult i64 ~j, %scope[]/len {
+			~bound: ptr(%Bound) = %scope[]/data[~j]/bounds
+			; A binder may have several constraints.
+			&while icmp ne ptr ~bound, null {
+				&try @helper.argument(~args, &"ptr", ~i)
+				~i = add i64 ~i, 1
+				~bound = ~bound[]/next
+			}
+			~j = add i64 ~j, 1
+		}
+	}
+	~work/scratch/len = 0
+	&try @buffer.append(~work/scratch, &"define ")
+	&try @buffer.append(~work/scratch, ~fn/linkage)
+	&try @buffer.append(~work/scratch, &" i1 ")
+	&try @buffer.append(~work/scratch, ~item/name)
+	&try @buffer.append(~work/scratch, &"(")
+	&try @buffer.append(~work/scratch, @buffer.view(~args))
+	&try @buffer.append(~work/scratch, &") {\0A\09%result = call i1 ")
+	&try @buffer.append(~work/scratch, ~fn/helper)
+	&try @buffer.append(~work/scratch, &"(")
+	&try @buffer.append(~work/scratch, @buffer.view(~args))
+	; A nullary helper has only the hidden record.
+	&if icmp ne i64 ~i, 0 { &try @buffer.append(~work/scratch, &", ") }
+	&try @buffer.append(~work/scratch, &"ptr null)\0A\09ret i1 %result\0A}\0A")
+	&ret @section.generated(~work/header, @buffer.view(~work/scratch), ~item/name_span)
+}

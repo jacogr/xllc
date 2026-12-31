@@ -1,0 +1,61 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+source_filename = "helpers"
+&include "include.xlls"
+
+@.xllc.helper.0 = internal constant i8 0
+@alternate = &alias @public
+@address = internal constant ptr @positive
+@native = internal alias i1 (i32), ptr @positive
+
+%Check = &trait { i1 @check(&const Self) }
+%Box = &struct { n: i32 }
+&impl %Check for %Box
+
+; Dispatch through a table must keep the original ABI.
+define internal i1 @box.check(&const %Box ~box) {
+	&ret @positive(~box/n)
+}
+
+; Both instantiations share the layout pair and bound table.
+define<T: %Check> internal i1 @bounded(&const T ~item) {
+	&ret ~item.check()
+}
+
+; The record follows ordinary and erased values even in a nullary generic.
+define<T> private i1 @size() { &ret icmp eq i64 &sizeof(T), 4 }
+
+; Direct and address-taken uses must share one physical implementation.
+define internal i1 @positive(i32 %n) { &ret icmp sgt i32 %n, 0 }
+
+; An indirect call and a native alias both exercise the unchanged ABI.
+define internal i1 @indirect() {
+	%fn = load ptr, ptr @address
+	%a = call i1 %fn(i32 1)
+	%b = call i1 @native(i32 2)
+	&ret and i1 %a, %b
+}
+
+; These boundaries do not admit a trailing record.
+define i1 @public() { &ret true }
+define private i1 @attribute() memory(none) { &ret true }
+define private i1 @tail(i32 %n) {
+	%ok = musttail call i1 @positive(i32 %n)
+	ret i1 %ok
+}
+
+&test "queue" {
+	~box: %Box = zeroinitializer
+	~box/n = 5
+	&try @even(12)
+	&try @alternate()
+	&try @positive(2)
+	&try @bounded(&addr(~box))
+	&try @bounded<%Box>(&addr(~box))
+	&try @size<i32>()
+	&try @indirect()
+	&try @public()
+	&try @tail(3)
+	&try @attribute()
+}

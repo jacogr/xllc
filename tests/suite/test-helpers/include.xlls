@@ -1,0 +1,23 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; The requested internal entry discovers the file-local back edge.
+define internal i1 @even(i32 %n) {
+	; Stop the recursion on the even base case.
+	&if icmp eq i32 %n, 0 { &ret true }
+	&ret @odd(&(sub i32 %n, 1))
+}
+
+; A private predicate may call back into the pending physical definition.
+define private i1 @odd(i32 %n) {
+	; Odd rejects zero.
+	&if icmp eq i32 %n, 0 { &ret false }
+	&ret @even(&(sub i32 %n, 1))
+}
+
+; An unused eligible body must still lower its literal and original symbol.
+define internal i1 @unused() {
+	~asset: ptr(i8) = &embed z"pinned.xlls"
+	%bytes = getelementptr i8, ptr &z"unused", i64 0
+	&ret icmp ne ptr %bytes, ~asset
+}

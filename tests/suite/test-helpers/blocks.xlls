@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Both branch destinations refer to the same basic block.
+define private i1 @twice(i1 %flag) {
+	br i1 %flag, label %yes, label %yes
+yes:
+	ret i1 true
+}
+
+; This otherwise eligible helper must keep its position too.
+define internal i1 @outer() { &ret @twice(true) }
+uselistorder_bb @twice, %yes, { 1, 0 }
+
+&test "blocks" { &try @outer() }

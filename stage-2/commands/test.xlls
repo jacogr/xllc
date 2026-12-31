@@ -175,7 +175,7 @@ define private i1 @tests.helper(&ref %Module ~module, &ref %TestSite ~site) {
 	&try icmp ult i64 ~site/owner, ~module/len
 	%fn = ~module/data[~site/owner]/function
 	&try icmp ne ptr %fn, null
-	&ret xor i1 %fn[]/test, true
+	&ret icmp ne i64 %fn[]/helper/len, 0
 }
 
 ; Bound all reads by the four retained slots, even for an untrusted count.
