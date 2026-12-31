@@ -20,7 +20,7 @@
 
 ; Each completion borrows its original words until rendering has finished.
 &enum TestState { Pending, Started, Passed, Failed }
-%TestCase = &struct { decl: ptr(%Decl), state: i32, failure: ptr(%TestSite), values: ptr(i64) }
+%TestCase = &struct { decl: ptr(%Decl), state: i32, failure: ptr(%TestSite), record: ptr(i64) }
 %TestRun = &struct {
 	cases: ptr(%TestCase), len: i64, stride: i64, passed: i64, failed: i64,
 	output: %Buffer, error: %Buffer, records: %Buffer, process: %Process.Result
@@ -178,6 +178,11 @@ define private i1 @tests.helper(&ref %Module ~module, &ref %TestSite ~site) {
 	&ret icmp ne i64 %fn[]/helper/len, 0
 }
 
+; Validation and rendering must agree on where the terminal test sits.
+define private i64 @tests.retained(i64 %count) {
+	&ret select i1 &(icmp ult i64 %count, 4), i64 %count, i64 4
+}
+
 ; Bound all reads by the four retained slots, even for an untrusted count.
 define internal i1 @tests.path(&ref %Module ~module, &ref %TestSite ~failure, i64 %owner, ptr(i64) %record) {
 	%count = %record[3]
@@ -187,7 +192,7 @@ define internal i1 @tests.path(&ref %Module ~module, &ref %TestSite ~failure, i6
 		&ret @tests.empty_path(%record)
 	}
 	&try @tests.helper(~module, ~failure)
-	%kept = select i1 &(icmp ult i64 %count, 4), i64 %count, i64 4
+	%kept = @tests.retained(%count)
 	~i: i64 = 0
 	; Repeated helper IDs are valid for recursion. Unused slots stay zero.
 	&while icmp ult i64 ~i, 4 {
@@ -242,11 +247,13 @@ define private i1 @tests.collect(&ref %Module ~module, &ref %TestRun ~run) {
 		} &else {
 			; Decode values only after validating their owner and both scalar slots.
 			&try icmp eq i64 %end[1], 2
-			~row/failure = @test.site(~module, %end[2])
-			&try icmp ne ptr ~row/failure, null
-			&try @tests.path(~module, ~row/failure[], ~row/decl[]/function[]/decl, %end)
-			&try icmp ule i64 &(@test.payload_words(~row/failure[])), ~module/test_words
-			~row/values = &addr(%end[&Test.Payload])
+			%failure = @test.site(~module, %end[2])
+			&try icmp ne ptr %failure, null
+			&try @tests.path(~module, %failure[], ~row/decl[]/function[]/decl, %end)
+			&try icmp ule i64 &(@test.payload_words(%failure[])), ~module/test_words
+			; A malformed completion must leave the active case without evidence.
+			~row/record = %end
+			~row/failure = %failure
 			~row/state = &TestState::Failed
 			~run/failed = add i64 ~run/failed, 1
 		}
@@ -332,7 +339,7 @@ define private i1 @tests.indices(&ref %Context ~ctx, &ref %TestCase ~row, ptr(%B
 		&ref ~entry: %TestIndex = ~site/indices/entries[~i]
 		%offset = add i64 &(mul i64 2, ~site/words), ~i
 		~value/len = 0
-		&try @tests.signed(~value, ~entry/bits, ~row/values[%offset])
+		&try @tests.signed(~value, ~entry/bits, ~row/record[&(add i64 &Test.Payload, %offset)])
 		%side = select i1 ~entry/right, &typeof(%Str) &"right", &typeof(%Str) &"left"
 		%expr = @span.bytes(~ctx/sources, ~entry/span)
 		&if icmp ne ptr %json, null {
@@ -359,6 +366,73 @@ define private i1 @tests.indices(&ref %Context ~ctx, &ref %TestCase ~row, ptr(%B
 		}
 		~i = add i64 ~i, 1
 	}
+	&if icmp ne ptr %json, null { &ret @json.end_array(%json[]) }
+	&ret true
+}
+
+; Use the authored symbol even when the emitted implementation was renamed.
+define private %Str @tests.owner_name(&ref %Context ~ctx, &ref %TestSite ~site) {
+	&ret @span.bytes(~ctx/sources, ~ctx/module/data[~site/owner]/name_span)
+}
+
+; Both formats walk the same validated chain from the innermost caller out.
+define private i1 @tests.forwarding(&ref %Context ~ctx, &ref %TestCase ~row, ptr(%Buffer) %text, ptr(%Json) %json) {
+	%total = ~row/record[3]
+	; Direct failures retain their existing fields and text.
+	&if icmp eq i64 %total, 0 { &ret true }
+	%kept = @tests.retained(%total)
+	%omitted = sub i64 %total, %kept
+	; The original location and operands already belong to the failure object.
+	&if icmp ne ptr %json, null {
+		&try @json.field.string(%json[], &"helper", @tests.owner_name(~ctx, ~row/failure[]))
+		&try @json.field.string(%json[], &"expression", @span.bytes(~ctx/sources, ~row/failure[]/site))
+		&try @json.field.unsigned(%json[], &"forwarding_count", %total)
+		&try @json.field.unsigned(%json[], &"forwarding_omitted", %omitted)
+		&try @json.field.array(%json[], &"forwarding")
+	}
+	~i: i64 = 0
+	; The fourth slot holds the latest caller, including the test on deep paths.
+	&while icmp ult i64 ~i, %kept {
+		%site = @test.site(~ctx/module, ~row/record[&(add i64 ~i, 4)])
+		&try icmp ne ptr %site, null
+		%span = %site[]/site
+		%last = icmp eq i64 &(add i64 ~i, 1), %kept
+		; Test identity stays on the case even when descriptions repeat.
+		&if icmp ne ptr %json, null {
+			&try @json.object(%json[])
+			&try @diagnostic.json.location(%json[], ~ctx/sources, %span)
+			&try @json.field.string(%json[], &"expression", @span.bytes(~ctx/sources, %span))
+			; Never present the compiler-generated test symbol as a helper.
+			&if %last {
+				&try @json.field.string(%json[], &"kind", &"test")
+			} &else {
+				&try @json.field.string(%json[], &"kind", &"helper")
+				&try @json.field.string(%json[], &"helper", @tests.owner_name(~ctx, %site[]))
+			}
+			&try @json.end_object(%json[])
+		} &else {
+			; Show the gap exactly where the omitted callers would appear.
+			&if and i1 %last, &(icmp ne i64 %omitted, 0) {
+				&try @buffer.append(%text[], &"  omitted forwarding sites: ")
+				&try @buffer.append_decimal(%text[], %omitted)
+				&try @buffer.append_byte(%text[], 10)
+			}
+			%loc = @span.location(~ctx/sources, %span)
+			&try @buffer.append(%text[], &"  forwarded by ")
+			; The heading already names the test.
+			&if %last {
+				&try @buffer.append(%text[], &"test")
+			} &else {
+				&try @buffer.append(%text[], @tests.owner_name(~ctx, %site[]))
+			}
+			&try @buffer.append(%text[], &" at ")
+			&try @tests.position(%text[], ~ctx, %span/file, %loc)
+			&try @buffer.append_byte(%text[], 10)
+			&try @text.excerpt(%text[], ~ctx/sources, %span, %loc/line)
+		}
+		~i = add i64 ~i, 1
+	}
+	; Text has no enclosing array to close.
 	&if icmp ne ptr %json, null { &ret @json.end_array(%json[]) }
 	&ret true
 }
@@ -390,9 +464,15 @@ define private i1 @tests.failure(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Te
 		&try @buffer.append(~out, &", actual ")
 		&try @buffer.append(~out, @buffer.view(~actual))
 	}
+	; Preserve the direct heading and identify only a forwarded origin.
+	&if icmp ne i64 ~row/record[3], 0 {
+		&try @buffer.append(~out, &" in ")
+		&try @buffer.append(~out, @tests.owner_name(~ctx, ~site))
+	}
 	&try @buffer.append_byte(~out, 10)
 	&try @text.excerpt(~out, ~ctx/sources, ~site/site, %loc/line)
-	&ret @tests.indices(~ctx, ~row, &addr(~out), null)
+	&try @tests.indices(~ctx, ~row, &addr(~out), null)
+	&ret @tests.forwarding(~ctx, ~row, &addr(~out), null)
 }
 
 ; Pending cases are never counted as completed or shown as successes.
@@ -428,7 +508,7 @@ define internal i1 @tests.render(&ref %Context ~ctx, &ref %TestRun ~run) {
 		&try @buffer.append(~out, @span.bytes(~ctx/sources, @type.interior(%name)))
 		&try @buffer.append_byte(~out, 10)
 		; Only a validated failure has a site and live scalar slots.
-		&if icmp ne ptr ~row/failure, null { &try @tests.failure(~out, ~ctx, ~row) }
+		&if icmp eq i32 ~row/state, &TestState::Failed { &try @tests.failure(~out, ~ctx, ~row) }
 		~i = add i64 ~i, 1
 	}
 	&ret @file.write_all(2, @buffer.view(~out))
@@ -516,11 +596,13 @@ define private i1 @tests.outcome(&ref %Json ~out, &ref %Context ~ctx, &ref %Test
 	}
 	&try @json.field.string(~out, &"expected", @buffer.view(~expected))
 	&try @json.field.string(~out, &"actual", @buffer.view(~actual))
+	&try @tests.forwarding(~ctx, ~row, null, &addr(~out))
 	&ret @json.end_object(~out)
 }
 
 ; Preserve wide values and inspect only live operands at the rejection site.
 define private i1 @tests.values(&ref %TestCase ~row, &ref %Buffer ~expected, &ref %Buffer ~actual) {
+	%values = &addr(~row/record[&Test.Payload])
 	&ref ~site: %TestSite = &addr(~row/failure[])
 	; Match the human renderer without converting wide values to JSON numbers.
 	&if icmp eq i32 ~site/kind, &TestFailure::Predicate {
@@ -528,8 +610,8 @@ define private i1 @tests.values(&ref %TestCase ~row, &ref %Buffer ~expected, &re
 		&try @buffer.append(~actual, &"false")
 	} &else &if icmp eq i32 ~site/kind, &TestFailure::Mismatch {
 		; Only a mismatch carries both live slots.
-		&try @tests.value(~expected, ~site, &addr(~row/values[~site/words]))
-		&try @tests.value(~actual, ~site, ~row/values)
+		&try @tests.value(~expected, ~site, &addr(%values[~site/words]))
+		&try @tests.value(~actual, ~site, %values)
 	} &else &if icmp eq i32 ~site/kind, &TestFailure::UnexpectedSuccess {
 		; A successful call cannot supply a failure payload.
 		%none = icmp eq i32 ~site/expectation, &Expect::None
@@ -545,7 +627,7 @@ define private i1 @tests.values(&ref %TestCase ~row, &ref %Buffer ~expected, &re
 		&try @buffer.append(~actual, &"failure")
 		&if icmp ne i64 ~site/bits, 0 {
 			&try @buffer.append_byte(~actual, 32)
-			&try @tests.value(~actual, ~site, ~row/values)
+			&try @tests.value(~actual, ~site, %values)
 		}
 	}
 	&ret true

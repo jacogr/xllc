@@ -31,6 +31,7 @@ Use the root passed to the build, even when editing an included file. Repeat its
 - Use `xllc test path/to/file.xlls` for one library root or `xllc test --json --filter="short read" lib/` for a recursive selection. Supply the same `-I` providers as a normal build. Only the root activates its own test helpers.
 - Match descriptions by case-sensitive literal substring. For duplicate descriptions, identify the declaration by `location.path` and `location.range`. Reproduce with that file and the matching substring.
 - Parse stdout for `cases`, `summary` and `success`. Keep stderr for diagnostics and program output. Empty selections, incomplete executions and tool failures exit nonzero even with zero failed expectations.
+- For a failed case, read `failure.location` and the evaluated operands first. When `failure.helper` is present, trace `failure.forwarding` back to the test. The gap before the last entry contains `forwarding_omitted` callers. In the compiler checkout, `build/xllc test tests/suite/test-helpers/forward.xlls --filter recursive --json` intentionally exits 1 with 130 forwarding sites and 126 omitted.
 
 ## Write a small executable
 
