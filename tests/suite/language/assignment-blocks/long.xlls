@@ -26,3 +26,7 @@ define ?i64 @assure(%AssuranceOutcome %slots, i64 %n, i64 %m) {
 }
 
 &include "run.xlls"
+
+define i32 @main() {
+	&ret @exercise(@state(2), @assure)
+}

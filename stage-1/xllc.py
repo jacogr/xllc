@@ -101,6 +101,57 @@ def spans(source, start, end, separator=b"\n"):
 		yield slice(first.start, last.stop)
 
 
+def write_equal(text, parts, start):
+	"""Look ahead through just one field-first path, stopping at its terminator."""
+	if not re.fullmatch(rb"[A-Za-z_]\w*", text[parts[start]]):
+		return None
+	for i in range(start + 1, len(parts)):
+		part = parts[i]
+		if text[part] == b"=":
+			return None if text[part.stop:part.stop + 1] == b"=" else i
+		if text[part.start:part.start + 1] != b"[" and not re.fullmatch(rb"/[A-Za-z_]\w*", text[part]):
+			return None
+	return None
+
+
+def relative_writes(text, parts):
+	"""Split a trailing block without claiming a type or an aggregate initializer."""
+	if (len(parts) < 4 or text[parts[1]] != b":" or text[parts[-1].start] != ord("{")
+			or text[parts[-2]] in (b"=", b",") or text[parts[2]] == b"="):
+		return []
+	group = parts[-1]
+	body = pieces(text, group.start + 1, group.stop - 1)
+	equal = write_equal(text, body, 0) if body else None
+	if equal is None:
+		return []
+	entries = []
+	start = 0
+	while start < len(body):
+		# The operand may itself contain top-level instruction commas.
+		end = equal + 1
+		next_equal = None
+		while end < len(body):
+			token = text[body[end]]
+			if token == b"=":
+				raise ValueError("missing comma between field assignments")
+			if token == b",":
+				if end + 1 == len(body):
+					break
+				next_equal = write_equal(text, body, end + 1)
+				if next_equal is not None:
+					break
+				if end == equal + 1 or text[body[end + 1]] == b",":
+					raise ValueError("unexpected comma in field assignment")
+			end += 1
+		if end == equal + 1:
+			raise ValueError("missing field assignment value")
+		path = text[body[start].start:body[equal - 1].stop]
+		rhs = text[body[equal + 1].start:body[end - 1].stop]
+		entries.append((path, rhs))
+		start, equal = end + 1, next_equal
+	return entries
+
+
 def index_module(source):
 	"""Keep ordered interfaces with brace-inclusive bodies and untouched raw gaps."""
 	items = []
@@ -1288,11 +1339,11 @@ class Function:
 			raise ValueError("aggregate has no shared field names, use an explicit labelled type argument or binding")
 		return self.fields[info.field_owner][name]
 
-	def resolve(self, path, dest=None, inspect=False, read=False):
+	def resolve(self, path, dest=None, inspect=False, read=False, *, relative_root=None):
 		"""Resolve a typed path to an address or read its value without spilling SSA roots."""
 		parts = pieces(path, 0, len(path))
-		root = path[parts[0]]
-		steps = parts[1:]
+		root = relative_root or path[parts[0]]
+		steps = parts if relative_root else parts[1:]
 		if root.startswith(b"~"):
 			# A mutable name already denotes an address, including a reference base.
 			if root not in self.storage:
@@ -1338,12 +1389,13 @@ class Function:
 			if step.startswith(b"."):
 				# A receiver operation has already been separated from its storage path.
 				raise ValueError("use / before each field in a storage path")
-			if step.startswith(b"/"):
+			bare = relative_root is not None and i == 1
+			if bare or step.startswith(b"/"):
 				# Field selection requires a struct address and a constant ordinal.
 				if info.source in self.layouts:
 					# Runtime layout pairs do not describe fields.
 					raise ValueError("cannot select a field of an erased value")
-				field = self.field(info, step[1:])
+				field = self.field(info, step if bare else step[1:])
 				indices = b"i32 0, i32 " + str(field["index"]).encode()
 				info = self.types.field_type(info, field)
 			else:
@@ -2437,6 +2489,14 @@ class Function:
 				# Raw returns would bypass payload publication.
 				raise ValueError("raw return in status function")
 			self.terminate(self.operands(text))
+		elif op.startswith(b"~") and (writes := relative_writes(text, parts)):
+			# Publish the base only after its ordinary initializer has completed.
+			self.body.append(self.statement(text[:parts[-2].stop], parts[:-1]))
+			for path, rhs in writes:
+				# Finish this store before resolving the next destination.
+				self.body.append(b"\n\t")
+				slot = self.resolve(path, relative_root=op)
+				self.body.append(self.assign(slot, rhs, try_site(rhs)))
 		else:
 			# Ordinary statements can emit temporaries before the final line.
 			self.body.append(self.statement(text, parts))
