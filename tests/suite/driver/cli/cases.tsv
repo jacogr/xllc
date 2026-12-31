@@ -6,6 +6,7 @@ help	contains	stdout	"Usage: xllc"
 help	contains	stdout	"--emit=bc|ll|asm|obj|wasm|exe"
 help	contains	stdout	"-O0|-O1|-O2|-O3|-Os|-Oz"
 help	contains	stdout	"CLANG, then LLVM_BIN/clang, then clang on PATH"
+help	contains	stdout	"Use --name VALUE or --name=VALUE"
 help	eq	stderr	""
 
 version	run	["{xllc}","--version"]

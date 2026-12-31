@@ -41,7 +41,7 @@ The flags select source before either compiler pass.
 
 ## Invocation and predicates
 
-- Accept repeatable `-Dname` and `--define=name`. Use case-sensitive names
+- Accept repeatable `-Dname`, `--define=name` and `--define name`. Use case-sensitive names
   matching `[A-Za-z_][A-Za-z0-9_]*` in both the CLI and quoted predicates.
   Reject empty names and assignments such as `-Dtrace=0`. Flags have no
   values, introduce no constants and never reach Clang.
