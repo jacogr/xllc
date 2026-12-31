@@ -131,6 +131,42 @@ define internal i1 @settings.prepare(&ref %Context ~ctx) {
 	&ret true
 }
 
+; Preflight and root selection must agree on registered and opaque triples.
+define private ptr(%Effective) @settings.lookup(&ref %Project ~project, %Str %key) {
+	~i: i64 = 0
+	; Validated keys are unique and never empty.
+	&while icmp ult i64 ~i, ~project/targets/len {
+		&ref ~entry: %TargetOptions = ~project/targets/data[~i]
+		; An exact match owns the complete resolved record.
+		&if @str.equal(~entry/key, %key) { &ret &addr(~entry/effective) }
+		~i = add i64 ~i, 1
+	}
+	; Opaque and unmatched profiles use the resolved defaults.
+	&ret &addr(~project/fallback)
+}
+
+; Before opening a root, decide whether any legal selection could optimize it.
+; The caller has already prepared every record on the invocation context.
+define internal i1 @settings.can_optimize(&ref %Context ~ctx) {
+	&ref ~project: %Project = ~ctx/project[]
+	&ref ~target: %TargetProfile = ~ctx/inputs/target
+	; A source header must agree with an explicit target, even an opaque one.
+	&if icmp ne i64 ~target/triple/len, 0 {
+		%selected = @settings.lookup(~project, ~target/option_key)
+		&ret xor i1 &(@str.equal(%selected[]/level, &"-O0")), true
+	}
+	; An authored target may select an unmatched profile instead of the host.
+	&if !@str.equal(~project/fallback/level, &"-O0") { &ret true }
+	~i: i64 = 0
+	; A single optimized layer requires waiting for header resolution.
+	&while icmp ult i64 ~i, ~project/targets/len {
+		; Only the resolved level matters, regardless of which layer supplied it.
+		&if !@str.equal(~project/targets/data[~i]/effective/level, &"-O0") { &ret true }
+		~i = add i64 ~i, 1
+	}
+	&ret false
+}
+
 ; Select after header normalization, borrowing only invocation-owned records.
 define internal void @settings.select(&ref %Context ~ctx) {
 	; Preserve stand-alone module clients with their own definition sets.
@@ -138,18 +174,7 @@ define internal void @settings.select(&ref %Context ~ctx) {
 	&ref ~project: %Project = ~ctx/project[]
 	; Never expose a partially prepared record.
 	&if !~project/prepared { &ret }
-	~ctx/effective = &addr(~project/fallback)
-	~i: i64 = 0
-	; At most one canonical key can match a validated project.
-	&while icmp ult i64 ~i, ~project/targets/len {
-		&ref ~entry: %TargetOptions = ~project/targets/data[~i]
-		; Opaque triples have an empty key, which project validation rejects.
-		&if @str.equal(~entry/key, ~ctx/inputs/target/option_key) {
-			~ctx/effective = &addr(~entry/effective)
-			&break
-		}
-		~i = add i64 ~i, 1
-	}
+	~ctx/effective = @settings.lookup(~project, ~ctx/inputs/target/option_key)
 	~ctx/inputs/defines = &addr(~ctx/effective[]/defines)
 	&ret
 }

@@ -299,12 +299,12 @@ define internal i32 @driver.build(&ref %Context ~ctx, i1 %json) {
 		&if %json { @report.output(~ctx, true, false, false) }
 		&ret &Status.Failure
 	}
-	; Missing, empty and roots-only projects leave the original level intact.
-	&if !~final {
-		&ref ~project: %Project = ~ctx/project[]
-		; Reject invalid CLI flags before opening a potentially missing source.
-		&if icmp eq i64 &(or i64 ~project/defaults/len, ~project/targets/len), 0 {
-			; The builtin level is the only remaining possibility.
+	; Before opening a source, reject ordinary forwarding if every possible
+	; selection still requires the fixed bitcode pipeline.
+	&if and i1 &(xor i1 ~final, true), &(icmp ne i64 ~run/plan/flagCount, ~run/plan/machineCount) {
+		; Otherwise wait for the authored target before checking the level.
+		&if !@settings.can_optimize(~ctx) {
+			; The plan still carries the builtin O0 and the requested output kind.
 			&if !@clang.valid_flags(~ctx) { &ret &Status.Usage }
 		}
 	}

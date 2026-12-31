@@ -97,6 +97,44 @@ resolved	run	["{raw_xllc}","build","missing.xlls","--clang-arg=-g","-o","missing
 resolved	exit	2
 resolved	contains	stderr	"unexpected_clang_arg"
 
+# A missing source must not mask final O0 misuse or publish retained artifacts.
+preflight	run	["cp","{dir}/definitions.jsonc","xllc.jsonc"]
+preflight	run	["{raw_xllc}","build","missing.xlls","--target=x86_64-linux-gnu","--clang-arg=-g","-o","bad.bc","--save-temps","--report","bad.json"]
+preflight	exit	2
+preflight	contains	stderr	"unexpected_clang_arg"
+preflight	missing	bad.json
+preflight	missing	bad.bc
+preflight	run	["cp","{dir}/empty-target.jsonc","xllc.jsonc"]
+preflight	run	["{raw_xllc}","build","missing.xlls","--clang-arg=-g","-o","bad.bc","--save-temps","--report","bad.json"]
+preflight	exit	2
+preflight	contains	stderr	"unexpected_clang_arg"
+preflight	missing	bad.json
+preflight	missing	bad.bc
+preflight	run	["cp","{dir}/zero.jsonc","xllc.jsonc"]
+preflight	run	["{raw_xllc}","build","missing.xlls","--target=x86_64-linux-gnu","--clang-arg=-g","-o","bad.bc","--save-temps","--report","bad.json"]
+preflight	exit	2
+preflight	contains	stderr	"unexpected_clang_arg"
+preflight	missing	bad.json
+preflight	missing	bad.bc
+preflight	run	["cp","{dir}/wasm-optimized.jsonc","xllc.jsonc"]
+preflight	run	["{raw_xllc}","build","missing.xlls","--target=x86_64-linux-musl","--clang-arg=-g","-o","bad.bc","--save-temps","--report","bad.json"]
+preflight	exit	2
+preflight	contains	stderr	"unexpected_clang_arg"
+preflight	missing	bad.json
+preflight	missing	bad.bc
+preflight	run	["cp","{dir}/wasm-optimized.jsonc","xllc.jsonc"]
+preflight	run	["{raw_xllc}","build","missing.xlls","--target=riscv64-unknown-linux-gnu","--clang-arg=-g","-o","bad.bc","--save-temps","--report","bad.json"]
+preflight	exit	2
+preflight	contains	stderr	"unexpected_clang_arg"
+preflight	missing	bad.json
+preflight	missing	bad.bc
+preflight	run	["find",".","-name",".xllc-*","-print"]
+preflight	eq	stdout	""
+
+# With no CLI triple a Wasm header can still legalize ordinary forwarding.
+preflight	run	["{raw_xllc}","build","{dir}/../targets/authored.xlls","--clang-arg=-fPIC","-o","accepted.bc","--verbose"]
+preflight	contains	stderr	"\"-Os\""
+
 # A filtered first root must not consume the next root’s configured arguments. Repeat in reverse order with a warm cache.
 directory	run	["{xllc}","build","{dir}/record.xlls","-I","{bindings}","-o","record"]
 directory	run	["cp","{dir}/native.jsonc","xllc.jsonc"]
