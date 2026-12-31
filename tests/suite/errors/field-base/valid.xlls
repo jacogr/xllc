@@ -1,0 +1,13 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "provider.xlls" { %Handle, %State }
+
+define %Handle @read(%State %state) {
+	&ret %state/history/id
+}
+
+define i32 @run() {
+	~state: %State = zeroinitializer { history/slot = 42 }
+	&ret ~state/history/slot
+}

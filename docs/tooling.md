@@ -762,6 +762,14 @@ For example, if `%Thread` is a visible struct and a local declares
 the full type and adds `data.known_prefix` and `data.suffix` when the
 struct name is unambiguous. The compiler leaves the spelling unchanged.
 
+For a nested selection like `~state/history/slot/value`, the related note
+points to the declaration of `slot` when that field supplied the failing
+base. JSON names it in `data.base_field` and identifies its record in
+`data.containing_type`. An index or dereference breaks this link. If the
+written type is an alias with a known target, a secondary note points to
+the active alias declaration. Compare `data.alias` with
+`data.representation` before changing the access.
+
 ### Diagnostic codes
 
 Starting in [I12a](https://github.com/jacogr/xllc/issues/78), give every native primary diagnostic a stable, nonempty lower snake_case identifier. Render `error[duplicate_field]: ...` in text and `"code": "duplicate_field"` in JSON. Unlocated failures follow the same rule. Attached notes and help belong to their parent.
