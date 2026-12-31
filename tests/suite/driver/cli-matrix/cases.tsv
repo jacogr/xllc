@@ -163,3 +163,15 @@ attached-flag	contains	stderr	"error[unknown_option]"
 machine-value	run	["{xllc}","inspect","{dir}/../feature-guards/main.xlls","--target=x86_64-linux-gnu","--clang-arg=-march=x86-64-v3"]
 machine-value	contains	stdout	"@has_avx2"
 machine-value	eq	stderr	""
+
+# Reject an empty selector before source loading or publication.
+empty-function	run	["{xllc}","expand","missing.xlls","--function","","--report","unused.json","-o","unused.ll"]
+empty-function	exit	2
+empty-function	eq	stdout	""
+empty-function	contains	stderr	"error[invalid_function_count]"
+empty-function	missing	unused.json
+empty-function	missing	unused.ll
+
+empty-filter	run	["{xllc}","test","{dir}/../../inline/selection/roots/a.xlls","--filter","","--json"]
+empty-filter	json	stdout	/summary	{"selected":2,"passed":2,"failed":0}
+empty-filter	eq	stderr	""

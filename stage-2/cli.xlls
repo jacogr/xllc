@@ -403,8 +403,10 @@ define private i32 @cli.options(&ref %Context ~ctx, &ref %Arguments ~args, &ref 
 			~ctx/report/path = ~args/value
 			&continue
 		}
-		; A removed common option must never supply a nonadjacent name.
-		&if icmp eq ptr ~args/value, null {
+		; Selectors require a nonempty adjacent value. A filter may be empty.
+		~missing: i1 = icmp eq ptr ~args/value, null
+		&if !~missing { ~missing = icmp eq i8 ~args/value[0], 0 }
+		&if ~missing {
 			&if icmp eq i32 &(@strcmp(~command, &z"inspect")), 0 {
 				&if or i1 &(@str.equal(%word, &"--refs")), &(@str.equal(%word, &"--symbol")) {
 					&ret @cli.option(~ctx, &"missing_option_value", &"expected a name after", %word)
