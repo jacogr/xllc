@@ -837,6 +837,32 @@ define private i1 @scalar.large_bytes(&ref %Type ~typ) {
 	&ret icmp uge i64 %count/len, 4
 }
 
+; Count nested bytes only up to the cutoff. Still visit every dimension
+; to reject zero extents and check the innermost element.
+define private i1 @scalar.large_nested_bytes(ptr(%Type) ~array) {
+	~bytes: i64 = 1
+	&while icmp eq i32 ~array[]/kind, &Type::Array {
+		%count = @type.normal_count(~array[]/sequence[]/extent)
+		&if @str.equal(%count, &s"0") { &ret false }
+		&if icmp uge i64 %count/len, 4 {
+			~bytes = 1000
+		} &else &if icmp ult i64 ~bytes, 1000 {
+			; Both factors are at most 999.
+			~extent: i64 = 0
+			~i: i64 = 0
+			&while icmp ult i64 ~i, %count/len {
+				%digit = sub i8 %count/data[~i], '0'
+				~extent = add i64 &(mul i64 ~extent, 10), &(zext i8 %digit to i64)
+				~i = add i64 ~i, 1
+			}
+			~bytes = mul i64 ~bytes, ~extent
+		}
+		~array = @type.canonical(~array[]/children[])
+	}
+	&try icmp uge i64 ~bytes, 1000
+	&ret @str.equal(~array[]/llvm, &s"i8")
+}
+
 ; Also recognize flat managed records with integer metadata and a large
 ; byte payload. Unknown layouts, pointers and deeper records keep the store.
 define private i1 @scalar.bulk_zero(i1 %annotated, &ref %Type ~typ, %Str %value) {
@@ -845,6 +871,9 @@ define private i1 @scalar.bulk_zero(i1 %annotated, &ref %Type ~typ, %Str %value)
 	&try @str.equal(%value, &s"zeroinitializer")
 	&if @scalar.large_bytes(~typ) { &ret true }
 	&ref ~element: %Type = @type.canonical(~typ/children[])
+	&if icmp eq i32 ~element/kind, &Type::Array {
+		&ret @scalar.large_nested_bytes(&addr(~typ))
+	}
 	&try icmp eq i32 ~element/kind, &Type::Named
 	&try icmp ne ptr ~element/identity, null
 	&ref ~def: %TypeDef = ~element/identity[]
