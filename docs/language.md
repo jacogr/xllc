@@ -239,7 +239,7 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 
 ### Trailing field assignments
 
-In Stage 2, an explicitly typed mutable local can end with relative
+In both stages, an explicitly typed mutable local can end with relative
 assignments on the same logical statement. For example, given a struct
 with two `i64` fields, these writes run in order.
 
@@ -263,7 +263,9 @@ Only destinations are relative. Each index runs once before its right-hand
 side. Repeated writes and `&try` follow ordinary assignment rules. Failure
 skips later entries and runs the enclosing cleanup without undoing completed
 stores. The braces introduce no scope. Inferred locals, owners, references
-and updates to existing roots cannot use this form.
+and updates to existing roots cannot use this form. The
+[bootstrap subset](compiler/bootstrap.md#trailing-field-assignments)
+keeps the existing limits on types, paths and propagation.
 
 ## Types, fields and indexing
 

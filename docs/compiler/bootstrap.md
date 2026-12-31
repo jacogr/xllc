@@ -158,6 +158,27 @@ For a managed call in a boolean, fallible or optional return, a complete argumen
 
 Run `make test TEST=lifetime/cleanup/outcome-trace` to compare the observable output of [the controlled fixture](../../tests/suite/lifetime/cleanup/conditional_defer.xlls) built by Python and the native driver.
 
+## Trailing field assignments
+
+Use [relative writes](../language.md#trailing-field-assignments) on an
+explicitly typed mutable local. The Python translator scans the last
+balanced group of the logical statement. It keeps LLVM aggregate types
+and initializers intact. A comma in an instruction stays in the operand
+unless it starts the next field assignment or ends the list.
+
+The declaration finishes before the first destination is resolved.
+Each store finishes before the next index or operand runs. Use ordinary
+bootstrap field and index paths and supported right-hand sides. For
+propagation, use a complete `&try` call with a supported result such as
+a fixed-layout optional slice. Nested propagation in arbitrary expressions
+and native access, borrow and initialization diagnostics remain outside
+the bootstrap subset.
+
+Run `make test TEST=language/assignment-blocks` for the shared
+[block](../../tests/suite/language/assignment-blocks/block.xlls) and
+[handwritten](../../tests/suite/language/assignment-blocks/long.xlls)
+examples. They check index order, both early exits and selected cleanup.
+
 ## Keep the implementation small
 
 - Start with one `stage-1/xllc.py` using only the Python standard library. Use ordinary dictionaries, string or byte slices and integer offsets. No framework, package hierarchy, full token stream or instruction AST.

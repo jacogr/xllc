@@ -95,3 +95,32 @@ last	json	error.json	/diagnostics/0	{"code":"missing_assignment_value","location
 suffix	run	["{xllc}","check","{dir}/suffix.xlls","--json"]
 suffix	exit	1
 suffix	json	stdout	/diagnostics/0/code	"llvm_rejected_ir"
+
+# Both spellings must produce identical bootstrap bitcode and observable calls.
+bootstrap	run	["python3","{bootstrap}","build","{dir}/long.xlls","-o","long.bc"]
+bootstrap	run	["python3","{bootstrap}","build","{dir}/block.xlls","-o","block.bc"]
+bootstrap	same	block.bc	long.bc
+bootstrap	run	["{lli}","long.bc"]
+bootstrap	exit	42
+bootstrap	run	["{lli}","block.bc"]
+bootstrap	exit	42
+bootstrap	run	["{opt}","-O3","block.bc","-o","optimized.bc"]
+bootstrap	run	["{lli}","optimized.bc"]
+bootstrap	exit	42
+
+# Keep aggregate literals intact and use the library's fixed-layout optional result.
+bootstrap-values	run	["python3","{bootstrap}","build","{dir}/initializers.xlls","-o","values.bc"]
+bootstrap-values	run	["{lli}","values.bc"]
+bootstrap-values	exit	42
+bootstrap-values	run	["python3","{bootstrap}","build","{dir}/slices.xlls","-I","lib={lib}","-o","slices.bc"]
+
+# A recognized block cannot silently lose a malformed entry.
+bootstrap-errors	run	["python3","{bootstrap}","build","{dir}/missing.xlls","-o","bad.bc"]
+bootstrap-errors	exit	1
+bootstrap-errors	contains	stderr	"missing comma between field assignments"
+bootstrap-errors	run	["python3","{bootstrap}","build","{dir}/double.xlls","-o","bad.bc"]
+bootstrap-errors	exit	1
+bootstrap-errors	contains	stderr	"unexpected comma in field assignment"
+bootstrap-errors	run	["python3","{bootstrap}","build","{dir}/empty.xlls","-o","bad.bc"]
+bootstrap-errors	exit	1
+bootstrap-errors	contains	stderr	"missing field assignment value"
