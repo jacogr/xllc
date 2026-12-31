@@ -35,3 +35,17 @@ define void @unrelated() {
 	~t/unknown = 1
 	&ret
 }
+
+; A raw SSA destination and its typed counterpart both compete with the name.
+define i32 @prior() {
+	%Thread = add i32 1, 2
+	~v: %Thread algin 16 = zeroinitializer
+	~v/n = 1
+	&ret %Thread
+}
+define i32 @typed() {
+	%Thread: i32 = add i32 1, 2
+	~v: %Thread algin 16 = zeroinitializer
+	~v/n = 1
+	&ret %Thread
+}

@@ -46,13 +46,19 @@ suffix	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line
 fallback	run	["{xllc}","check","--no-config","{dir}/fallback.xlls","--json"]
 fallback	exit	1
 fallback	absent	stdout	"known_prefix"
-fallback	count	stdout	4	"\"reason\":\"unresolved\""
+fallback	count	stdout	6	"\"reason\":\"unresolved\""
 fallback	json	stdout	/diagnostics/0/data/type	"%Hidden algin 16"
 fallback	json	stdout	/diagnostics/1/data/type	"%Native algin 16"
 fallback	json	stdout	/diagnostics/2/data/type	"%Thread extra"
 fallback	json	stdout	/diagnostics/3/data/type	"%Threaded extra"
 fallback	json	stdout	/diagnostics/4/code	"unsized_type"
 fallback	json	stdout	/diagnostics/5/code	"unknown_field"
+fallback	json	stdout	/diagnostics/6/data	{"base":"~v","type":"%Thread algin 16","reason":"unresolved"}
+fallback	json	stdout	/diagnostics/7/data	{"base":"~v","type":"%Thread algin 16","reason":"unresolved"}
+fallback	run	["{xllc}","inspect","--no-config","{dir}/fallback.xlls","--symbol","@prior","--json"]
+fallback	exit	1
+fallback	absent	stdout	"known_prefix"
+fallback	json	stdout	/diagnostics/0	{"code":"invalid_field_base","data":{"base":"~v","field":"n","type":"%Thread algin 16","reason":"unresolved"}}
 
 aligned	run	["{xllc}","check","--no-config","{dir}/aligned.xlls"]
 aligned	run	["{xllc}","expand","--no-config","{dir}/aligned.xlls","-o","out.ll"]

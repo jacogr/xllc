@@ -6,6 +6,7 @@
 &import <lib:str> { %Str, @str.equal, @str.find_byte }
 &include "access.xlls"
 &include "aliases.xlls"
+&include "queries.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
 &include "../source/continuation.xlls"
@@ -510,9 +511,6 @@ define private void @path.type_prefix(&ref %FunctionEmitter ~work, &ref %Type ~t
 	&if icmp ne i8 %word/data[0], '%' { &ret }
 	; A lexical alias or competing SSA name makes a module-only hint unsafe.
 	&if icmp ne ptr &(@alias.local(&addr(~work/aliases), &addr(~work/arena), %word)), null { &ret }
-	~key: %Str
-	&if !@module.key(~work/arena, %word, ~key) { &ret }
-	&if icmp ne ptr &(@definitions.find(~work/definitions, ~key)), null { &ret }
 	&ref ~module: %Module = &addr(~work/inputs/module[])
 	%def = @module.find_type(~module, %word)
 	&if icmp eq ptr %def, null { &ret }
@@ -522,6 +520,10 @@ define private void @path.type_prefix(&ref %FunctionEmitter ~work, &ref %Type ~t
 	&if icmp ne ptr %def[]/generics, null { &ret }
 	&if icmp eq ptr ~module/access/view, null { &ret }
 	&if !@access.visible(~module, %head/file, %def[]/decl) { &ret }
+	; Query the same scoped and raw destinations as &typeof, including forward uses.
+	~ssa: %Span = zeroinitializer
+	&if !@query.ssa(~work, %head, %word, ~ssa, ~ignored) { &ret }
+	&if icmp ne i64 ~ssa/end, 0 { &ret }
 	~suffix: %Span = ~parts/span
 	~suffix/start = ~parts/first[1]/start
 	%extra = @span.bytes(~files, ~suffix)
