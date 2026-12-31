@@ -1,0 +1,29 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# External linkage admits interposition, even for this same-source body.
+public	run	["{xllc}","inspect","{dir}/copy.xlls","-I","lib={lib}","--symbol","@out_local","--json"]
+public	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"local","confidence":"possible","value":"~s/bytes","source":"~b"},"location":{"line":11},"related":{"location":{"line":10}}}]
+
+# The deferred read must see the assignment after registration.
+late	run	["{xllc}","inspect","{dir}/copy.xlls","-I","lib={lib}","--symbol","@late","--json"]
+late	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"confidence":"definite","source":"~b"},"related":{"location":{"line":80}}}]
+
+# Both the cached failure and the regenerated normal exit use the public copy.
+replay	run	["{xllc}","inspect","{dir}/copy.xlls","-I","lib={lib}","--symbol","@regenerated","--json"]
+replay	json	stdout	/symbol/cleanup/events	[{"kind":"try_failure","steps":[{"action":1}]},{"kind":"fallthrough","steps":[{"action":1}]}]
+replay	json	stdout	/symbol/findings	[{"code":"borrow_escape","data":{"reason":"publication","confidence":"possible"}},{"code":"borrow_escape","data":{"reason":"local","confidence":"possible"}}]
+
+# The total excludes caller backing, ignored inputs, opaque or weak helpers,
+# later repairs, extra statements and cleanups skipped on this exit.
+report	run	["{xllc}","check","{dir}/copy.xlls","-I","lib={lib}","--report","r.json"]
+report	eq	stdout	""
+report	eq	stderr	""
+report	json	r.json		{"success":true,"diagnostics":[],"stats":{"analysis":{"findings":7,"dropped":0}}}
+report	json	r.json	/findings/0	{"code":"borrow_escape","data":{"function":"@out_local","confidence":"possible","source":"~b"}}
+report	json	r.json	/findings/1	{"code":"borrow_escape","data":{"function":"@nested","confidence":"definite","source":"~b"}}
+report	json	r.json	/findings/2	{"code":"borrow_escape","data":{"function":"@captured","confidence":"definite","source":"~b"},"related":{"location":{"line":69}}}
+report	json	r.json	/findings/3	{"code":"borrow_escape","data":{"function":"@late","confidence":"definite","source":"~b"}}
+report	json	r.json	/findings/4	{"code":"borrow_escape","data":{"function":"@overlap","confidence":"definite","source":"~b"}}
+report	json	r.json	/findings/5	{"code":"borrow_escape","data":{"function":"@regenerated","reason":"publication","confidence":"possible"}}
+report	json	r.json	/findings/6	{"code":"borrow_escape","data":{"function":"@regenerated","reason":"local","confidence":"possible"}}

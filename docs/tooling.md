@@ -286,6 +286,16 @@ Filtered cleanup outcomes and opaque writes can weaken confidence.
 Unknown helper outputs alone supply no witness. Silence does not establish
 safety. See the [join examples](../tests/suite/lifetime/borrow-confidence/paths.xlls).
 
+For a [direct output copy](../tests/suite/lifetime/borrow-output/copy.xlls),
+analysis can follow the backing of a by-value argument into a named field.
+The same-file helper must take an `&ref(out)` parameter followed by the
+value, assign that value to one field and return normally with `&ret`.
+A private or internal definition can establish a definite copy. An
+ordinary external definition supplies only a possible witness because
+another definition may run instead. Declarations, weak definitions and
+more complex bodies supply no such witness. A deferred copy takes effect
+when cleanup runs, after any return operand has been captured.
+
 A deferred operation can invalidate a result after the return operand was
 evaluated. In `@publication`, the secondary location identifies the deferred
 mutation. In `@length`, the return already holds an independent scalar.

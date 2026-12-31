@@ -355,26 +355,54 @@ define private void @managed.consume(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	&ret
 }
 
+; Never weaken a shared snapshot, including a saved return operand.
+define private ptr(&const %PathState) @borrow.possible(&ref %FunctionEmitter ~work, ptr(&const %PathState) %state) {
+	~i: i64 = 0
+	~items: ptr(%Dependency) = null
+	&while icmp ult i64 ~i, %state[]/len {
+		&if !%state[]/data[~i]/possible {
+			&if icmp eq ptr ~items, null {
+				~items = @path_state.clone(~work/arena, %state[]/data, %state[]/len)
+				&if icmp eq ptr ~items, null { &ret null }
+			}
+			~items[~i]/possible = true
+		}
+		~i = add i64 ~i, 1
+	}
+	&if icmp eq ptr ~items, null { &ret %state }
+	&ret @path_state.freeze(~work/arena, ~items, %state[]/len, %state[]/initialization, %state[]/known)
+}
+
+; A null input denotes the exact zero helper. A deferred input receives
+; its captured state on the selected exit, before the output becomes ready.
+define internal void @borrow.field_write(&ref %FunctionEmitter ~work, ptr(%StoragePath) %dest, %Span %site, ptr(%BorrowActual) %input, i1 %possible) {
+	&if icmp ne ptr ~work/registering, null {
+		%kind = select i1 %possible, i32 &BorrowAction::PossibleWrite, i32 &BorrowAction::FieldWrite
+		@borrow.stage(~work, %kind, %dest, %site, %input)
+		&ret
+	}
+	~state: ptr(&const %PathState) = null
+	&if icmp ne ptr %input, null {
+		~state = %input[]/state
+		; Readiness already removed the previous value. Only add evidence.
+		&if icmp eq ptr ~state, null { &ret }
+		&if icmp eq i64 ~state[]/len, 0 { &ret }
+		&if %possible {
+			~state = @borrow.possible(~work, ~state)
+			&if icmp eq ptr ~state, null { &ret }
+		}
+	}
+	@borrow.store(~work, %dest, ~state, null, %site)
+	&ret
+}
+
 ; An opaque writable call may have replaced a descriptor. Keep witnesses
 ; without claiming the callee either cleared or preserved their backing.
 define internal void @borrow.uncertain(&ref %FunctionEmitter ~work, ptr(%StoragePath) %path) {
 	%state = %path[]/state
 	&if icmp ne ptr %state, null {
-		~i: i64 = 0
-		~items: ptr(%Dependency) = null
-		; Never modify a shared snapshot, including a saved return operand.
-		&while icmp ult i64 ~i, %state[]/len {
-			&if !%state[]/data[~i]/possible {
-				&if icmp eq ptr ~items, null {
-					~items = @path_state.clone(~work/arena, %state[]/data, %state[]/len)
-					&if icmp eq ptr ~items, null { &ret }
-				}
-				~items[~i]/possible = true
-			}
-			~i = add i64 ~i, 1
-		}
-		&if icmp ne ptr ~items, null {
-			%after = @path_state.freeze(~work/arena, ~items, %state[]/len, %state[]/initialization, %state[]/known)
+		%after = @borrow.possible(~work, %state)
+		&if and i1 &(icmp ne ptr %after, null), &(icmp ne ptr %after, %state) {
 			@path_state.record(~work, %path, %after, false)
 		}
 	}
@@ -627,8 +655,8 @@ define internal void @borrow.cached(&ref %FunctionEmitter ~work, ptr(%BorrowEven
 			@output.change(~work, ~event[]/path, &(icmp eq i32 %kind, &BorrowAction::OutputReady))
 		} &else &if icmp eq i32 %kind, &BorrowAction::Uncertain {
 			@borrow.uncertain(~work, ~event[]/path)
-		} &else &if icmp eq i32 %kind, &BorrowAction::ZeroField {
-			@borrow.store(~work, ~event[]/path, null, null, zeroinitializer)
+		} &else &if or i1 &(icmp eq i32 %kind, &BorrowAction::FieldWrite), &(icmp eq i32 %kind, &BorrowAction::PossibleWrite) {
+			@borrow.field_write(~work, ~event[]/path, ~event[]/site, ~event[]/arg, &(icmp eq i32 %kind, &BorrowAction::PossibleWrite))
 		} &else &if icmp eq i32 %kind, &BorrowAction::Escape {
 			; The selected exit supplies the current initialization state.
 			@initialization.apply(~work, ~event[]/path)

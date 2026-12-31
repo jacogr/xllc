@@ -40,7 +40,7 @@
 ; declaration identity remain on the permanent method.
 %Dispatch = &struct { implementation: ptr(%Impl), bound: ptr(%Bound), method: ptr(%Method), signature: ptr(%Signature) }
 %ResolvedCall = &struct {
-	zero_field: ptr(%StoragePath),
+	written_field: ptr(%StoragePath),
 	observed: ptr(%InspectCall), expect: %Expectation,
 	provider: %Span, selected: ptr(%Decl), callback: ptr(%Signature), callback_owner: ptr(%Owner), callback_site: %Span,
 	transfers: ptr(%Transfer), site: %Span, rejection: %Span, group: %Span, state: i32, use: i32, name: %Str, receiver: %Receiver, fn: ptr(%Function), dispatch: ptr(%Dispatch), env: %Substitution, result: ptr(%Type), next: ptr(%ResolvedCall)
@@ -114,7 +114,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 
 ; Registration caches IR for the first selected exit. Save analysis
 ; operations in evaluation order without observing registration-time state.
-&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead, Element, Result, OutputStart, OutputReady, ZeroField, Uncertain }
+&enum BorrowAction { Read, Capture, Conflict, Mutate, Acquire, Unknown, Escape, IndexedRead, BackingRead, Element, Result, OutputStart, OutputReady, FieldWrite, PossibleWrite, Uncertain }
 %BorrowEvent = &struct {
 	kind: i32, inherit: i1, path: ptr(%StoragePath), site: %Span,
 	arg: ptr(%BorrowActual), next: ptr(%BorrowEvent),

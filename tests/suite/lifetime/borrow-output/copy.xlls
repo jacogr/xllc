@@ -1,0 +1,137 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:slice> { %Bytes, @slice.from }
+%Store = &struct { bytes: %Bytes }
+
+; Focused inspection must also recognize a later definition.
+define %Bytes @out_local(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	@fill(~s, @slice.from<&const i8>(&addr(~b[0]), 4))
+	&ret ~s/bytes
+}
+
+define void @fill(&ref(out) %Store ~s, %Bytes %x) {
+	~s/bytes = %x
+	&ret
+}
+
+define internal void @put(&ref(out) %Store ~s, %Bytes %x) {
+	~s/bytes = %x
+	&ret
+}
+
+define private void @save(&ref(out) %Store ~s, %Bytes %x) {
+	~s/bytes = %x
+	&ret
+}
+
+define private void @ignore(&ref(out) %Store ~s, %Bytes %x) {
+	~s/bytes = zeroinitializer
+	&ret
+}
+
+declare void @opaque(&ref(out) %Store ~s, %Bytes %x)
+
+define %Bytes @caller(&ref %Store ~s, &ref [4 x i8] ~data) {
+	@put(~s, @slice.from<&const i8>(&addr(~data[0]), 4))
+	&ret ~s/bytes
+}
+
+define %Bytes @ignored(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	@ignore(~s, @slice.from<&const i8>(&addr(~b[0]), 4))
+	&ret ~s/bytes
+}
+
+define %Bytes @unknown(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	@opaque(~s, @slice.from<&const i8>(&addr(~b[0]), 4))
+	&ret ~s/bytes
+}
+
+define %Bytes @repair(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	@put(~s, @slice.from<&const i8>(&addr(~b[0]), 4))
+	~s/bytes = zeroinitializer
+	&ret ~s/bytes
+}
+
+define %Bytes @nested(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	&scope { &defer @save(~s, @slice.from<&const i8>(&addr(~b[0]), 4)) }
+	&ret ~s/bytes
+}
+
+; The deferred caller-backed replacement cannot change the saved return.
+define %Bytes @captured(&ref %Store ~s, %Bytes %external) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	&defer @put(~s, %external)
+	&ret ~s/bytes
+}
+
+; The exit supplies the current input, even after an independent registration.
+define %Bytes @late(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~view: %Bytes = zeroinitializer
+	&scope {
+		&defer @put(~s, ~view)
+		~view = @slice.from<&const i8>(&addr(~b[0]), 4)
+	}
+	&ret ~s/bytes
+}
+
+; The saved by-value input survives replacement of the output itself.
+define %Bytes @overlap(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = @slice.from<&const i8>(&addr(~b[0]), 4)
+	@put(~s, ~s/bytes)
+	&ret ~s/bytes
+}
+
+define weak void @weak_fill(&ref(out) %Store ~s, %Bytes %x) {
+	~s/bytes = %x
+	&ret
+}
+
+define %Bytes @replaceable(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	@weak_fill(~s, @slice.from<&const i8>(&addr(~b[0]), 4))
+	&ret ~s/bytes
+}
+
+define private void @overwrite(&ref(out) %Store ~s, %Bytes %x) {
+	~s/bytes = %x
+	~s/bytes = zeroinitializer
+	&ret
+}
+
+define %Bytes @extra(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	@overwrite(~s, @slice.from<&const i8>(&addr(~b[0]), 4))
+	&ret ~s/bytes
+}
+
+; Failure consumes the cached cleanup, success regenerates it.
+define ?i32 @gate(i1 %ok) {
+	&if %ok { &ret 1 }
+	&ret(none)
+}
+
+define ?%Bytes @regenerated(&ref %Store ~s, i1 %ok) {
+	~b: [4 x i8] = zeroinitializer
+	&scope {
+		&defer @fill(~s, @slice.from<&const i8>(&addr(~b[0]), 4))
+		&try @gate(%ok)
+	}
+	&ret ~s/bytes
+}
+
+; Registration alone must never publish the local argument.
+define ?%Bytes @skipped(&ref %Store ~s) {
+	~b: [4 x i8] = zeroinitializer
+	~s/bytes = zeroinitializer
+	&scope { &defer(failure) @put(~s, @slice.from<&const i8>(&addr(~b[0]), 4)) }
+	&ret ~s/bytes
+}
