@@ -936,7 +936,10 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	~callee: %Str = %name
 	; Discover only resolved calls from tests or requested definitions.
 	%helper = @helper.target(~work, ~call)
-	&if icmp ne ptr %helper, null { &try @helper.request(~work, %helper[]) }
+	&if icmp ne ptr %helper, null {
+		&try @helper.request(~work, %helper[])
+		~callee = %helper[]/helper
+	}
 	; An indirect slot is loaded only during final materialization.
 	&if icmp ne ptr ~call/dispatch, null {
 		; Finish both SSA instructions before naming a call result.
@@ -1042,6 +1045,15 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 		; Pass exactly the table from which the slot was loaded.
 		&try @section.generated(~work/body, ~call/dispatch[]/bound[]/argument, %site)
 	}
+	; A live record follows all source, layout and bound table arguments.
+	&if icmp ne ptr %helper, null {
+		; Nullary nongeneric helpers have no preceding operands.
+		&if or i1 &(icmp ne i64 ~signature/count, 0), &(icmp ne ptr ~call/env/scope, null) {
+			&try @section.generated(~work/body, &", ", %site)
+		}
+		&try @section.generated(~work/body, &"ptr ", %site)
+		&try @section.generated(~work/body, ~work/fn[]/record, %site)
+	}
 	; Close the generated call before resuming the parent expression.
 	&try @section.generated(~work/body, &s")", %site)
 	~success: ptr(%BorrowEffect) = null
@@ -1086,7 +1098,7 @@ define private i1 @call.emit(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~ca
 	}
 	; Ordinary calls are stack-local. Keep the whole predicate alive through its branch.
 	&if and i1 &(icmp eq i64 ~work/predicate/start, %site/start), &(icmp eq i64 ~work/predicate/end, %site/end) {
-		&if ~work/fn[]/test {
+		&if icmp ne i64 ~work/fn[]/record/len, 0 {
 			~work/guard_call = @arena.create(~work/arena)
 			&try icmp ne ptr ~work/guard_call, null
 			~work/guard_call[] = ~call
@@ -1932,7 +1944,7 @@ define private i1 @call.negative(&ref %FunctionEmitter ~work, %Span %site, %Span
 	; A rejection must return every provisional resource intact.
 	&try @transfer.exit(~work, %site, %kind, false)
 	; An explicit test failure has no call, scalar or hidden error slot.
-	&if ~work/fn[]/test { &try @test.record(~work, %site, null, null, null) }
+	&if ~work/fn[]/test { &try @test.record(~work, %site, &"false", null, null, null) }
 	; Failure cleanup leaves the success slot untouched.
 	&try @cleanup.exit(~work, null, %site, %kind, &CleanupWhen::Failure)
 	&ret @section.generated(~work/body, &s"ret i1 false", %site)
@@ -2087,6 +2099,8 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		&ret @section.generated(~work/body, &s"\0A\09ret void", ~site)
 	}
 	%boolean = and i1 &(xor i1 %status, true), &(@type.boolean(~result))
+	%observe = and i1 %boolean, &(icmp ne i64 ~work/fn[]/helper/len, 0)
+	~pair: %TestComparison = zeroinitializer
 	~value: %Value
 	; Preserve the selected value before emitting any cleanup.
 	&if ~extract {
@@ -2095,9 +2109,13 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 	} &else {
 		; Retain the exact operand so a nested call cannot assert the returned bit.
 		&if %boolean { ~work/boolean_return = ~rhs }
-		; Restrict nested boolean rejection to evaluation of the return operand.
-		&try @value.context(~work, ~rhs, ~target/type, zeroinitializer, ~value)
+		; Observe only the complete helper return, restoring the caller on error too.
+		%prior = ~work/comparison
+		&if %observe { ~work/comparison = &addr(~pair) }
+		%resolved = @value.context(~work, ~rhs, ~target/type, zeroinitializer, ~value)
+		~work/comparison = %prior
 		~work/boolean_return = zeroinitializer
+		&try %resolved
 	}
 	; Preserve pointer element annotations through the final compatibility check.
 	&if !@call.matches(@type.canonical(~result), ~value) {
@@ -2108,6 +2126,13 @@ define internal i1 @call.return(&ref %FunctionEmitter ~work, %Span ~site, %Span 
 		; Only a whole, explicitly moved source commits at the return boundary.
 		&if icmp ne ptr ~value/owner, ~work/moving {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], ~rhs, &s"owned_copy", &s"cannot copy an SSA owner into an owning return", &s"return the original handle with &ret &move %name")
+		}
+	}
+	; Claim the evaluated result before either filtered cleanup can mutate storage.
+	&if %observe {
+		; A literal true result can never reject or forward evidence.
+		&if !@str.equal(~value/value, &"true") {
+			&try @test.record(~work, ~site, ~value/value, null, @test.pair(~pair), null)
 		}
 	}
 	; Snapshot managed dependencies before selected cleanup can change them.

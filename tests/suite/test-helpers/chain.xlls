@@ -1,0 +1,32 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@trace = internal global i32 0
+
+; Preserve cleanup order and overwrite the source after the observation.
+define private void @mark(&ref i32 ~n, i32 %digit) {
+	%old = load i32, ptr @trace
+	store i32 &(add i32 &(mul i32 %old, 10), %digit), ptr @trace
+	~n = 99
+	&ret
+}
+
+; The comparison must observe seven before any selected cleanup.
+define private i1 @leaf(&ref i32 ~n) {
+	&defer(success) @mark(~n, 9)
+	&defer(failure) @mark(~n, 1)
+	&ret icmp eq i32 ~n, 42
+}
+
+; A distinct forwarding return must not replace the first payload.
+define internal i1 @relay(&ref i32 ~n) {
+	&defer(failure) @mark(~n, 2)
+	&ret @leaf(~n)
+}
+
+; Multiple cleanup-free rejection edges require distinct sites.
+define internal i1 @guards(i32 %n) {
+	&try icmp ne i32 %n, 0
+	&try icmp eq i32 %n, 8
+	&ret true
+}

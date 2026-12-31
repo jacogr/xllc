@@ -31,7 +31,10 @@ define i32 @main() {
 	%b = call i1 @check(ptr @.xllc.test.1, i64 3, i64 1, i64 -1)
 	store i1 true, ptr @choose
 	%c = call i1 @check(ptr @.xllc.test.0, i64 2, i64 -1, i64 -1)
-	%d = call i1 @check(ptr @.xllc.test.1, i64 4, i64 -1, i64 -1)
+	; The outer guard forwards the helper return without replacing it.
+	%origin = call i1 @check(ptr @.xllc.test.1, i64 14, i64 -1, i64 -1)
+	%forwarded = call i1 @path(<6 x i64> <i64 14, i64 1, i64 4, i64 0, i64 0, i64 0>)
+	%d = and i1 %origin, %forwarded
 	%e = call i1 @check(ptr @.xllc.test.2, i64 6, i64 0, i64 1)
 	%f = call i1 @check(ptr @.xllc.test.3, i64 7, i64 -1, i64 -1)
 	%g = call i1 @check(ptr @.xllc.test.4, i64 9, i64 -1, i64 -1)

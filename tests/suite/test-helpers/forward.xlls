@@ -1,0 +1,49 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "chain.xlls"
+%Box = &struct { n: i32 }
+
+; A receiver is the first physical argument.
+define internal i1 @box.ready(&const %Box ~box) {
+	&ret icmp eq i32 ~box/n, 12
+}
+
+; Pass the record after the erased input and layout pair.
+define<T> private i1 @width(&const T ~value) {
+	&ret icmp eq i64 &sizeof(T), 17
+}
+
+; Repeated returns forward a single original rejection.
+define private i1 @recursive(i32 %depth) {
+	; The bottom comparison owns the payload.
+	&if icmp eq i32 %depth, 0 { &ret @guards(3) }
+	&ret @recursive(&(sub i32 %depth, 1))
+}
+
+&test "cleanup" {
+	~n: i32 = 7
+	&try @relay(~n)
+}
+&test "filters" {
+	%trace = load i32, ptr @trace
+	&try icmp eq i32 %trace, 12
+	~n: i32 = 42
+	&try @relay(~n)
+	%success = load i32, ptr @trace
+	&try icmp eq i32 %success, 129
+}
+&test "recursive" { &try @recursive(128) }
+&test "first" { &try @guards(0) }
+&test "receiver" {
+	~box: %Box = zeroinitializer
+	&try ~box.ready()
+}
+&test "generic" {
+	~value: i32 = 0
+	&try @width(~value)
+}
+&test "explicit" {
+	~value: i64 = 0
+	&try @width<i64>(~value)
+}

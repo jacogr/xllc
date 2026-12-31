@@ -1,0 +1,41 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; This definition is observed on one edge and called normally on others.
+define private i1 @reject() { &ret icmp eq i32 1, 2 }
+
+; Accept a nested false value without propagating it.
+define internal i1 @accept(i1 %bit) { &ret xor i1 %bit, true }
+
+; A public function must call through the original symbol.
+define i1 @public() { &ret @reject() }
+
+; Dispatch through a native address without a record.
+define private i1 @callback(ptr %fn) {
+	%bit = call i1 %fn()
+	&ret xor i1 %bit, true
+}
+
+; The caller observes this return but no use of reject may claim its record.
+define internal i1 @ordinary() {
+	&defer @reject()
+	@reject()
+	%saved = @reject()
+	&try !%saved
+	&try !@reject()
+	&try @accept(@reject())
+	&try @callback(@reject)
+	; The checked condition handles false locally.
+	&if @reject() { &ret false }
+	&ret true
+}
+
+&test "observed" { &try @reject() }
+&test "normal" { &try @ordinary() }
+&test "negative" { &try(success = false) @reject() }
+&test "boundary" { &try @public() }
+&test "clean" {
+	&defer @reject()
+	&try !@reject()
+	&try icmp eq i32 11, 12
+}

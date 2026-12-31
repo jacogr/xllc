@@ -326,13 +326,14 @@ define private i1 @test.payload(&ref %FunctionEmitter ~work, &ref %TestSite ~row
 	&ret @test.scalar(~work, ~row/site, ~row/bits, ~row/pointer, ~typ/llvm, ~code/value, %payload)
 }
 
-; Called on the negative edge before any exit cleanup. Never keep pointers
+; Observe a rejected edge or validated helper result before exit cleanup. Never keep pointers
 ; into the function arena in the compiler's permanent site table.
-define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%ResolvedCall) %call, ptr(%TestComparison) %pair, ptr(%Storage) %error) {
+define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, %Str %success, ptr(%ResolvedCall) %call, ptr(%TestComparison) %pair, ptr(%Storage) %error) {
 	~row: %TestSite = zeroinitializer
 	~row/site = %site
 	~row/owner = ~work/fn[]/decl
-	~row/kind = select i1 &(icmp eq ptr %error, null), i32 &TestFailure::Explicit, i32 &TestFailure::Predicate
+	%explicit = and i1 ~work/fn[]/test, &(icmp eq ptr %error, null)
+	~row/kind = select i1 %explicit, i32 &TestFailure::Explicit, i32 &TestFailure::Predicate
 	; Only call sites need durable callee and outcome metadata.
 	&if icmp ne ptr %call, null {
 		&try @test.observe(~work, ~row, %call[], %pair)
@@ -351,7 +352,7 @@ define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%R
 	~sites/len = add i64 ~sites/len, 1
 	~payload: %Str
 	&try @name.temp(~work, ~payload)
-	&try @test.claim(~work, %site, ~sites/len, &"false", ~payload)
+	&try @test.claim(~work, %site, ~sites/len, %success, ~payload)
 	; Status-only sites ignore the result without a payload branch.
 	&if icmp eq i64 ~row/words, 0 { &ret true }
 	; Null means another site already owns the payload or recording is off.
