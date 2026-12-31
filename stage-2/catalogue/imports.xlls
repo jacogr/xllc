@@ -16,13 +16,14 @@
 
 ; Attach actionable context to a qualified reference without relocating it.
 define private i1 @imports.error(&ref %Diagnostics ~items, %Span %site, %Span %related, %Str %code, %Str %message, %Str %note, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %site
-	~item/related = %related
-	~item/code = %code
-	~item/message = %message
-	~item/note = %note
-	~item/help = %help
+	~item: %Diagnostic = zeroinitializer {
+		primary = %site,
+		related = %related,
+		code = %code,
+		message = %message,
+		note = %note,
+		help = %help,
+	}
 	@diagnostics.add(~items, ~item)
 	&ret false
 }
@@ -361,13 +362,14 @@ define private i1 @imports.append(&ref %Context ~ctx, &ref %Decl ~source) {
 ; Preserve both authored declarations and the operand or selection that
 ; activated the later candidate, even when all three lie in different files.
 define private i1 @imports.conflict(&ref %Context ~ctx, %Span %later, %Span %first, %Span %site) {
-	~error: %Diagnostic = zeroinitializer
-	~error/code = &s"conflicting_import"
-	~error/message = &s"incompatible imported symbol"
-	~error/primary = %later
-	~error/related = %first
-	~error/note = &s"first declaration here"
-	~error/help = &s"match the external function signature and linkage or choose a different physical symbol"
+	~error: %Diagnostic = zeroinitializer {
+		code = &s"conflicting_import",
+		message = &s"incompatible imported symbol",
+		primary = %later,
+		related = %first,
+		note = &s"first declaration here",
+		help = &s"match the external function signature and linkage or choose a different physical symbol",
+	}
 	@diagnostic.string(~error, &s"activation_path", ~ctx/sources/data[&(zext i32 %site/file to i64)]/path)
 	@diagnostic.integer(~error, &s"activation_start", %site/start)
 	@diagnostic.integer(~error, &s"activation_end", %site/end)

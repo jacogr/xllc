@@ -70,13 +70,14 @@ define internal i1 @access.layout(&ref %Module ~module, &ref %Diagnostics ~items
 		; Keep the included declaration for ordinary unqualified access.
 		&if icmp ne i64 %chosen, -1 { ~id = %chosen }
 	}
-	~error: %Diagnostic = zeroinitializer
-	~error/code = &s"unsized_type"
-	~error/primary = %site
-	~error/message = &s"operation requires the layout of an opaque type"
-	~error/related = ~module/data[~id]/name_span
-	~error/note = &s"opaque type declared here"
-	~error/help = &s"store or pass a pointer to the opaque type and use a handle operation instead"
+	~error: %Diagnostic = zeroinitializer {
+		code = &s"unsized_type",
+		primary = %site,
+		message = &s"operation requires the layout of an opaque type",
+		related = ~module/data[~id]/name_span,
+		note = &s"opaque type declared here",
+		help = &s"store or pass a pointer to the opaque type and use a handle operation instead",
+	}
 	@diagnostics.add(~items, ~error)
 	&ret false
 }

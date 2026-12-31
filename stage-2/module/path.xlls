@@ -354,13 +354,14 @@ define private i1 @path.guidance(&ref %Buffer ~out, &ref %TypeDef ~layout) {
 ; Point at the failed selection and retain the original type declaration.
 define private i1 @path.unknown(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span %site, %Str %name) {
 	&ref ~layout: %TypeDef = &addr(~typ/identity[])
-	~item: %Diagnostic = zeroinitializer
-	~item/code = &s"unknown_field"
-	~item/primary = %site
-	~item/message = &s"unknown field"
-	~item/related = ~work/inputs/module[]/data[~layout/decl]/name_span
-	~item/note = &s"type declared here"
-	~item/help = &s"use a field declared on this type"
+	~item: %Diagnostic = zeroinitializer {
+		code = &s"unknown_field",
+		primary = %site,
+		message = &s"unknown field",
+		related = ~work/inputs/module[]/data[~layout/decl]/name_span,
+		note = &s"type declared here",
+		help = &s"use a field declared on this type",
+	}
 	; Keep fallback guidance if formatting the ordered list fails.
 	&if @path.guidance(~work/scratch, ~layout) { ~item/help = @buffer.view(~work/scratch) }
 	@diagnostic.string(~item, &s"type", ~typ/llvm)
@@ -417,10 +418,11 @@ define private i1 @path.extract(&ref %FunctionEmitter ~work, %Str %aggregate, &r
 define private i1 @path.pointer_field(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~path, %Span ~field, %Str %name) {
 	~path/end = sub i64 ~field/start, 1
 	%base = @span.bytes(~work/inputs/sources[], ~path)
-	~item: %Diagnostic = zeroinitializer
-	~item/code = &"missing_dereference"
-	~item/primary = ~field
-	~item/message = &"field selection requires struct storage"
+	~item: %Diagnostic = zeroinitializer {
+		code = &"missing_dereference",
+		primary = ~field,
+		message = &"field selection requires struct storage",
+	}
 	@diagnostic.string(~item, &"field", %name)
 	@diagnostic.string(~item, &"path", %base)
 	&owned ~description: %Buffer = zeroinitializer

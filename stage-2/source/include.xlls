@@ -765,11 +765,12 @@ define private i1 @include.expand(%Inclusion %walk, &ref %Scanner ~scan, %Str %b
 		; Reject malformed directives at the original statement.
 		~angle: i1
 		&if !@include.parse(~directive, ~path, ~angle) {
-			~item: %Diagnostic = zeroinitializer
-			~item/primary = ~site
-			~item/code = &s"invalid_include_path"
-			~item/message = &s"invalid include path"
-			~item/help = &s"use &include \22relative/path\22 or &include <module> on its own line"
+			~item: %Diagnostic = zeroinitializer {
+				primary = ~site,
+				code = &s"invalid_include_path",
+				message = &s"invalid include path",
+				help = &s"use &include \22relative/path\22 or &include <module> on its own line",
+			}
 			@diagnostics.add(%walk/items, ~item)
 			&ret false
 		}

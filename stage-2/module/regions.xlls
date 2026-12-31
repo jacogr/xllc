@@ -19,13 +19,14 @@ define internal void @block.close(&ref %FunctionEmitter ~work, %Span %origin) {
 
 ; Attach a prior terminator, target or scope boundary to an actionable error.
 define internal i1 @flow.error(&ref %FunctionEmitter ~work, %Span %site, %Span %prior, %Str %note, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %site
-	~item/related = %prior
-	~item/note = %note
-	~item/code = %code
-	~item/message = %message
-	~item/help = %help
+	~item: %Diagnostic = zeroinitializer {
+		primary = %site,
+		related = %prior,
+		note = %note,
+		code = %code,
+		message = %message,
+		help = %help,
+	}
 	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }

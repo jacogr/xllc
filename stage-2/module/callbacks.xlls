@@ -46,11 +46,12 @@ define private i1 @callback.match(&ref %FunctionEmitter ~work, %Span %site, &ref
 		&try @signature.describe(~message, ~work/inputs/sources[], ~actual[], true)
 	}
 	; Both signatures borrow the finished message until diagnostics.add copies them.
-	~item: %Diagnostic = zeroinitializer
-	~item/code = &s"incompatible_callback"
-	~item/primary = %site
-	~item/message = @buffer.view(~message)
-	~item/help = ~help
+	~item: %Diagnostic = zeroinitializer {
+		code = &s"incompatible_callback",
+		primary = %site,
+		message = @buffer.view(~message),
+		help = ~help,
+	}
 	@diagnostic.string(~item, &s"expected", @str.slice(~item/message, %start, %end))
 	@diagnostic.string(~item, &s"actual", @str.slice(~item/message, ~got, ~message/len))
 	~item/related = ~required/parameters

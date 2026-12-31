@@ -148,15 +148,16 @@ define private i1 @query.named(&ref %FunctionEmitter ~work, %Span %site, %Str %w
 	&try @query.ssa(~work, %site, %word, ~value_site)
 	; An unambiguous type uses ordinary annotation resolution.
 	&if icmp eq i64 ~value_site/end, 0 { &ret true }
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %site
-	~item/code = &s"ambiguous_query_name"
-	~item/message = &s"query name denotes both a type and an SSA value"
-	~item/related = ~type_site
-	~item/note = &s"type declared here"
-	~item/secondary = ~value_site
-	~item/secondary_note = &s"SSA value declared here"
-	~item/help = &s"rename the SSA value or introduce a distinct type alias for the intended type"
+	~item: %Diagnostic = zeroinitializer {
+		primary = %site,
+		code = &s"ambiguous_query_name",
+		message = &s"query name denotes both a type and an SSA value",
+		related = ~type_site,
+		note = &s"type declared here",
+		secondary = ~value_site,
+		secondary_note = &s"SSA value declared here",
+		help = &s"rename the SSA value or introduce a distinct type alias for the intended type",
+	}
 	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }

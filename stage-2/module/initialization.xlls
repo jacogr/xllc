@@ -160,10 +160,11 @@ define private void @initialization.report(&ref %FunctionEmitter ~work, ptr(%Sto
 	; A later use of the same declaration adds no new evidence.
 	&if %path[]/di_reported { &ret }
 	%path[]/di_reported = true
-	~item: %Diagnostic = zeroinitializer
-	~item/code = &s"init_uninitialized"
-	~item/primary = %site
-	~item/message = &s"local may be read before initialization"
+	~item: %Diagnostic = zeroinitializer {
+		code = &s"init_uninitialized",
+		primary = %site,
+		message = &s"local may be read before initialization",
+	}
 	%root = @initialization.root(%path)
 	~item/related = %root[]/site
 	; A reused output may have had a valid initializer before the call.

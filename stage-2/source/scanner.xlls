@@ -40,11 +40,12 @@ define internal void @scanner.destroy(&owned &ref %Scanner ~scan) {
 
 ; An error ends this traversal. Preserve both spans before discarding the stack.
 define private i1 @scanner.fail(&ref %Scanner ~scan, %Span %where, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item/primary = %where
-	~item/code = %code
-	~item/message = %message
-	~item/help = %help
+	~item: %Diagnostic = zeroinitializer {
+		primary = %where,
+		code = %code,
+		message = %message,
+		help = %help,
+	}
 	; The innermost open group provides context for failures inside it.
 	&if icmp ne i64 ~scan/depth, 0 {
 		~item/related = ~scan/stack[&(sub i64 ~scan/depth, 1)]/span

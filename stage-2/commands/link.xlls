@@ -46,11 +46,12 @@ define internal i1 @link.inputs(&ref %Context ~ctx) {
 			~ctx/report/stage = &s"link"
 			; A missing dependency has no canonical identity.
 			&if !@link.input(~ctx, ~path) {
-				~item: %Diagnostic = zeroinitializer
-				~item/unlocated = true
-				~item/code = &s"unreadable_link_input"
-				~item/message = &s"cannot resolve explicit link input"
-				~item/help = @machine.string(~path)
+				~item: %Diagnostic = zeroinitializer {
+					unlocated = true,
+					code = &s"unreadable_link_input",
+					message = &s"cannot resolve explicit link input",
+					help = @machine.string(~path),
+				}
 				@diagnostic.string(~item, &s"path", ~item/help)
 				@diagnostics.add(~ctx/diagnostics, ~item)
 				&ret false

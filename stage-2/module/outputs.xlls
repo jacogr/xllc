@@ -37,12 +37,13 @@ define internal void @output.check(&ref %FunctionEmitter ~work, %Span %site) {
 		%missing = @initialization.pending(~work, %root)
 		; Every leaf has an explicit or inherited assignment.
 		&if icmp eq ptr %missing, null { &continue }
-		~item: %Diagnostic = zeroinitializer
-		~item/code = &s"init_incomplete"
-		~item/primary = %site
-		~item/related = %root[]/site
-		~item/note = &s"output declared here"
-		~item/help = &s"initialize the output on every successful path"
+		~item: %Diagnostic = zeroinitializer {
+			code = &s"init_incomplete",
+			primary = %site,
+			related = %root[]/site,
+			note = &s"output declared here",
+			help = &s"initialize the output on every successful path",
+		}
 		@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
 		@diagnostic.string(~item, &s"value", %root[]/name)
 		@diagnostic.string(~item, &s"operation", &s"return")

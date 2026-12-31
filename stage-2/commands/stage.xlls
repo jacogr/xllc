@@ -13,11 +13,12 @@
 
 ; A stream failure has no source selection, even after successful translation.
 define internal i1 @stage.error(&ref %Diagnostics ~items, %Str %code, %Str %message, %Str %help) {
-	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = true
-	~item/code = %code
-	~item/message = %message
-	~item/help = %help
+	~item: %Diagnostic = zeroinitializer {
+		unlocated = true,
+		code = %code,
+		message = %message,
+		help = %help,
+	}
 	@diagnostics.add(~items, ~item)
 	&ret false
 }

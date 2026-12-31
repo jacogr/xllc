@@ -80,11 +80,12 @@ define private i1 @roots.error(&ref %Diagnostics ~items, %Span %site, %Str %code
 	} &else {
 		&try icmp eq i32 &(@fmt.write1(~message, %format, %key)), &Fmt::Ok
 	}
-	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = icmp eq i64 %site/end, 0
-	~item/primary = %site
-	~item/code = %code
-	~item/message = @buffer.view(~message)
+	~item: %Diagnostic = zeroinitializer {
+		unlocated = icmp eq i64 %site/end, 0,
+		primary = %site,
+		code = %code,
+		message = @buffer.view(~message),
+	}
 	; A named root conflict compares canonical directories in command order.
 	&if @str.equal(%code, &"conflicting_import_root") {
 		~item/help = &"use one directory per named root or choose distinct names"
@@ -130,11 +131,12 @@ define private i1 @roots.invalid(&ref %Diagnostics ~items, %Str %arg, &ref %Impo
 	&owned ~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	&try icmp eq i32 &(@fmt.write1(~message, &"expected directory for -I {}", %arg)), &Fmt::Ok
-	~item: %Diagnostic = zeroinitializer
-	~item/unlocated = icmp eq i64 %site/end, 0
-	~item/primary = %site
-	~item/code = &"invalid_import_root"
-	~item/message = @buffer.view(~message)
+	~item: %Diagnostic = zeroinitializer {
+		unlocated = icmp eq i64 %site/end, 0,
+		primary = %site,
+		code = &"invalid_import_root",
+		message = @buffer.view(~message),
+	}
 	&if ~item/unlocated {
 		~item/help = &"pass an existing directory with -I DIR or -I name=DIR"
 	} &else {

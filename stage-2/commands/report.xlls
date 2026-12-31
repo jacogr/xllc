@@ -86,10 +86,11 @@ define internal i1 @report.output(&ref %Context ~ctx, i1 %json, i1 %success, i1 
 	&if !~ok {
 		; A completed renderer leaves only stdout publication as the failing stage.
 		&if and i1 ~rendered, &(icmp ne ptr ~ctx/report/path, null) { ~ctx/report/stage = &s"publish" }
-		~error: %Diagnostic = zeroinitializer
-		~error/unlocated = true
-		~error/code = &s"output_render_failed"
-		~error/message = &s"cannot render inspection output"
+		~error: %Diagnostic = zeroinitializer {
+			unlocated = true,
+			code = &s"output_render_failed",
+			message = &s"cannot render inspection output",
+		}
 		; Report construction failures belong to the requested command.
 		&if !%inventory { ~error/message = &s"cannot render verification output" }
 		~error/help = &s"check available memory"

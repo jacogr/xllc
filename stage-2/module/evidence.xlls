@@ -273,13 +273,14 @@ define private i1 @evidence.conflict(&ref %FunctionEmitter ~work, &ref %TypeArgu
 	&if and i1 ~arg/other_qualified, &(xor i1 ~arg/conflict[]/qualified, true) { &try @buffer.append(~work/scratch, &s"&const ") }
 	; Show the conflicting source type before erasure.
 	&try @call.describe(~work, ~arg/conflict[])
-	~item: %Diagnostic = zeroinitializer
-	~item/code = &s"conflicting_type_arguments"
-	~item/primary = ~arg/other
-	~item/related = ~arg/origin
-	~item/note = &s"first argument establishing this type"
-	~item/message = @buffer.view(~work/scratch)
-	~item/help = &s"pass arguments with matching annotations for this type variable"
+	~item: %Diagnostic = zeroinitializer {
+		code = &s"conflicting_type_arguments",
+		primary = ~arg/other,
+		related = ~arg/origin,
+		note = &s"first argument establishing this type",
+		message = @buffer.view(~work/scratch),
+		help = &s"pass arguments with matching annotations for this type variable",
+	}
 	; These constraints are peers in inference order, including access qualifiers.
 	@diagnostic.string(~item, &s"variable", %name)
 	@diagnostic.string(~item, &s"first_type", @str.slice(~item/message, %first, %end))

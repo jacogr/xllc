@@ -236,10 +236,11 @@ define private i1 @constant.layout_literal(&ref %FunctionEmitter ~work, &ref %Ty
 	~work/scratch/len = 0
 	&try @buffer.append(~work/scratch, &"expected a type, found numeric literal ")
 	&try @buffer.append(~work/scratch, ~typ/llvm)
-	~item: %Diagnostic = zeroinitializer
-	~item/code = &"unsized_type"
-	~item/primary = ~typ/span
-	~item/message = @buffer.view(~work/scratch)
+	~item: %Diagnostic = zeroinitializer {
+		code = &"unsized_type",
+		primary = ~typ/span,
+		message = @buffer.view(~work/scratch),
+	}
 	; Give a valid example without choosing a width for the caller.
 	%align = @str.equal(%query, &"&alignof")
 	~item/help = select i1 %align, &typeof(%Str) &"choose a sized type, for example &alignof(i32)", &typeof(%Str) &"choose a sized type, for example &sizeof(i32)"
