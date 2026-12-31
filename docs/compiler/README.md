@@ -27,6 +27,8 @@ The [CLI compatibility matrix](cli-compatibility.md) records current argument ha
 
 The [native diagnostics plan](diagnostics-plan.md) covers caller-owned fields, cleanup order and the review required before surfacing findings in `check`.
 
+The [test helper localisation plan](test-helper-localisation.md) tracks failure sites, propagation and operand capture.
+
 ## Bootstrap contract
 
 The bootstrap targets 64-bit hosts. Use UTF-8 source and one composed LLVM module. Slice lengths use `i64`.
