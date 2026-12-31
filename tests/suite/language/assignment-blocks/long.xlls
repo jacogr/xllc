@@ -1,0 +1,28 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "common.xlls"
+
+define i64 @state(i64 %view) {
+	~s: %State
+	~s/count = 3
+	~s/capacity = mul i64 ~s/count, 2
+	~s/history/services = %view
+	~s/list[@index()]/value = @read()
+	~s/count = add i64 ~s/count, 1 ; end
+	%a = add i64 ~s/count, ~s/capacity
+	%b = add i64 ~s/history/services, ~s/list[1]/value
+	&ret add i64 %a, %b
+}
+
+define ?i64 @assure(%AssuranceOutcome %slots, i64 %n, i64 %m) {
+	&defer(failure) @record(8)
+	&defer(success) @record(9)
+	~count: i64 = %m
+	~out: %AssuranceOutcome = zeroinitializer
+	~out/assignments = &try @slice.sub(%slots/assignments, 0, %n)
+	~out/available = &try @slice.sub(%slots/available, 0, ~count)
+	&ret add i64 ~out/assignments/len, ~out/available/len
+}
+
+&include "run.xlls"

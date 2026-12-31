@@ -1,0 +1,97 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Match the entire expansion, including both failure edges and the cleanup calls.
+pair	run	["{xllc}","expand","{dir}/long.xlls","-o","long.ll"]
+pair	run	["{xllc}","expand","{dir}/block.xlls","-o","block.ll"]
+pair	same	block.ll	long.ll
+pair	count	block.ll	1	"call i64 @index()"
+pair	count	block.ll	2	"call i1 @slice.sub("
+block	run	["{xllc}","build","{dir}/block.xlls","-O0","-o","run.bc"]
+block	run	["{lli}","run.bc"]
+block	exit	42
+block	run	["{xllc}","build","{dir}/block.xlls","-O3","-o","run.bc"]
+block	run	["{lli}","run.bc"]
+block	exit	42
+long	run	["{xllc}","build","{dir}/long.xlls","-O0","-o","run.bc"]
+long	run	["{lli}","run.bc"]
+long	exit	42
+long	run	["{xllc}","build","{dir}/long.xlls","-O3","-o","run.bc"]
+long	run	["{lli}","run.bc"]
+long	exit	42
+initializers	run	["{xllc}","build","{dir}/initializers.xlls","-O0","-o","run.bc"]
+initializers	run	["{lli}","run.bc"]
+initializers	exit	42
+initializers	run	["{xllc}","build","{dir}/initializers.xlls","-O3","-o","run.bc"]
+initializers	run	["{lli}","run.bc"]
+initializers	exit	42
+
+# Check the actual generic slice provider as well as the instrumented runtime pair.
+slices	run	["{xllc}","check","{dir}/slices.xlls","-I","lib={lib}"]
+slices	run	["{xllc}","inspect","{dir}/slices.xlls","-I","lib={lib}","--symbol","@outcome","--json"]
+slices	json	stdout	/symbol/calls	[{"range":[364,374],"spelling":"@slice.sub","use":"propagate","argument_ranges":[[375,393],[395,396],[398,400]]},{"range":[422,432],"spelling":"@slice.sub","use":"propagate","argument_ranges":[[433,449],[451,452],[454,460]]}]
+
+# Each spelling reads one unwritten field and invalidates one stored borrow.
+analysis	run	["{xllc}","check","{dir}/analysis.xlls","--report","analysis.json"]
+analysis	json	analysis.json	/findings	[{"code":"init_uninitialized","location":{"range":[341,345]},"data":{"function":"@block","field":"~p/b"}},{"code":"borrow_invalidated","location":{"range":[405,420]},"data":{"function":"@block","value":"~p/view","source":"~input/data"}},{"code":"init_uninitialized","location":{"range":[484,488]},"data":{"function":"@explicit","field":"~p/b"}},{"code":"borrow_invalidated","location":{"range":[552,567]},"data":{"function":"@explicit","value":"~p/view","source":"~input/data"}}]
+
+# The primary error stays within the written entry. The base is still out of scope in its initializer.
+first	run	["{xllc}","check","{dir}/first.xlls","--report","error.json"]
+first	exit	1
+first	contains	stderr	"first.xlls:8:33: error[unknown_field]"
+first	json	error.json	/diagnostics/0	{"code":"unknown_field","location":{"range":[273,280]}}
+
+nested	run	["{xllc}","check","{dir}/nested.xlls","--report","error.json"]
+nested	exit	1
+nested	contains	stderr	"nested.xlls:8:38: error[unknown_field]"
+nested	json	error.json	/diagnostics/0	{"code":"unknown_field","location":{"range":[278,285]}}
+
+index	run	["{xllc}","check","{dir}/index.xlls","--report","error.json"]
+index	exit	1
+index	contains	stderr	"index.xlls:8:39: error[unknown_binding]"
+index	json	error.json	/diagnostics/0	{"code":"unknown_binding","location":{"range":[279,283]}}
+
+readonly	run	["{xllc}","check","{dir}/readonly.xlls","--report","error.json"]
+readonly	exit	1
+readonly	contains	stderr	"readonly.xlls:8:33: error[readonly_store]"
+readonly	json	error.json	/diagnostics/0	{"code":"readonly_store","location":{"range":[273,280]},"data":{"path":"data[0]"}}
+
+operand	run	["{xllc}","check","{dir}/operand.xlls","--report","error.json"]
+operand	exit	1
+operand	contains	stderr	"operand.xlls:8:46: error[unknown_binding]"
+operand	json	error.json	/diagnostics/0	{"code":"unknown_binding","location":{"range":[286,290]}}
+
+deref	run	["{xllc}","check","{dir}/deref.xlls","--report","error.json"]
+deref	exit	1
+deref	contains	stderr	"deref.xlls:8:38: error[missing_dereference]"
+deref	json	error.json	/diagnostics/0	{"code":"missing_dereference","location":{"range":[278,283]},"help":"dereference the pointer first with 'link[]/value'"}
+
+invisible	run	["{xllc}","check","{dir}/invisible.xlls","--report","error.json"]
+invisible	exit	1
+invisible	contains	stderr	"invisible.xlls:8:15: error[unknown_binding]"
+invisible	json	error.json	/diagnostics/0	{"code":"unknown_binding","location":{"range":[255,259]}}
+
+missing	run	["{xllc}","check","{dir}/missing.xlls","--report","error.json"]
+missing	exit	1
+missing	contains	stderr	"missing.xlls:8:52: error[invalid_write_separator]"
+missing	json	error.json	/diagnostics/0	{"code":"invalid_write_separator","location":{"range":[292,293]}}
+
+double	run	["{xllc}","check","{dir}/double.xlls","--report","error.json"]
+double	exit	1
+double	contains	stderr	"double.xlls:8:40: error[invalid_write_separator]"
+double	json	error.json	/diagnostics/0	{"code":"invalid_write_separator","location":{"range":[280,281]}}
+
+empty	run	["{xllc}","check","{dir}/empty.xlls","--report","error.json"]
+empty	exit	1
+empty	contains	stderr	"empty.xlls:8:37: error[missing_assignment_value]"
+empty	json	error.json	/diagnostics/0	{"code":"missing_assignment_value","location":{"range":[277,278]}}
+
+last	run	["{xllc}","check","{dir}/last.xlls","--report","error.json"]
+last	exit	1
+last	contains	stderr	"last.xlls:8:53: error[missing_assignment_value]"
+last	json	error.json	/diagnostics/0	{"code":"missing_assignment_value","location":{"range":[293,294]}}
+
+# A comma before a non-destination remains part of the operand. Never drop the suffix.
+suffix	run	["{xllc}","check","{dir}/suffix.xlls","--json"]
+suffix	exit	1
+suffix	json	stdout	/diagnostics/0/code	"llvm_rejected_ir"

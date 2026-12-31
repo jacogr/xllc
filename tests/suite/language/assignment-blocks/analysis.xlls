@@ -1,0 +1,22 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%View = &struct { data: ptr(i8), len: i64 }
+%Pair = &struct { a: i64, b: i64, view: %View }
+declare &borrowed(~v/data[]) %View @borrow(&const %View ~v)
+declare void @change(&ref(invalidate) %View ~v)
+
+define i8 @block(&ref %View ~input) {
+	~p: %Pair { a = ~p/b, b = ~p/a, view = @borrow(~input) }
+	@change(~input)
+	&ret ~p/view/data[0]
+}
+
+define i8 @explicit(&ref %View ~input) {
+	~p: %Pair
+	~p/a = ~p/b
+	~p/b = ~p/a
+	~p/view = @borrow(~input)
+	@change(~input)
+	&ret ~p/view/data[0]
+}

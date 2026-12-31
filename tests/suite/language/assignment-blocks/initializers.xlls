@@ -1,0 +1,31 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Pair = &struct { a: i32, b: i32 }
+%Box = &struct { pair: %Pair, items: [2 x %Pair] }
+@calls = internal global i32 0
+
+define internal %Pair @seed() {
+	%n = load i32, ptr @calls
+	%next = add i32 %n, 1
+	store i32 %next, ptr @calls
+	&ret { i32 2, i32 5 }
+}
+
+define i32 @main() {
+	~empty: {} = {}
+	~nested: { i32, { i8, i8 } } = { i32 1, { i8, i8 } { i8 2, i8 3 } }
+	~initial: %Pair = { i32 1, i32 2 } { a = 3 }
+	~copy: %Pair = ~initial { b = add i32 ~copy/b, ~copy/a }
+	~pair: %Pair = @seed() { a = add i32 ~pair/a, ~copy/b }
+	~i: i64 = 1
+	~box: %Box = zeroinitializer {
+		pair = { i32 1, i32 2 },
+		items[~i] = ~pair,
+		items[~i]/b = mul i32 ~box/items[~i]/a, 6 ; final operand
+	}
+	%n = load i32, ptr @calls
+	&if icmp ne i32 %n, 1 { &ret 1 }
+	&if icmp ne i32 ~box/pair/b, 2 { &ret 2 }
+	&ret ~box/items[1]/b
+}
