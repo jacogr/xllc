@@ -1,0 +1,64 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+host	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--json"]
+host	json	stdout	/settings	{"target":{"origin":"host","triple":"","pointer_width":64},"optimization":{"value":"O0","origin":"builtin"},"machine":{"args":[],"origin":"builtin"},"defines":[]}
+host	json	stdout	/roots	[]
+
+# The authored triple selects the project group, including when a CLI definition repeats a lower layer.
+source	run	["cp","{dir}/../project-options/cross.jsonc","xllc.jsonc"]
+source	run	["{raw_xllc}","inspect","{dir}/../project-options/authored.xlls","-Dcommon","-Dextra","-Dfast","--json","--report","inspect.json"]
+source	json	stdout	/settings	{"target":{"os":"linux","arch":"x86_64","triple":"x86_64-unknown-linux-gnu","pointer_width":64,"origin":"source"},"optimization":{"value":"O2","origin":"target"},"machine":{"args":["-march=x86-64-v3","-mtune=haswell"],"origin":"target"},"defines":[{"name":"common","origin":"defaults"},{"name":"fast","origin":"target"},{"name":"extra","origin":"cli"}]}
+source	json	inspect.json	/settings/target/origin	"source"
+source	json	stdout	/declarations/0/name	"@fast"
+source	run	["{raw_xllc}","build","{dir}/../project-options/authored.xlls","-Dcommon","-Dextra","-Dfast","--clang-arg=-fPIC","-o","out.bc","--report","build.json"]
+source	json	build.json	/version	2
+source	json	build.json	/target/pointer_width	"64"
+source	json	build.json	/optimization	"O2"
+source	json	build.json	/defines	["common","fast","extra"]
+source	json	build.json	/settings	{"target":{"origin":"source","pointer_width":64},"optimization":{"value":"O2","origin":"target"},"machine":{"args":["-march=x86-64-v3","-mtune=haswell"],"origin":"target"},"defines":[{"name":"common","origin":"defaults"},{"name":"fast","origin":"target"},{"name":"extra","origin":"cli"}]}
+source	run	["{raw_xllc}","inspect","{dir}/../project-options/authored.xlls","--target=x86_64-linux-gnu","--json"]
+source	json	stdout	/settings/target/origin	"cli"
+
+# The reference target is a declaration. Its profile lives under settings.
+focused	run	["cp","{dir}/../project-options/cross.jsonc","xllc.jsonc"]
+focused	run	["{raw_xllc}","inspect","{dir}/../answer.v1.xlls","--target=x86_64-linux-gnu","--refs","@increment","-O0","-mtune=generic","--json"]
+focused	json	stdout	/target/name	"@increment"
+focused	json	stdout	/settings	{"target":{"origin":"cli","arch":"x86_64"},"optimization":{"value":"O0","origin":"cli"},"machine":{"args":["-mtune=generic"],"origin":"cli"}}
+focused	absent	stdout	"haswell"
+focused	run	["{raw_xllc}","inspect","{dir}/../answer.v1.xlls","--symbol","@increment","--target=wasm32-unknown-unknown","--json"]
+focused	json	stdout	/settings/target	{"os":"unknown","arch":"wasm32","pointer_width":32}
+focused	json	stdout	/settings/optimization	{"value":"Os","origin":"target"}
+focused	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","@increment"]
+focused	contains	stdout	"References to @increment"
+focused	absent	stdout	"optimization "
+focused	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--symbol","@increment"]
+focused	contains	stdout	"define internal @increment"
+focused	absent	stdout	"optimization "
+
+text	run	["cp","{dir}/../project-options/cross.jsonc","xllc.jsonc"]
+text	run	["{raw_xllc}","inspect","{dir}/../answer.v1.xlls","--usage","--target=x86_64-linux-gnu","-Dextra"]
+text	contains	stdout	"target cli os=linux arch=x86_64 triple=x86_64-unknown-linux-gnu pointer_width=64\noptimization target -O2\nmachine target -march=x86-64-v3 -mtune=haswell\ndefine defaults common\ndefine target fast\ndefine cli extra\n"
+
+# Option matching does not imply the profile provides guard facts.
+unavailable	run	["cp","{dir}/../project-options/cross.jsonc","xllc.jsonc"]
+unavailable	run	["{raw_xllc}","inspect","{dir}/../answer.v1.xlls","--target=x86_64-linux-musl","--json"]
+unavailable	json	stdout	/settings/target	{"triple":"x86_64-unknown-linux-musl","os":"","arch":"","pointer_width":null,"origin":"cli"}
+unavailable	json	stdout	/settings/optimization	{"value":"O2","origin":"target"}
+unavailable	run	["{raw_xllc}","inspect","{dir}/../answer.v1.xlls","--target=riscv64-unknown-linux-gnu","--json"]
+unavailable	json	stdout	/settings/target	{"triple":"riscv64-unknown-linux-gnu","os":"","arch":"","pointer_width":null,"origin":"cli"}
+unavailable	json	stdout	/settings/optimization	{"value":"O0","origin":"defaults"}
+
+early	run	["{xllc}","inspect","{dir}/../project-options/authored.xlls","--target=wasm32-unknown-unknown","--json","--report","early.json"]
+early	exit	1
+early	json	stdout	/diagnostics/0/code	"target_mismatch"
+early	json	stdout	/roots	[]
+early	absent	stdout	"\"settings\":"
+early	absent	early.json	"\"settings\":"
+
+late	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--symbol","@missing","--json","-O3","--report","late.json"]
+late	exit	1
+late	json	stdout	/diagnostics/0/code	"unknown_reference_target"
+late	json	stdout	/settings/optimization	{"value":"O3","origin":"cli"}
+late	json	late.json	/settings/optimization	{"value":"O3","origin":"cli"}
+late	absent	stdout	"\"declarations\":"

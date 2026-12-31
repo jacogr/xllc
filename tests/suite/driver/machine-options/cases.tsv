@@ -10,7 +10,8 @@ equivalent	run	["{xllc}","check","{dir}/../feature-guards/main.xlls","--target=x
 equivalent	contains	check.json	"\"-O0\""
 equivalent	contains	check.json	"\"-disable-llvm-passes\""
 equivalent	absent	check.json	"\"-O3\""
-equivalent	count	check.json	1	"\"-march=x86-64-v3\""
+equivalent	json	check.json	/settings/machine/args	["-march=x86-64-v3"]
+equivalent	count	check.json	2	"\"-march=x86-64-v3\""
 equivalent	run	["find",".xllc-cache/features","-name","*.txt","-print"]
 equivalent	count	stdout	1	"\n"
 
@@ -75,7 +76,8 @@ plain	run	["{xllc}","build","{dir}/../answer.v1.xlls","--target=x86_64-unknown-l
 plain	run	["{xllc}","build","{dir}/../answer.v1.xlls","--target=x86_64-unknown-linux-gnu","-O0","-march=x86-64-v3","--clang-arg=-mno-avx2","-mtune=generic","-o","selected.bc","--report","build.json"]
 plain	json	build.json	/optimization	"O0"
 plain	contains	build.json	"\"-disable-llvm-passes\""
-plain	count	build.json	1	"\"-march=x86-64-v3\",\"-mno-avx2\",\"-mtune=generic\""
+plain	json	build.json	/settings/machine/args	["-march=x86-64-v3","-mno-avx2","-mtune=generic"]
+plain	count	build.json	2	"\"-march=x86-64-v3\",\"-mno-avx2\",\"-mtune=generic\""
 plain	same	base.bc	selected.bc
 plain	run	["{dis}","selected.bc","-o","-"]
 plain	absent	stdout	"target-cpu"

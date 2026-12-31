@@ -10,6 +10,7 @@
 &import <lib:encoding/hex> { @hex.byte_lower }
 &import <lib:str> { %Str, @str.equal, @str.hash }
 &include "../context.xlls"
+&include "inspect_settings.xlls"
 &include "../invocation.xlls"
 &include "../diagnostics/json.xlls"
 &include "../lib/process.xlls"
@@ -432,6 +433,7 @@ define internal i1 @machine.render(&ref %Json ~out, &ref %Context ~ctx, i1 %succ
 	&try @json.field.string(~out, &s"source", @machine.string(~run/source))
 	; Usage errors never reach the report renderer.
 	&try @machine.profile(~out, ~ctx/inputs/target)
+	&try @inspect.settings.json(~out, ~ctx)
 	; Report the effective names once each, in first occurrence order.
 	&try @json.field.array(~out, &"defines")
 	~flag: i64 = 0

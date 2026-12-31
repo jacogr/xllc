@@ -10,6 +10,7 @@ layers	run	["cp","{dir}/layers.jsonc","xllc.jsonc"]
 layers	run	["{raw_xllc}","inspect","{dir}/../../driver/answer.v1.xlls","--target=x86_64-linux-gnu","--report","layers.json","--json"]
 layers	eq	stderr	""
 layers	json	stdout	/success	true
+layers	json	stdout	/settings/defines	[{"name":"first","origin":"defaults"},{"name":"fast","origin":"target"}]
 layers	json	layers.json	/defines	["first","fast"]
 layers	run	["{raw_xllc}","inspect","--no-config","{dir}/../../driver/answer.v1.xlls","--json"]
 layers	json	stdout	/success	true
@@ -18,6 +19,7 @@ repeat-defaults	run	["cp","{dir}/repeat-defaults.jsonc","xllc.jsonc"]
 repeat-defaults	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
 repeat-defaults	exit	1
 repeat-defaults	eq	stderr	""
+repeat-defaults	absent	stdout	"\"settings\":"
 repeat-defaults	json	stdout	/diagnostics/0	{"code":"duplicate_config_key","location":{"line":3,"column":16,"range":[101,116]}}
 
 repeat-targets	run	["cp","{dir}/repeat-targets.jsonc","xllc.jsonc"]

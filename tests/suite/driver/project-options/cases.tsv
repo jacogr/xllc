@@ -22,7 +22,9 @@ cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","expand","{d
 cross	contains	active.ll	"@fast"
 cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","check","{dir}/authored.xlls","-O3","--report","check.json"]
 cross	count	check.json	1	"\"-O0\""
-cross	count	check.json	1	"\"-march=x86-64-v3\",\"-mtune=haswell\""
+cross	json	check.json	/settings/optimization	{"value":"O3","origin":"cli"}
+cross	json	check.json	/settings/machine/args	["-march=x86-64-v3","-mtune=haswell"]
+cross	count	check.json	2	"\"-march=x86-64-v3\",\"-mtune=haswell\""
 cross	count	launches	3	"\n"
 cross	count	launches	1	"[-dM]"
 

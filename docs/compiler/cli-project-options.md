@@ -129,10 +129,11 @@ Keep `make verify` comparing the two native generations with the existing
 explicit roots and `--no-config`.
 
 For the example above, a Linux x86-64 inspection with
-`-O2 -march=native -Dtrace -Dsimd` would include these fields.
+`-O2 -march=native -Dtrace -Dsimd` includes these fields.
 
 ```json
 {
+  "settings": {
     "target": {"os":"linux","arch":"x86_64","triple":"","pointer_width":64,"origin":"host"},
     "optimization": {"value":"O2","origin":"cli"},
     "machine": {"args":["-march=native"],"origin":"cli"},
@@ -141,6 +142,7 @@ For the example above, a Linux x86-64 inspection with
         {"name":"simd","origin":"target"},
         {"name":"trace","origin":"cli"}
     ]
+  }
 }
 ```
 
