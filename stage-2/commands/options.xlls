@@ -1,0 +1,56 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
+&include "forward.xlls"
+
+; Only these families are singletons within an option layer.
+&enum OptionFamily { Other, Optimization, Arch, Cpu, Tune }
+
+; Classify a whole argument, including a selector missing its value.
+define internal i32 @option.family(%Str %word) {
+	&if @forward.starts(%word, &"-O") { &ret &OptionFamily::Optimization }
+	&if !@forward.starts(%word, &"-m") { &ret &OptionFamily::Other }
+	~name: %Str = %word
+	%equal = @str.find_byte(%word, '=')
+	&if icmp ne i64 %equal, -1 { ~name = @str.slice(%word, 0, %equal) }
+	&if @str.equal(~name, &"-march") { &ret &OptionFamily::Arch }
+	&if @str.equal(~name, &"-mcpu") { &ret &OptionFamily::Cpu }
+	&if @str.equal(~name, &"-mtune") { &ret &OptionFamily::Tune }
+	&ret &OptionFamily::Other
+}
+
+; The caller supplies the family of this word. Clang validates CPU models.
+define internal i1 @option.valid(%Str %word, i32 %family, i1 %allow_native) {
+	&try icmp ne i32 %family, &OptionFamily::Other
+	&if icmp eq i32 %family, &OptionFamily::Optimization {
+		&try icmp eq i64 %word/len, 3
+		&ret icmp ne i64 &(@str.find_byte(&"0123sz", %word/data[2])), -1
+	}
+	%equal = @str.find_byte(%word, '=')
+	&try icmp ne i64 %equal, -1
+	~i: i64 = add i64 %equal, 1
+	&try icmp ult i64 ~i, %word/len
+	; A host-derived CPU with feature modifiers is still host-dependent.
+	&if !%allow_native {
+		%value = @str.slice(%word, ~i, %word/len)
+		&if @str.equal(%value, &"native") { &ret false }
+		&if @forward.starts(%value, &"native+") { &ret false }
+	}
+	; Keep a decoded project string and its NUL-terminated argv spelling identical.
+	&while icmp ult i64 ~i, %word/len {
+		%byte = %word/data[~i]
+		&try icmp ugt i8 %byte, 32
+		&try icmp ne i8 %byte, 127
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Record explicit choices independently of defaults, including explicit -O0.
+define internal i1 @option.claim(&ref i32 ~seen, i32 %family) {
+	%bit = shl i32 1, %family
+	&try icmp eq i32 &(and i32 ~seen, %bit), 0
+	~seen = or i32 ~seen, %bit
+	&ret true
+}
