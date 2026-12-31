@@ -25,3 +25,10 @@ focus	contains	stderr	"bases.xlls:13:2: note: storage declared here"
 focus	run	["{xllc}","inspect","--no-config","{dir}/bases.xlls","--symbol","@read","--json"]
 focus	exit	1
 focus	json	stdout	/diagnostics/0	{"code":"invalid_field_base","related":{"message":"SSA value defined here","location":{"line":17}},"data":{"base":"%count","field":"len","type":"i32","reason":"scalar"}}
+
+erased	run	["{xllc}","check","--no-config","{dir}/erased.xlls","--json"]
+erased	exit	1
+erased	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":6,"column":12},"related":{"message":"SSA value defined here","location":{"line":5}},"data":{"base":"%p[]","field":"field","type":"T","reason":"unresolved"}}
+erased	run	["{xllc}","inspect","--no-config","{dir}/erased.xlls","--symbol","@read","--json"]
+erased	exit	1
+erased	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":6,"column":12},"related":{"message":"SSA value defined here","location":{"line":5}},"data":{"base":"%p[]","field":"field","type":"T","reason":"unresolved"}}

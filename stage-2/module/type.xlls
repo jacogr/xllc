@@ -1104,7 +1104,9 @@ define private i1 @type.known(&ref %Type ~typ) {
 
 ; Recognize scalar type words independently of a collected type occurrence.
 define internal i1 @type.scalar(%Str %word) {
-	; Native leaves are nonempty. An integer width consists only of digits.
+	; An erased type variable has no LLVM spelling to classify.
+	&if icmp eq i64 %word/len, 0 { &ret false }
+	; An integer width consists only of digits.
 	&if and i1 &(icmp ugt i64 %word/len, 1), &(icmp eq i8 %word/data[0], 'i') {
 		%width = sub i64 %word/len, 1
 		&ret icmp eq i64 &(@type.digits(@str.slice(%word, 1, %word/len))), %width
