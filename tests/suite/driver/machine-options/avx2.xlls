@@ -1,9 +1,11 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+; Only select the byte shuffle when the feature query advertises AVX2.
 &cfg(feature = "__AVX2__") {
 	declare <32 x i8> @llvm.x86.avx2.pshuf.b(<32 x i8>, <32 x i8>)
 
+	; Require AVX2 during lowering so the downstream backend must honor the selection.
 	define <32 x i8> @shuffle(<32 x i8> %x, <32 x i8> %mask) {
 		&ret @llvm.x86.avx2.pshuf.b(%x, %mask)
 	}
