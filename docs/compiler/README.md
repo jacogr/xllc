@@ -19,6 +19,8 @@ The [native compile flags guide](compile-flags.md) covers command-line definitio
 
 The [native alignment plan](alignment.md) covers stack storage, explicit alignment and library allocation.
 
+The [assignment plan](assignment-blocks.md) covers trailing field writes and later whole-local zero stores.
+
 The [native diagnostics plan](diagnostics-plan.md) covers caller-owned fields, cleanup order and the review required before surfacing findings in `check`.
 
 ## Bootstrap contract
