@@ -15,6 +15,7 @@ queue	contains	queue.ll	"@address = internal constant ptr @positive"
 queue	contains	queue.ll	"@native = internal alias i1 (i32), ptr @positive"
 queue	contains	queue.ll	"i64 %xllc.align.0, ptr %xllc.impl.0, ptr %xllc.record.0)"
 queue	contains	queue.ll	"i64 %arg.2, ptr %arg.3, ptr null)"
+queue	count	queue.ll	2	"ptr @.xllc_.table.0, ptr %xllc.record.0)"
 queue	contains	queue.ll	"define private i1 @tail(i32 %n)"
 queue	contains	queue.ll	"define private i1 @attribute() memory(none)"
 queue	count	queue.ll	1	"define internal i1 @unused()"
@@ -33,6 +34,15 @@ queue	contains	stderr	"PASS queue"
 queue	run	["{xllc}","test","{dir}/queue.xlls","-O3"]
 queue	contains	stderr	"PASS queue"
 
+# Inspect the actual bounded recursive path before rendering.
+queue	run	["./expand","expand","--no-config","{dir}/forward.xlls","-o","forward.ll"]
+queue	run	["tee","-a","forward.ll"]
+queue	stdin-file	{dir}/recursion.ll
+queue	run	["{opt}","-O0","forward.ll","-o","zero.bc"]
+queue	run	["{lli}","zero.bc"]
+queue	run	["{opt}","-O3","forward.ll","-o","three.bc"]
+queue	run	["{lli}","three.bc"]
+
 # Preserve the body named by a native blockaddress.
 pinned	run	["{xllc}","test","{dir}/pinned.xlls"]
 pinned	contains	stderr	"PASS labels"
@@ -50,3 +60,47 @@ recovery	contains	stderr	"recovery.xlls:5:36: error[unknown_function]"
 # The portable directive must see both users when LLVM parses it.
 uses	run	["{xllc}","test","{dir}/uses.xlls"]
 uses	contains	stderr	"PASS ordinary"
+
+# Use the evaluated return before cleanup and propagate through whole positive edges.
+forward	run	["{xllc}","test","{dir}/forward.xlls","-O0"]
+forward	exit	1
+forward	contains	stderr	"chain.xlls:18:2: icmp eq: expected 42, actual 7"
+forward	contains	stderr	"PASS filters"
+forward	contains	stderr	"chain.xlls:30:2: icmp eq: expected 8, actual 3"
+forward	contains	stderr	"chain.xlls:29:2: icmp ne: expected 0, actual 0"
+forward	contains	stderr	"forward.xlls:9:2: icmp eq: expected 12, actual 0"
+forward	contains	stderr	"expected 17, actual 4"
+forward	contains	stderr	"expected 17, actual 8"
+forward	contains	stderr	"7 selected, 1 passed, 6 failed"
+forward	run	["{xllc}","test","{dir}/forward.xlls","-O3","--json"]
+forward	exit	1
+forward	json	stdout	/cases/0/failure/actual	"7"
+forward	json	stdout	/cases/0/failure/expected	"42"
+forward	json	stdout	/cases/1/status	"passed"
+forward	json	stdout	/cases/2/failure/actual	"3"
+forward	json	stdout	/cases/3/failure/predicate	"ne"
+forward	json	stdout	/cases/4/failure/expected	"12"
+forward	json	stdout	/cases/5/failure/actual	"4"
+forward	json	stdout	/cases/6/failure/actual	"8"
+
+# Ignored, saved, nested, inverted, deferred and indirect results cannot claim the case.
+boundaries	run	["{xllc}","test","{dir}/boundaries.xlls","-O0"]
+boundaries	exit	1
+boundaries	contains	stderr	"boundaries.xlls:5:31: icmp eq: expected 2, actual 1"
+boundaries	contains	stderr	"PASS normal"
+boundaries	contains	stderr	"PASS negative"
+boundaries	contains	stderr	"boundaries.xlls:36:20: expected true, actual false"
+boundaries	contains	stderr	"expected 12, actual 11"
+boundaries	contains	stderr	"left index @index() = 0"
+boundaries	contains	stderr	"PASS once"
+boundaries	contains	stderr	"7 selected, 3 passed, 4 failed"
+boundaries	run	["{xllc}","test","{dir}/boundaries.xlls","-O3","--json"]
+boundaries	exit	1
+boundaries	json	stdout	/cases/0/failure/actual	"1"
+boundaries	json	stdout	/cases/1/status	"passed"
+boundaries	json	stdout	/cases/2/status	"passed"
+boundaries	json	stdout	/cases/3/failure/location/line	36
+boundaries	json	stdout	/cases/4/failure/actual	"11"
+boundaries	json	stdout	/cases/5/failure	{"index_count":1,"actual":"7","expected":"8"}
+boundaries	json	stdout	/cases/5/failure/indices/0	{"side":"left","expression":"@index()","bits":32,"value":"0"}
+boundaries	json	stdout	/cases/6/status	"passed"

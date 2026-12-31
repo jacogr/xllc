@@ -137,6 +137,13 @@ place because a directive can depend on uses in unrelated functions.
 Public, indirect and unsupported ABI calls retain their original contract.
 Ordinary compilation skips scheduling.
 
+Only whole positive direct `&try` calls and whole ordinary boolean `&ret`
+calls pass the active record to the implementation. A helper observes its
+validated return value before cleanup and never reevaluates the operand.
+A false result from a saved, nested, inverted, ignored or deferred call
+cannot claim the record. A rejection at a public or indirect boundary
+remains local to the observing guard or return.
+
 ## Failure record
 
 Each private test returns `i1` and takes a pointer to a zeroed, eight-byte

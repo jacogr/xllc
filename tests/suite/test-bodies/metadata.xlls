@@ -6,7 +6,7 @@
 &include "../../../stage-2/cli.xlls"
 &import <lib:str> { @str.equal }
 
-; Use a scheduled helper as the synthetic origin until propagation. Site 4
+; Use the actual return site in the scheduled @accept definition. Site 4
 ; belongs to test 1 and site 6 belongs to another test.
 define private i1 @paths(&ref %Module ~module, &ref %TestSite ~inner) {
 	~record: [10 x i64] = zeroinitializer
@@ -16,44 +16,43 @@ define private i1 @paths(&ref %Module ~module, &ref %TestSite ~inner) {
 	~record[4] = 4
 	; A test cannot start a forwarded chain.
 	&try !@tests.path(~module, ~inner, 1, %data)
-	~inner/owner = @module.find(~module, &"@wanted")
-	; An ordinary function with no helper entry cannot own evidence.
-	&try !@tests.path(~module, ~inner, 1, %data)
-	~inner/owner = @module.find(~module, &"@accept")
-	&try @tests.path(~module, ~inner, 1, %data)
+	%helper = @test.site(~module, 14)
+	&try icmp ne ptr %helper, null
+	&try icmp eq i64 %helper[]/owner, &(@module.find(~module, &"@accept"))
+	~record[2] = 14
+	&try @tests.path(~module, %helper[], 1, %data)
 	; Reject a stale slot and a missing, unknown or foreign terminal site.
-	~record[5] = 3
-	&try !@tests.path(~module, ~inner, 1, %data)
+	~record[5] = 14
+	&try !@tests.path(~module, %helper[], 1, %data)
 	~record[5] = 0
 	~record[4] = 0
-	&try !@tests.path(~module, ~inner, 1, %data)
-	~record[4] = 14
-	&try !@tests.path(~module, ~inner, 1, %data)
+	&try !@tests.path(~module, %helper[], 1, %data)
+	~record[4] = 15
+	&try !@tests.path(~module, %helper[], 1, %data)
 	~record[4] = 6
-	&try !@tests.path(~module, ~inner, 1, %data)
+	&try !@tests.path(~module, %helper[], 1, %data)
 	; Count never controls how far the reader scans.
 	~record[3] = -1
-	~record[4] = 3
-	~record[5] = 3
-	~record[6] = 3
+	~record[4] = 14
+	~record[5] = 14
+	~record[6] = 14
 	~record[7] = 4
-	&try @tests.path(~module, ~inner, 1, %data)
+	&try @tests.path(~module, %helper[], 1, %data)
 	; An intermediate test or a terminal helper breaks ownership.
 	~record[6] = 4
-	&try !@tests.path(~module, ~inner, 1, %data)
-	~record[6] = 3
-	~record[7] = 3
-	&try !@tests.path(~module, ~inner, 1, %data)
-	~inner/owner = 1
+	&try !@tests.path(~module, %helper[], 1, %data)
+	~record[6] = 14
+	~record[7] = 14
+	&try !@tests.path(~module, %helper[], 1, %data)
 	&ret true
 }
 
 ; All source and domain metadata must survive worker destruction.
 define private i1 @check(&ref %Context ~ctx) {
 	&try icmp eq i64 &(@test.record_words(~ctx/module)), 12
-	&try icmp eq i64 ~ctx/module/test_sites/len, 13
+	&try icmp eq i64 ~ctx/module/test_sites/len, 14
 	&try icmp eq ptr &(@test.site(~ctx/module, 0)), null
-	&try icmp eq ptr &(@test.site(~ctx/module, 14)), null
+	&try icmp eq ptr &(@test.site(~ctx/module, 15)), null
 	%inner = @test.site(~ctx/module, 3)
 	%outer = @test.site(~ctx/module, 4)
 	&try icmp ne ptr %inner, null

@@ -126,8 +126,8 @@ define private i1 @loop.transfer(&ref %FunctionEmitter ~work, ptr(%Loop) ~loop, 
 
 ; Reserve the negative target before a guard evaluates any nested arguments.
 define private i1 @control.failure(&ref %FunctionEmitter ~work, &ref %Str ~label) {
-	; A test needs a distinct recording block even without any defers.
-	&if ~work/fn[]/test { &ret @name.label(~work, ~label) }
+	; Each observed guard needs a distinct recording block even without any defers.
+	&if icmp ne i64 ~work/fn[]/record/len, 0 { &ret @name.label(~work, ~label) }
 	; Cleanup state and typed error slots are specific to this edge.
 	&if or i1 &(icmp ne ptr ~work/cleanup, null), &(icmp ne ptr ~work/fn[]/signature/error_type, null) { &ret @name.label(~work, ~label) }
 	; All remaining failures return just the same status.
@@ -282,7 +282,7 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	&try @transfer.exit(~work, ~op, &s"try_failure", false)
 	; Only cleanup-free, status-only failures can share a return.
 	%plain = and i1 &(icmp eq ptr ~work/cleanup, null), &(icmp eq ptr ~work/fn[]/signature/error_type, null)
-	&if and i1 %plain, &(xor i1 ~work/fn[]/test, true) {
+	&if and i1 %plain, &(icmp eq i64 ~work/fn[]/record/len, 0) {
 		; A nested argument may already have defined the outer guard's target.
 		&if ~work/failure_defined {
 			; Sharing the terminator does not share the caller field state.
@@ -315,8 +315,8 @@ define private i1 @control.resume(&ref %FunctionEmitter ~work, %Span %site, %Spa
 		&try @storage.failure(~work, %site, ~code/value)
 	}
 	; Snapshot the rejected edge while all operands still dominate cleanup.
-	&if ~work/fn[]/test {
-		&try @test.record(~work, %site, %call, %comparison, &addr(~error))
+	&if icmp ne i64 ~work/fn[]/record/len, 0 {
+		&try @test.record(~work, %site, &"false", %call, %comparison, &addr(~error))
 	}
 	; Failure leaves the function even inside a nested argument or a loop.
 	&try @cleanup.exit(~work, null, %site, &s"try_failure", &CleanupWhen::Failure)
