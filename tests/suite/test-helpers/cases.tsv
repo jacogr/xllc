@@ -65,19 +65,36 @@ uses	contains	stderr	"PASS ordinary"
 forward	run	["{xllc}","test","{dir}/forward.xlls","-O0"]
 forward	exit	1
 forward	contains	stderr	"chain.xlls:18:2: icmp eq: expected 42, actual 7"
+forward	contains	stderr	"actual 7 in @leaf"
+forward	contains	stderr	"forwarded by @relay at "
+forward	contains	stderr	"chain.xlls:24:2"
+forward	contains	stderr	"&ret @leaf(~n)"
+forward	contains	stderr	"forwarded by test at "
+forward	contains	stderr	"forward.xlls:26:2"
+forward	contains	stderr	"&try @relay(~n)"
 forward	contains	stderr	"PASS filters"
 forward	contains	stderr	"chain.xlls:30:2: icmp eq: expected 8, actual 3"
 forward	contains	stderr	"chain.xlls:29:2: icmp ne: expected 0, actual 0"
 forward	contains	stderr	"forward.xlls:9:2: icmp eq: expected 12, actual 0"
 forward	contains	stderr	"expected 17, actual 4"
 forward	contains	stderr	"expected 17, actual 8"
+forward	count	stderr	3	"forwarded by @recursive at "
+forward	contains	stderr	"omitted forwarding sites: 126\n  forwarded by test at "
+forward	absent	stderr	"@.xllc."
 forward	contains	stderr	"7 selected, 1 passed, 6 failed"
 forward	run	["{xllc}","test","{dir}/forward.xlls","-O3","--json"]
 forward	exit	1
+forward	json	stdout	/cases/0	{"description":"cleanup","location":{"line":24},"failure":{"helper":"@leaf","expression":"&ret icmp eq i32 ~n, 42","location":{"line":18},"forwarding_count":2,"forwarding_omitted":0}}
+forward	json	stdout	/cases/0/failure/forwarding/0	{"kind":"helper","helper":"@relay","expression":"&ret @leaf(~n)","location":{"line":24}}
+forward	json	stdout	/cases/0/failure/forwarding/1	{"kind":"test","expression":"&try @relay(~n)","location":{"line":26}}
 forward	json	stdout	/cases/0/failure/actual	"7"
 forward	json	stdout	/cases/0/failure/expected	"42"
 forward	json	stdout	/cases/1/status	"passed"
-forward	json	stdout	/cases/2/failure/actual	"3"
+forward	json	stdout	/cases/2/failure	{"actual":"3","helper":"@guards","forwarding_count":130,"forwarding_omitted":126}
+forward	json	stdout	/cases/2/failure/forwarding/0	{"helper":"@recursive","location":{"line":20}}
+forward	json	stdout	/cases/2/failure/forwarding/1	{"helper":"@recursive","location":{"line":21}}
+forward	json	stdout	/cases/2/failure/forwarding/2	{"helper":"@recursive","location":{"line":21}}
+forward	json	stdout	/cases/2/failure/forwarding/3	{"kind":"test","expression":"&try @recursive(128)"}
 forward	json	stdout	/cases/3/failure/predicate	"ne"
 forward	json	stdout	/cases/4/failure/expected	"12"
 forward	json	stdout	/cases/5/failure/actual	"4"
@@ -101,6 +118,29 @@ boundaries	json	stdout	/cases/1/status	"passed"
 boundaries	json	stdout	/cases/2/status	"passed"
 boundaries	json	stdout	/cases/3/failure/location/line	36
 boundaries	json	stdout	/cases/4/failure/actual	"11"
-boundaries	json	stdout	/cases/5/failure	{"index_count":1,"actual":"7","expected":"8"}
+boundaries	json	stdout	/cases/5/failure	{"helper":"@indexed","forwarding_count":1,"index_count":1,"actual":"7","expected":"8"}
 boundaries	json	stdout	/cases/5/failure/indices/0	{"side":"left","expression":"@index()","bits":32,"value":"0"}
 boundaries	json	stdout	/cases/6/status	"passed"
+
+# Only the earlier completion has a validated path and payload.
+interrupted	run	["{xllc}","test","{dir}/interrupted.xlls"]
+interrupted	exit	1
+interrupted	count	stderr	1	"forwarded by test at "
+interrupted	contains	stderr	"INCOMPLETE interrupted"
+interrupted	contains	stderr	"last active test interrupted"
+interrupted	absent	stderr	"actual 11"
+interrupted	run	["{xllc}","test","{dir}/interrupted.xlls","--json"]
+interrupted	exit	1
+interrupted	count	stdout	1	"\"failure\":"
+interrupted	json	stdout	/cases/0/failure	{"helper":"@leaf","actual":"1","forwarding_count":1}
+interrupted	json	stdout	/cases/1/status	"incomplete"
+interrupted	json	stdout	/cases/2/status	"not_run"
+interrupted	json	stdout	/interruptions/0	{"code":"test_incomplete","case_index":1}
+interrupted	json	stdout	/summary	{"failed":1,"unfinished":2,"incomplete":1,"not_run":1}
+
+# A public boundary remains a direct failure with no synthetic path.
+direct	run	["{xllc}","test","{dir}/boundaries.xlls","--filter","boundary","--json"]
+direct	exit	1
+direct	json	stdout	/cases/0/failure	{"kind":"expectation","expected":"true","actual":"false","location":{"line":36}}
+direct	absent	stdout	"\"forwarding"
+direct	absent	stdout	"\"helper\":"

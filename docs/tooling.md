@@ -182,6 +182,36 @@ without any failed expectation. A process can die after every case passed.
 A crash leaves later roots eligible to run. Any failure keeps the overall
 exit at 1. Usage errors exit 2.
 
+#### Failures inside test helpers
+
+A failed test keeps its own heading and declaration location. Follow the
+first detailed location to the rejecting expression. Whole positive
+`&try` calls and direct boolean `&ret` calls through eligible private and
+internal helpers preserve the failure. A saved, inverted or indirect
+result can only be diagnosed where a guard or return rejects it.
+
+Run these intentionally failing examples in the compiler checkout. Both
+exit 1. The first reports `@leaf` in `chain.xlls` with expected 42 and
+actual 7, then shows the return in `@relay` and the guard in the test.
+
+```sh
+build/xllc test tests/suite/test-helpers/forward.xlls --filter cleanup
+build/xllc test tests/suite/test-helpers/forward.xlls --filter recursive --json
+```
+
+For a forwarded failure, `failure.helper` and `failure.expression` identify
+the origin at `failure.location`. Supported scalar comparisons include
+`predicate`, `inverted`, `bits` and `pointer`. Dynamic `indices` give the
+side, expression, location, width and evaluated value. `index_count` and
+`indices_omitted` describe the full and omitted counts.
+
+Read `failure.forwarding` from the innermost caller out to the test.
+Each entry has a `kind`, `expression` and `location`. Helper entries also
+name the `helper`. The recursive example reports `forwarding_count` of
+130 and `forwarding_omitted` of 126. The first three callers and final
+test remain. Repeated locations are valid. Direct failures omit the
+forwarding fields.
+
 #### Interrupted test executables
 
 The driver prints the signal number and a known host signal name, such as

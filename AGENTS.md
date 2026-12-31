@@ -146,6 +146,8 @@ If a change affects a command or example in the [XLLC agent skill](skills/xllc/S
 
 Run `make test TEST=test-bodies` for [test fallthrough and rejection](docs/language.md#named-test-bodies). Keep cross-domain rejection and implicit success local to the test definition. Helpers inside test guards follow ordinary function rules. Check `make test TEST=test-bodies/records` after changing [test failure sites](docs/compiler/inline-tests.md#failure-record) or shared rejection blocks.
 
+Run `make test TEST=test-helpers` after changing helper scheduling, forwarding or reporting. In `build/xllc test tests/suite/test-helpers/forward.xlls --filter cleanup`, expect exit 1 and follow the original comparison in `@leaf` through `@relay` to the test. Check [helper failures](docs/tooling.md#failures-inside-test-helpers) for the corresponding JSON fields.
+
 Run `make test TEST=test-selection` when changing module selection. Keep `&cfg(test)` local to the selected root and skip inactive `&test` bodies before dependency discovery in both stages.
 
 - Add [fixtures](docs/tooling.md#add-an-ordinary-case) under `tests/suite`. Put the complete program, support files and expected behavior together. Identify the defect being guarded against. Leave libc behavior to its own suite.
