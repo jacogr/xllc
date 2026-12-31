@@ -1,0 +1,189 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:array> { @array.reserve }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.view, @buffer.destroy }
+&import <lib:encoding/json> {
+	@json.field.array, @json.object, @json.end_object, @json.end_array,
+	@json.field.string, @json.field.unsigned
+}
+&import <lib:str> { %Str, @str.equal, @str.slice }
+&import <signal.h> {
+	&SIGHUP, &SIGINT, &SIGQUIT, &SIGILL, &SIGTRAP, &SIGABRT, &SIGBUS, &SIGFPE,
+	&SIGKILL, &SIGUSR1, &SIGSEGV, &SIGUSR2, &SIGPIPE, &SIGALRM, &SIGTERM
+}
+&include "arguments.xlls"
+&include "../context.xlls"
+&include "../diagnostics/diagnostic.xlls"
+
+; Use the executable host's bindings. SIGBUS and the user signals differ by OS.
+define private %Str @tests.signal_name(i32 %number) {
+	; Terminal and supervisor termination signals.
+	&if icmp eq i32 %number, &SIGHUP { &ret &"SIGHUP" }
+	&if icmp eq i32 %number, &SIGINT { &ret &"SIGINT" }
+	&if icmp eq i32 %number, &SIGQUIT { &ret &"SIGQUIT" }
+	&if icmp eq i32 %number, &SIGKILL { &ret &"SIGKILL" }
+	&if icmp eq i32 %number, &SIGTERM { &ret &"SIGTERM" }
+	; Hardware exceptions and deliberate traps.
+	&if icmp eq i32 %number, &SIGILL { &ret &"SIGILL" }
+	&if icmp eq i32 %number, &SIGTRAP { &ret &"SIGTRAP" }
+	&if icmp eq i32 %number, &SIGABRT { &ret &"SIGABRT" }
+	&if icmp eq i32 %number, &SIGBUS { &ret &"SIGBUS" }
+	&if icmp eq i32 %number, &SIGFPE { &ret &"SIGFPE" }
+	&if icmp eq i32 %number, &SIGSEGV { &ret &"SIGSEGV" }
+	; Broken pipes, timers and application-defined signals.
+	&if icmp eq i32 %number, &SIGPIPE { &ret &"SIGPIPE" }
+	&if icmp eq i32 %number, &SIGALRM { &ret &"SIGALRM" }
+	&if icmp eq i32 %number, &SIGUSR1 { &ret &"SIGUSR1" }
+	&if icmp eq i32 %number, &SIGUSR2 { &ret &"SIGUSR2" }
+	; Keep the number even when the host catalogue has no name.
+	&ret &""
+}
+
+; Quote one POSIX shell word, including empty operands and literal apostrophes.
+define private i1 @tests.quote(&ref %Buffer ~out, %Str %word) {
+	&try @buffer.append_byte(~out, 39)
+	~i: i64 = 0
+	; Inside single quotes all bytes except the delimiter are literal.
+	&while icmp ult i64 ~i, %word/len {
+		%byte = %word/data[~i]
+		; Close the quote, escape the apostrophe outside it, then reopen.
+		&if icmp eq i8 %byte, 39 {
+			&try @buffer.append(~out, &"'\5C''")
+		} &else {
+			; Preserve spaces, shell metacharacters and backslashes as supplied.
+			&try @buffer.append_byte(~out, %byte)
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret @buffer.append_byte(~out, 39)
+}
+
+; Decode boundaries only for this display hint. Never reapply options or run a command.
+define private i1 @tests.rerun(&ref %Buffer ~out, &ref %TestPlan ~plan, %Str %source, %Str %name) {
+	&try @tests.quote(~out, @machine.string(~plan/argv[0]))
+	&try @buffer.append(~out, &" test ")
+	&try @tests.quote(~out, %source)
+	~args: %Arguments = zeroinitializer { argv = ~plan/argv, index = 2, limit = ~plan/argc }
+	; Copy complete original groups so literal operands cannot become switches.
+	&while icmp ult i64 ~args/index, ~args/limit {
+		~i: i64 = ~args/index
+		&try @arguments.next(~args)
+		; The current file replaces the original directory or file operand.
+		&if icmp ne i8 ~args/raw[0], '-' { &continue }
+		; Show a human run without overwriting the original report.
+		&if @str.equal(~args/name, &"--report") { &continue }
+		; Send the new test's stdout to the terminal rather than a JSON consumer.
+		&if @str.equal(~args/name, &"--json") { &continue }
+		; With no active case the original filter remains the best selection.
+		&if and i1 &(icmp ne i64 %name/len, 0), &(@str.equal(~args/name, &"--filter")) { &continue }
+		; Keep joined and separate arguments in their original order.
+		&while icmp ult i64 ~i, ~args/index {
+			&try @buffer.append_byte(~out, ' ')
+			&try @tests.quote(~out, @machine.string(~args/argv[~i]))
+			~i = add i64 ~i, 1
+		}
+	}
+	; A full description is still a substring, not a unique identifier.
+	&if icmp ne i64 %name/len, 0 {
+		&try @buffer.append(~out, &" --filter ")
+		&try @tests.quote(~out, %name)
+	}
+	&ret true
+}
+
+; Build one process diagnostic and retain only the fields needed after root teardown.
+define internal i1 @tests.interruption(&ref %Context ~ctx, i1 %signal, i32 %code, %Span %active, i64 %done) {
+	&ref ~plan: %TestPlan = ~ctx/tests[]
+	~stop: %TestStop = zeroinitializer { source = @machine.string(~ctx/report/source), signal = %signal, code = %code, index = -1 }
+	~item: %Diagnostic = zeroinitializer { unlocated = true, code = &"test_incomplete" }
+	~message: %Buffer = zeroinitializer
+	~hint: %Buffer = zeroinitializer
+	&defer @buffer.destroy(~message)
+	&defer @buffer.destroy(~hint)
+	%number = zext i32 %code to i64
+	; Only wait status can prove a signal. A short record alone cannot.
+	&if %signal {
+		~item/code = &"test_signaled"
+		@diagnostic.integer(~item, &"signal", %number)
+		&try @buffer.append(~message, &"test executable terminated by signal ")
+		&try @buffer.append_decimal(~message, %number)
+		%label = @tests.signal_name(%code)
+		; Omit the symbolic name for an unrecognized signal.
+		&if icmp ne i64 %label/len, 0 {
+			@diagnostic.string(~item, &"signal_name", %label)
+			&try @buffer.append(~message, &" (")
+			&try @buffer.append(~message, %label)
+			&try @buffer.append_byte(~message, ')')
+		}
+	} &else {
+		; Even exit zero cannot validate a missing or malformed completion.
+		@diagnostic.integer(~item, &"exit_code", %number)
+		&try @buffer.append(~message, &"missing or invalid test records after exit ")
+		&try @buffer.append_decimal(~message, %number)
+		&try @buffer.append(~hint, &"check for early exit or writes to descriptor 3\0A")
+	}
+	~name: %Str = zeroinitializer
+	; Point only at a validated outstanding start, never the preceding completion.
+	&if icmp ne i64 %active/end, 0 {
+		~stop/index = add i64 ~plan/selected, %done
+		~name = @span.bytes(~ctx/sources, @type.interior(%active))
+		~item/unlocated = false
+		~item/primary = %active
+		@diagnostic.string(~item, &"active_test", ~name)
+		&try @buffer.append(~message, &", last active test ")
+		&try @buffer.append(~message, ~name)
+	}
+	; Full-file suggestions need no filter warning.
+	&if or i1 &(icmp ne i64 ~name/len, 0), &(icmp ne i64 ~ctx/filter/len, 0) {
+		&try @buffer.append(~hint, &"substring filters may match multiple tests\0A")
+	}
+	&try @buffer.append(~hint, &"rerun: ")
+	%start = ~hint/len
+	&try @tests.rerun(~hint, ~plan, ~stop/source, ~name)
+	~stop/rerun = @str.slice(@buffer.view(~hint), %start, ~hint/len)
+	~item/message = @buffer.view(~message)
+	~item/help = @buffer.view(~hint)
+	@diagnostic.string(~item, &"rerun", ~stop/rerun)
+	&try @diagnostics.add(~ctx/diagnostics, ~item)
+	; Text and sidecars consume the diagnostic before the root is released.
+	&if !~plan/json { &ret true }
+	&try @directory.copy(~plan/walk/names, ~stop/rerun)
+	&try @array.reserve(~plan/stops/data, ~plan/stops/cap, ~plan/stops/len, 1)
+	~plan/stops/data[~plan/stops/len] = ~stop
+	~plan/stops/len = add i64 ~plan/stops/len, 1
+	&ret true
+}
+
+; A root can stop outside a test. Keep process facts separate from case outcomes.
+define internal i1 @tests.stops(&ref %TestPlan ~plan) {
+	; Ordinary pass and expectation failure documents remain byte-compatible.
+	&if icmp eq i64 ~plan/stops/len, 0 { &ret true }
+	&try @json.field.array(~plan/out, &"interruptions")
+	~i: i64 = 0
+	; An index refers to the canonical description and location in the global cases array.
+	&while icmp ult i64 ~i, ~plan/stops/len {
+		&ref ~stop: %TestStop = ~plan/stops/data[~i]
+		&try @json.object(~plan/out)
+		&try @json.field.string(~plan/out, &"source", ~stop/source)
+		; No index means the process stopped between cases or outside the harness.
+		&if icmp ne i64 ~stop/index, -1 { &try @json.field.unsigned(~plan/out, &"case_index", ~stop/index) }
+		&try @json.field.string(~plan/out, &"rerun", ~stop/rerun)
+		%number = zext i32 ~stop/code to i64
+		; Signals and exits have distinct status namespaces.
+		&if ~stop/signal {
+			&try @json.field.string(~plan/out, &"code", &"test_signaled")
+			&try @json.field.unsigned(~plan/out, &"signal", %number)
+			%label = @tests.signal_name(~stop/code)
+			; Keep unknown host signals numeric.
+			&if icmp ne i64 %label/len, 0 { &try @json.field.string(~plan/out, &"signal_name", %label) }
+		} &else {
+			; The exit status does not establish a valid result stream.
+			&try @json.field.string(~plan/out, &"code", &"test_incomplete")
+			&try @json.field.unsigned(~plan/out, &"exit_code", %number)
+		}
+		&try @json.end_object(~plan/out)
+		~i = add i64 ~i, 1
+	}
+	&ret @json.end_array(~plan/out)
+}

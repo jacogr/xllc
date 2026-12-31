@@ -47,6 +47,16 @@ Create an anonymous temporary file just before execution. Write fixed-size start
 
 After waiting, rewind and validate the records against the selected tests. Even a zero exit cannot excuse a missing or partial record. On a crash, retain completed results and identify the last started, unfinished case if known.
 
+The validated prefix contains completed pairs and at most one outstanding
+start. Only that start can identify the active test. Derive the number
+of unstarted cases by subtracting completed and active cases from the
+selection. Keep the wait status independent of protocol validity. For
+example, a shutdown signal can follow a complete stream. Record the
+active case index relative to all earlier roots before adding the current
+root to the totals. Retain the rendered rerun hint through summary output
+without retaining the root context. See [interrupted test executables](../tooling.md#interrupted-test-executables)
+for the text and JSON contracts.
+
 For parallel runs, let Make schedule disjoint directories such as `lib/foo/` and `lib/bar/` as independent targets. Keep each invocation's JSON separate. The measured experiments with [internal jobs](https://github.com/jacogr/xllc/issues/1135) and [one Clang invocation](https://github.com/jacogr/xllc/issues/1136) are deferred.
 
 ## Source selection

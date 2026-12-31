@@ -28,6 +28,8 @@ binary	run	["{xllc}","test","-I","{bindings}","{dir}/../pass.xlls","--json"]
 binary	json	stdout	/summary	{"selected":2,"passed":2}
 binary	contains	stderr	"A\u0000B"
 binary	contains	stderr	"E\u0000F"
+binary	absent	stdout	"\"interruptions\""
+binary	absent	stderr	"rerun:"
 
 crash	run	["{xllc}","test","{dir}/interrupted","--json"]
 crash	exit	1
@@ -43,11 +45,15 @@ wide	run	["{xllc}","test","{dir}/../../test-bodies/sites.xlls","--filter","wide"
 wide	exit	1
 wide	json	stdout	/cases/0	{"description":"wide","status":"failed","failure":{"location":{"line":23,"column":34},"kind":"expectation","expected":"0x00000000000000000000000000000001","actual":"0x00000000000000010000000000000000"}}
 wide	json	stdout	/summary	{"selected":1,"passed":0,"failed":1,"unfinished":0}
+wide	absent	stdout	"\"interruptions\""
+wide	absent	stderr	"rerun:"
 
 compile	run	["{xllc}","test","{dir}/../compile.xlls","--json"]
 compile	exit	1
 compile	json	stdout	/cases/0/status	"not_run"
-compile	json	stdout	/summary	{"selected":1,"passed":0,"failed":0,"unfinished":1}
+compile	json	stdout	/summary	{"selected":1,"passed":0,"failed":0,"unfinished":1,"incomplete":0,"not_run":1}
+compile	absent	stdout	"\"interruptions\""
+compile	absent	stderr	"rerun:"
 
 sidecar	run	["{xllc}","test","{dir}/roots","--report","result.json"]
 sidecar	exit	2

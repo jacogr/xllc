@@ -1,6 +1,8 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:array> { %Array }
+&import <lib:memory/heap> { @heap.release }
 &import <lib:str> { %Str }
 &include "../catalogue/directory.xlls"
 &import <lib:collections/string_set> { %StringSet, @string_set.insert, @string_set.destroy }
@@ -9,15 +11,21 @@
 &import <dirent.h> { &DT_DIR, &DT_REG, &DT_LNK }
 &import <string.h> { @strlen }
 
-; Only paths, rendered results and totals survive a root's workspace.
+; Source borrows argv or discovery storage. The rerun string belongs to the walk.
+; A case index of -1 means no validated start was outstanding.
+%TestStop = &struct { source: %Str, rerun: %Str, index: i64, signal: i1, code: i32 }
+
+; Keep interruption details in discovery order until the case array closes.
 %TestPlan = &struct {
 	walk: %DirectoryWalk, roots: %StringSet, directory: i1,
-	cwd: %Str, json: i1, out: %Json, selected: i64, passed: i64, failed: i64
+	cwd: %Str, json: i1, out: %Json, selected: i64, passed: i64, failed: i64,
+	incomplete: i64, stops: %Array(%TestStop), argc: i64, argv: ptr(ptr)
 }
 
 ; Dispose canonical names after the index which borrows them.
 define internal void @tests.destroy(&ref %TestPlan ~plan) {
 	@json.destroy(~plan/out)
+	@heap.release(~plan/stops/data)
 	@string_set.destroy(~plan/roots)
 	@directory.destroy(~plan/walk)
 	&ret

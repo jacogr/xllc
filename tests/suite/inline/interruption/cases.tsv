@@ -1,0 +1,69 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Neither process boundary has an outstanding start record.
+before	run	["{xllc}","test","{dir}/before.xlls","--filter=never","--json"]
+before	exit	1
+before	json	stdout	/interruptions/0	{"code":"test_signaled","signal":9,"signal_name":"SIGKILL"}
+before	absent	stdout	"\"case_index\""
+before	contains	stdout	"'--filter=never'"
+before	json	stdout	/cases/0/status	"not_run"
+before	json	stdout	/summary	{"selected":1,"unfinished":1,"incomplete":0,"not_run":1}
+before	absent	stderr	"last active test"
+before	absent	stderr	"INCOMPLETE"
+
+after	run	["{xllc}","test","{dir}/after.xlls","--json"]
+after	exit	1
+after	json	stdout	/interruptions/0	{"code":"test_signaled","signal":9,"signal_name":"SIGKILL"}
+after	absent	stdout	"\"case_index\""
+after	absent	stdout	"--filter"
+after	json	stdout	/cases/0/status	"passed"
+after	json	stdout	/summary	{"selected":1,"passed":1,"failed":0,"unfinished":0}
+after	json	stdout	/success	false
+after	absent	stderr	"last active test"
+
+# A literal option value, quoted path and duplicate descriptions all survive the hint.
+quoted	run	["cp","{dir}/quoted.xlls","it's here.xlls"]
+quoted	run	["{xllc}","test","--filter","unsafe","it's here.xlls","-O2","-Dprobe","-I","{bindings}","--report","old.json","--json"]
+quoted	exit	1
+quoted	json	stdout	/interruptions/0	{"source":"it's here.xlls","code":"test_signaled","signal_name":"SIGUSR1","case_index":0}
+quoted	json	stdout	/cases/0	{"description":"it's $(echo unsafe)","status":"incomplete","location":{"line":7,"column":7}}
+quoted	json	stdout	/summary	{"selected":3,"passed":0,"failed":0,"unfinished":3,"incomplete":1,"not_run":2}
+quoted	json	old.json	/diagnostics/0/data	{"signal_name":"SIGUSR1","active_test":"it's $(echo unsafe)"}
+quoted	contains	stderr	"substring filters may match multiple tests"
+quoted	contains	stderr	" test 'it'\\''s here.xlls' '--no-config' '-O2' '-Dprobe' '-I' '"
+quoted	contains	stderr	" --filter 'it'\\''s $(echo unsafe)'"
+quoted	absent	stderr	"'unsafe'"
+quoted	absent	stderr	"old.json"
+quoted	absent	stderr	"--json"
+quoted	count	stderr	1	"error[test_signaled]"
+
+# Two failed roots keep separate indices into the same result array.
+directory	run	["mkdir","suite"]
+directory	run	["cp","{dir}/../exit.xlls","suite/a.xlls"]
+directory	run	["cp","{dir}/../selection/interrupted/signal.xlls","suite/b.xlls"]
+directory	run	["cp","{dir}/../selection/interrupted/z.xlls","suite/c.xlls"]
+directory	run	["{xllc}","test","suite","--json"]
+directory	exit	1
+directory	json	stdout	/interruptions/0	{"code":"test_incomplete","exit_code":0,"case_index":1}
+directory	json	stdout	/interruptions/1	{"code":"test_signaled","signal":9,"signal_name":"SIGKILL","case_index":4}
+directory	json	stdout	/cases/1	{"description":"stopped","status":"incomplete"}
+directory	json	stdout	/cases/4	{"description":"interrupted","status":"incomplete"}
+directory	json	stdout	/cases/6	{"description":"after signal","status":"passed"}
+directory	json	stdout	/summary	{"selected":7,"passed":3,"failed":0,"unfinished":4,"incomplete":2,"not_run":2}
+directory	contains	stdout	"/suite/b.xlls' '--no-config' --filter 'interrupted'"
+directory	run	["{xllc}","test","suite"]
+directory	exit	1
+directory	eq	stdout	""
+directory	contains	stderr	"suite/a.xlls:8:7: INCOMPLETE stopped"
+directory	contains	stderr	"missing or invalid test records after exit 0"
+directory	contains	stderr	"suite/b.xlls:8:7: INCOMPLETE interrupted"
+directory	contains	stderr	"signal 9 (SIGKILL), last active test interrupted"
+directory	contains	stderr	"PASS after signal"
+directory	contains	stderr	"7 selected, 3 passed, 0 failed, 2 incomplete, 2 not run"
+
+invalid	run	["{xllc}","test","{dir}/../reordered.xlls","--json"]
+invalid	exit	1
+invalid	json	stdout	/interruptions/0	{"code":"test_incomplete","case_index":0,"exit_code":0}
+invalid	absent	stdout	"\"signal\""
+invalid	absent	stderr	"test_signaled"
