@@ -133,3 +133,56 @@ cannot isolate parser cost.
 | `inspect` with SRTJ above | 0 | 4.44 (3.96–5.09) | 2,523,136 |
 | `test` with roots, `--filter STATS --json` | 1 | 7.56 (4.36–9.04) | 2,048,000 |
 | `test` with roots, `--filter --stats --json` | 0 | 737.20 (638.19–1380.53) | 47,267,840 |
+
+## CLI4 review
+
+The [command entry point](../../stage-2/xllc.xlls) retains the parsed
+invocation through the final root. Directory candidates borrow the validated
+mapping array, definitions, feature cache, filter and ordered flag and link
+vectors. Each starts with a copy of the original target profile before its
+own header is read. Project bytes enter a fresh input index for each root.
+Tool buffers, link inventories, workspaces, diagnostics and timing stay local.
+The invocation releases the mapping array after all borrowers finish.
+
+For both three-root filters above, temporary entry counters in expanded IR
+with one additional `-I` directory measured one call each to `@cli.parse`,
+`@driver.option` for the filter, `@roots.add`, `@project.apply` and
+`@tests.discover`. There were three root executions, three workspace
+cleanups and four context teardowns including the invocation. No argv copy
+remains. The [directory cases](../../tests/suite/inline/plan/cases.tsv)
+check empty selection, a rejected directory report and a foreign target
+before and after two native roots.
+
+Across `cli.xlls`, `xllc.xlls`, `commands/{arguments,driver,test_plan,usage}.xlls`,
+`context.xlls` and `source/input.xlls`, CLI1 to CLI4 went from 1,137 to
+1,185 nonblank, non-comment lines. Function definitions increased from 41
+to 52 and `&while` loops decreased from 16 to 13. The extra code separates
+decoding, option validation and lifetime management. The main maintenance
+cost is the explicit list of settings borrowed in `@command.root`.
+When adding settings, decide whether each belongs to the invocation or
+must be recomputed after target selection. Keep mutable tool state local.
+
+### Paired warm comparison
+
+Using the CLI1 method and fixtures above, alternate CLI3 and CLI4 in each
+pair. Times include process startup. RSS is in bytes. Both streams and
+exit status matched within every pair.
+
+| Command | CLI3 median ms (min–max) | CLI4 median ms (min–max) | CLI3 median RSS | CLI4 median RSS |
+|---|---:|---:|---:|---:|
+| Inspect SRTJ | 5.19 (4.72–22.28) | 5.53 (4.54–7.12) | 2,539,520 | 2,539,520 |
+| Directory miss | 5.16 (4.51–5.55) | 5.11 (4.65–9.48) | 2,048,000 | 2,048,000 |
+| Directory match | 870.62 (671.76–2364.30) | 748.85 (649.92–1032.00) | 47,546,368 | 47,644,672 |
+
+The directory miss changed by 0.05 ms with identical median RSS. The
+matching run used 96 KiB more at the median. Tool timings varied too
+widely to attribute a speedup to parsing. The repeatable improvement is
+one parse regardless of the number of roots.
+
+Both spellings of `--refs` passed all 24 orders on the original input and
+on a root with a test-only reference. CLI3 and CLI4 agreed on stdout,
+stderr and status for 90 usage-error probes and five directory commands.
+The mixed-target fixture preserved both native passes and the failing
+overall status in either order. AddressSanitizer passed 26 cases across
+`inline/plan`, `inline/selection` and `modules/project` on Darwin with
+leak detection disabled.

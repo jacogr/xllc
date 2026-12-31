@@ -293,37 +293,39 @@ define internal i32 @driver.build(&ref %Context ~ctx, i1 %json) {
 	}
 	; Validate destinations before project diagnostics can publish a report.
 	&if !@project.apply(~ctx) {
+		; No result array has started, so a project failure uses diagnostic JSON.
 		&if %json { @report.output(~ctx, true, false, false) }
 		&ret &Status.Failure
 	}
-	; Discover once, then substitute one canonical path per fresh context.
+	; Discover only after every option and project mapping has passed validation.
 	&if ~ctx/testing {
 		&ref ~suite: %TestPlan = &addr(~ctx/tests[])
-		; Argument validation precedes any filesystem walk.
-		&if !~suite/directory {
-			~suite/json = %json
-			; Open one case array across all root contexts.
-			&if ~suite/json {
-				&if !@json.object(~suite/out) { &ret &Status.Failure }
-				&if !@json.field.array(~suite/out, &"cases") { &ret &Status.Failure }
-			}
-			; Never execute a partial discovery after an unreadable candidate.
-			&if !@tests.discover(~suite, ~run/source) {
-				@stage.error(~ctx/diagnostics, &"test_discovery_failed", &"cannot enumerate test roots", &"check directory permissions and file aliases")
-				&ret &Status.Failure
-			}
-			; A single report cannot represent multiple independent workspaces.
-			&if and i1 ~suite/directory, &(icmp ne ptr ~run/path, null) {
-				&ret @cli.usage(~ctx, &"unexpected_arguments", &"--report requires one test file")
-			}
+		~suite/json = %json
+		; Open one case array across all root contexts.
+		&if ~suite/json {
+			; Never append cases to a partial document.
+			&if !@json.object(~suite/out) { &ret &Status.Failure }
+			; Every discovered root contributes to this one array.
+			&if !@json.field.array(~suite/out, &"cases") { &ret &Status.Failure }
 		}
-		; An empty directory has no source to prepare.
-		&if ~suite/directory {
-			&if icmp eq i64 ~suite/roots/items/len, 0 { &ret &Status.Success }
-			~run/source = ~suite/roots/items/data[~suite/next]/data
-			~suite/next = add i64 ~suite/next, 1
+		; Never execute a partial discovery after an unreadable candidate.
+		&if !@tests.discover(~suite, ~run/source) {
+			@stage.error(~ctx/diagnostics, &"test_discovery_failed", &"cannot enumerate test roots", &"check directory permissions and file aliases")
+			&ret &Status.Failure
 		}
+		; A single report cannot represent multiple independent workspaces.
+		&if and i1 ~suite/directory, &(icmp ne ptr ~run/path, null) {
+			&ret @cli.usage(~ctx, &"unexpected_arguments", &"--report requires one test file")
+		}
+		; Directory roots borrow this context's selections until the last teardown.
+		&if ~suite/directory { &ret &Status.Success }
 	}
+	&ret @driver.root(~ctx)
+}
+
+; Execute a single prepared plan and release its workspace on every exit.
+define internal i32 @driver.root(&ref %Context ~ctx) {
+	&ref ~run: %RunReport = ~ctx/report
 	%result = @driver.execute(~ctx)
 	; A cleanup failure cannot mask an earlier failing phase.
 	&if !@workspace.finish(~ctx) {

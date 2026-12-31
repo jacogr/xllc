@@ -104,7 +104,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 %ImportRoot = &struct { name: %Str, directory: %Str, canonical: %Str, configured: i1 }
 ; Physical paths borrow input allocations. Module keys borrow immutable source bytes.
 %Inputs = &struct { target: %TargetProfile, requests: %Requests, embeds: %Embeds, data: ptr(%Input), len: i64, cap: i64, graph_len: i64, paths: %Index,
-	defines: ptr(%StringSet), features: ptr(%Features), feature_failed: i1, roots: %Array(%ImportRoot), modules: %Index, module_requests: i64, module_hits: i64
+	defines: ptr(%StringSet), features: ptr(%Features), feature_failed: i1, roots: %Array(%ImportRoot), borrowed_roots: i1, modules: %Index, module_requests: i64, module_hits: i64
 }
 
 ; Invocation-wide configuration owns its snapshot and resolved root spellings.
@@ -226,7 +226,8 @@ define internal i32 @inputs.load(&ref %Inputs ~inputs, %Str %path, %Span %site, 
 define internal void @inputs.destroy(&ref %Inputs ~inputs) {
 	@heap.release(~inputs/embeds/data)
 	@index.destroy(~inputs/modules)
-	@heap.release(~inputs/roots/data)
+	; A directory invocation retains the frozen mapping array across root teardowns.
+	&if !~inputs/borrowed_roots { @heap.release(~inputs/roots/data) }
 	@requests.destroy(~inputs/requests)
 	@index.destroy(~inputs/paths)
 	; Only the published prefix owns storage.

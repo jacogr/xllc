@@ -4,8 +4,6 @@
 &import <lib:collections/string_set> { %StringSet, @string_set.destroy }
 &import <lib:encoding/json> { %Json, @json.destroy }
 &import <lib:buffer> { @buffer.view, @buffer.reset }
-&import <lib:memory/arena> { @arena.alloc }
-&import <string.h> { @memcpy, @strcmp }
 &include "lib/platform.xlls"
 &include "ir_stream.xlls"
 &include "cli.xlls"
@@ -35,16 +33,8 @@ define private i1 @reports.write(&ref %Context ~ctx, i1 %success) {
 	&ret ~ok
 }
 
-; Borrow the process arguments for the duration of this invocation.
-define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %tests, ptr(%StringSet) %defines, ptr(%Project) %project, ptr(%Features) %features) {
-	~ctx: %Context = zeroinitializer {
-		project = %project,
-		tests = %tests,
-		inputs/defines = %defines,
-		inputs/features = %features,
-	}
-	~snapshot: %Snapshot
-	%status = @cli.run(~ctx, %argc, %argv, ~snapshot)
+; Finish one context while the invocation still owns every borrowed path.
+define private i32 @command.finish(&ref %Context ~ctx, &ref %Snapshot ~snapshot, i32 %status) {
 	; Stop before human reporting or invocation cleanup.
 	&if icmp ne i32 ~ctx/timing/clock, 0 {
 		@timing.stop(~ctx/timing/clock, ~ctx/timing/start, ~ctx/timing/total)
@@ -71,7 +61,49 @@ define private i32 @command.root(i32 %argc, ptr(ptr) %argv, ptr(%TestPlan) %test
 	&ret %result
 }
 
-; One compacted argument vector and one live root at a time.
+; Copy only validated selections. Keep the tool buffers, link inventory and
+; workspace private to this root, including on skipped or failed selections.
+define private i32 @command.root(&ref %Context ~base, ptr(&const i8) %path) {
+	~ctx: %Context = zeroinitializer {
+		project = ~base/project,
+		tests = ~base/tests,
+		testing = true,
+		compiling = true,
+		filter = ~base/filter,
+		human = ~base/human,
+		inputs/defines = ~base/inputs/defines,
+		inputs/features = ~base/inputs/features,
+		inputs/target = ~base/inputs/target,
+		inputs/roots = ~base/inputs/roots,
+		inputs/borrowed_roots = true,
+		report/command = ~base/report/command,
+		report/source = %path,
+		report/plan/emit = ~base/report/plan/emit,
+		report/plan/optimization = ~base/report/plan/optimization,
+		report/plan/level = ~base/report/plan/level,
+		report/plan/verbose = ~base/report/plan/verbose,
+		report/plan/flags = ~base/report/plan/flags,
+		report/plan/flagCount = ~base/report/plan/flagCount,
+		report/plan/links = ~base/report/plan/links,
+		report/plan/linkCount = ~base/report/plan/linkCount,
+	}
+	~snapshot: %Snapshot
+	@cli.measure(~ctx, ~snapshot)
+	; The project snapshot belongs in each input index without resolving its roots again.
+	&if icmp ne ptr ~ctx/project, null {
+		; An unconfigured invocation has no configuration input to register.
+		&if icmp ne i64 ~ctx/project[]/files/len, 0 {
+			; Tear down a partially allocated index before continuing to the next root.
+			&if !@inputs.project(~ctx/inputs, ~ctx/project[]/files/data[0]) {
+				&ret @command.finish(~ctx, ~snapshot, &Status.Failure)
+			}
+		}
+	}
+	%status = @driver.root(~ctx)
+	&ret @command.finish(~ctx, ~snapshot, %status)
+}
+
+; Parse once. The invocation context owns CLI selections through the final root.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	; Each root borrows the same ordered set. The argv bytes outlive every report.
 	~project: %Project = zeroinitializer
@@ -80,30 +112,35 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	&defer @buffer.reset(~features/bytes)
 	~defines: %StringSet = zeroinitializer
 	&defer @string_set.destroy(~defines)
-	; All other commands consume the original argv once.
-	&if icmp slt i32 %argc, 2 { &ret @command.root(%argc, %argv, null, &addr(~defines), &addr(~project), &addr(~features)) }
-	&if icmp ne i32 &(@strcmp(%argv[1], &z"test")), 0 { &ret @command.root(%argc, %argv, null, &addr(~defines), &addr(~project), &addr(~features)) }
 	~plan: %TestPlan = zeroinitializer
 	&defer @tests.destroy(~plan)
-	%count = zext i32 %argc to i64
-	; Compaction also writes the terminating null when no global flags are present.
-	%args = @arena.alloc<ptr>(~plan/walk/names, &(add i64 %count, 1))
-	; The global flag parser compacts its input in place.
-	&if icmp eq ptr %args, null { &ret &Status.Failure }
-	~result: i32 = &Status.Success
-	; Each root must finish diagnostics, reports and teardown before the next.
-	&while true {
-		%before = ~plan/next
-		@memcpy(%args, %argv, &(mul i64 %count, &sizeof(ptr)))
-		%status = @command.root(%argc, %args, &addr(~plan), &addr(~defines), &addr(~project), &addr(~features))
-		; Invalid options apply to the entire selection.
-		&if icmp eq i32 %status, &Status.Usage { &ret %status }
-		; Later successful executions cannot hide a prior error.
-		&if icmp ne i32 %status, &Status.Success { ~result = %status }
-		; Single files, empty directories and discovery errors never advance.
-		&if icmp eq i64 ~plan/next, %before { &break }
-		; The last selected path consumed the final invocation.
-		&if icmp eq i64 ~plan/next, ~plan/roots/items/len { &break }
+	~ctx: %Context = zeroinitializer {
+		project = &addr(~project),
+		tests = &addr(~plan),
+		inputs/defines = &addr(~defines),
+		inputs/features = &addr(~features),
+	}
+	~snapshot: %Snapshot
+	~result: i32 = @cli.run(~ctx, %argc, %argv, ~snapshot)
+	; Other commands and usage failures have no test summary to publish.
+	&if or i1 &(icmp eq ptr ~ctx/tests, null), &(icmp eq i32 ~result, &Status.Usage) {
+		&ret @command.finish(~ctx, ~snapshot, ~result)
+	}
+	; Never execute partial discovery. Empty directories retain one measurement.
+	&if and i1 &(icmp eq i32 ~result, &Status.Success), &(icmp ne i64 ~plan/roots/items/len, 0) {
+		~i: i64 = 0
+		; Finish diagnostics and cleanup before advancing in discovery order.
+		&while icmp ult i64 ~i, ~plan/roots/items/len {
+			%status = @command.root(~ctx, ~plan/roots/items/data[~i]/data)
+			; A later pass must not hide an earlier failed execution.
+			&if icmp ne i32 %status, &Status.Success { ~result = %status }
+			~i = add i64 ~i, 1
+		}
+		; Per-root statistics already account for all candidates.
+		~result = @context.finish(~ctx, ~result)
+	} &else {
+		; A single file may own a sidecar. Discovery failures retain their diagnostics.
+		~result = @command.finish(~ctx, ~snapshot, ~result)
 	}
 	; Distinguish an empty selection from an earlier tool or load failure.
 	&if and i1 &(icmp eq i32 ~result, &Status.Success), &(icmp eq i64 ~plan/selected, 0) {
@@ -112,6 +149,7 @@ define i32 @main(i32 %argc, ptr(ptr) %argv) {
 	}
 	; Always close a started result document, including a failed selection.
 	&if ~plan/json {
+		; A truncated result document must fail the invocation.
 		&if !@tests.summary(~plan, &(icmp eq i32 ~result, &Status.Success)) { &ret &Status.Failure }
 	} &else &if icmp ne i64 ~plan/selected, 0 {
 		; Diagnostics already explain a zero selection.
