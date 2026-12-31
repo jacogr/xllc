@@ -80,7 +80,7 @@ define private i1 @query.index(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 
 ; An outcome binding is visible only in its successful arm. Ordinary SSA
 ; results, including those with no reusable type, remain function-wide.
-define private i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Span ~found) {
+define internal i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %word, &ref %Span ~found, &ref %Diagnostics ~items) {
 	~key: %Str
 	; Quoted and unquoted spellings share the definition table's identity.
 	&try @module.key(~work/arena, %word, ~key)
@@ -98,7 +98,7 @@ define private i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %wor
 	; Build the function-wide index only for a possible name collision.
 	&if !~work/query_indexed {
 		%body = @type.interior(~work/inputs/module[]/data[~work/fn[]/decl]/body)
-		~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
+		~scan = @scanner.init(~work/inputs/sources[], ~items, %body)
 		&defer @scanner.destroy(~scan)
 		; Never use a partial index after a scanning failure.
 		&try @query.index(~work, ~scan)
@@ -137,7 +137,7 @@ define private i1 @query.named(&ref %FunctionEmitter ~work, %Span %site, %Str %w
 		&if icmp ne ptr ~module/access/view, null {
 			; Keep the normal access error if neither namespace is available.
 			&if !@access.visible(~module, %site/file, %id) {
-				&try @query.ssa(~work, %site, %word, ~value_site)
+				&try @query.ssa(~work, %site, %word, ~value_site, ~work/inputs/diagnostics[])
 				~named = icmp eq i64 ~value_site/end, 0
 				&ret true
 			}
@@ -145,7 +145,7 @@ define private i1 @query.named(&ref %FunctionEmitter ~work, %Span %site, %Str %w
 	}
 	~named = true
 	; The existence of a value matters even when its type is unknown.
-	&try @query.ssa(~work, %site, %word, ~value_site)
+	&try @query.ssa(~work, %site, %word, ~value_site, ~work/inputs/diagnostics[])
 	; An unambiguous type uses ordinary annotation resolution.
 	&if icmp eq i64 ~value_site/end, 0 { &ret true }
 	~item: %Diagnostic = zeroinitializer {

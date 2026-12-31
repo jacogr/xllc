@@ -5,6 +5,8 @@
 &import <lib:memory/arena> { @arena.alloc }
 &import <lib:str> { %Str, @str.equal, @str.find_byte }
 &include "access.xlls"
+&include "aliases.xlls"
+&include "queries.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
 &include "../source/continuation.xlls"
@@ -489,6 +491,53 @@ define private void @path.declaration(&ref %FunctionEmitter ~work, %Span %root, 
 	&ret
 }
 
+; A failed selection can still have an exact, visible struct name followed
+; by extra tokens. Keep this explanation independent of native acceptance.
+define private void @path.type_prefix(&ref %FunctionEmitter ~work, &ref %Type ~typ, &ref %Diagnostic ~item) {
+	&if icmp ne i32 ~typ/kind, &Type::Native { &ret }
+	&if icmp uge i64 ~typ/span/start, ~typ/span/end { &ret }
+	&ref ~files: %Sources = &addr(~work/inputs/sources[])
+	; Synthesized types can borrow a value span instead of a written type.
+	&if !@str.equal(@span.bytes(~files, ~typ/span), ~typ/llvm) { &ret }
+	; Reuse the balanced type units without publishing speculative diagnostics.
+	~ignored: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~ignored)
+	~parser = @type.init(~files, ~ignored, ~work/arena)
+	~parts: %Type.Parts
+	&if !@type.parts(~parser, ~typ/span, ~parts) { &ret }
+	&if icmp ult i64 ~parts/len, 2 { &ret }
+	%head = ~parts/first[0]
+	%word = @span.bytes(~files, %head)
+	&if icmp ne i8 %word/data[0], '%' { &ret }
+	; A lexical alias or competing SSA name makes a module-only hint unsafe.
+	&if icmp ne ptr &(@alias.local(&addr(~work/aliases), &addr(~work/arena), %word)), null { &ret }
+	&ref ~module: %Module = &addr(~work/inputs/module[])
+	%def = @module.find_type(~module, %word)
+	&if icmp eq ptr %def, null { &ret }
+	; Native types, aliases and unapplied generic constructors are inconclusive.
+	&if %def[]/native { &ret }
+	&if icmp ne ptr %def[]/target, null { &ret }
+	&if icmp ne ptr %def[]/generics, null { &ret }
+	&if icmp eq ptr ~module/access/view, null { &ret }
+	&if !@access.visible(~module, %head/file, %def[]/decl) { &ret }
+	; Query the same scoped and raw destinations as &typeof, including forward uses.
+	~ssa: %Span = zeroinitializer
+	&if !@query.ssa(~work, %head, %word, ~ssa, ~ignored) { &ret }
+	&if icmp ne i64 ~ssa/end, 0 { &ret }
+	~suffix: %Span = ~parts/span
+	~suffix/start = ~parts/first[1]/start
+	%extra = @span.bytes(~files, ~suffix)
+	~work/scratch/len = 0
+	&if icmp eq i32 &(@fmt.write2(~work/scratch, &"'{}' is a visible struct, but the complete type did not resolve to it. Check the trailing text '{}'", %word, %extra)), &Fmt::Ok {
+		~item/help = @buffer.view(~work/scratch)
+		~item/secondary = ~suffix
+		~item/secondary_note = &"trailing text after the struct name"
+		@diagnostic.string(~item, &"known_prefix", %word)
+		@diagnostic.string(~item, &"suffix", %extra)
+	}
+	&ret
+}
+
 ; The root of a relative assignment is separate from the written field.
 ; Never slice across the intervening initializer to manufacture a path.
 define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~root, %Span %field, i1 %bare) {
@@ -538,6 +587,7 @@ define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~ty
 			~item/message = @buffer.view(~message)
 		}
 	}
+	&if @str.equal(~reason, &"unresolved") { @path.type_prefix(~work, ~typ, ~item) }
 	@diagnostics.add(~work/inputs/diagnostics[], ~item)
 	&ret false
 }
