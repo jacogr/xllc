@@ -12,13 +12,28 @@ define void @fallback() {
 	~words: [5 x [1000 x i32]] = zeroinitializer
 	~empty: [0 x i8] = zeroinitializer
 	~untouched: [1000 x i8]
-	~later: [1000 x i8]
-	~later = zeroinitializer
+	~small = zeroinitializer
 	~pairs: [499 x %Pair] = zeroinitializer
 	~native: [2 x %Native] = zeroinitializer
 	~linked: [2 x %Linked] = zeroinitializer
+	~linked = zeroinitializer
 	~wide: [1000 x i32] = zeroinitializer
 	%raw = alloca [1000 x i8]
 	store [1000 x i8] zeroinitializer, ptr %raw
+	&ret
+}
+
+%Box = &struct { data: [1000 x i8] }
+
+define void @indirect(&ref [1000 x i8] ~ref, [1000 x i8] ~param) {
+	~box: %Box
+	~rows: [2 x [1000 x i8]]
+	~local: [1000 x i8]
+	&ref ~alias: [1000 x i8] = &addr(~local)
+	~alias = zeroinitializer
+	~ref = zeroinitializer
+	~param = zeroinitializer
+	~box/data = zeroinitializer
+	~rows[1] = zeroinitializer
 	&ret
 }
