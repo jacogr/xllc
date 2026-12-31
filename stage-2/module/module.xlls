@@ -311,13 +311,14 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 	&if ~module/resolved { &ret false }
 	; Reserve before publishing either the ordered record or the lookup ID.
 	&try @array.reserve(~module/data, ~module/cap, ~module/len, 1)
-	~item: %Decl = zeroinitializer
-	~item/kind = %kind
-	~item/name = %name
-	~item/name_span = %name_span
-	~item/full = %full
-	~item/header = %header
-	~item/body = %body
+	~item: %Decl = zeroinitializer {
+		kind = %kind,
+		name = %name,
+		name_span = %name_span,
+		full = %full,
+		header = %header,
+		body = %body,
+	}
 	; Functions retain lexical facts even before signature resolution.
 	&if icmp eq i32 %kind, &Decl::Function {
 		~item/function = @arena.create(~arena)

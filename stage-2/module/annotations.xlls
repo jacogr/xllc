@@ -35,10 +35,11 @@ define internal i1 @annotation.parse(&ref %FunctionEmitter ~work, %Span %range, 
 	~typ = @arena.create(~work/arena)
 	; The root and all nested occurrences must outlive the transient parser.
 	&try icmp ne ptr ~typ, null
-	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
-	~parser/alias_target = %alias
-	~parser/substitution = %substitution
-	~parser/managed = true
+	~parser: %Type.Parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena) {
+		alias_target = %alias,
+		substitution = %substitution,
+		managed = true,
+	}
 	; Global layout queries have no function-local variables.
 	&if icmp ne ptr ~work/fn, null {
 		~parser/generics = ~work/fn[]/signature/generics

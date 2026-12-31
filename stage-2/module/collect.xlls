@@ -243,11 +243,12 @@ define private i1 @collect.literal(&ref %Context ~ctx, &ref %Head ~head, i1 %con
 	&if !@str.equal(@span.bytes(~ctx/sources, ~head/first[2]), &s"=") {
 		&ret @diagnostics.error(~ctx/diagnostics, ~head/first[2], &s"missing_equals", &s"expected '='", &s"insert '=' before the literal")
 	}
-	~entry: %Symbol = zeroinitializer
-	~entry/name = %name
-	~entry/key = %name
-	~entry/span = ~head/full
-	~entry/name_span = ~head/first[1]
+	~entry: %Symbol = zeroinitializer {
+		name = %name,
+		key = %name,
+		span = ~head/full,
+		name_span = ~head/first[1],
+	}
 	~token: %Span = ~head/first[3]
 	; The scanner separates a positive exponent sign from its decimal token.
 	&if icmp eq i64 ~head/count, 6 {

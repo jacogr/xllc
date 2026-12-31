@@ -141,11 +141,12 @@ define internal i1 @control.scope(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	%outer_scope = ~work/inspection_scope
 	~work/inspection_scope = %body
 	%mark = ~work/bindings/len
-	~frame: %BorrowScope
-	~frame/bindings = %mark
-	~frame/definitions = ~work/definitions/len
-	~frame/cleanup = %cleanup
-	~frame/outer = ~work/scopes
+	~frame: %BorrowScope {
+		bindings = %mark,
+		definitions = ~work/definitions/len,
+		cleanup = %cleanup,
+		outer = ~work/scopes,
+	}
 	~work/scopes = &addr(~frame)
 	%outer = ~work/aliases/start
 	~work/aliases/start = ~work/aliases/len

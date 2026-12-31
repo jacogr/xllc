@@ -59,11 +59,12 @@ define private i1 @dispatch.bind(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	~dispatch/bound = ~chosen
 	~arg: %TypeArgument = zeroinitializer
 	~arg/typ = &addr(~owner)
-	~env: %Substitution = zeroinitializer
-	~env/scope = &addr(~chosen[]/trait[]/self)
-	~env/args = &addr(~arg)
-	~env/site = %site
-	~env/remaining = &Substitution.MaxNodes
+	~env: %Substitution = zeroinitializer {
+		scope = &addr(~chosen[]/trait[]/self),
+		args = &addr(~arg),
+		site = %site,
+		remaining = &Substitution.MaxNodes,
+	}
 	; Only the resulting types outlive the one-entry Self environment.
 	&try @signature.substitute(~work/arena, ~work/inputs/diagnostics[], ~env, ~selected[]/signature, ~dispatch/signature)
 	~call/name = %name
@@ -209,10 +210,11 @@ define private i1 @dispatch.prove(&ref %FunctionEmitter ~work, &ref %Impl ~impl,
 	~args: ptr(%TypeArgument)
 	; Recover the pattern's binders rather than requiring every child to own.
 	&try @capture.arguments(~work, ~impl, ~owner, %site, ~args)
-	~frame: %Witness = zeroinitializer
-	~frame/impl = &addr(~impl)
-	~frame/owner = &addr(~owner)
-	~frame/next = ~work/witnesses
+	~frame: %Witness = zeroinitializer {
+		impl = &addr(~impl),
+		owner = &addr(~owner),
+		next = ~work/witnesses,
+	}
 	~work/witnesses = &addr(~frame)
 	%valid = @dispatch.bounds(~work, ~impl/scope[], ~args, false)
 	~work/witnesses = ~frame/next

@@ -789,10 +789,11 @@ define private i1 @scalar.overwrite(&ref %FunctionEmitter ~work, %Span %site, &r
 ; Give the outer producer one opportunity to renew the destination.
 ; Ordinary reference writes need no contract unless they acquire an owner.
 define private i1 @scalar.replace(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, %Str %name, &ref %Storage ~target, ptr(%Owner) ~owner, &ref %Value ~value) {
-	~slot: %SlotReplacement = zeroinitializer
-	~slot/name = %name
-	~slot/call = ~stmt/rhs
-	~slot/address = ~target/address
+	~slot: %SlotReplacement = zeroinitializer {
+		name = %name,
+		call = ~stmt/rhs,
+		address = ~target/address,
+	}
 	~work/acquisition = ~stmt/rhs
 	~work/renewal = &addr(~slot)
 	%ok = @value.materialize(~work, ~stmt/rhs, ~target/type, zeroinitializer, ~value)

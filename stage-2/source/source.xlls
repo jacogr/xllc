@@ -77,11 +77,12 @@ define internal i32 @sources.register(&ref %Sources ~files, &ref %Inputs ~inputs
 		; No descriptor has been initialized yet.
 		&ret &File::NoSpace
 	}
-	~src: %Source = zeroinitializer
-	~src/input = %input
-	~src/path = ~inputs/data[%input]/path
-	~src/bytes = ~inputs/data[%input]/bytes
-	~src/site = %site
+	~src: %Source = zeroinitializer {
+		input = %input,
+		path = ~inputs/data[%input]/path,
+		bytes = ~inputs/data[%input]/bytes,
+		site = %site,
+	}
 	; A failed index owns only its partial line starts.
 	&if !@source.index(~src) {
 		@heap.release(~src/starts)

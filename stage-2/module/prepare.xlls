@@ -12,12 +12,13 @@
 
 ; Load the root before following active dependencies.
 define private i1 @module.load(&ref %Context ~ctx, %Str %path, &ref i64 ~prefix) {
-	~walk: %Inclusion = zeroinitializer
-	~walk/inputs = &addr(~ctx/inputs)
-	~walk/files = &addr(~ctx/sources)
-	~walk/items = &addr(~ctx/diagnostics)
-	~walk/parts = &addr(~ctx/fragments)
-	~walk/standalone_end = &addr(~prefix)
+	~walk: %Inclusion = zeroinitializer {
+		inputs = &addr(~ctx/inputs),
+		files = &addr(~ctx/sources),
+		items = &addr(~ctx/diagnostics),
+		parts = &addr(~ctx/fragments),
+		standalone_end = &addr(~prefix),
+	}
 	; Only this walk starts at the physical root selected for testing.
 	~walk/testing = ~ctx/testing
 	~walk/filter = ~ctx/filter

@@ -43,10 +43,11 @@ define internal void @process.fail(&ref %Process.Result ~result, i32 %operation,
 
 ; Report a child setup failure using only the private launch fd and stack storage.
 define private void @process.abort(i32 %fd, i32 %operation, i32 %error) {
-	~record: %Process.Launch
-	~record/magic = &Process.Magic
-	~record/operation = %operation
-	~record/error = %error
+	~record: %Process.Launch {
+		magic = &Process.Magic,
+		operation = %operation,
+		error = %error,
+	}
 	~sent: i64 = 0
 	; Resume at the first unsent byte after a partial write.
 	&while icmp ult i64 ~sent, &sizeof(%Process.Launch) {
