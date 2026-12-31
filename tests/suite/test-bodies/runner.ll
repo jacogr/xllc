@@ -3,11 +3,14 @@
 
 ; Invoke the private definitions in the same LLVM module and check cleanup order.
 define i32 @main() {
-	%record = alloca [5 x i64], align 8
+	%record = alloca [10 x i64], align 8
+	store [10 x i64] zeroinitializer, ptr %record
 	%a = call i1 @.xllc_.test.0(ptr %record)
 	%b = call i1 @.xllc_.test.1(ptr %record)
 	%c = call i1 @.xllc_.test.2(ptr %record)
+	store [10 x i64] zeroinitializer, ptr %record
 	%d = call i1 @.xllc_.test.3(ptr %record)
+	store [10 x i64] zeroinitializer, ptr %record
 	%e = call i1 @.xllc_.test.4(ptr %record)
 	%succeeded = and i1 %a, %b
 	%all = and i1 %succeeded, %e

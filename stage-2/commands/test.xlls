@@ -158,8 +158,19 @@ define private i1 @tests.launch(&ref %Context ~ctx, &ref %TestRun ~run) {
 	&ret @tests.read(%err, ~run/error)
 }
 
+; Direct tests leave the forwarding count and every reserved site clear.
+define private i1 @tests.direct(ptr(i64) %record) {
+	~i: i64 = 3
+	; Reject stale evidence before committing a case.
+	&while icmp ult i64 ~i, &Test.Payload {
+		&try icmp eq i64 %record[~i], 0
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
 ; Commit only complete ordered pairs, leaving a started case visible after a crash.
-define private i1 @tests.collect(&ref %TestRun ~run) {
+define private i1 @tests.collect(&ref %Module ~module, &ref %TestRun ~run) {
 	~offset: i64 = 0
 	~i: i64 = 0
 	; Stop at the first untrusted byte without discarding earlier results.
@@ -171,6 +182,7 @@ define private i1 @tests.collect(&ref %TestRun ~run) {
 		%start = ptr(i64) &addr(~run/records/data[~offset])
 		&try icmp eq i64 %start[0], %id
 		&try icmp eq i64 %start[1], 0
+		&try @tests.direct(%start)
 		&try icmp eq i64 %start[2], 0
 		~row/state = &TestState::Started
 		~offset = add i64 ~offset, ~run/stride
@@ -178,17 +190,20 @@ define private i1 @tests.collect(&ref %TestRun ~run) {
 		&try icmp uge i64 &(sub i64 ~run/records/len, ~offset), ~run/stride
 		%end = ptr(i64) &addr(~run/records/data[~offset])
 		&try icmp eq i64 %end[0], %id
+		&try @tests.direct(%end)
+		; Only a failing completion can claim a site.
 		&if icmp eq i64 %end[1], 1 {
 			; A passing test has no failure site.
 			&try icmp eq i64 %end[2], 0
 			~row/state = &TestState::Passed
 			~run/passed = add i64 ~run/passed, 1
 		} &else {
-			; Site IDs are local to the selected function.
+			; A valid site from another declaration cannot complete this test.
 			&try icmp eq i64 %end[1], 2
-			~row/failure = @test.site(~row/decl[]/function[], %end[2])
+			~row/failure = @test.site(~module, %end[2])
 			&try icmp ne ptr ~row/failure, null
-			~row/values = &addr(%end[3])
+			&try icmp eq i64 ~row/failure[]/owner, ~row/decl[]/function[]/decl
+			~row/values = &addr(%end[&Test.Payload])
 			~row/state = &TestState::Failed
 			~run/failed = add i64 ~run/failed, 1
 		}
@@ -331,7 +346,7 @@ define internal i1 @tests.execute(&ref %Context ~ctx, &ref %TestRun ~run) {
 	&if !@tests.launch(~ctx, ~run) {
 		&ret @stage.error(~ctx/diagnostics, &"test_capture_failed", &"cannot capture test output", &"check temporary file access")
 	}
-	%complete = @tests.collect(~run)
+	%complete = @tests.collect(~ctx/module, ~run)
 	; Setup errors explain the absence of records before the first case.
 	&if icmp eq i32 ~run/process/kind, &Process::Failed {
 		&ret @stage.error(~ctx/diagnostics, &"test_launch_failed", &"cannot run test executable", &"check host execution permissions")

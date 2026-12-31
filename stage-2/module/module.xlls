@@ -1,7 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-&import <lib:array> { @array.reserve }
+&import <lib:array> { %Array, @array.reserve }
 &import <lib:memory/arena> { %Arena, @arena.alloc, @arena.create, @arena.destroy }
 &import <lib:memory/heap> { @heap.release }
 &import <lib:size> { @size.add }
@@ -77,7 +77,8 @@ define internal void @method.interface(&ref %Method ~method, &ref %Function ~fn)
 	access: %Access,
 	focus: %InspectTarget, usage: %Usage, candidates: %Candidates, physical: %Index,
 	data: ptr(%Decl), len: i64, cap: i64, names: %Index, aliases: %Index,
-	implementations: ptr(%Impl), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, test_words: i64, resolved: i1
+	implementations: ptr(%Impl), qualified: %Index, selections: ptr(%Index), selection_count: i64, imported: i64, requests: %Index, inline_count: i64, symbols: %Symbols, global_depth: i64, resolved: i1,
+	test_sites: %Array(%TestSite), test_words: i64
 }
 
 ; Identify a request without hashing source text or reading span padding.
@@ -361,6 +362,7 @@ define internal i1 @module.add(&ref %Module ~module, &ref %Arena ~arena, i32 %ki
 ; Release indexes before their borrowed source and arena keys expire.
 define internal void @module.destroy(&ref %Module ~module) {
 	@index.destroy(~module/usage/keys)
+	@heap.release(~module/test_sites/data)
 	@heap.release(~module/usage/data)
 	; Each source owns independent hash slots, with arena-backed keys.
 	&while icmp ne i64 ~module/selection_count, 0 {

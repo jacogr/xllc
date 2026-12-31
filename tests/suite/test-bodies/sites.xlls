@@ -27,7 +27,7 @@
 %E = &enum i16 { Zero, Other }
 @choose = internal global i1 false
 @trace = internal global i32 0
-@observed = internal global [7 x i64] zeroinitializer, align 8
+@observed = internal global [12 x i64] zeroinitializer, align 8
 @source = internal global i16 1
 
 define internal !(%E)i32 @child() {
@@ -52,7 +52,7 @@ define internal %E @wanted() {
 
 ; The record must already hold expected value one during this single cleanup.
 define internal void @cleanup() {
-	%expected = load i64, ptr getelementptr (i64, ptr @observed, i64 4)
+	%expected = load i64, ptr getelementptr (i64, ptr @observed, i64 9)
 	%delta = trunc i64 %expected to i32
 	%old = load i32, ptr @trace
 	store i32 &(add i32 %old, &(mul i32 %delta, 10)), ptr @trace

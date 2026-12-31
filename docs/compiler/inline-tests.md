@@ -124,19 +124,23 @@ Retain static site IDs with source spans, expected outcomes and error domains. C
 Each private test returns `i1` and takes a pointer to a zeroed, eight-byte
 aligned record. After module emission, use `@test.record_words(~ctx/module)`
 to get the fixed size for every invocation in this executable. The minimum
-is five 64-bit words. A wider scalar increases the two reserved value slots
+is ten 64-bit words. A wider scalar increases the two reserved value slots
 equally. Native hosts use little-endian words.
 
 | Word offset | Owner | Meaning |
 | --- | --- | --- |
 | 0 | Driver | One-based selected test ID |
 | 1 | Driver | Start (0), pass (1) or fail (2) |
-| 2 | Test | One-based rejection site within the test, zero on success |
-| 3 | Test | Observed scalar when the site has a nonzero bit width |
-| 3 + site words | Test | Expected scalar on comparison mismatch only |
+| 2 | Test | One-based rejection site within the module, zero on success |
+| 3 | Test | Total forwarding count, zero for direct failures |
+| 4–7 | Test | First three forwarding sites and the latest, zero when unused |
+| 8 | Test | Observed scalar when the site has a nonzero bit width |
+| 8 + site words | Test | Expected scalar on comparison mismatch only |
 
-Look up word 2 with `@test.site(~fn, %id)`. A null result means the ID is
-unknown. The compiler retains the source spans, callee, error domain, expected
+Look up word 2 with `@test.site(~module, %id)`. A null result means the ID is
+unknown. The module owns a growable array of sites. Resolve IDs only after
+emission and check the owner declaration index against the selected test for
+direct failures. The compiler retains the source spans, callee, error domain, expected
 outcome and rejection kind in `%TestSite`. Use the site's `words` to read
 each value and `bits` for its original width. Integers are zero-extended to
 whole words. Pointers use their native address bits. A typed error with code

@@ -1,0 +1,12 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i64 @write(i32, ptr, i64)
+
+; A repeated description cannot authorize the next declaration's site.
+@wrong = constant [10 x i64] [i64 1, i64 2, i64 2, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0, i64 0]
+&test "duplicate" {
+	call i64 @write(i32 3, ptr @wrong, i64 80)
+	&try false
+}
+&test "duplicate" { &try false }
