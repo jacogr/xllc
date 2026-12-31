@@ -1,6 +1,9 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:collections/string_set> { @string_set.destroy }
+&import <lib:array> { %Array, @array.reserve }
+&import <lib:memory/heap> { @heap.release }
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.reset, @buffer.view }
 &import <lib:encoding/json_reader> { %JsonReader, %JsonItems, %JsonToken, &JsonKind::Object, &JsonKind::Array, &JsonKind::String, @json.reader.jsonc, @json.member, @json.element, @json.value, @json.read.finish }
 &import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
@@ -10,12 +13,24 @@
 &import <sys/stat.h> { &S_IFREG }
 &import <unistd.h> { @readlink }
 &include "../context.xlls"
+&include "settings.xlls"
 &include "roots.xlls"
 &include "include.xlls"
 
+; Release even partially parsed lists before dropping their borrowed strings.
 define internal void @project.destroy(&ref %Project ~project) {
+	@string_set.destroy(~project/fallback/defines)
+	; Each published target owns its vector even if a later option was invalid.
+	&while icmp ne i64 ~project/targets/len, 0 {
+		~project/targets/len = sub i64 ~project/targets/len, 1
+		@string_set.destroy(~project/targets/data[~project/targets/len]/effective/defines)
+		@heap.release(~project/targets/data[~project/targets/len]/words/data)
+	}
+	@heap.release(~project/targets/data)
+	@heap.release(~project/defaults/data)
 	@inputs.destroy(~project/files)
 	@buffer.reset(~project/name)
+	~project = zeroinitializer
 	&ret
 }
 
@@ -63,6 +78,7 @@ define private i1 @project.find(&ref %Project ~project, &ref %Diagnostics ~items
 	&ret false
 }
 
+; JSONC offsets refer to the unmodified file registered as source zero on error.
 define private %Span @project.range(i64 %start, i64 %end) {
 	~site: %Span = zeroinitializer
 	~site/start = %start
@@ -89,7 +105,132 @@ define private i1 @project.root(&ref %Inputs ~files, &ref %Diagnostics ~items, %
 	&ret @roots.register(~files, ~items, %arg, ~root, %site)
 }
 
-define private i1 @project.parse(&ref %Inputs ~files, &ref %Diagnostics ~items, %Str %base, &ref %JsonReader ~r) {
+; The reader has consumed the colon, including any comment after the key.
+; Walk the original quoted spelling so escapes retain their full diagnostic range.
+define private %Span @project.key(&ref %JsonReader ~r, i64 %start) {
+	~end: i64 = add i64 %start, 1
+	; A successful member read guarantees a closing quote before this position.
+	&while icmp ult i64 ~end, ~r/input/pos {
+		%c = ~r/input/bytes/data[~end]
+		~end = add i64 ~end, 1
+		; Exclude trailing trivia from the range.
+		&if icmp eq i8 %c, '"' { &break }
+		; A quoted escape cannot terminate the key.
+		&if icmp eq i8 %c, '\5C' { ~end = add i64 ~end, 1 }
+	}
+	&ret @project.range(%start, ~end)
+}
+
+; Accept only the canonical OS and architecture pairs used by target selection.
+define private i1 @project.target_key(%Str %key) {
+	; Linux environments share the architecture selection.
+	&if @str.equal(%key, &"linux-x86_64") { &ret true }
+	; Keep the normalized architecture spelling even on arm64 hosts.
+	&if @str.equal(%key, &"linux-aarch64") { &ret true }
+	; Darwin deployment versions do not change the key.
+	&if @str.equal(%key, &"darwin-aarch64") { &ret true }
+	; Only registered Wasm has a known architecture with unknown OS.
+	&ret @str.equal(%key, &"unknown-wasm32")
+}
+
+; Validate one decoded argument. Definitions may repeat, each other selector
+; can appear only once within this array. CPU support belongs to Clang.
+define private i1 @project.option(&ref %Diagnostics ~items, %Str %word, %Span %site, &ref i32 ~seen) {
+	; The project format accepts only the attached definition spelling.
+	&if @forward.starts(%word, &"-D") {
+		; Use the same identifier grammar as source guards and CLI definitions.
+		&if @definition.valid(@str.slice(%word, 2, %word/len)) { &ret true }
+		&ret @diagnostics.error(~items, %site, &"invalid_define", &"invalid project definition", &"use -Dname with an ASCII identifier and no value")
+	}
+	%family = @option.family(%word)
+	; The shared validator disables host-dependent native choices in project files.
+	&if !@option.valid(%word, %family, false) {
+		&ret @diagnostics.error(~items, %site, &"invalid_config_option", &"invalid project option", &"use -Dname, -O0 through -O3, -Os, -Oz or a non-native -march=, -mcpu= or -mtune= value")
+	}
+	; A higher layer may replace this group, but cannot repair duplicates in it.
+	&if !@option.claim(~seen, %family) {
+		&ret @diagnostics.error(~items, %site, &"duplicate_config_option", &"duplicate project option selector", &"specify one optimization level and at most one of each machine selector per array")
+	}
+	&ret true
+}
+
+; All arrays are checked eagerly, including targets that the host cannot run.
+define private i1 @project.options(&ref %Inputs ~files, &ref %Diagnostics ~items, &ref %JsonReader ~r, &ref %Buffer ~scratch, &ref %Array(%Str) ~words) {
+	~token: %JsonToken
+	&try @json.value(~r, ~scratch, ~token)
+	; Every layer has the same ordered list representation.
+	&if icmp ne i32 ~token/kind, &JsonKind::Array {
+		&ret @diagnostics.error(~items, @project.range(~token/start, ~r/input/pos), &"invalid_config", &"expected an option array", &"use an array of argument strings")
+	}
+	~entries: %JsonItems = zeroinitializer
+	~seen: i32 = 0
+	; Keep the reader responsible for commas, comments and trailing delimiters.
+	&while true {
+		&try @json.element(~r, ~entries)
+		; Empty layers contribute no arguments.
+		&if ~entries/done { &break }
+		&try @json.value(~r, ~scratch, ~token)
+		%site = @project.range(~token/start, ~r/input/pos)
+		; Nested arrays and scalar coercions would change argument boundaries.
+		&if icmp ne i32 ~token/kind, &JsonKind::String {
+			&ret @diagnostics.error(~items, %site, &"invalid_config", &"expected a project option string", &"quote each argument separately")
+		}
+		&try @project.option(~items, ~token/text, %site, ~seen)
+		; The next token can overwrite scratch. Retain a terminated word for argv.
+		&try @directory.copy(~files/requests/aliases, ~token/text)
+		&try @array.reserve(~words/data, ~words/cap, ~words/len, 1)
+		~words/data[~words/len] = ~token/text
+		~words/len = add i64 ~words/len, 1
+	}
+	&ret true
+}
+
+; Target names share reader scratch with their option strings.
+define private i1 @project.targets(&ref %Project ~project, &ref %Diagnostics ~items, &ref %JsonReader ~r, &ref %Buffer ~scratch) {
+	~token: %JsonToken
+	&try @json.value(~r, ~scratch, ~token)
+	; The object key supplies the exact target, independently of array order.
+	&if icmp ne i32 ~token/kind, &JsonKind::Object {
+		&ret @diagnostics.error(~items, @project.range(~token/start, ~r/input/pos), &"invalid_config", &"expected a targets object", &"map each os-arch key to an option array")
+	}
+	~entries: %JsonItems = zeroinitializer
+	&ref ~targets: %Array(%TargetOptions) = ~project/targets
+	; Validate every member before preparing any root.
+	&while true {
+		&try @json.member(~r, ~entries, ~scratch, ~token)
+		; The end of the object has no key or value.
+		&if ~entries/done { &break }
+		%key = @project.key(~r, ~token/start)
+		; No aliases, wildcard expansion or triple matching in project keys.
+		&if !@project.target_key(~token/text) {
+			&ret @diagnostics.error(~items, %key, &"invalid_config_target", &"invalid project target", &"use linux-x86_64, linux-aarch64, darwin-aarch64 or unknown-wasm32")
+		}
+		~i: i64 = 0
+		; The small registered set bounds the scan. Compare decoded spellings.
+		&while icmp ult i64 ~i, ~targets/len {
+			; Escaped and unescaped spellings identify the same target.
+			&if @str.equal(~targets/data[~i]/key, ~token/text) {
+				&ret @diagnostics.error(~items, %key, &"duplicate_config_key", &"duplicate project target", &"combine options for this target in one array")
+			}
+			~i = add i64 ~i, 1
+		}
+		&try @directory.copy(~project/files/requests/aliases, ~token/text)
+		&try @array.reserve(~targets/data, ~targets/cap, ~targets/len, 1)
+		%slot = ~targets/len
+		~targets/data[%slot] = zeroinitializer
+		~targets/data[%slot]/key = ~token/text
+		; Publish the vector to cleanup before parsing can fail.
+		~targets/len = add i64 %slot, 1
+		&try @project.options(~project/files, ~items, ~r, ~scratch, ~targets/data[%slot]/words)
+	}
+	&ret true
+}
+
+; Parse the complete project before applying any target or source selection.
+define internal i1 @project.parse(&ref %Project ~project, &ref %Diagnostics ~items, %Str %base, &ref %JsonReader ~r) {
+	&ref ~files: %Inputs = ~project/files
+	~saw_defaults: i1 = false
+	~saw_targets: i1 = false
 	; Comments can contain raw control bytes. Reject NUL throughout the file.
 	%nul = @str.find_byte(~r/input/bytes, 0)
 	&if icmp ne i64 %nul, -1 {
@@ -101,36 +242,56 @@ define private i1 @project.parse(&ref %Inputs ~files, &ref %Diagnostics ~items, 
 	~roots: %JsonItems = zeroinitializer
 	~token: %JsonToken
 	&try @json.value(~r, ~scratch, ~token)
+	; An empty project still needs an object boundary.
 	&if icmp ne i32 ~token/kind, &JsonKind::Object {
 		&ret @diagnostics.error(~items, @project.range(~token/start, ~r/input/pos), &"invalid_config", &"expected a project object", &"use {} for an empty configuration")
 	}
+	; Process fields in source order so the first invalid setting wins.
 	&while true {
 		&try @json.member(~r, ~fields, ~scratch, ~token)
+		; A closing brace finishes this layer of the document.
 		&if ~fields/done { &break }
-		; Locate the raw closing quote before any comments preceding the colon.
-		~end: i64 = add i64 ~token/start, 1
-		&while icmp ult i64 ~end, ~r/input/pos {
-			%c = ~r/input/bytes/data[~end]
-			~end = add i64 ~end, 1
-			&if icmp eq i8 %c, '"' { &break }
-			&if icmp eq i8 %c, '\5C' { ~end = add i64 ~end, 1 }
+		%key = @project.key(~r, ~token/start)
+		; Dispatch by the decoded key while retaining its raw diagnostic span.
+		%defaults = @str.equal(~token/text, &"defaults")
+		%targets = @str.equal(~token/text, &"targets")
+		&if or i1 %defaults, %targets {
+			; Presence is independent of the number of decoded entries.
+			&if or i1 &(and i1 %defaults, ~saw_defaults), &(and i1 %targets, ~saw_targets) {
+				&ret @diagnostics.error(~items, %key, &"duplicate_config_key", &"duplicate project setting", &"combine the entries under a single key")
+			}
+			; Defaults form one layer shared by all target selections.
+			&if %defaults {
+				~saw_defaults = true
+				&try @project.options(~files, ~items, ~r, ~scratch, ~project/defaults)
+			} &else {
+				; Each target starts with an independent selector set.
+				~saw_targets = true
+				&try @project.targets(~project, ~items, ~r, ~scratch)
+			}
+			&continue
 		}
-		%key = @project.range(~token/start, ~end)
+		; Reject misspelled settings before consuming their values.
 		&if !@str.equal(~token/text, &"roots") {
-			&ret @diagnostics.error(~items, %key, &"unknown_config_key", &"unknown project setting", &"only roots is supported")
+			&ret @diagnostics.error(~items, %key, &"unknown_config_key", &"unknown project setting", &"use roots, defaults or targets")
 		}
+		; A completed array, even an empty one, already owns the key.
 		&if ~roots/done {
 			&ret @diagnostics.error(~items, %key, &"duplicate_config_key", &"duplicate roots setting", &"combine all directories in one roots array")
 		}
 		&try @json.value(~r, ~scratch, ~token)
+		; Roots retain their ordered list of import operands.
 		&if icmp ne i32 ~token/kind, &JsonKind::Array {
 			&ret @diagnostics.error(~items, @project.range(~token/start, ~r/input/pos), &"invalid_config", &"expected an array for roots", &"use an array of -I operands")
 		}
+		; Resolve each root before scratch is reused.
 		&while true {
 			&try @json.element(~r, ~roots)
+			; Empty arrays still count as a roots setting.
 			&if ~roots/done { &break }
 			&try @json.value(~r, ~scratch, ~token)
 			%site = @project.range(~token/start, ~r/input/pos)
+			; Report type errors at the original operand.
 			&if icmp ne i32 ~token/kind, &JsonKind::String {
 				&ret @diagnostics.error(~items, %site, &"invalid_config", &"expected a string in roots", &"quote each DIR or name=DIR operand")
 			}
@@ -141,24 +302,30 @@ define private i1 @project.parse(&ref %Inputs ~files, &ref %Diagnostics ~items, 
 }
 
 ; Test directories run multiple contexts. Only the first discovers and parses.
-define internal i1 @project.apply(&ref %Context ~ctx) {
+define private i1 @project.load(&ref %Context ~ctx) {
+	; Stand-alone clients can omit discovery and its storage.
 	&if icmp eq ptr ~ctx/project, null { &ret true }
 	&ref ~project: %Project = ~ctx/project[]
 	%first = xor i1 ~project/searched, true
 	~base: %Str = zeroinitializer
+	; Mark discovery complete even when the search finds no project.
 	&if %first {
 		~project/searched = true
 		&try @project.find(~project, ~ctx/diagnostics, ~base)
 	}
 	&ref ~files: %Inputs = ~project/files
+	; Absent and explicitly disabled projects have no snapshot.
 	&if icmp eq i64 ~files/len, 0 { &ret true }
 	&try @inputs.project(~ctx/inputs, ~files/data[0])
+	; Only the discovering context owns the base for relative roots.
 	&if %first {
 		~r: %JsonReader = @json.reader.jsonc(~files/data[0]/bytes)
-		&if !@project.parse(~files, ~ctx/diagnostics, ~base, ~r) {
+		; Retain the original bytes for diagnostics on a rejected project.
+		&if !@project.parse(~project, ~ctx/diagnostics, ~base, ~r) {
 			; Index only on failure. A successful command keeps source zero for its root.
 			~id: i32
 			&try icmp eq i32 &(@sources.register(~ctx/sources, ~ctx/inputs, 0, zeroinitializer, ~id)), &File::Ok
+			; Preserve specific option errors ahead of the generic syntax error.
 			&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
 			%pos = ~r/input/pos
 			%width = zext i1 &(icmp ult i64 %pos, ~r/input/bytes/len) to i64
@@ -166,9 +333,28 @@ define internal i1 @project.apply(&ref %Context ~ctx) {
 		}
 	}
 	~i: i64 = 0
+	; Configured roots fill only names left free by CLI mappings.
 	&while icmp ult i64 ~i, ~files/roots/len {
 		&try @roots.insert(~ctx/inputs, ~ctx/diagnostics, ~files/roots/data[~i], zeroinitializer, true)
 		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Prepare once on the invocation context, including CLI-only commands.
+define internal i1 @project.apply(&ref %Context ~ctx) {
+	; Failed discovery must never publish partially decoded layers.
+	&try @project.load(~ctx)
+	; Resource failure has no source span and must stop before discovery.
+	&if !@settings.prepare(~ctx) {
+		~item: %Diagnostic = zeroinitializer {
+			unlocated = true,
+			code = &"project_settings_failed",
+			message = &"cannot prepare effective project options",
+			help = &"check available memory",
+		}
+		@diagnostics.add(~ctx/diagnostics, ~item)
+		&ret false
 	}
 	&ret true
 }

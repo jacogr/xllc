@@ -107,7 +107,7 @@ define private i32 @command.root(&ref %Context ~base, ptr(&const i8) %path) {
 
 ; Parse once. The invocation context owns CLI selections through the final root.
 define i32 @main(i32 %argc, ptr(ptr) %argv) {
-	; Each root borrows the same ordered set. The argv bytes outlive every report.
+	; Project records borrow argv and own their definition sets through the last report.
 	~project: %Project = zeroinitializer
 	&defer @project.destroy(~project)
 	~features: %Features = zeroinitializer

@@ -11,15 +11,21 @@
 &cfg(arch = "x86_64") { &const NativeArm = 0 }
 
 ; Empty native triple and layout leave the existing LLVM pipeline in control.
-%TargetProfile = &struct { triple: %Str, os: %Str, arch: %Str, pointer_width: %Str, layout: %Str }
+%TargetProfile = &struct { triple: %Str, os: %Str, arch: %Str, pointer_width: %Str, layout: %Str, option_key: %Str }
 
- ; Share the registered ABI without inventing a host deployment triple.
+; Project keys group Linux environments without exposing libc guard properties.
+define private %Str @profile.linux_key(i1 %arm) {
+	&ret select i1 %arm, &typeof(%Str) &"linux-aarch64", &typeof(%Str) &"linux-x86_64"
+}
+
+; Share the registered ABI without inventing a host deployment triple.
 define private %Str @profile.native_layout(i1 %darwin, i1 %arm) {
 	&if %darwin { &ret &"e-m:o-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-n32:64-S128-Fn32" }
 	&ret select i1 %arm,
 		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i8:8:32-i16:16:32-i64:64-i128:128-n32:64-S128-Fn32",
 		&typeof(%Str) &"e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"}
 
+; A layout-only native header must agree with the host ABI.
 define internal %Str @profile.host_layout() {
 	&ret @profile.native_layout(&(icmp eq i32 &System.IsDarwin, 1), &(icmp eq i32 &NativeArm, 1))
 }
@@ -32,6 +38,14 @@ define internal void @profile.default(&ref %TargetProfile ~target) {
 	&if icmp ne i64 ~target/os/len, 0 { ret void }
 	~target/os = select i1 &(icmp eq i32 &System.IsDarwin, 1), &typeof(%Str) &"darwin", &typeof(%Str) &"linux"
 	~target/arch = select i1 &(icmp eq i32 &NativeArm, 1), &typeof(%Str) &"aarch64", &typeof(%Str) &"x86_64"
+	; The implicit host shares the corresponding explicit profile key.
+	&if icmp eq i32 &System.IsDarwin, 1 {
+		; An unregistered Darwin architecture must use the fallback.
+		&if icmp eq i32 &NativeArm, 1 { ~target/option_key = &"darwin-aarch64" }
+	} &else {
+		; Both supported Linux hosts use the same mapping as cross builds.
+		~target/option_key = @profile.linux_key(&(icmp eq i32 &NativeArm, 1))
+	}
 	~target/pointer_width = &"64"
 	ret void
 }
@@ -82,6 +96,7 @@ define internal i1 @profile.select(&ref %TargetProfile ~target, %Str %name) {
 	~target/triple = %name
 	~target/os = &"unknown"
 	~target/arch = &"wasm32"
+	~target/option_key = &"unknown-wasm32"
 	~target/pointer_width = &"32"
 	; LLVM 21+ Wasm layout, including the ABI alignment of i128.
 	~target/layout = &"e-m:e-p:32:32-p10:8:8-p20:8:8-i64:64-i128:128-n32:64-S128-ni:1:10:20"
@@ -176,6 +191,8 @@ define internal i1 @profile.resolve(&ref %TargetProfile ~target, %Str %name, &re
 		~target/triple = @buffer.view(~normalized)
 		~target/os = &"darwin"
 		~target/arch = &"aarch64"
+		; Deployment versions share a single option layer.
+		~target/option_key = &"darwin-aarch64"
 		~target/pointer_width = &"64"
 		~target/layout = @profile.native_layout(true, true)
 		&ret true
@@ -197,6 +214,8 @@ define internal i1 @profile.resolve(&ref %TargetProfile ~target, %Str %name, &re
 		&try @buffer.append(~normalized, ~rest)
 		~target/triple = @buffer.view(~normalized)
 	}
+	; Only recognized GNU and musl spellings reach the Linux option layer.
+	~target/option_key = @profile.linux_key(%arm)
 	; A musl triple must not select glibc declarations.
 	&if !%gnu { &ret true }
 	~target/os = &"linux"

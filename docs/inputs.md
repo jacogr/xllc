@@ -22,13 +22,58 @@ Native `inspect`, `expand`, `check`, `build` and `test` start in the invocation 
 }
 ```
 
-The UTF-8 object accepts line and block comments and a single trailing comma after a nonempty list of elements or members. Both `{}` and `{"roots":[]}` supply no roots. The optional `roots` key can appear once. Unknown keys, other value types, NUL bytes and decoded NULs are errors. Paths are literal after JSON decoding. Relative paths start at the directory containing the discovered file, including for a symlink. CLI paths still start at the working directory.
+The UTF-8 object accepts line and block comments and a single trailing comma after a nonempty list of elements or members. Both `{}` and `{"roots":[]}` supply no roots. Each of `roots`, `defaults` and `targets` is optional and can appear once. Unknown keys, other value types, NUL bytes and decoded NULs are errors. Paths are literal after JSON decoding. Relative paths start at the directory containing the discovered file, including for a symlink. CLI paths still start at the working directory.
 
 The compiler validates both layers using the [`-I` rules](bindings.md#installation-and-lookup) before applying overrides. Every directory must exist. If `xllc.jsonc` contains `lib=missing`, even a valid `-I lib=../alt` fails until you fix the configured path or use `--no-config -I lib=../alt`. Equivalent canonical directories coalesce under the same name. Conflicting named directories within either layer fail even when overridden. An explicit name replaces the configured mapping. Unnamed directories combine across layers and distinct matches remain ambiguous. Quoted includes, imports and embedded assets keep their containing-file semantics.
 
 With a loaded configuration, `expand -o` rejects the configuration path and symlinks to it. Replacing an existing regular file uses a sibling rename so writing to another hard link leaves the configuration intact.
 
 The loaded file appears first in report `inputs` with its canonical path, size and hash. Successful parsing leaves source zero for the command root. Configuration errors use the file's line, byte column and half-open byte range in diagnostics. Make prerequisites keep the source root first and include the loaded configuration and any symlink spelling. Creating a nearer configuration requires rerunning the command to refresh the graph.
+
+### Project options
+
+Use `defaults` for all roots and `targets` for exact OS and architecture pairs.
+Both can coexist with `roots`. Each array element is one argument. XLLC
+decodes JSON strings without shell expansion or word splitting.
+
+```jsonc
+{
+    "defaults": ["-O2", "-Dcommon"],
+    "targets": {
+        "linux-x86_64": ["-march=x86-64-v3", "-mtune=generic", "-Dsimd"],
+        "linux-aarch64": ["-march=armv8.2-a+sha3"],
+        "darwin-aarch64": ["-O1"],
+        "unknown-wasm32": ["-Os"]
+    }
+}
+```
+
+These four keys are the complete set. Each root uses its final target after
+the CLI and source header agree. Implicit hosts use the same keys as explicit
+targets. Linux GNU and musl share option keys. This leaves musl OS and
+architecture guards unavailable so glibc declarations stay excluded.
+Registered Darwin versions share a key. An opaque or unmatched target uses
+the defaults. Cross-compilation settings never authorize foreign execution.
+
+Apply the builtin settings, project defaults, matching target and CLI in that
+order. Each family resolves independently.
+
+- Choose one of `-O0`, `-O1`, `-O2`, `-O3`, `-Os` or `-Oz` per layer.
+  The builtin is `-O0`. An explicit `-O0` overrides an optimized project.
+  Only build and test use the level for optimization.
+- Supply each of `-march=`, `-mcpu=` and `-mtune=` at most once per layer.
+  A higher layer with any machine option replaces the entire previous group.
+  For example, CLI `-mtune=generic` alone drops a configured `-march=`.
+  Supported forwarded CLI machine flags join that group in encounter order.
+  Other forwarded flags leave it intact. Use `native` only on the CLI.
+- Add definitions with `-Dname` using the usual identifier rules. The first
+  occurrence determines the position of each name, including across layers.
+
+The compiler validates every array, even if a later option overrides it or
+the current host cannot select it. Duplicate keys, arbitrary forwarding and
+empty machine values are errors. Clang checks CPU model support for the
+selected group. See [feature caching](driver.md#target-feature-cache) and
+[bitcode consumers](tooling.md#native-bitcode-builds).
 
 ## Host guards
 

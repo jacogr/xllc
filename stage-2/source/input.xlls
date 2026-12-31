@@ -107,8 +107,20 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 	defines: ptr(%StringSet), features: ptr(%Features), feature_failed: i1, roots: %Array(%ImportRoot), borrowed_roots: i1, modules: %Index, module_requests: i64, module_hits: i64
 }
 
-; Invocation-wide configuration owns its snapshot and resolved root spellings.
-%Project = &struct { searched: i1, name: %Buffer, files: %Inputs }
+; Each resolved record owns its ordered set. Argument pointers borrow stable
+; project or CLI bytes, and never point into per-root scratch storage.
+%Effective = &struct {
+	level: %Str, optimization_origin: %Str, machine_origin: %Str,
+	machine: ptr(%Str), machineCount: i64,
+	defines: %StringSet, defaults_end: i64, target_end: i64
+}
+
+; Each layer preserves authored order. Its strings borrow the project request arena.
+%TargetOptions = &struct { key: %Str, words: %Array(%Str), effective: %Effective }
+%Project = &struct {
+	searched: i1, name: %Buffer, files: %Inputs,
+	defaults: %Array(%Str), targets: %Array(%TargetOptions), fallback: %Effective, prepared: i1
+}
 
 ; Publish a borrowed configuration snapshot without consuming a source ID.
 define internal i1 @inputs.project(&ref %Inputs ~inputs, %Input ~item) {

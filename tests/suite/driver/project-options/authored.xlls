@@ -1,0 +1,9 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+target triple = "x86_64-linux-gnu"
+
+; The authored target must select both the definition and the feature.
+&cfg(define != "fast") &include "wrong-layer.xlls"
+&cfg(feature != "__AVX2__") &include "wrong-machine.xlls"
+&cfg(define = "fast") { @fast = constant i32 1 }

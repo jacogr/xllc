@@ -18,6 +18,8 @@ define internal i32 @cli.usage(&ref %Context ~ctx, %Str %code, %Str %reason) {
 
 ; Retain the original argv spelling for both text and machine diagnostics.
 define internal i32 @cli.option(&ref %Context ~ctx, %Str %code, %Str %reason, %Str %option) {
+	; A header-dependent usage error must retain exit status 2 through module loading.
+	~ctx/usage_error = true
 	~item: %Diagnostic = zeroinitializer {
 		unlocated = true,
 		code = %code,

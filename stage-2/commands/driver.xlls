@@ -253,12 +253,20 @@ define internal i32 @driver.build(&ref %Context ~ctx, i1 %json) {
 			&ret @cli.usage(~ctx, &"unsupported_target_command", &"target cannot use the native linker, use --emit=obj or a registered host-compatible target")
 		}
 	}
-	; Only machine flags used for feature selection may accompany fixed O0 bitcode.
-	&if icmp ne i64 ~run/plan/flagCount, ~run/plan/machineCount {
-		; Reject even one unrelated flag after output and optimization defaults resolve.
-		&if and i1 &(@str.equal(~run/plan/emit, &s"bc")), &(@str.equal(~run/plan/optimization, &s"O0")) {
-			&ret @cli.usage(~ctx, &s"unexpected_clang_arg", &s"unoptimized bitcode accepts only machine options as Clang arguments")
-		}
+	; Explicit CLI levels and isolated invocations already have a final level.
+	%bit = shl i32 1, &OptionFamily::Optimization
+	~final: i1 = icmp ne i32 &(and i32 ~run/plan/explicitOptions, %bit), 0
+	; Direct clients without project storage cannot supply a higher layer.
+	&if icmp eq ptr ~ctx/project, null {
+		~final = true
+	} &else {
+		; Before discovery only --no-config has marked the search complete.
+		~final = or i1 ~final, ~ctx/project[]/searched
+	}
+	; Keep early CLI errors ahead of destination and input processing.
+	&if ~final {
+		; An invalid combination cannot become legal during discovery.
+		&if !@clang.valid_flags(~ctx) { &ret &Status.Usage }
 	}
 	; A non-linking build must never silently discard requested dependencies.
 	&if icmp ne i64 ~run/plan/linkCount, 0 {
@@ -290,6 +298,15 @@ define internal i32 @driver.build(&ref %Context ~ctx, i1 %json) {
 		; No result array has started, so a project failure uses diagnostic JSON.
 		&if %json { @report.output(~ctx, true, false, false) }
 		&ret &Status.Failure
+	}
+	; Before opening a source, reject ordinary forwarding if every possible
+	; selection still requires the fixed bitcode pipeline.
+	&if and i1 &(xor i1 ~final, true), &(icmp ne i64 ~run/plan/flagCount, ~run/plan/machineCount) {
+		; Otherwise wait for the authored target before checking the level.
+		&if !@settings.can_optimize(~ctx) {
+			; The plan still carries the builtin O0 and the requested output kind.
+			&if !@clang.valid_flags(~ctx) { &ret &Status.Usage }
+		}
 	}
 	; Discover only after every option and project mapping has passed validation.
 	&if ~ctx/testing {
@@ -334,6 +351,8 @@ define internal i32 @driver.root(&ref %Context ~ctx) {
 define private i32 @driver.execute(&ref %Context ~ctx) {
 	&ref ~run: %RunReport = ~ctx/report
 	%ready = @module.prepare(~ctx, @machine.string(~run/source))
+	; A source-selected O0 can invalidate forwarding. Do not retain outputs on misuse.
+	&if ~ctx/usage_error { &ret &Status.Usage }
 	; Retain a unique directory even when no expansion can be attempted.
 	&if ~run/workspace/save {
 		; Preserve a prior load or resolution failure in the report.

@@ -1,0 +1,13 @@
+// Copyright (c) 2026 xllc contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+{
+  "defau\u006cts": ["-O0", "-Dfirst", "-Dfi\u0072st", "-mcp\u0075=generic"],
+  "targets": {
+    "linux-x86\u005f64": ["-O3", "-march=x86-64-v3", "-mtune=generic", "-Dfast"],
+    "linux-aarch64": ["-march=armv8.2-a+sha3", "-mcpu=neoverse-n1", "-Oz"],
+    "darwin-aarch64": [],
+    "unknown-wasm32": ["-Os", "-D\u0077asm",],
+  },
+  // Force another decoded token after the last stored option.
+  "ro\u006fts": ["lib=\u002e"],
+}

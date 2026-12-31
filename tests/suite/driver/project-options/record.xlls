@@ -1,0 +1,35 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <stdio.h> { @fopen, @fprintf, @fclose }
+&import <stdlib.h> { @getenv }
+&import <unistd.h> { @execvp }
+
+; Record argument boundaries for each launch, then replace this process with
+; the same Clang that the test suite uses for direct compilation.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	%clang = @getenv(&z"REAL_CLANG")
+	; Never fall back to a different toolchain when the fixture is misconfigured.
+	&if icmp eq ptr %clang, null { &ret 125 }
+	; Close the log before exec so a completed command has a complete trace.
+	&if %log = @fopen(&z"launches", &z"a") {
+		~i: i32 = 1
+		; Skip only the recorder's own executable name.
+		&while icmp ult i32 ~i, %argc {
+			%slot = zext i32 ~i to i64
+			%arg = %argv[%slot]
+			%n = call i32 (ptr, ptr, ...) @fprintf(ptr %log, ptr &z"[%s]", ptr %arg)
+			~i = add i32 ~i, 1
+		}
+		%end = call i32 (ptr, ptr, ...) @fprintf(ptr %log, ptr &z"\0A")
+		; A failed flush must not be mistaken for a cache hit.
+		&if icmp ne i32 &(@fclose(%log)), 0 { &ret 125 }
+	} &else {
+		; Recording is required even for a feature query.
+		&ret 125
+	}
+	%argv[0] = %clang
+	@execvp(%clang, %argv)
+	; Successful exec never returns.
+	&ret 126
+}
