@@ -17,6 +17,8 @@ The [architecture](architecture.md) describes the two passes. [Native implementa
 
 The [native compile flags guide](compile-flags.md) covers command-line definitions, guard predicates and function-body selection.
 
+The [CLI and project options plan](cli-project-options.md) covers argument parsing, target defaults and per-root selection.
+
 The [native alignment plan](alignment.md) covers stack storage, explicit alignment and library allocation.
 
 The [assignment plan](assignment-blocks.md) covers trailing field writes and later whole-local zero stores.
