@@ -1,0 +1,132 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# A cold query and an optimized compile share one configured group. Ordinary forwarding stays on the backend.
+cross	run	["{xllc}","build","{dir}/record.xlls","-I","{bindings}","-o","record"]
+cross	run	["cp","{dir}/cross.jsonc","xllc.jsonc"]
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/../machine-options/avx2.xlls","--target=x86_64-linux-gnu","--clang-arg=-fPIC","--clang-arg=-g","--verbose","-o","opt.bc","--report","build.json"]
+cross	json	build.json	/optimization	"O2"
+cross	json	build.json	/defines	["common","fast"]
+cross	contains	stderr	"\"-march=x86-64-v3\",\"-mtune=haswell\",\"-fPIC\",\"-g\""
+cross	count	launches	2	"\n"
+cross	count	launches	2	"[-march=x86-64-v3][-mtune=haswell]"
+cross	count	launches	1	"[-mtune=haswell][-dM][-E]"
+cross	count	launches	1	"[-fPIC][-g]"
+cross	count	launches	1	"[-O2]"
+cross	count	launches	0	"[-mtune=generic]"
+
+# Normalized authored and CLI targets reuse the query across commands, definitions and optimization levels.
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","inspect","{dir}/authored.xlls","-Dextra","-O0","--json"]
+cross	json	stdout	/declarations/0	{"name":"@fast"}
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","expand","{dir}/authored.xlls","-Oz","-o","active.ll"]
+cross	contains	active.ll	"@fast"
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","check","{dir}/authored.xlls","-O3","--report","check.json"]
+cross	count	check.json	1	"\"-O0\""
+cross	count	check.json	1	"\"-march=x86-64-v3\",\"-mtune=haswell\""
+cross	count	launches	3	"\n"
+cross	count	launches	1	"[-dM]"
+
+# Identical explicit selectors reuse the project query even with discovery disabled.
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","inspect","{dir}/../machine-options/avx2.xlls","--no-config","--target=x86_64-linux-gnu","-march=x86-64-v3","-mtune=haswell"]
+cross	contains	stdout	"@shuffle"
+cross	count	launches	3	"\n"
+
+# A tune alone replaces the full group. Only the backend sees the intervening ordinary flag.
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","inspect","{dir}/../machine-options/avx2.xlls","--target=x86_64-linux-gnu","-mtune=generic"]
+cross	absent	stdout	"@shuffle"
+cross	count	launches	1	"[-mtune=generic][-dM]"
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/../machine-options/avx2.xlls","--target=x86_64-linux-gnu","--clang-arg=-mno-avx2","--clang-arg=-fPIC","--clang-arg=-mavx2","-o","fast.o","--verbose"]
+cross	contains	stderr	"\"-mno-avx2\",\"-fPIC\",\"-mavx2\""
+cross	count	launches	1	"[-mno-avx2][-mavx2][-dM]"
+cross	count	launches	1	"[-mno-avx2][-fPIC][-mavx2]"
+cross	count	launches	3	"[-march=x86-64-v3]"
+cross	count	launches	6	"\n"
+
+# Explicit O0 rejects ordinary forwarding before tools, sidecars and output. Machine-only bitcode stays fixed.
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/authored.xlls","-O0","--clang-arg=-g","-o","bad.bc","--report","bad.json"]
+cross	exit	2
+cross	contains	stderr	"unexpected_clang_arg"
+cross	missing	bad.bc
+cross	missing	bad.json
+cross	count	launches	6	"\n"
+cross	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/authored.xlls","-O0","-o","fixed.bc","--verbose"]
+cross	contains	stderr	"\"-disable-llvm-passes\""
+cross	count	stderr	1	"\"-march=x86-64-v3\""
+cross	count	launches	7	"\n"
+
+# Default O0 still applies when an ARM layer changes only the machine group and definitions.
+fixed	run	["{xllc}","build","{dir}/record.xlls","-I","{bindings}","-o","record"]
+fixed	run	["cp","{dir}/cross.jsonc","xllc.jsonc"]
+fixed	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/../machine-options/sha3.xlls","--target=aarch64-linux-gnu","--clang-arg=-fPIC","-o","bad.bc","--save-temps","--report","bad.json"]
+fixed	exit	2
+fixed	contains	stderr	"unexpected_clang_arg"
+fixed	missing	bad.bc
+fixed	missing	bad.json
+fixed	missing	launches
+fixed	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/../machine-options/sha3.xlls","--target=aarch64-linux-gnu","-o","arm.bc","--verbose"]
+fixed	count	launches	2	"[-march=armv8.2-a+sha3]"
+fixed	count	launches	1	"[-disable-llvm-passes]"
+fixed	count	launches	2	"\n"
+fixed	run	["{dis}","arm.bc","-o","-"]
+fixed	contains	stdout	"@hash"
+fixed	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/../machine-options/sha3.xlls","--target=aarch64-linux-gnu","-O1","--clang-arg=-fPIC","-o","allowed.bc"]
+fixed	count	launches	3	"\n"
+fixed	count	launches	1	"[-dM]"
+
+# Wasm may produce a cross object but must never execute as a native test.
+fixed	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","build","{dir}/../targets/authored.xlls","--verbose","-o","web.o"]
+fixed	count	stderr	1	"\"-mcpu=generic\""
+fixed	count	stderr	1	"\"-Os\""
+fixed	count	launches	2	"[-mcpu=generic]"
+fixed	count	launches	5	"\n"
+fixed	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","test","{dir}/../targets/authored.xlls"]
+fixed	exit	1
+fixed	contains	stderr	"unsupported_target_command"
+fixed	count	launches	5	"\n"
+
+# A source-selected layer can restore O0 above optimized defaults.
+resolved	run	["cp","{dir}/zero.jsonc","xllc.jsonc"]
+resolved	run	["{raw_xllc}","build","{dir}/authored.xlls","--clang-arg=-fPIC","-o","rejected.bc","--report","bad.json"]
+resolved	exit	2
+resolved	contains	stderr	"unexpected_clang_arg"
+resolved	missing	rejected.bc
+resolved	missing	bad.json
+resolved	missing	.xllc-cache
+resolved	run	["cp","{dir}/../../modules/project/empty.jsonc","xllc.jsonc"]
+resolved	run	["{raw_xllc}","build","missing.xlls","--clang-arg=-g","-o","missing.bc"]
+resolved	exit	2
+resolved	contains	stderr	"unexpected_clang_arg"
+
+# A filtered first root must not consume the next root’s configured arguments. Repeat in reverse order with a warm cache.
+directory	run	["{xllc}","build","{dir}/record.xlls","-I","{bindings}","-o","record"]
+directory	run	["cp","{dir}/native.jsonc","xllc.jsonc"]
+directory	run	["mkdir","roots"]
+directory	run	["cp","{dir}/../feature-guards/{host_os}.xlls","roots/a.xlls"]
+directory	run	["cp","{dir}/select.xlls","roots/b.xlls"]
+directory	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","test","roots","--filter","select","--verbose"]
+directory	env	MACOSX_DEPLOYMENT_TARGET	"13.0"
+directory	contains	stderr	"PASS select configured"
+directory	count	stderr	1	"\"-mtune=generic\""
+directory	count	stderr	1	"\"-O1\""
+directory	count	stderr	1	"\"stage\":\"compile\""
+directory	count	stderr	1	"\"stage\":\"link\""
+directory	run	["mv","launches","cold"]
+directory	run	["mv","roots/a.xlls","roots/z.xlls"]
+directory	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","test","roots","--filter","select","--verbose"]
+directory	env	MACOSX_DEPLOYMENT_TARGET	"13.0"
+directory	contains	stderr	"PASS select configured"
+directory	count	stderr	1	"\"-mtune=generic\""
+directory	count	stderr	1	"\"-O1\""
+directory	count	stderr	1	"\"stage\":\"compile\""
+directory	count	stderr	1	"\"stage\":\"link\""
+directory	count	launches	2	"\n"
+directory	count	launches	0	"[-dM]"
+directory	count	launches	1	"[-mtune=generic]"
+
+# A CLI host override survives the filtered root and reaches exactly one backend.
+directory	run	["env","CLANG=./record","REAL_CLANG={clang}","{raw_xllc}","test","roots","--filter","select","--verbose","-O0","-march=native"]
+directory	env	MACOSX_DEPLOYMENT_TARGET	"13.0"
+directory	contains	stderr	"PASS select configured"
+directory	count	stderr	1	"\"-march=native\""
+directory	count	stderr	0	"\"-mtune=generic\""
+directory	count	stderr	1	"\"-O0\""

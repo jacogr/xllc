@@ -26,6 +26,10 @@ and the Python bootstrap skip discovery.
 
 The fingerprint includes host defaults for an implicit target, the selected
 driver spelling, its search path for a bare name, and the query arguments.
+The [project options](inputs.md#project-options) and CLI resolve once for
+each profile. Every root selects its own record before feature lookup, test
+filtering and includes. The query and compilation use the same ordered
+machine arguments exactly once. The linker receives no extra machine flags.
 Pass the same machine options to each command. For example, use
 `-march=x86-64-v3 -mtune=generic` with an x86-64 Linux target. Each of
 `-march=`, `-mcpu=` and `-mtune=` takes one nonempty value and can appear

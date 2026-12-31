@@ -119,7 +119,7 @@ define private void @requests.destroy(&ref %Requests ~paths) {
 %TargetOptions = &struct { key: %Str, words: %Array(%Str), effective: %Effective }
 %Project = &struct {
 	searched: i1, name: %Buffer, files: %Inputs,
-	defaults: %Array(%Str), targets: %Array(%TargetOptions), options_site: %Span, fallback: %Effective, prepared: i1
+	defaults: %Array(%Str), targets: %Array(%TargetOptions), fallback: %Effective, prepared: i1
 }
 
 ; Publish a borrowed configuration snapshot without consuming a source ID.

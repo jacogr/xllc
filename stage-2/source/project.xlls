@@ -252,12 +252,10 @@ define internal i1 @project.parse(&ref %Project ~project, &ref %Diagnostics ~ite
 		; A closing brace finishes this layer of the document.
 		&if ~fields/done { &break }
 		%key = @project.key(~r, ~token/start)
-		; Remember the first options key for the application boundary.
+		; Dispatch by the decoded key while retaining its raw diagnostic span.
 		%defaults = @str.equal(~token/text, &"defaults")
 		%targets = @str.equal(~token/text, &"targets")
 		&if or i1 %defaults, %targets {
-			; Both settings may be present even when their containers are empty.
-			&if icmp eq i64 ~project/options_site/end, 0 { ~project/options_site = %key }
 			; Presence is independent of the number of decoded entries.
 			&if or i1 &(and i1 %defaults, ~saw_defaults), &(and i1 %targets, ~saw_targets) {
 				&ret @diagnostics.error(~items, %key, &"duplicate_config_key", &"duplicate project setting", &"combine the entries under a single key")
@@ -303,15 +301,6 @@ define internal i1 @project.parse(&ref %Project ~project, &ref %Diagnostics ~ite
 	&ret @json.read.finish(~r)
 }
 
-; Until effective settings reach code generation, reject a valid option layer
-; at its first key instead of compiling with silently discarded options.
-define private i1 @project.config(&ref %Project ~project, &ref %Diagnostics ~items, %Str %base, &ref %JsonReader ~r) {
-	&try @project.parse(~project, ~items, %base, ~r)
-	; Roots and empty projects retain their existing application path.
-	&if icmp eq i64 ~project/options_site/end, 0 { &ret true }
-	&ret @diagnostics.error(~items, ~project/options_site, &"unknown_config_key", &"project options are not enabled", &"use roots only until project options are supported")
-}
-
 ; Test directories run multiple contexts. Only the first discovers and parses.
 define private i1 @project.load(&ref %Context ~ctx) {
 	; Stand-alone clients can omit discovery and its storage.
@@ -332,7 +321,7 @@ define private i1 @project.load(&ref %Context ~ctx) {
 	&if %first {
 		~r: %JsonReader = @json.reader.jsonc(~files/data[0]/bytes)
 		; Retain the original bytes for diagnostics on a rejected project.
-		&if !@project.config(~project, ~ctx/diagnostics, ~base, ~r) {
+		&if !@project.parse(~project, ~ctx/diagnostics, ~base, ~r) {
 			; Index only on failure. A successful command keeps source zero for its root.
 			~id: i32
 			&try icmp eq i32 &(@sources.register(~ctx/sources, ~ctx/inputs, 0, zeroinitializer, ~id)), &File::Ok

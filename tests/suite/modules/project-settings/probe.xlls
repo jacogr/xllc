@@ -2,12 +2,11 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/string_set> { %StringSet, @string_set.destroy }
-&import <lib:encoding/json_reader> { @json.reader.jsonc }
 &import <lib:encoding/json> {
 	%Json, @json.object, @json.end_object, @json.field.string, @json.field.unsigned, @json.field.boolean,
 	@json.field.array, @json.end_array, @json.string, @json.finish, @json.destroy
 }
-&import <lib:str> { %Str, @str.equal }
+&import <lib:str> { %Str }
 &import <lib:buffer> { @buffer.view }
 &include "../../../../stage-2/lib/platform.xlls"
 &include "../../../../stage-2/ir_stream.xlls"
@@ -66,7 +65,7 @@ define private i1 @probe.next(&ref %Project ~project, &ref %StringSet ~cli, %Str
 	&ret @probe.record(~ctx, ~out)
 }
 
-; Preload a validated project internally while public project acceptance is gated.
+; Inspect the records prepared by ordinary CLI discovery and selection.
 define private i1 @probe.run(i32 %argc, ptr(ptr) %argv, &ref i32 ~status) {
 	~project: %Project = zeroinitializer
 	&defer @project.destroy(~project)
@@ -80,13 +79,6 @@ define private i1 @probe.run(i32 %argc, ptr(ptr) %argv, &ref i32 ~status) {
 	; The first argument names an optional second root, outside the CLI vector.
 	&try icmp uge i32 %argc, 4
 	%next = @machine.string(%argv[1])
-	%empty = @str.equal(%next, &"-")
-	; A dash exercises the real discovery path with no preloaded layers.
-	&if !%empty {
-		~project/searched = true
-		~reader = @json.reader.jsonc(&embed s"settings.jsonc")
-		&try @project.parse(~project, ~ctx/diagnostics, &"./", ~reader)
-	}
 	~snapshot: %Snapshot
 	~status = @cli.run(~ctx, &(sub i32 %argc, 1), &addr(%argv[1]), ~snapshot)
 	~out: %Json = zeroinitializer
@@ -96,7 +88,7 @@ define private i1 @probe.run(i32 %argc, ptr(ptr) %argv, &ref i32 ~status) {
 	&try @json.field.array(~out, &"roots")
 	&try @probe.record(~ctx, ~out)
 	; A single-root probe needs no second path.
-	&if and i1 &(icmp ne i64 %next/len, 0), &(xor i1 %empty, true) {
+	&if icmp ne i64 %next/len, 0 {
 		&try @probe.next(~project, ~cli, %next, ~out)
 	}
 	&try @json.end_array(~out)

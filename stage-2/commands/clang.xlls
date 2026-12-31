@@ -4,9 +4,10 @@
 &import <lib:buffer> { @buffer.append, @buffer.append_byte, @buffer.view }
 &import <lib:memory/arena> { @arena.alloc }
 &import <lib:size> { @size.add }
-&import <lib:str> { %Str, @str.equal }
+&import <lib:str> { %Str, @str.equal, @str.slice }
 &include "../ir_stream.xlls"
 &include "workspace.xlls"
+&include "usage.xlls"
 &import <string.h> { @memcpy }
 &import <stdlib.h> { @getenv, @unsetenv }
 
@@ -132,6 +133,80 @@ define internal i1 @clang.fixed(&ref %BuildPlan ~plan, i1 %check) {
 	; A check has no selected output or optimization level.
 	&if %check { &ret true }
 	&ret and i1 &(@str.equal(~plan/emit, &"bc")), &(@str.equal(~plan/optimization, &"O0"))
+}
+
+; Only machine selectors may accompany the fixed bitcode pipeline. This
+; decision can depend on the target supplied by the source header.
+define internal i1 @clang.valid_flags(&ref %Context ~ctx) {
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; No other forwarding can change the fixed frontend argument policy.
+	&if icmp eq i64 ~plan/flagCount, ~plan/machineCount { &ret true }
+	; All other build formats allow ordinary forwarding.
+	&if !@clang.fixed(~plan, false) { &ret true }
+	@cli.usage(~ctx, &"unexpected_clang_arg", &"unoptimized bitcode accepts only machine options as Clang arguments")
+	&ret false
+}
+
+; Convert project byte views into the driver's writable argument representation.
+; Keep the invocation vector intact even when the first test root is skipped.
+define private i1 @clang.project_flags(&ref %Context ~ctx, &ref %Effective ~settings) {
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; A CLI group is already interleaved with ordinary flags in encounter order.
+	&if icmp ne i64 ~plan/machineCount, 0 { &ret true }
+	; The builtin group requires no argument storage.
+	&if icmp eq i64 ~settings/machineCount, 0 { &ret true }
+	~count: i64
+	; Reserve room for the entire selected group followed by CLI forwarding.
+	&try @size.add(~settings/machineCount, ~plan/flagCount, ~count)
+	~flags: ptr(ptr) = @arena.alloc(~ctx/arena, ~count)
+	&try icmp ne ptr ~flags, null
+	~i: i64 = 0
+	; The query and backend will read these same argument pointers.
+	&while icmp ult i64 ~i, ~settings/machineCount {
+		~flags[~i] = @clang.join(~ctx, &"", ~settings/machine[~i])
+		; Never publish a partial group.
+		&try icmp ne ptr ~flags[~i], null
+		~i = add i64 ~i, 1
+	}
+	~j: i64 = 0
+	; Preserve repeated unrelated switches without feeding them to the probe.
+	&while icmp ult i64 ~j, ~plan/flagCount {
+		~flags[~i] = ~plan/flags[~j]
+		~i = add i64 ~i, 1
+		~j = add i64 ~j, 1
+	}
+	~plan/flags = ~flags
+	~plan/flagCount = ~count
+	~plan/machineCount = ~settings/machineCount
+	&ret true
+}
+
+; Resolve the root's plan before warming the feature cache or evaluating guards.
+define internal i1 @clang.configure(&ref %Context ~ctx) {
+	; Module clients without project storage retain their explicit plan.
+	&if icmp eq ptr ~ctx/effective, null { &ret true }
+	&ref ~settings: %Effective = ~ctx/effective[]
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; Only build and test have an output format. Check always verifies at O0.
+	&if icmp ne i64 ~plan/emit/len, 0 {
+		%level = @str.slice(~settings/level, 1, ~settings/level/len)
+		; Keep the original CLI pointer when it already names the resolved level.
+		&if !@str.equal(~plan/optimization, %level) {
+			~plan/optimization = %level
+			~plan/level = @clang.join(~ctx, &"", ~settings/level)
+			; Never let allocation failure silently revert to a lower layer.
+			&if icmp eq ptr ~plan/level, null {
+				&ret @stage.error(~ctx/diagnostics, &"tool_arguments_failed", &"cannot store the optimization level", &"check available memory")
+			}
+		}
+		; Validate ordinary forwarding after the last possible level override.
+		&try @clang.valid_flags(~ctx)
+	}
+	; Every command consumes the same group for feature selection.
+	&if !@clang.project_flags(~ctx, ~settings) {
+		&ret @stage.error(~ctx/diagnostics, &"tool_arguments_failed", &"cannot store the project machine options", &"check available memory")
+	}
+	&ret true
 }
 
 ; Build the single stdin invocation. Check and bootstrap bitcode use fixed frontend flags.

@@ -1,0 +1,10 @@
+// Copyright (c) 2026 xllc contributors
+// SPDX-License-Identifier: MIT OR Apache-2.0
+{
+  "defaults": ["-O3", "-Dcommon"],
+  "targets": {
+    "linux-x86_64": ["-Dselected", "-O1", "-mtune=generic"],
+    "linux-aarch64": ["-Dselected", "-O1", "-mtune=generic"],
+    "darwin-aarch64": ["-Dselected", "-O1", "-mtune=generic"]
+  }
+}

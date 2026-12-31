@@ -1,16 +1,16 @@
 # Copyright (c) 2026 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Inspect the stored layers while the public application path remains gated.
+# Check stable storage and the corresponding public selection.
 layers	run	["{xllc}","build","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-I","llvm={llvm_bindings}","-o","probe.bc"]
 layers	run	["{lli}","probe.bc"]
 layers	eq	stderr	""
 
 layers	run	["cp","{dir}/layers.jsonc","xllc.jsonc"]
-layers	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
-layers	exit	1
+layers	run	["{raw_xllc}","inspect","{dir}/../../driver/answer.v1.xlls","--target=x86_64-linux-gnu","--report","layers.json","--json"]
 layers	eq	stderr	""
-layers	json	stdout	/diagnostics/0	{"code":"unknown_config_key","location":{"line":4,"column":3,"range":[90,105]}}
+layers	json	stdout	/success	true
+layers	json	layers.json	/defines	["first","fast"]
 layers	run	["{raw_xllc}","inspect","--no-config","{dir}/../../driver/answer.v1.xlls","--json"]
 layers	json	stdout	/success	true
 

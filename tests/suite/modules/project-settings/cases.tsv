@@ -4,6 +4,8 @@
 selection	run	["mkdir","compile"]
 selection	run	["env","-C","compile","{xllc}","build","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-I","llvm={llvm_bindings}","-o","../probe"]
 
+selection	run	["cp","{dir}/settings.jsonc","xllc.jsonc"]
+
 # Authored musl selects project definitions without enabling Linux guard properties.
 selection	run	["./probe","{dir}/gnu.xlls","inspect","{dir}/musl.xlls","--json","-Dextra"]
 selection	json	stderr	/cli	1
@@ -55,10 +57,9 @@ selection	json	stdout	/declarations/0	{"name":"@common"}
 # Every supported host has a two-name layer. CLI-only and empty projects use builtin settings.
 selection	run	["./probe","","inspect","{dir}/plain.xlls","--json"]
 selection	json	stderr	/roots/0	{"origin":"host","defaults":1,"target":2}
-selection	run	["cp","{dir}/settings.jsonc","xllc.jsonc"]
-selection	run	["./probe","-","inspect","{dir}/plain.xlls","--json","--no-config","-Dsingle"]
+selection	run	["./probe","","inspect","{dir}/plain.xlls","--json","--no-config","-Dsingle"]
 selection	json	stderr	/roots/0	{"origin":"host","level":"-O0","optimization":"builtin","machine":"builtin","args":[],"defaults":0,"target":0,"names":["single"]}
 selection	run	["cp","{dir}/../project/empty.jsonc","xllc.jsonc"]
-selection	run	["./probe","-","inspect","{dir}/plain.xlls","--json"]
+selection	run	["./probe","","inspect","{dir}/plain.xlls","--json"]
 selection	json	stderr	/roots/0	{"origin":"host","level":"-O0","optimization":"builtin","machine":"builtin","args":[],"names":[]}
 selection	missing	.xllc-cache
