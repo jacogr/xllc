@@ -84,6 +84,7 @@ define private i1 @driver.default(&ref %Context ~ctx, %Str %suffix) {
 ; Preserve validated options in argv order for compilation and feature selection.
 define internal i32 @driver.flag(&ref %Context ~ctx, ptr(i8) ~arg, i64 %limit) {
 	&ref ~run: %RunReport = ~ctx/report
+	; A missing argument has no string to validate.
 	&if icmp eq ptr ~arg, null { &ret @cli.usage(~ctx, &"invalid_clang_arg", &"expected one Clang argument") }
 	%value = @machine.string(~arg)
 	; Reject attempts to replace xllc's selected phase or files before loading inputs.
@@ -110,25 +111,33 @@ define internal i32 @driver.option(&ref %Context ~ctx, &ref %Arguments ~args) {
 	%word = ~args/name
 	~arg: ptr(i8) = ~args/raw
 	%limit = ~args/limit
+	; Only test matches descriptions, including literal switch spellings.
 	&if and i1 ~ctx/testing, &(@str.equal(%word, &"--filter")) {
+		; An empty substring selects all tests and still counts as a supplied filter.
 		&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne ptr ~ctx/filter/data, null) {
 			&ret @cli.usage(~ctx, &"invalid_filter", &"expected one --filter TEXT")
 		}
 		~ctx/filter = @machine.string(~args/value)
 		&ret &Status.Success
 	}
+	; Verbose invocation records are independent of reports and statistics.
 	&if @str.equal(%word, &"--verbose") {
+		; A repeated switch cannot request a second copy of the same stream.
 		&if ~run/plan/verbose { &ret @cli.usage(~ctx, &"unexpected_arguments", &"duplicate --verbose") }
 		~run/plan/verbose = true
 		&ret &Status.Success
 	}
+	; An explicit format takes precedence over suffix inference.
 	&if @str.equal(%word, &"--emit") {
+		; A later format must not override an earlier one.
 		&if or i1 &(icmp eq ptr ~args/value, null), &(icmp ne i64 ~run/plan/emit/len, 0) {
 			&ret @cli.usage(~ctx, &"invalid_emit", &"expected one --emit format")
 		}
 		~run/plan/emit = @machine.string(~args/value)
 		~suffix: %Str = zeroinitializer
+		; An empty explicit value cannot fall back to the default executable.
 		&if icmp eq i64 ~run/plan/emit/len, 0 { &ret @cli.usage(~ctx, &"invalid_emit", &"missing --emit format") }
+		; Reject unknown formats here to preserve the first option error.
 		&if !@driver.format(~run/plan, ~suffix) { &ret @cli.usage(~ctx, &"invalid_emit", &"expected bc, ll, asm, obj, wasm or exe") }
 		&ret &Status.Success
 	}
@@ -142,6 +151,7 @@ define internal i32 @driver.option(&ref %Context ~ctx, &ref %Arguments ~args) {
 	}
 	; Join forwarded linker switches to the existing ordered input sequence.
 	&if @str.equal(%word, &"--link-arg") {
+		; A missing linker argument must not reach string conversion.
 		&if icmp eq ptr ~args/value, null { &ret @cli.usage(~ctx, &"invalid_link_arg", &"expected one linker argument") }
 		%option = @machine.string(~args/value)
 		; Reject operands and alternate output or phase selectors.
@@ -196,6 +206,7 @@ define internal i32 @driver.option(&ref %Context ~ctx, &ref %Arguments ~args) {
 			&ret &Status.Success
 		}
 	}
+	; Any remaining group is invalid for this driver command.
 	&ret @cli.option(~ctx, &"unknown_option", &(select i1 ~ctx/testing, &typeof(%Str) &"unknown test option", &typeof(%Str) &"unknown build option"), ~args/word)
 }
 
