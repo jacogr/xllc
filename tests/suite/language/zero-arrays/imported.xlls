@@ -7,3 +7,10 @@ define i8 @last() {
 	~buf: [1000 x i8] = zeroinitializer
 	&ret ~buf[999]
 }
+
+; Avoid scalar expansion with either many short rows or a few long rows.
+define void @nested() {
+	~data: [1023 x [144 x i8]] = zeroinitializer
+	~chapters: [5 x [343730 x i8]] = zeroinitializer
+	&ret
+}

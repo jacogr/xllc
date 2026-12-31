@@ -10,6 +10,10 @@ define i32 @main() {
 	; Each visit must clear the same slots again, including the final page.
 	&while icmp ult i32 ~i, 2 {
 		~buf: [&Size x i8] = zeroinitializer
+		; Together the short rows reach the bulk-zero threshold.
+		~rows: [4 x [250 x i8]] = zeroinitializer
+		&if icmp ne i8 ~rows[3][249], 0 { &ret 7 }
+		~rows[3][249] = 1
 		~pages: [21 x %Page] = zeroinitializer
 		&if icmp ne i8 ~buf[0], 0 { &ret 1 }
 		&if icmp ne i8 ~buf[999], 0 { &ret 2 }

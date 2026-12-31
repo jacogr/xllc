@@ -159,9 +159,9 @@ Keep initializer effects at the declaration on every iteration. Use one slot per
 
 ### Zeroing large local arrays
 
-For a fresh, explicitly typed local initialized with `zeroinitializer`, the native compiler uses `llvm.memset.p0.i64` for [large byte arrays](../../tests/suite/language/zero-arrays/edges.xlls). The 1,000-byte cutoff is a compiler heuristic. It avoids LLVM splitting a large aggregate store into thousands of byte stores while keeping small initializers compact. A nonempty array of non-generic managed structs also qualifies when at least one field is a byte array of that size and every field is an integer or a fixed array of integers.
+For a fresh, explicitly typed local initialized with `zeroinitializer`, the native compiler uses `llvm.memset.p0.i64` for [large byte arrays](../../tests/suite/language/zero-arrays/edges.xlls). The 1,000-byte cutoff applies to the whole fixed byte array, including nested dimensions such as `[4 x [250 x i8]]`. A zero extent keeps the ordinary store. It avoids LLVM splitting a large aggregate store into thousands of byte stores while keeping small initializers compact. A nonempty array of non-generic managed structs also qualifies when at least one field is a byte array of that size and every field is an integer or a fixed array of integers.
 
-The write stays at the declaration. LLVM computes the full array stride, including target padding, with the same expression as `&sizeof`. The call assumes no extra alignment. The compiler reuses a declared or imported intrinsic and emits a declaration on demand. Pointer-bearing records, deeper aggregates, assignments and raw LLVM stores retain their existing lowering. An uninitialized local still receives no write. The bootstrap keeps its ordinary stores.
+The write stays at the declaration. LLVM computes the full array stride, including target padding, with the same expression as `&sizeof`. The call assumes no extra alignment. The compiler reuses a declared or imported intrinsic and emits a declaration on demand. Pointer-bearing records, nested records, assignments and raw LLVM stores retain their existing lowering. An uninitialized local still receives no write. The bootstrap keeps its ordinary stores.
 
 ### Indirect values and results
 

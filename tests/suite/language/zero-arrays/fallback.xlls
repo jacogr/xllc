@@ -6,6 +6,9 @@
 
 define void @fallback() {
 	~small: [999 x i8] = zeroinitializer
+	~rows: [3 x [333 x i8]] = zeroinitializer
+	~zero: [1000 x [0 x i8]] = zeroinitializer
+	~words: [5 x [1000 x i32]] = zeroinitializer
 	~empty: [0 x i8] = zeroinitializer
 	~untouched: [1000 x i8]
 	~later: [1000 x i8]
