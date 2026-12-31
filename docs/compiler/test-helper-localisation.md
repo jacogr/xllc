@@ -6,10 +6,11 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 # Localising failures in test helpers
 
 This plan extends [native inline tests](inline-tests.md). In Ragnaröx PVM tests,
-a rejection at `&try @check.results(...)` currently reports only a false
-result. Show the predicate that failed, its evaluated operands and the path
-back to the selected test. Keep the existing test identity, execution order,
-stdout/stderr handling, interrupted case accounting and exit status. No
+a rejection at `&try @check.results(...)` previously reported only a false
+result. The [native consumer results](#native-consumer-results) show the
+failed predicate, its evaluated operands and the path back to the selected
+test. Test identity, execution order, stdout/stderr handling, interrupted
+case accounting and exit status stay the same. No
 automatic rerun, debug information, new syntax or switches are required.
 
 ```llvm
@@ -151,3 +152,92 @@ rejection edge. No rereads after cleanup.
   ordinary IR and bitcode parity, full fixtures, self-hosting and
   `make verify`. Review the evidence before publishing a verified nightly
   and checking the downloaded compiler with the consumer reproducer.
+
+## Native consumer results
+
+At `e050cd5a`, the failing PVM test identifies the comparison in
+`@check.width` and both callers. All 68 unmodified PVM cases and 12 JSON reader
+cases produced identical passing case arrays before and after at O0 and O3.
+The full `vendor/xllc-lib/lib` directory passed all 22 tests in each
+configuration. The extra evidence costs space. Keep the queue to limit
+instrumentation to requested helpers. These measurements do not establish
+a speedup.
+
+### Reproducing the failure
+
+Use Ragnaröx `6c4f7a2c` with its pinned xllc-lib `91d4e156` and
+xllc-bindings `93d89d9c`. Pass the 21 roots from its `xllc.jsonc` as
+absolute paths with repeated `-I`, preserving names and order. In a separate
+copy of `tests/pvm/pairs.xlls`, change only the default continuation in
+`@check.width` from `add i32 %slot, 1` to `add i32 %slot, 2`. Leave fusion
+off. Run `xllc test --no-config COPY --filter "upper and lower products" --json`
+with those roots at each optimisation level.
+
+Both versions exited 1 with one failed case at line 142. Each compiler
+gave byte-identical failure JSON across O0 and O3. At `e511e392` the
+expectation was true and the result false at line 149. At `e050cd5a`
+the [failure record](../tooling.md#failures-inside-test-helpers) showed
+`&ret icmp eq i32 %next, ~expected` at line 109 in `@check.width`, with
+actual 2 and expected 3. It retained the call in `@check.results` at line
+122 and the test call at line 149, with no omitted frames.
+
+### Passing native tests
+
+Use Darwin arm64, LLVM 22.1.8 and `FINAL_FLAGS=-O3` for both compilers.
+Each measurement gives `e511e392` followed by `e050cd5a`. PVM uses the unmodified
+pairs root. JSON uses `lib/encoding/json_reader.xlls` in xllc-lib
+`34472d31` with bindings `40a12abd` and the
+[three compiler roots](../tooling.md#compiler-checkout).
+
+| Root | Level | IR bytes | Executable bytes | Compile and link ms | Execute ms | Peak RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| PVM | O0 | 968711 → 1054444 | 386368 → 419440 | 602 → 617 | 173 → 160 | 57.7 → 58.9 |
+| PVM | O3 | 968711 → 1054444 | 203984 → 270048 | 3495 → 3686 | 388 → 218 | 101.7 → 109.2 |
+| JSON | O0 | 135321 → 148245 | 53536 → 70064 | 260 → 311 | 153 → 119 | 45.4 → 45.3 |
+| JSON | O3 | 135321 → 148245 | 53488 → 53472 | 1137 → 1151 | 117 → 100 | 55.5 → 57.0 |
+
+Run `test --no-config ROOT --json --stats --report REPORT` with the
+corresponding roots and level. Read the staged linked file size during
+warm-up. Take medians of three more runs, alternating compiler order.
+Use the report's expansion output bytes, sum load through link, and time
+execution separately. RSS is Darwin `wait4`'s peak for the command.
+Timing varied substantially. For example, baseline PVM O0 execution
+ranged from 115 to 1061 ms, including process startup.
+
+A separate O0 probe logged queue capacity and length after draining the
+queue and checked the function arena head after each non-global
+`@emitter.release` in `@emit.item`. PVM requested 9 of 24 eligible helpers
+and JSON requested 2 of 24. All 495 PVM and 114 JSON releases left null
+arena heads, matching committed function counts. Peak function arena use
+stayed at 31328 bytes for PVM and rose from 27848 to 27976 bytes for JSON.
+
+### Ordinary compilation
+
+Both compilers used `XLLC_BUILD_VERSION=261231.1607-e050cd5` and
+passed `make verify`. Use the same `e050cd5a` source paths and version
+file as input to both. Without test mode, `expand -o OUT.ll` and
+`build -o OUT.bc` produced byte-identical files across compilers on all
+three roots. The compiler root also reproduced the verified self-host
+bitcode.
+
+LLVM 22.1.8 `opt -passes='default<O3>' -S` on the compiler bitcode
+retained stores and multiple memset calls for `~pair` in `@call.return`
+before branching on observation. Ordinary returns reaching this block
+still pay for initialisation. In a separate scratch build, declaring
+`~pair` without an initializer and assigning `zeroinitializer` under
+`&if %observe` moved those writes into the guarded block. This variant
+also produced identical ordinary files.
+
+Each timing gives baseline, current and scratch guard in that order.
+Measure wall time including startup, rotating the three binaries over
+nine runs after warm-up. Values are medians.
+
+| Ordinary input | IR bytes | Bitcode bytes | Expand ms | Build bitcode ms |
+| --- | ---: | ---: | ---: | ---: |
+| `stage-2/xllc.xlls` | 5877065 | 1896784 | 229 / 234 / 212 | 692 / 636 / 555 |
+| PVM | 530734 | 165776 | 44 / 54 / 47 | 145 / 156 / 200 |
+| JSON | 85599 | 33120 | 16 / 15 / 16 | 123 / 132 / 139 |
+
+The timings overlap and the direction changes by input. Keep the guard
+as a separate performance question. The ordinary output comparison and
+the diagnostic improvement stand independently of these timings.
