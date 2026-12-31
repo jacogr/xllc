@@ -1,0 +1,130 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Paths and filter text own their next word, including a renderer spelling.
+report-path	run	["{xllc}","check","{dir}/../answer.v1.xlls","--report","--json"]
+report-path	eq	stdout	""
+report-path	eq	stderr	""
+report-path	json	--json	/success	true
+report-path	json	--json	/command	"check"
+
+filter-only	run	["{xllc}","test","{dir}/../../inline/selection/roots","--filter","--json"]
+filter-only	exit	1
+filter-only	eq	stdout	""
+filter-only	contains	stderr	"error[no_tests]"
+
+filter-format	run	["{xllc}","test","{dir}/../../inline/selection/roots","--filter","--json","--json","--stats"]
+filter-format	exit	1
+filter-format	json	stdout	/summary	{"selected":0,"passed":0,"failed":0,"unfinished":0}
+filter-format	json	stdout	/cases	[]
+filter-format	count	stderr	3	"xllc stats:"
+filter-format	count	stderr	1	"error[no_tests]"
+
+# Scan past an invalid definition without activating remaining options.
+failure-literal	run	["{xllc}","test","-D","--filter","--json","--report","unused.json"]
+failure-literal	exit	2
+failure-literal	eq	stdout	""
+failure-literal	contains	stderr	"error[invalid_define]"
+failure-literal	missing	unused.json
+
+failure-format	run	["{xllc}","test","-D","--filter","--json","--json","--report","unused.json"]
+failure-format	exit	2
+failure-format	json	stdout	/diagnostics	[{"code":"invalid_define","data":{"option":"-D"}}]
+failure-format	eq	stderr	""
+failure-format	missing	unused.json
+
+# A validated source failure writes a report. A usage error must not.
+source-failure	run	["{xllc}","check","missing.xlls","--report","failure.json","--json"]
+source-failure	exit	1
+source-failure	json	stdout	/diagnostics/0/code	"unreadable_source"
+source-failure	eq	stderr	""
+source-failure	json	failure.json	/failed_stage	"load"
+source-failure	json	failure.json	/success	false
+
+duplicate-report	run	["{xllc}","check","missing.xlls","--report","a.json","--report","b.json","--json"]
+duplicate-report	exit	2
+duplicate-report	json	stdout	/diagnostics/0/code	"invalid_report_path"
+duplicate-report	eq	stderr	""
+duplicate-report	missing	a.json
+duplicate-report	missing	b.json
+
+empty-name	run	["{xllc}","inspect","missing.xlls","--refs","","--json"]
+empty-name	exit	2
+empty-name	json	stdout	/diagnostics/0	{"code":"missing_option_value","data":{"option":"--refs"}}
+empty-name	eq	stderr	""
+
+mode-conflict	run	["{xllc}","inspect","missing.xlls","--symbol","@main","--refs","@main","--report","unused.json","--json"]
+mode-conflict	exit	2
+mode-conflict	json	stdout	/diagnostics/0/code	"unexpected_arguments"
+mode-conflict	eq	stderr	""
+mode-conflict	missing	unused.json
+
+# Cross-option requirements are independent of the order of the pairs.
+mapping-first	run	["{xllc}","expand","{dir}/../answer.v1.xlls","--mappings","-o","part.ll","--report","map.json","--function","@main"]
+mapping-first	eq	stdout	""
+mapping-first	eq	stderr	""
+mapping-first	contains	part.ll	"define i32 @main()"
+mapping-first	absent	part.ll	"define internal i32 @increment"
+mapping-first	json	map.json	/success	true
+
+target-first	run	["{xllc}","build","--dep-target","app","--depfile","app.d","-o","app.bc","{dir}/../answer.v1.xlls"]
+target-first	exists	app.bc
+target-first	contains	app.d	"app:"
+target-first	contains	app.d	"answer.v1.xlls"
+
+missing-function	run	["{xllc}","expand","missing.xlls","--report","unused.json","--function"]
+missing-function	exit	2
+missing-function	eq	stdout	""
+missing-function	contains	stderr	"error[invalid_function_count]"
+missing-function	missing	unused.json
+
+missing-filter	run	["{xllc}","test","missing.xlls","--filter"]
+missing-filter	exit	2
+missing-filter	eq	stdout	""
+missing-filter	contains	stderr	"error[invalid_filter]"
+
+empty-forward	run	["{xllc}","build","missing.xlls","--clang-arg=","-o","app"]
+empty-forward	exit	2
+empty-forward	contains	stderr	"error[invalid_clang_arg]"
+empty-forward	missing	app
+
+# CLI1 observations that change with adjacent operands and ordered errors.
+separated-name	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","-Dflag","@main","--json"]
+separated-name	json	stdout	/target/name	"@main"
+separated-name	eq	stderr	""
+
+separated-function	run	["{xllc}","expand","{dir}/../answer.v1.xlls","--function","-Dflag","@main"]
+separated-function	contains	stdout	"define i32 @main()"
+separated-function	eq	stderr	""
+
+mixed-inspect	run	["{xllc}","inspect","missing.xlls","--bad","-D","--json"]
+mixed-inspect	exit	2
+mixed-inspect	json	stdout	/diagnostics/0/code	"invalid_define"
+mixed-inspect	eq	stderr	""
+
+mixed-build	run	["{xllc}","build","missing.xlls","--bad","--target=","--report","unused.json"]
+mixed-build	exit	2
+mixed-build	contains	stderr	"error[unsupported_target]"
+mixed-build	eq	stdout	""
+mixed-build	missing	unused.json
+
+test-option	run	["{xllc}","test","missing.xlls","--bad","--json"]
+test-option	exit	2
+test-option	eq	stdout	""
+test-option	contains	stderr	"error[unknown_option]"
+
+# One representative of each current permutation outcome.
+source-first	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--refs","@main","--tests","--json"]
+source-first	json	stdout	/target/name	"@main"
+source-first	json	stdout	/success	true
+source-first	eq	stderr	""
+
+tests-first	run	["{xllc}","inspect","{dir}/../answer.v1.xlls","--tests","--refs","@main","--json"]
+tests-first	exit	2
+tests-first	json	stdout	/diagnostics/0/code	"unexpected_arguments"
+tests-first	eq	stderr	""
+
+format-first	run	["{xllc}","inspect","--json","{dir}/../answer.v1.xlls","--refs","@main","--tests"]
+format-first	exit	2
+format-first	eq	stdout	""
+format-first	contains	stderr	"error[unexpected_arguments]"

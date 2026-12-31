@@ -23,6 +23,8 @@ The [native alignment plan](alignment.md) covers stack storage, explicit alignme
 
 The [assignment plan](assignment-blocks.md) covers trailing field writes and later whole-local zero stores.
 
+The [CLI compatibility matrix](cli-compatibility.md) records current argument handling, planned changes and directory replay costs.
+
 The [native diagnostics plan](diagnostics-plan.md) covers caller-owned fields, cleanup order and the review required before surfacing findings in `check`.
 
 ## Bootstrap contract
