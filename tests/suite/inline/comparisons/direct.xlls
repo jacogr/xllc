@@ -1,0 +1,39 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+@counter = internal global i32 0
+
+define private i32 @next() {
+	%old = load i32, ptr @counter
+	store i32 &(add i32 %old, 1), ptr @counter
+	&ret %old
+}
+
+; Each side runs once, even on the rejecting edge.
+&test "calls" {
+	&try icmp eq i32 &(@next()), &(@next())
+}
+&test "once" {
+	%1 = load i32, ptr @counter
+	&try icmp eq i32 %1, 2
+}
+
+&test "outer" {
+	&try icmp ne i1 &(icmp eq i32 2, 2), true
+}
+&test "inverted" {
+	&try !icmp slt i8 -7, 0
+}
+&test "unsigned" {
+	&try icmp ult i8 -1, 2
+}
+&test "wide" {
+	&try icmp eq i128 18446744073709551616, 1
+}
+&test "address" {
+	&try icmp eq ptr @counter, null
+}
+&test "fallback" {
+	&try icmp eq i32 2, 2
+	&try xor i1 &(icmp ne i32 2, 2), false
+}

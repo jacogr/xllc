@@ -2,7 +2,10 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { %Array, @array.reserve }
-&import <lib:str> { %Str }
+&import <lib:str> { %Str, @str.equal }
+&include "literals.xlls"
+&include "../source/scanner.xlls"
+&include "../source/span.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.append, @buffer.append_decimal, @buffer.view }
 &include "conditional.xlls"
@@ -10,8 +13,83 @@
 &include "section.xlls"
 &include "storage.xlls"
 
-; Both values have already been materialized for the same icmp.
-%TestComparison = &struct { typ: ptr(%Type), actual: %Str, expected: %Str }
+; A typed call already knows its domain. Native icmp supplies only LLVM spelling.
+%TestComparison = &struct {
+	typ: ptr(%Type), actual: %Str, expected: %Str,
+	llvm: %Str, predicate: %Str, inverted: i1, left: %Span, right: %Span
+}
+
+; Match the expression including its wrapper, not just the instruction inside.
+define private i1 @test.origin(%Span %expr, %Span %origin) {
+	&try icmp eq i32 %expr/file, %origin/file
+	&try icmp eq i64 %expr/start, %origin/start
+	&ret icmp eq i64 %expr/end, %origin/end
+}
+
+; A nested instruction must never replace the owning comparison's spans.
+define internal i1 @test.comparison(&ref %FunctionEmitter ~work, %Span ~range, %Span %origin, &ref %TestComparison ~pair) {
+	%guard = @test.origin(~work/predicate, %origin)
+	&if !%guard {
+		&if !@test.origin(~work/boolean_return, %origin) { &ret true }
+	}
+	~parser = @type.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~work/arena)
+	~parts: %Type.Parts
+	&try @type.parts(~parser, ~range, ~parts)
+	&if icmp ult i64 ~parts/len, 6 { &ret true }
+	&ref ~files: %Sources = &addr(~work/inputs/sources[])
+	&if !@str.equal(@span.bytes(~files, ~parts/first[0]), &"icmp") { &ret true }
+	%type = @span.bytes(~files, ~parts/first[2])
+	&if !@type.integer(%type) {
+		&if !@str.equal(%type, &"ptr") { &ret true }
+	}
+	; Split only at the top-level comma. Ignore instructions with extra metadata.
+	~range/start = ~parts/first[3]/start
+	~scan = @scanner.init(~files, ~work/inputs/diagnostics[], ~range)
+	&defer @scanner.destroy(~scan)
+	&try @scanner.element(~scan, ~pair/left)
+	&try @scanner.element(~scan, ~pair/right)
+	&if icmp ne i64 ~pair/right/end, ~parts/span/end { &ret true }
+	~pair/llvm = %type
+	~pair/predicate = @span.bytes(~files, ~parts/first[1])
+	~pair/inverted = and i1 %guard, ~work/inverted
+	&ret true
+}
+
+; A complete replacement names the value already staged for this use. Leave
+; partial edits, constant expressions, poison and undef to boolean reporting.
+define private %Str @test.operand(&ref %FunctionEmitter ~work, %Span %span, i64 ~mark) {
+	~value = @span.bytes(~work/inputs/sources[], %span)
+	&while icmp ult i64 ~mark, ~work/replacements/len {
+		&ref ~edit: %Replacement = ~work/replacements/data[~mark]
+		~mark = add i64 ~mark, 1
+		&if icmp ule i64 ~edit/site/end, %span/start { &continue }
+		&if icmp uge i64 ~edit/site/start, %span/end { &break }
+		&if !@test.origin(~edit/site, %span) { &ret zeroinitializer }
+		~value = ~edit/value
+		&break
+	}
+	&if icmp eq i64 ~value/len, 0 { &ret zeroinitializer }
+	&if icmp eq i8 ~value/data[0], '%' { &ret ~value }
+	&if icmp eq i8 ~value/data[0], '@' { &ret ~value }
+	&if @literal.decimal(~value) { &ret ~value }
+	&if @str.equal(~value, &"true") { &ret ~value }
+	&if @str.equal(~value, &"false") { &ret ~value }
+	&if @str.equal(~value, &"null") { &ret ~value }
+	&ret zeroinitializer
+}
+
+; The replacement vector is rewound after replay. Its strings borrow stable bytes.
+define internal void @test.capture(&ref %FunctionEmitter ~work, &ref %TestComparison ~pair, i64 %mark) {
+	~pair/actual = @test.operand(~work, ~pair/left, %mark)
+	~pair/expected = @test.operand(~work, ~pair/right, %mark)
+	&ret
+}
+
+define internal ptr(%TestComparison) @test.pair(&ref %TestComparison ~pair) {
+	&if icmp eq i64 ~pair/actual/len, 0 { &ret null }
+	&if icmp eq i64 ~pair/expected/len, 0 { &ret null }
+	&ret &addr(~pair)
+}
 
 ; The fixed header includes the forwarding count and four site IDs.
 &const Test.Payload = 8
@@ -31,13 +109,11 @@ define internal ptr(%TestSite) @test.site(&ref %Module ~module, i64 %id) {
 }
 
 ; The comparison checker admits only integers and native pointers.
-define private i1 @test.layout(&ref %FunctionEmitter ~work, &ref %TestSite ~row, &ref %Type ~typ) {
-	~row/pointer = or i1 &(icmp eq i32 ~typ/kind, &Type::Pointer), &(@type.native_pointer(~typ))
+define private i1 @test.width(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %word) {
 	&if ~row/pointer {
 		; Both supported native test hosts have 64-bit pointers.
 		~row/bits = 64
 	} &else {
-		%word = ~typ/llvm
 		&try @type.integer(%word)
 		~i: i64 = 1
 		; LLVM IntegerType::MAX_INT_BITS bounds each width before rounding.
@@ -53,6 +129,12 @@ define private i1 @test.layout(&ref %FunctionEmitter ~work, &ref %TestSite ~row,
 	~row/words = lshr i64 &(add i64 ~row/bits, 63), 6
 	&ref ~module: %Module = &addr(~work/inputs/module[])
 	&if icmp ugt i64 ~row/words, ~module/test_words { ~module/test_words = ~row/words }
+	&ret true
+}
+
+define private i1 @test.layout(&ref %FunctionEmitter ~work, &ref %TestSite ~row, &ref %Type ~typ) {
+	~row/pointer = or i1 &(icmp eq i32 ~typ/kind, &Type::Pointer), &(@type.native_pointer(~typ))
+	&try @test.width(~work, ~row, ~typ/llvm)
 	; A distinct integer comparison carries its own source domain.
 	&if @type.domain(~typ) {
 		~row/domain = ~typ/identity[]/domain
@@ -157,10 +239,10 @@ define private i1 @test.observe(&ref %FunctionEmitter ~work, &ref %TestSite ~row
 }
 
 ; Only the original failure may read a typed error or store comparison values.
-define private i1 @test.payload(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %payload, &ref %ResolvedCall ~call, ptr(%TestComparison) %pair, &ref %Storage ~error) {
+define private i1 @test.payload(&ref %FunctionEmitter ~work, &ref %TestSite ~row, %Str %payload, ptr(%ResolvedCall) %call, ptr(%TestComparison) %pair, ptr(%Storage) %error) {
 	; The expected operand follows all words of the evaluated actual operand.
 	&if icmp ne ptr %pair, null {
-		%type = %pair[]/typ[]/llvm
+		%type = %pair[]/llvm
 		&try @test.scalar(~work, ~row, %type, %pair[]/actual, %payload)
 		~expected: %Str
 		&try @name.temp(~work, ~expected)
@@ -176,8 +258,8 @@ define private i1 @test.payload(&ref %FunctionEmitter ~work, &ref %TestSite ~row
 	}
 	; A typed failure exclusively publishes its private error slot.
 	~code: %Value
-	&try @storage.finish(~work, ~error, ~row/site, false, zeroinitializer, ~code)
-	&ref ~sig: %Signature = @call.signature(~call)
+	&try @storage.finish(~work, %error[], ~row/site, false, zeroinitializer, ~code)
+	&ref ~sig: %Signature = @call.signature(%call[])
 	&ref ~typ: %Type = @type.canonical(~sig/error_type[])
 	&ret @test.scalar(~work, ~row, ~typ/llvm, ~code/value, %payload)
 }
@@ -192,6 +274,12 @@ define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%R
 	; Only call sites need durable callee and outcome metadata.
 	&if icmp ne ptr %call, null {
 		&try @test.observe(~work, ~row, %call[], %pair)
+	} &else &if icmp ne ptr %pair, null {
+		~row/kind = &TestFailure::Mismatch
+		~row/predicate = %pair[]/predicate
+		~row/inverted = %pair[]/inverted
+		~row/pointer = @str.equal(%pair[]/llvm, &"ptr")
+		&try @test.width(~work, ~row, %pair[]/llvm)
 	}
 	; Append the complete row by value so growth cannot invalidate a live site.
 	&ref ~sites: %Array(%TestSite) = ~work/inputs/module[]/test_sites
@@ -216,7 +304,7 @@ define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%R
 	&try @section.generated(~work/body, &", null\0A\09", %site)
 	&try @block.branch(~work, %site, %site, ~live, ~write, ~done)
 	&try @block.label(~work, ~write, %site)
-	&try @test.payload(~work, ~row, ~payload, %call[], %pair, %error[])
+	&try @test.payload(~work, ~row, ~payload, %call, %pair, %error)
 	&try @block.jump(~work, ~done, %site)
 	&ret @block.label(~work, ~done, %site)
 }

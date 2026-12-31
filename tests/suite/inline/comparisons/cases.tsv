@@ -1,0 +1,24 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+values	run	["{xllc}","test","{dir}/direct.xlls","-O0","--json"]
+values	exit	1
+values	json	stdout	/summary	{"selected":8,"passed":1,"failed":7}
+values	json	stdout	/cases/0/failure	{"predicate":"eq","inverted":false,"bits":32,"actual":"0","expected":"1"}
+values	json	stdout	/cases/1/status	"passed"
+values	json	stdout	/cases/2/failure	{"predicate":"ne","bits":1,"actual":"1","expected":"1"}
+values	json	stdout	/cases/3/failure	{"predicate":"slt","inverted":true,"bits":8,"actual":"-7","expected":"0"}
+values	json	stdout	/cases/4/failure	{"predicate":"ult","bits":8,"actual":"255","expected":"2"}
+values	json	stdout	/cases/5/failure	{"bits":128,"actual":"0x00000000000000010000000000000000","expected":"0x00000000000000000000000000000001"}
+values	json	stdout	/cases/6/failure	{"pointer":true,"bits":64,"expected":"0x0000000000000000"}
+values	json	stdout	/cases/7/failure	{"expected":"true","actual":"false"}
+
+optimized	run	["{xllc}","test","{dir}/direct.xlls","-O3"]
+optimized	exit	1
+optimized	contains	stderr	"icmp eq: expected 1, actual 0"
+optimized	contains	stderr	"PASS once"
+optimized	contains	stderr	"icmp ne: expected 1, actual 1"
+optimized	contains	stderr	"!icmp slt: expected 0, actual -7"
+optimized	contains	stderr	"icmp ult: expected 2, actual 255"
+optimized	contains	stderr	"expected true, actual false"
+optimized	contains	stderr	"8 selected, 1 passed, 7 failed"

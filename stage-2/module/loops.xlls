@@ -230,7 +230,12 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	&try @control.failure(~work, ~failure)
 	~work/guard_call = null
 	; Materialize exactly once and use the shared negation rule.
-	&try @block.test(~work, ~op, ~parts/span, ~success, ~failure)
+	~pair: %TestComparison = zeroinitializer
+	%prior = ~work/comparison
+	&if icmp ne i64 ~work/fn[]/record/len, 0 { ~work/comparison = &addr(~pair) }
+	%resolved = @block.test(~work, ~op, ~parts/span, ~success, ~failure)
+	~work/comparison = %prior
+	&try %resolved
 	; Only a complete optional call can signal absence. A plain i1 tests a value.
 	&if and i1 &(icmp eq i32 ~work/fn[]/signature/outcome, &Outcome::Optional), &(icmp ne i32 ~work/guard, &Guard::Status) {
 		&ret @flow.error(~work, ~op, ~work/fn[]/signature/return_span, &s"function result declared here", &s"invalid_try_result", &s"boolean guard cannot propagate absence", &s"use &try on an optional call or return &ret(none) explicitly")
@@ -243,7 +248,7 @@ define private i1 @control.propagate(&ref %FunctionEmitter ~work, %Span %site, %
 	%accepts = ~work/accepts
 	~work/accepts = null
 	; Rejection runs cleanup while all conditional sources remain active.
-	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection, null, ~work/guard_call, null)
+	&try @control.resume(~work, %site, ~op, ~failure, ~success, ~work/guard_error, ~work/rejection, null, ~work/guard_call, @test.pair(~pair))
 	@borrow.apply(~work, ~work/guard_yes)
 	~work/guard_yes = null
 	~work/guard_no = null

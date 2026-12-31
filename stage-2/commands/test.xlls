@@ -257,10 +257,21 @@ define private i1 @tests.collect(&ref %Module ~module, &ref %TestRun ~run) {
 	&ret icmp eq i64 ~offset, ~run/records/len
 }
 
-; Narrow integers use unsigned decimal. Preserve every bit of wide values and addresses.
+; Signed predicates use signed decimal within one word. Preserve every bit of wide values and addresses.
 define private i1 @tests.value(&ref %Buffer ~out, &ref %TestSite ~site, ptr(i64) %words) {
 	; The normal decimal path can represent a complete non-pointer word.
 	&if and i1 &(icmp eq i64 ~site/words, 1), &(xor i1 ~site/pointer, true) {
+		; Compare the original sign bit before extending a narrow negative value.
+		&if icmp ne i64 ~site/predicate/len, 0 {
+			&if icmp eq i8 ~site/predicate/data[0], 's' {
+				%extend = sub i64 64, ~site/bits
+				%signed = ashr i64 &(shl i64 %words[], %extend), %extend
+				&if icmp slt i64 %signed, 0 {
+					&try @buffer.append_byte(~out, '-')
+					&ret @buffer.append_decimal(~out, &(sub i64 0, %signed))
+				}
+			}
+		}
 		&ret @buffer.append_decimal(~out, %words[])
 	}
 	&try @buffer.append(~out, &"0x")
@@ -312,6 +323,12 @@ define private i1 @tests.failure(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Te
 		&defer @buffer.destroy(~expected)
 		&defer @buffer.destroy(~actual)
 		&try @tests.values(~row, ~expected, ~actual)
+		&if icmp ne i64 ~site/predicate/len, 0 {
+			&if ~site/inverted { &try @buffer.append_byte(~out, '!') }
+			&try @buffer.append(~out, &"icmp ")
+			&try @buffer.append(~out, ~site/predicate)
+			&try @buffer.append(~out, &": ")
+		}
 		&try @buffer.append(~out, &"expected ")
 		&try @buffer.append(~out, @buffer.view(~expected))
 		&try @buffer.append(~out, &", actual ")
@@ -433,6 +450,12 @@ define private i1 @tests.outcome(&ref %Json ~out, &ref %Context ~ctx, &ref %Test
 	}
 	&try @tests.values(~row, ~expected, ~actual)
 	&try @json.field.string(~out, &"kind", &"expectation")
+	&if icmp ne i64 ~site/predicate/len, 0 {
+		&try @json.field.string(~out, &"predicate", ~site/predicate)
+		&try @json.field.boolean(~out, &"inverted", ~site/inverted)
+		&try @json.field.unsigned(~out, &"bits", ~site/bits)
+		&try @json.field.boolean(~out, &"pointer", ~site/pointer)
+	}
 	&try @json.field.string(~out, &"expected", @buffer.view(~expected))
 	&try @json.field.string(~out, &"actual", @buffer.view(~actual))
 	&ret @json.end_object(~out)
