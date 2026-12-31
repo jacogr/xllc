@@ -1,0 +1,136 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Inspect the stored layers while the public application path remains gated.
+layers	run	["{xllc}","build","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-I","llvm={llvm_bindings}","-o","probe.bc"]
+layers	run	["{lli}","probe.bc"]
+layers	eq	stderr	""
+
+layers	run	["cp","{dir}/layers.jsonc","xllc.jsonc"]
+layers	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+layers	exit	1
+layers	eq	stderr	""
+layers	json	stdout	/diagnostics/0	{"code":"unknown_config_key","location":{"line":4,"column":3,"range":[90,105]}}
+layers	run	["{raw_xllc}","inspect","--no-config","{dir}/../../driver/answer.v1.xlls","--json"]
+layers	json	stdout	/success	true
+
+repeat-defaults	run	["cp","{dir}/repeat-defaults.jsonc","xllc.jsonc"]
+repeat-defaults	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+repeat-defaults	exit	1
+repeat-defaults	eq	stderr	""
+repeat-defaults	json	stdout	/diagnostics/0	{"code":"duplicate_config_key","location":{"line":3,"column":16,"range":[101,116]}}
+
+repeat-targets	run	["cp","{dir}/repeat-targets.jsonc","xllc.jsonc"]
+repeat-targets	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+repeat-targets	exit	1
+repeat-targets	eq	stderr	""
+repeat-targets	json	stdout	/diagnostics/0	{"code":"duplicate_config_key","location":{"line":3,"column":15,"range":[100,109]}}
+
+repeat-key	run	["cp","{dir}/repeat-key.jsonc","xllc.jsonc"]
+repeat-key	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+repeat-key	exit	1
+repeat-key	eq	stderr	""
+repeat-key	json	stdout	/diagnostics/0	{"code":"duplicate_config_key","location":{"line":3,"column":31,"range":[116,135]}}
+
+wildcard	run	["cp","{dir}/wildcard.jsonc","xllc.jsonc"]
+wildcard	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+wildcard	exit	1
+wildcard	eq	stderr	""
+wildcard	json	stdout	/diagnostics/0	{"code":"invalid_config_target","location":{"line":3,"column":13,"range":[98,107]}}
+
+alias	run	["cp","{dir}/alias.jsonc","xllc.jsonc"]
+alias	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+alias	exit	1
+alias	eq	stderr	""
+alias	json	stdout	/diagnostics/0	{"code":"invalid_config_target","location":{"line":3,"column":13,"range":[98,112]}}
+
+defaults-type	run	["cp","{dir}/defaults-type.jsonc","xllc.jsonc"]
+defaults-type	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+defaults-type	exit	1
+defaults-type	eq	stderr	""
+defaults-type	json	stdout	/diagnostics/0	{"code":"invalid_config","location":{"line":3,"column":13,"range":[98,102]}}
+
+targets-type	run	["cp","{dir}/targets-type.jsonc","xllc.jsonc"]
+targets-type	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+targets-type	exit	1
+targets-type	eq	stderr	""
+targets-type	json	stdout	/diagnostics/0	{"code":"invalid_config","location":{"line":3,"column":12,"range":[97,98]}}
+
+target-type	run	["cp","{dir}/target-type.jsonc","xllc.jsonc"]
+target-type	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+target-type	exit	1
+target-type	eq	stderr	""
+target-type	json	stdout	/diagnostics/0	{"code":"invalid_config","location":{"line":3,"column":29,"range":[114,118]}}
+
+element	run	["cp","{dir}/element.jsonc","xllc.jsonc"]
+element	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+element	exit	1
+element	eq	stderr	""
+element	json	stdout	/diagnostics/0	{"code":"invalid_config","location":{"line":3,"column":20,"range":[105,107]}}
+
+optimization	run	["cp","{dir}/optimization.jsonc","xllc.jsonc"]
+optimization	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+optimization	exit	1
+optimization	eq	stderr	""
+optimization	json	stdout	/diagnostics/0	{"code":"duplicate_config_option","location":{"line":3,"column":20,"range":[105,110]}}
+
+machine	run	["cp","{dir}/machine.jsonc","xllc.jsonc"]
+machine	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+machine	exit	1
+machine	eq	stderr	""
+machine	json	stdout	/diagnostics/0	{"code":"duplicate_config_option","location":{"line":3,"column":45,"range":[130,146]}}
+
+definition	run	["cp","{dir}/definition.jsonc","xllc.jsonc"]
+definition	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+definition	exit	1
+definition	eq	stderr	""
+definition	json	stdout	/diagnostics/0	{"code":"invalid_define","location":{"line":3,"column":14,"range":[99,109]}}
+
+level	run	["cp","{dir}/level.jsonc","xllc.jsonc"]
+level	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+level	exit	1
+level	eq	stderr	""
+level	json	stdout	/diagnostics/0	{"code":"invalid_config_option","location":{"line":3,"column":14,"range":[99,104]}}
+
+forward	run	["cp","{dir}/forward.jsonc","xllc.jsonc"]
+forward	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+forward	exit	1
+forward	eq	stderr	""
+forward	json	stdout	/diagnostics/0	{"code":"invalid_config_option","location":{"line":3,"column":14,"range":[99,118]}}
+
+empty	run	["cp","{dir}/empty.jsonc","xllc.jsonc"]
+empty	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+empty	exit	1
+empty	eq	stderr	""
+empty	json	stdout	/diagnostics/0	{"code":"invalid_config_option","location":{"line":3,"column":14,"range":[99,108]}}
+
+nul	run	["cp","{dir}/nul.jsonc","xllc.jsonc"]
+nul	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+nul	exit	1
+nul	eq	stderr	""
+nul	json	stdout	/diagnostics/0	{"code":"invalid_config_option","location":{"line":3,"column":14,"range":[99,116]}}
+
+joined	run	["cp","{dir}/joined.jsonc","xllc.jsonc"]
+joined	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+joined	exit	1
+joined	eq	stderr	""
+joined	json	stdout	/diagnostics/0	{"code":"invalid_config_option","location":{"line":3,"column":14,"range":[99,117]}}
+
+native	run	["cp","{dir}/native.jsonc","xllc.jsonc"]
+native	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+native	exit	1
+native	eq	stderr	""
+native	json	stdout	/diagnostics/0	{"code":"invalid_config_option","location":{"line":3,"column":14,"range":[99,114]}}
+
+malformed	run	["cp","{dir}/malformed.jsonc","xllc.jsonc"]
+malformed	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+malformed	exit	1
+malformed	eq	stderr	""
+malformed	json	stdout	/diagnostics/0	{"code":"invalid_config_json","location":{"line":3,"column":39,"range":[124,125]}}
+
+unused	run	["cp","{dir}/unused.jsonc","xllc.jsonc"]
+unused	run	["{raw_xllc}","inspect","missing.xlls","-O2","--json"]
+unused	exit	1
+unused	eq	stderr	""
+unused	json	stdout	/diagnostics/0	{"code":"invalid_config_option","location":{"line":3,"column":82,"range":[167,191]}}
+unused	missing	.xllc-cache

@@ -1,0 +1,59 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:str> { %Str, @str.equal }
+&import <lib:array> { %Array }
+&import <lib:encoding/json_reader> { @json.reader.jsonc }
+&import <string.h> { @strlen }
+&include "../../../../stage-2/lib/platform.xlls"
+&include "../../../../stage-2/ir_stream.xlls"
+&include "../../../../stage-2/source/project.xlls"
+
+; Check both the byte view and the trailing sentinel needed by Clang.
+define private i1 @probe.word(%Str %word, %Str %expected) {
+	; Check the bounded view before asking libc to scan for a sentinel.
+	&try @str.equal(%word, %expected)
+	&ret icmp eq i64 &(@strlen(%word/data)), %word/len
+}
+
+; All reads occur after the parser has released its scratch buffer.
+define private i1 @probe.layers(&ref %Project ~project, &ref %Diagnostics ~items) {
+	~reader = @json.reader.jsonc(&embed s"layers.jsonc")
+	; Every setting must parse before any indexed reads.
+	&try @project.parse(~project, ~items, &"./", ~reader)
+	; The escaped roots key follows both option layers.
+	&try icmp eq i64 ~project/files/roots/len, 1
+	&try @probe.word(~project/files/roots/data[0]/name, &"lib")
+	; Retain repeated definitions in order for the later union.
+	&try icmp eq i64 ~project/defaults/len, 4
+	&try @probe.word(~project/defaults/data[0], &"-O0")
+	&try @probe.word(~project/defaults/data[1], &"-Dfirst")
+	&try @probe.word(~project/defaults/data[2], &"-Dfirst")
+	&try @probe.word(~project/defaults/data[3], &"-mcpu=generic")
+	; Each canonical key owns an independent vector.
+	&try icmp eq i64 ~project/targets/len, 4
+	&ref ~targets: %Array(%TargetOptions) = ~project/targets
+	&try @probe.word(~targets/data[0]/key, &"linux-x86_64")
+	; Check the first vector after several later allocations.
+	&try icmp eq i64 ~targets/data[0]/words/len, 4
+	&try @probe.word(~targets/data[0]/words/data[1], &"-march=x86-64-v3")
+	&try @probe.word(~targets/data[0]/words/data[2], &"-mtune=generic")
+	&try @probe.word(~targets/data[0]/words/data[3], &"-Dfast")
+	; A CPU feature suffix belongs to the argument.
+	&try icmp eq i64 ~targets/data[1]/words/len, 3
+	&try @probe.word(~targets/data[1]/words/data[0], &"-march=armv8.2-a+sha3")
+	; An empty layer must not absorb its neighbor.
+	&try icmp eq i64 ~targets/data[2]/words/len, 0
+	; The final decoded word must survive the subsequent root.
+	&try icmp eq i64 ~targets/data[3]/words/len, 2
+	&ret @probe.word(~targets/data[3]/words/data[1], &"-Dwasm")
+}
+
+; Exercise parsing independently of public option application.
+define i32 @main() {
+	~project: %Project = zeroinitializer
+	&defer @project.destroy(~project)
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	&ret select i1 &(@probe.layers(~project, ~items)), i32 0, i32 1
+}
