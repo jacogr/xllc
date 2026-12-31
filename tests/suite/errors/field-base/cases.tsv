@@ -100,3 +100,12 @@ notes	exit	1
 notes	contains	stderr	"nested.xlls:14:50: error[invalid_field_base]: cannot select 'value' on '~state/history/slot' because scalar type 'i32' has no named fields"
 notes	count	stderr	2	"provider.xlls:6:22: note: field 'slot' declared here in '%History'"
 notes	contains	stderr	"handles.xlls:4:25: note: alias '%Handle' represents 'i64' here"
+
+qualified	run	["{xllc}","check","--no-config","{dir}/qualified.xlls","--json"]
+qualified	exit	1
+qualified	count	stdout	3	"\"alias\":\"ns::%Handle\""
+qualified	count	stdout	3	"\"representation\":\"i32\""
+qualified	json	stdout	/diagnostics/2	{"related":{"location":{"line":6}},"secondary":{"location":{"line":5,"column":26}},"data":{"base":"%wrap/id","containing_type":"%Wrap"}}
+qualified	run	["{xllc}","inspect","--no-config","{dir}/qualified.xlls","--symbol","@read","-Dwide","--json"]
+qualified	exit	1
+qualified	json	stdout	/diagnostics/0	{"secondary":{"location":{"line":4,"column":25}},"data":{"alias":"ns::%Handle","representation":"i64","base":"%id"}}
