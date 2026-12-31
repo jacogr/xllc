@@ -1,0 +1,15 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:slice> { %Bytes, @slice.sub }
+
+%AssuranceOutcome = &struct { assignments: %Bytes, available: %Bytes }
+
+define ?%AssuranceOutcome @outcome(%AssuranceOutcome %slots, i64 %n, i64 %m) {
+	~count: i64 = %m
+	~out: %AssuranceOutcome = zeroinitializer {
+		assignments = &try @slice.sub(%slots/assignments, 0, %n),
+		available = &try @slice.sub(%slots/available, 0, ~count)
+	}
+	&ret ~out
+}

@@ -4,7 +4,7 @@
 &include "lexical.xlls"
 &include "../source/span.xlls"
 
-%RelativeWrite = &struct { destination: %Span, equal: %Span, rhs: %Span }
+%RelativeWrite = &struct { destination: %Span, equal: %Span, rhs: %Span, unexpected: %Span }
 
 ; Read a significant token or a whole balanced group within a bounded statement.
 ; Every successful return is at depth zero, including after a nested index.
@@ -115,6 +115,8 @@ define internal i1 @writes.next(&ref %Sources ~files, &ref %Scanner ~scan, &ref 
 	&while true {
 		&try @writes.unit(~scan, ~part)
 		&if icmp eq i64 ~part/start, ~part/end { &ret true }
+		; A second top-level assignment cannot belong to this operand.
+		&if icmp eq i8 ~scan/data[~part/start], '=' { ~entry/unexpected = ~part }
 		&if icmp eq i8 ~scan/data[~part/start], ',' {
 			%resume = ~scan/pos
 			~next: %RelativeWrite
@@ -122,6 +124,10 @@ define internal i1 @writes.next(&ref %Sources ~files, &ref %Scanner ~scan, &ref 
 			~scan/pos = %resume
 			&if icmp ne i64 ~next/equal/end, 0 { &ret true }
 			&if icmp eq i64 ~next/destination/end, 0 { &ret true }
+			; Keep malformed commas in the probe span, but flag them for lowering.
+			&if or i1 &(icmp eq i64 ~entry/rhs/start, ~entry/rhs/end), &(icmp eq i8 ~scan/data[~next/destination/start], ',') {
+				~entry/unexpected = ~part
+			}
 		}
 		&if icmp eq i64 ~entry/rhs/start, ~entry/rhs/end { ~entry/rhs/start = ~part/start }
 		~entry/rhs/end = ~part/end

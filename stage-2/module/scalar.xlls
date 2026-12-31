@@ -39,12 +39,13 @@
 &include "moves.xlls"
 &include "lifetime.xlls"
 &include "origins.xlls"
+&include "writes.xlls"
 &include "diagnostics.xlls"
 &include "emit.xlls"
 
 ; Keep only the boundaries needed to distinguish a destination from an operand.
 %Statement = &struct {
-	span: %Span, first: %Span, second: %Span, alignment: %Span, equal: %Span, rhs: %Span,
+	span: %Span, relative_root: %Span, first: %Span, second: %Span, alignment: %Span, equal: %Span, rhs: %Span,
 	slot_end: i64, release: i1, extract: i1, owned: i1, extended: i1, typed_rhs: i1, mixed: %Span, tail: i1, returns: i1, reference: i1, readonly: i1, standalone: i1, structured: i1, alias: i1, terminates: i1
 }
 
@@ -976,7 +977,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 		; Every store requires a complete assignment.
 		&if icmp eq i64 ~stmt/equal/end, 0 { &ret @emit.unsupported(~work/inputs/diagnostics[], ~stmt/span) }
 		~lhs: %Span = ~stmt/first
-		~lhs/end = ~stmt/equal/start
+		&if icmp eq i64 ~stmt/relative_root/end, 0 { ~lhs/end = ~stmt/equal/start }
 		; Only a direct write to the declaring name may restore a moved slot.
 		&if and i1 &(xor i1 ~stmt/release, true), &(icmp eq i64 ~stmt/second/start, ~stmt/equal/start) {
 			~restore = @move.binding(~work, %name)
@@ -993,7 +994,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			~work/acquisition = ~stmt/rhs
 		} &else {
 			; The destination root stays borrowed through index evaluation and the store.
-			&try @lifetime.capture(~work, ~lhs, ~target, &addr(~stmt/rhs))
+			&try @lifetime.capture(~work, ~lhs, ~target, &addr(~stmt/rhs), ~stmt/relative_root)
 			; Capture marks references and owners as managed. Exclude parameter
 			; slots too, even when a mutable parameter has a private copy.
 			&if and i1 %bare, &(xor i1 ~target/managed, true) {
@@ -1330,6 +1331,23 @@ define private i1 @scalar.ssa(&ref %FunctionEmitter ~work, &ref %Statement ~stmt
 	&ret true
 }
 
+; Indexed stores unwrap only after capture in scalar.assign.
+define private i1 @scalar.prepare(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, i1 %mutable) {
+	; Normalize only a complete assignment, never an embedded native operand.
+	&if icmp ne i64 ~stmt/rhs/end, 0 {
+		; The same call span drives inference, destination checks and emission.
+		&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract, false)
+		; A storage move or extraction still needs an addressable destination.
+		&if !%mutable {
+			; No reference or SSA result can own a removed value.
+			&if ~stmt/extract { &ret @lifetime.invalid(~work, ~stmt/rhs) }
+			; No type lookup is needed for an invalid destination.
+			&try @move.target(~work, null, false)
+		}
+	}
+	&ret true
+}
+
 ; Scalar snapshots supply annotations even without an explicit destination type.
 define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement ~stmt, &ref %Scanner ~scan, %Span %scope) {
 	; A bare acknowledgement emits no load, store or call.
@@ -1398,18 +1416,8 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	&if %colon { ~stmt/slot_end = 0 }
 	; Capture the destination before unwrapping a potentially consuming RHS.
 	&if icmp ne i64 ~stmt/slot_end, 0 { &ret @scalar.assign(~work, ~stmt, %name, false) }
-	; Normalize only a complete assignment, never an embedded native operand.
-	&if icmp ne i64 ~stmt/rhs/end, 0 {
-		; The same call span drives inference, destination checks and emission.
-		&try @call.unwrap(~work, ~stmt/rhs, ~stmt/extract, false)
-		; A storage move or extraction still needs an addressable destination.
-		&if or i1 ~stmt/reference, &(icmp ne i8 %name/data[0], '~') {
-			; No reference or SSA result can own a removed value.
-			&if ~stmt/extract { &ret @lifetime.invalid(~work, ~stmt/rhs) }
-			; No type lookup is needed for an invalid destination.
-			&try @move.target(~work, null, false)
-		}
-	}
+	%mutable = and i1 &(icmp eq i8 %name/data[0], '~'), &(xor i1 ~stmt/reference, true)
+	&try @scalar.prepare(~work, ~stmt, %mutable)
 	; A leading mutable name must declare or update storage.
 	&if icmp eq i8 %name/data[0], '~' {
 		&ret @scalar.assign(~work, ~stmt, %name, %colon)
@@ -1827,6 +1835,55 @@ define private i1 @scalar.next(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 	unreachable
 }
 
+; Every write starts an independent full expression, including propagation.
+define private void @scalar.begin(&ref %FunctionEmitter ~work) {
+	; Only the current whole expression may propagate a status call.
+	~work/acquisition = zeroinitializer
+	~work/acquired = false
+	~work/propagation = zeroinitializer
+	~work/rejection = zeroinitializer
+	~work/expect = zeroinitializer
+	~work/guard = &Guard::None
+	&ret
+}
+
+; Each entry uses the published binding without creating a scope or a new name.
+define private i1 @scalar.writes(&ref %FunctionEmitter ~work, %Span %root, %Span %body) {
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], %body)
+	&defer @scanner.destroy(~scan)
+	~entry: %RelativeWrite
+	&while true {
+		&try @writes.next(~work/inputs/sources[], ~scan, ~entry)
+		&if icmp eq i64 ~entry/equal/end, 0 {
+			&if icmp ne i64 ~entry/destination/end, 0 {
+				&ret @emit.unsupported(~scan/diagnostics[], ~entry/destination)
+			}
+			&break
+		}
+		&if icmp ne i64 ~entry/unexpected/end, 0 {
+			&ret @diagnostics.error(~scan/diagnostics[], ~entry/unexpected, &"invalid_write_separator", &"expected comma-separated field assignments", &"separate successive field assignments with a single comma")
+		}
+		~work/calls = null
+		@scalar.begin(~work)
+		~write: %Statement = zeroinitializer
+		~write/relative_root = %root
+		~write/first = ~entry/destination
+		~write/span = ~entry/destination
+		~write/span/end = ~entry/rhs/end
+		~write/equal = ~entry/equal
+		&if icmp ne i64 ~entry/rhs/start, ~entry/rhs/end { ~write/rhs = ~entry/rhs }
+		; Only a final bracket makes this an indexed transfer destination.
+		&if icmp eq i8 ~scan/data[&(sub i64 ~entry/destination/end, 1)], ']' {
+			~write/slot_end = ~entry/destination/end
+		} &else {
+			&try @scalar.prepare(~work, ~write, true)
+		}
+		&try @section.synthetic(~work/body, &s"\0A\09")
+		&try @scalar.assign(~work, ~write, @span.bytes(~work/inputs/sources[], ~entry/destination), false)
+	}
+	&ret true
+}
+
 ; Keep native runs intact across line breaks, including split native calls.
 define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %Span ~gap, ptr(%Loop) %loop) {
 	~scope: %Span = ~gap
@@ -1887,19 +1944,20 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 		~gap/end = ~stmt/span/start
 		; Earlier definitions must be visible to the next managed statement.
 		&try @emit.span(~work/inputs, ~work/body, ~gap, &addr(~work), null)
-		; Only the current whole expression may propagate a status call.
-		~work/acquisition = zeroinitializer
-		~work/acquired = false
-		~work/propagation = zeroinitializer
-		~work/rejection = zeroinitializer
-		~work/expect = zeroinitializer
-		~work/guard = &Guard::None
+		@scalar.begin(~work)
 		; Structured statements inherit the state established by the preceding gap.
 		&if ~stmt/structured {
 			; Forward the nearest targets without mutating the enclosing loop.
 			&try @control.statement(~work, ~stmt/span, ~stmt/first, %loop)
 		} &else {
 			%mark = ~work/bindings/len
+			%whole = ~stmt/span
+			~writes: %Span = zeroinitializer
+			; Split before normalizing the initializer. Preserve the full gap boundary.
+			&if and i1 &(icmp eq i8 ~scan/data[%whole/start], '~'), &(icmp eq i8 ~scan/data[&(sub i64 %whole/end, 1)], '}') {
+				&try @writes.split(~work/inputs/sources[], ~scan/diagnostics[], %whole, ~stmt/span, ~writes)
+				&if and i1 &(icmp ne i64 ~writes/end, 0), &(icmp ne i64 ~stmt/equal/end, 0) { ~stmt/rhs/end = ~stmt/span/end }
+			}
 			; Emit only after preserving the original leading trivia.
 			&try @scalar.statement(~work, ~stmt, ~scan, ~scope)
 			; A propagated return terminates the newly opened success block too.
@@ -1922,6 +1980,10 @@ define private i1 @scalar.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan,
 					; Copy the object type before a nested arm restores the binding table.
 					&try @emitter.local(~work, ~binding/site, ~stmt/span, ~scope, ~mode, ~binding/storage/type[], %inferred)
 				}
+			}
+			&if icmp ne i64 ~writes/end, 0 {
+				&try @scalar.writes(~work, ~stmt/first, ~writes)
+				~stmt/span = %whole
 			}
 		}
 		; Only inferred binding types survive the statement that selected them.

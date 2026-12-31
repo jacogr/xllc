@@ -147,8 +147,10 @@ result      = [ "&owned" ] [ "!" [ "(" type ")" ] | "?" ] type
 parameters  = [ parameter { "," parameter } [ "," ] ]
 parameter   = [ "&owned" [ "(" "success" ")" ] ] type (local | mutable)
             | ("&ref" [ "(" ("out" | "invalidate" [ "=" "success" ]) ")" ] | "&const" | "&owned" "&ref") type mutable
-declaration = mutable (":" type [ alignment ] [ "=" (rhs | arrayInit) ] | "=" rhs)
+declaration = mutable (":" type [ alignment ] [ "=" (rhs | arrayInit) ] [ writes ] | "=" rhs)
             | "&owned" (mutable [ ":" type [ alignment ] ] | local [ ":" type ]) "=" rhs
+writes      = "{" write { "," write } [ "," ] "}"
+write       = name { access } "=" rhs
 alignment   = "align" decimal
 arrayInit   = "[" [ arrayValue { "," arrayValue } [ "," ] ] "]"
 arrayValue  = operand | call
@@ -234,6 +236,34 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 ```
 
 `&(@strlen(%p))` materializes a shorthand call exactly once, including inside a native operand such as `%size = add i64 &(@strlen(%p)), 1`. Nested instructions must be ordinary value-producing instructions legal immediately before the containing instruction. Do not insert loads or temporaries ahead of a `phi`, in edge-specific operands or between instructions with mandatory adjacency. Placement-sensitive code should use explicit LLVM. The prototype's `&var`, `&set` and `&load` are superseded.
+
+### Trailing field assignments
+
+In Stage 2, an explicitly typed mutable local can end with relative
+assignments on the same logical statement. For example, given a struct
+with two `i64` fields, these writes run in order.
+
+```llvm
+~s: %State {
+    count = 3,
+    capacity = mul i64 ~s/count, 2,
+}
+```
+
+This declares `~s: %State`, then writes `~s/count` and `~s/capacity`.
+A comma starts another entry only before a field path followed by `=`.
+The comma before `2` belongs to the multiply. A final comma is optional.
+
+An initializer such as `~s: %State = %previous { count = 3 }` runs once
+before the name becomes visible. Omitted fields keep their prior state.
+Use `= zeroinitializer { ... }` to start from zero. A brace group directly
+after `=` belongs to the initializer.
+
+Only destinations are relative. Each index runs once before its right-hand
+side. Repeated writes and `&try` follow ordinary assignment rules. Failure
+skips later entries and runs the enclosing cleanup without undoing completed
+stores. The braces introduce no scope. Inferred locals, owners, references
+and updates to existing roots cannot use this form.
 
 ## Types, fields and indexing
 

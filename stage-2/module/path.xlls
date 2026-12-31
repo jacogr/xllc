@@ -27,7 +27,7 @@
 
 ; Only the last selection may use an independent element type. A write
 ; carries its unevaluated RHS so known paths keep ordinary assignment rules.
-%Path.Context = &struct { element: ptr(%Type), write: ptr(%Span), discover: i1 }
+%Path.Context = &struct { element: ptr(%Type), write: ptr(%Span), discover: i1, relative_root: %Span }
 
 ; A dot can belong to an LLVM name. Only these suffixes start an SSA path.
 define internal i1 @path.ssa_suffix(i8 %byte) {
@@ -466,7 +466,9 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&if icmp ne i64 &(@str.find_byte(@span.bytes(~work/inputs/sources[], ~group), '.')), -1 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &s"invalid_field_name", &s"dot in field selection", &s"use / before each field, as in ~value/outer/inner")
 	}
-	~group/start = add i64 ~group/start, 1
+	; A relative destination starts with the field itself, without a slash.
+	%bare = icmp eq i64 ~group/start, ~site/start
+	&if !%bare { ~group/start = add i64 ~group/start, 1 }
 	%name = @span.bytes(~work/inputs/sources[], ~group)
 	; Reject an empty component and other malformed field names.
 	&if !@lexical.storage_name(%name) {
@@ -475,6 +477,10 @@ define private i1 @path.field(&ref %FunctionEmitter ~work, &ref %Storage ~object
 	&ref ~typ: %Type = &addr(~object/type[])
 	; A stored pointer requires an explicit dereference even for a struct.
 	&if icmp eq i32 ~typ/kind, &Type::Pointer {
+		; There is no written pointer prefix to edit for a bare field.
+		&if %bare {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~group, &"invalid_field_base", &"expected named struct storage", &"use a struct local or write the full dereferenced path separately")
+		}
 		; The root excludes an enclosing &addr, which remains in the IR mapping.
 		&ret @path.pointer_field(~work, ~typ, %root, ~group, %name)
 	}
@@ -634,8 +640,11 @@ define private i1 @path.walk(&ref %FunctionEmitter ~work, &ref %Scanner ~scan, %
 	~ssa: i1 = icmp eq i8 ~scan/data[~root/span/start], '%'
 	~aggregate: %Str = zeroinitializer
 	~ordinals: ptr(%Buffer) = null
-	; Stay in SSA until an explicit pointer step selects storage.
-	&if icmp eq i8 ~scan/data[~root/span/start], '(' {
+	; Look up the declaration afresh. Only the written field belongs to the path.
+	&if icmp ne i64 ~context/relative_root/end, 0 {
+		&try @storage.binding(~work, ~context/relative_root, ~object)
+		&try @path.field(~work, ~object, ~root/span, zeroinitializer, ~root/span, ~root/span, %emit, null)
+	} &else &if icmp eq i8 ~scan/data[~root/span/start], '(' {
 		; Resolve the complete inner selection before consuming its suffixes.
 		&try @path.typed_root(~work, ~scan, ~root/span, ~object, %emit, %query, ~ssa)
 		; SSA field runs accumulate ordinals only during emission.

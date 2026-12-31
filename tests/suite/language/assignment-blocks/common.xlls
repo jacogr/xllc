@@ -1,0 +1,43 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Item = &struct { value: i64 }
+%History = &struct { services: i64 }
+%State = &struct { count: i64, capacity: i64, history: %History, list: [2 x %Item] }
+%View = &struct { len: i64, id: i32 }
+%AssuranceOutcome = &struct { assignments: %View, available: %View }
+@trace = internal global i32 0
+
+define internal void @record(i32 %digit) {
+	%old = load i32, ptr @trace
+	%v = mul i32 %old, 10
+	%next = add i32 %v, %digit
+	store i32 %next, ptr @trace
+	ret void
+}
+
+define internal i1 @expect(i32 %expected) {
+	%v = load i32, ptr @trace
+	store i32 0, ptr @trace
+	&ret icmp eq i32 %v, %expected
+}
+
+define internal i64 @index() {
+	@record(1)
+	&ret 1
+}
+
+define internal i64 @read() {
+	@record(2)
+	&ret 30
+}
+
+; Each view identifies its call even if the request fails.
+define internal ?%View @slice.sub(%View %view, i64 %start, i64 %count) {
+	@record(%view/id)
+	&if icmp ugt i64 %start, %view/len { &ret(none) }
+	&if icmp ugt i64 %count, &(sub i64 %view/len, %start) { &ret(none) }
+	~result: %View = %view
+	~result/len = %count
+	&ret ~result
+}
