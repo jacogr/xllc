@@ -1,0 +1,64 @@
+# Copyright (c) 2026 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+selection	run	["mkdir","compile"]
+selection	run	["env","-C","compile","{xllc}","build","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-I","llvm={llvm_bindings}","-o","../probe"]
+
+# Authored musl selects project definitions without enabling Linux guard properties.
+selection	run	["./probe","{dir}/gnu.xlls","inspect","{dir}/musl.xlls","--json","-Dextra"]
+selection	json	stderr	/cli	1
+selection	json	stderr	/roots/0	{"key":"linux-x86_64","os":"","arch":"","origin":"source","level":"-Os","optimization":"target","machine":"target","args":["-mtune=haswell"],"defaults":1,"target":2,"names":["common","x86","extra"]}
+selection	json	stderr	/roots/1	{"skipped":false,"key":"linux-aarch64","os":"linux","arch":"aarch64","origin":"source","level":"-O3","optimization":"defaults","machine":"target","args":["-mcpu=neoverse-n1","-march=armv8-a"],"names":["common","arm","extra"]}
+selection	json	stdout	/declarations/0	{"name":"@x86"}
+
+# Reverse the roots. A tune alone replaces both configured selectors in every record.
+selection	run	["./probe","{dir}/musl.xlls","inspect","{dir}/gnu.xlls","--json","-mtune=generic","-O0","-Dcommon","--define=extra","-Dextra"]
+selection	json	stderr	/cli	2
+selection	json	stderr	/roots/0	{"origin":"source","level":"-O0","optimization":"cli","machine":"cli","args":["-mtune=generic"],"names":["common","arm","extra"]}
+selection	json	stderr	/roots/1	{"skipped":true,"level":"-O0","optimization":"cli","machine":"cli","args":["-mtune=generic"],"names":["common","x86","extra"]}
+selection	json	stdout	/declarations/0	{"name":"@arm"}
+
+# The CLI owns an agreeing normalized target. Repeated definitions retain their first origins.
+selection	run	["./probe","","inspect","{dir}/musl.xlls","--json","--target=x86_64-unknown-linux-musl","-Dcommon","-Dextra","-Dx86","-Dextra"]
+selection	json	stderr	/cli	3
+selection	json	stderr	/roots/0	{"origin":"cli","defaults":1,"target":2,"names":["common","x86","extra"]}
+
+# The same ARM project definition enters an OS guard on GNU and musl.
+selection	run	["./probe","","inspect","{dir}/glibc.xlls","--json","--target=aarch64-linux-musl"]
+selection	exit	1
+selection	json	stdout	/diagnostics/0	{"code":"unavailable_target_property","location":{"line":6}}
+selection	json	stderr	/roots/0	{"key":"linux-aarch64","os":"","arch":"","origin":"cli","names":["common","arm"]}
+selection	run	["./probe","","inspect","{dir}/glibc.xlls","--json","--target=aarch64-linux-gnu"]
+selection	json	stdout	/declarations/0	{"name":"@gnu_get_libc_version"}
+selection	json	stderr	/roots/0	{"key":"linux-aarch64","os":"linux","arch":"aarch64","origin":"cli","names":["common","arm"]}
+
+# Forwarded and direct machine flags form one ordered CLI group.
+selection	run	["./probe","","inspect","{dir}/plain.xlls","--json","--target=x86_64-pc-linux-gnu","--clang-arg=-mavx2","-mtune=generic","--clang-arg=-mfma"]
+selection	json	stderr	/roots/0	{"key":"linux-x86_64","machine":"cli","args":["-mavx2","-mtune=generic","-mfma"],"level":"-Os"}
+
+# Unrelated forwarding and an implicit driver level preserve both configured choices.
+selection	run	["./probe","","build","{dir}/plain.xlls","--target=x86_64-linux-gnu","--clang-arg=-fPIC","-o","plain.ll"]
+selection	json	stderr	/roots/0	{"optimization":"target","level":"-Os","machine":"target","args":["-mtune=haswell"]}
+
+# Versioned Darwin inherits the default machine group independently of optimization.
+selection	run	["./probe","","inspect","{dir}/plain.xlls","--json","--target=arm64-apple-macosx13"]
+selection	json	stderr	/roots/0	{"key":"darwin-aarch64","level":"-O2","optimization":"target","machine":"defaults","args":["-march=generic","-mtune=generic"],"names":["common","apple"]}
+
+# An unconfigured registered profile and an opaque Linux lookalike use the fallback.
+selection	run	["./probe","","inspect","{dir}/plain.xlls","--json","--target=wasm32-unknown-unknown"]
+selection	json	stderr	/roots/0	{"key":"unknown-wasm32","origin":"cli","level":"-O3","optimization":"defaults","machine":"defaults","args":["-march=generic","-mtune=generic"],"defaults":1,"target":1,"names":["common"]}
+selection	json	stdout	/declarations/0	{"name":"@common"}
+selection	run	["./probe","","inspect","{dir}/plain.xlls","--json","--target=x86_64-other-linux-musl"]
+selection	json	stderr	/roots/0	{"key":"","origin":"cli","level":"-O3","optimization":"defaults","machine":"defaults","args":["-march=generic","-mtune=generic"],"defaults":1,"target":1,"names":["common"]}
+selection	json	stdout	/declarations/0	{"name":"@common"}
+
+# Every supported host has a two-name layer. CLI-only and empty projects use builtin settings.
+selection	run	["./probe","","inspect","{dir}/plain.xlls","--json"]
+selection	json	stderr	/roots/0	{"origin":"host","defaults":1,"target":2}
+selection	run	["cp","{dir}/settings.jsonc","xllc.jsonc"]
+selection	run	["./probe","-","inspect","{dir}/plain.xlls","--json","--no-config","-Dsingle"]
+selection	json	stderr	/roots/0	{"origin":"host","level":"-O0","optimization":"builtin","machine":"builtin","args":[],"defaults":0,"target":0,"names":["single"]}
+selection	run	["cp","{dir}/../project/empty.jsonc","xllc.jsonc"]
+selection	run	["./probe","-","inspect","{dir}/plain.xlls","--json"]
+selection	json	stderr	/roots/0	{"origin":"host","level":"-O0","optimization":"builtin","machine":"builtin","args":[],"names":[]}
+selection	missing	.xllc-cache

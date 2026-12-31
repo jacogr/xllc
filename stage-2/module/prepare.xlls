@@ -8,6 +8,7 @@
 &include "collect.xlls"
 &include "header.xlls"
 &include "../commands/features.xlls"
+&include "../source/settings.xlls"
 &include "resolve.xlls"
 
 ; Load the root before following active dependencies.
@@ -26,6 +27,9 @@ define private i1 @module.load(&ref %Context ~ctx, %Str %path, &ref i64 ~prefix)
 	; Make requires the requested root before any optional prerequisite.
 	&try @include.source(~walk, zeroinitializer, zeroinitializer, %path, &SourceEdge::Include, ~id)
 	&try @header.select(~ctx, ~id, ~prefix)
+	; The header has resolved any CLI conflict. Guards and test filters must
+	; see this root's definitions before the first active dependency is read.
+	@settings.select(~ctx)
 	; Warm even unguarded roots. Only an evaluated feature requires a result.
 	@features.prepare(~ctx)
 	; A directory candidate or filtered file may have no active declarations.

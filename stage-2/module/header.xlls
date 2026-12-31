@@ -126,6 +126,8 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 	&try @header.scan(~ctx, %file, ~triple, ~layout)
 	~prefix = select i1 &(icmp ugt i64 ~triple/end, ~layout/end), i64 ~triple/end, i64 ~layout/end
 	&ref ~target: %TargetProfile = ~ctx/inputs/target
+	; Preserve CLI provenance even if a matching source spelling is present.
+	~ctx/target_origin = select i1 &(icmp ne i64 ~target/triple/len, 0), &typeof(%Str) &"cli", &typeof(%Str) &"host"
 	; A layout alone never selects a profile.
 	&if icmp ne i64 ~triple/end, 0 {
 		~candidate: %TargetProfile
@@ -139,6 +141,7 @@ define internal i1 @header.select(&ref %Context ~ctx, i32 %file, &ref i64 ~prefi
 		} &else {
 			; The effective root triple supplies the profile in the absence of a CLI option.
 			~target = ~candidate
+			~ctx/target_origin = &"source"
 		}
 	}
 	; Compare the final layout exactly when the selected ABI is known.

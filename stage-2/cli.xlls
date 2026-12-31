@@ -219,7 +219,8 @@ define private i32 @cli.option_group(&ref %Context ~ctx, &ref %CommandLine ~line
 	}
 	; The configuration switch applies to the whole invocation.
 	&if @str.equal(%word, &"--no-config") {
-		~ctx/project = null
+		; Skip discovery while retaining invocation storage for CLI settings.
+		&if icmp ne ptr ~ctx/project, null { ~ctx/project[]/searched = true }
 		&ret &Status.Success
 	}
 	; Both spellings add to one ordered set.

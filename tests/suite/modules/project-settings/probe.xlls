@@ -1,0 +1,114 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:collections/string_set> { %StringSet, @string_set.destroy }
+&import <lib:encoding/json_reader> { @json.reader.jsonc }
+&import <lib:encoding/json> {
+	%Json, @json.object, @json.end_object, @json.field.string, @json.field.unsigned, @json.field.boolean,
+	@json.field.array, @json.end_array, @json.string, @json.finish, @json.destroy
+}
+&import <lib:str> { %Str, @str.equal }
+&import <lib:buffer> { @buffer.view }
+&include "../../../../stage-2/lib/platform.xlls"
+&include "../../../../stage-2/ir_stream.xlls"
+&include "../../../../stage-2/cli.xlls"
+
+; Keep probe observations separate from the public inspection document.
+define private i1 @probe.record(&ref %Context ~ctx, &ref %Json ~out) {
+	; A missing selection must fail before reading through its pointer.
+	&try icmp ne ptr ~ctx/effective, null
+	&ref ~settings: %Effective = ~ctx/effective[]
+	&try @json.object(~out)
+	&try @json.field.boolean(~out, &"skipped", ~ctx/skip_tests)
+	&try @json.field.string(~out, &"key", ~ctx/inputs/target/option_key)
+	&try @json.field.string(~out, &"os", ~ctx/inputs/target/os)
+	&try @json.field.string(~out, &"arch", ~ctx/inputs/target/arch)
+	&try @json.field.string(~out, &"origin", ~ctx/target_origin)
+	&try @json.field.string(~out, &"level", ~settings/level)
+	&try @json.field.string(~out, &"optimization", ~settings/optimization_origin)
+	&try @json.field.string(~out, &"machine", ~settings/machine_origin)
+	&try @json.field.array(~out, &"args")
+	~i: i64 = 0
+	; Keep order and argument boundaries visible to the fixture.
+	&while icmp ult i64 ~i, ~settings/machineCount {
+		&try @json.string(~out, ~settings/machine[~i])
+		~i = add i64 ~i, 1
+	}
+	&try @json.end_array(~out)
+	&try @json.field.unsigned(~out, &"defaults", ~settings/defaults_end)
+	&try @json.field.unsigned(~out, &"target", ~settings/target_end)
+	&try @json.field.array(~out, &"names")
+	~i = 0
+	; Read the actual set used by guards, including any CLI-only names.
+	&while icmp ult i64 ~i, ~ctx/inputs/defines[]/items/len {
+		&try @json.string(~out, ~ctx/inputs/defines[]/items/data[~i])
+		~i = add i64 ~i, 1
+	}
+	&try @json.end_array(~out)
+	&ret @json.end_object(~out)
+}
+
+; A second physical root must start with the invocation's CLI definitions.
+define private i1 @probe.next(&ref %Project ~project, &ref %StringSet ~cli, %Str %path, &ref %Json ~out) {
+	~tests: %TestPlan = zeroinitializer { directory = true }
+	&defer @tests.destroy(~tests)
+	~ctx: %Context = zeroinitializer {
+		testing = true,
+		tests = &addr(~tests),
+		filter = &"selected",
+		project = &addr(~project),
+		inputs/defines = &addr(~cli),
+	}
+	&defer @context.finish(~ctx, 0)
+	@profile.default(~ctx/inputs/target)
+	; Header and guard processing must use a fresh profile and shared records.
+	&try @module.prepare(~ctx, %path)
+	&ret @probe.record(~ctx, ~out)
+}
+
+; Preload a validated project internally while public project acceptance is gated.
+define private i1 @probe.run(i32 %argc, ptr(ptr) %argv, &ref i32 ~status) {
+	~project: %Project = zeroinitializer
+	&defer @project.destroy(~project)
+	~cli: %StringSet = zeroinitializer
+	&defer @string_set.destroy(~cli)
+	~ctx: %Context = zeroinitializer {
+		project = &addr(~project),
+		inputs/defines = &addr(~cli),
+	}
+	&defer @context.finish(~ctx, 0)
+	; The first argument names an optional second root, outside the CLI vector.
+	&try icmp uge i32 %argc, 4
+	%next = @machine.string(%argv[1])
+	%empty = @str.equal(%next, &"-")
+	; A dash exercises the real discovery path with no preloaded layers.
+	&if !%empty {
+		~project/searched = true
+		~reader = @json.reader.jsonc(&embed s"settings.jsonc")
+		&try @project.parse(~project, ~ctx/diagnostics, &"./", ~reader)
+	}
+	~snapshot: %Snapshot
+	~status = @cli.run(~ctx, &(sub i32 %argc, 1), &addr(%argv[1]), ~snapshot)
+	~out: %Json = zeroinitializer
+	&defer @json.destroy(~out)
+	&try @json.object(~out)
+	&try @json.field.unsigned(~out, &"cli", ~cli/items/len)
+	&try @json.field.array(~out, &"roots")
+	&try @probe.record(~ctx, ~out)
+	; A single-root probe needs no second path.
+	&if and i1 &(icmp ne i64 %next/len, 0), &(xor i1 %empty, true) {
+		&try @probe.next(~project, ~cli, %next, ~out)
+	}
+	&try @json.end_array(~out)
+	&try @json.end_object(~out)
+	&try @json.finish(~out)
+	&ret @file.write_all(2, @buffer.view(~out/buffer))
+}
+
+; Distinguish probe setup failures from command diagnostics.
+define i32 @main(i32 %argc, ptr(ptr) %argv) {
+	~status: i32 = 0
+	; Only a complete observation can preserve the original command status.
+	&if !@probe.run(%argc, %argv, ~status) { &ret 2 }
+	&ret ~status
+}

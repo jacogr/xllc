@@ -1,0 +1,7 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Enter this OS guard only when the project selected the ARM layer.
+&cfg(define = "arm") {
+	&cfg(os = "linux") { declare ptr @gnu_get_libc_version() }
+}

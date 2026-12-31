@@ -1,6 +1,7 @@
 ; Copyright (c) 2026 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:collections/string_set> { @string_set.destroy }
 &import <lib:array> { %Array, @array.reserve }
 &import <lib:memory/heap> { @heap.release }
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.destroy, @buffer.reset, @buffer.view }
@@ -12,15 +13,17 @@
 &import <sys/stat.h> { &S_IFREG }
 &import <unistd.h> { @readlink }
 &include "../context.xlls"
-&include "../commands/options.xlls"
+&include "settings.xlls"
 &include "roots.xlls"
 &include "include.xlls"
 
 ; Release even partially parsed lists before dropping their borrowed strings.
 define internal void @project.destroy(&ref %Project ~project) {
+	@string_set.destroy(~project/fallback/defines)
 	; Each published target owns its vector even if a later option was invalid.
 	&while icmp ne i64 ~project/targets/len, 0 {
 		~project/targets/len = sub i64 ~project/targets/len, 1
+		@string_set.destroy(~project/targets/data[~project/targets/len]/effective/defines)
 		@heap.release(~project/targets/data[~project/targets/len]/words/data)
 	}
 	@heap.release(~project/targets/data)
@@ -310,24 +313,30 @@ define private i1 @project.config(&ref %Project ~project, &ref %Diagnostics ~ite
 }
 
 ; Test directories run multiple contexts. Only the first discovers and parses.
-define internal i1 @project.apply(&ref %Context ~ctx) {
+define private i1 @project.load(&ref %Context ~ctx) {
+	; Stand-alone clients can omit discovery and its storage.
 	&if icmp eq ptr ~ctx/project, null { &ret true }
 	&ref ~project: %Project = ~ctx/project[]
 	%first = xor i1 ~project/searched, true
 	~base: %Str = zeroinitializer
+	; Mark discovery complete even when the search finds no project.
 	&if %first {
 		~project/searched = true
 		&try @project.find(~project, ~ctx/diagnostics, ~base)
 	}
 	&ref ~files: %Inputs = ~project/files
+	; Absent and explicitly disabled projects have no snapshot.
 	&if icmp eq i64 ~files/len, 0 { &ret true }
 	&try @inputs.project(~ctx/inputs, ~files/data[0])
+	; Only the discovering context owns the base for relative roots.
 	&if %first {
 		~r: %JsonReader = @json.reader.jsonc(~files/data[0]/bytes)
+		; Retain the original bytes for diagnostics on a rejected project.
 		&if !@project.config(~project, ~ctx/diagnostics, ~base, ~r) {
 			; Index only on failure. A successful command keeps source zero for its root.
 			~id: i32
 			&try icmp eq i32 &(@sources.register(~ctx/sources, ~ctx/inputs, 0, zeroinitializer, ~id)), &File::Ok
+			; Preserve specific option errors ahead of the generic syntax error.
 			&if icmp ne i64 ~ctx/diagnostics/len, 0 { &ret false }
 			%pos = ~r/input/pos
 			%width = zext i1 &(icmp ult i64 %pos, ~r/input/bytes/len) to i64
@@ -335,9 +344,28 @@ define internal i1 @project.apply(&ref %Context ~ctx) {
 		}
 	}
 	~i: i64 = 0
+	; Configured roots fill only names left free by CLI mappings.
 	&while icmp ult i64 ~i, ~files/roots/len {
 		&try @roots.insert(~ctx/inputs, ~ctx/diagnostics, ~files/roots/data[~i], zeroinitializer, true)
 		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Prepare once on the invocation context, including CLI-only commands.
+define internal i1 @project.apply(&ref %Context ~ctx) {
+	; Failed discovery must never publish partially decoded layers.
+	&try @project.load(~ctx)
+	; Resource failure has no source span and must stop before discovery.
+	&if !@settings.prepare(~ctx) {
+		~item: %Diagnostic = zeroinitializer {
+			unlocated = true,
+			code = &"project_settings_failed",
+			message = &"cannot prepare effective project options",
+			help = &"check available memory",
+		}
+		@diagnostics.add(~ctx/diagnostics, ~item)
+		&ret false
 	}
 	&ret true
 }

@@ -1,0 +1,155 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:array> { %Array }
+&import <lib:collections/string_set> { @string_set.insert }
+&import <lib:memory/arena> { @arena.alloc }
+&import <lib:str> { %Str, @str.equal, @str.slice }
+&include "../context.xlls"
+&include "../commands/options.xlls"
+&include "../commands/machine.xlls"
+
+; Apply a complete validated layer without changing the order of its words.
+define private i1 @settings.layer(&ref %Effective ~out, &ref %Context ~ctx, &ref %Array(%Str) ~words, %Str %origin) {
+	~i: i64 = 0
+	; Definitions accumulate even when both other families are replaced.
+	&while icmp ult i64 ~i, ~words/len {
+		%word = ~words/data[~i]
+		; Strip only the attached prefix. The set retains the first spelling.
+		&if @forward.starts(%word, &"-D") {
+			&try icmp sge i64 &(@string_set.insert(~out/defines, @str.slice(%word, 2, %word/len))), 0
+		} &else &if @forward.starts(%word, &"-O") {
+			; The terminated argument includes the dash needed by the driver.
+			~out/level = %word
+			~out/optimization_origin = %origin
+		} &else &if icmp eq i64 ~ctx/report/plan/machineCount, 0 {
+			; CLI selection supersedes all project selectors. Otherwise
+			; only the first machine argument discards the lower group.
+			&if !@str.equal(~out/machine_origin, %origin) {
+				~out/machineCount = 0
+				; Validation permits at most one architecture, CPU and tune.
+				&if icmp eq ptr ~out/machine, null {
+					~out/machine = @arena.alloc(~ctx/project[]/files/requests/aliases, 3)
+					; Abort before writing through a failed allocation.
+					&try icmp ne ptr ~out/machine, null
+				}
+				~out/machine_origin = %origin
+			}
+			; Bound the temporary array even if a future selector is added.
+			&try icmp ult i64 ~out/machineCount, 3
+			~out/machine[~out/machineCount] = %word
+			~out/machineCount = add i64 ~out/machineCount, 1
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret true
+}
+
+; Filter the CLI vector once, preserving the interleaved original for compilation.
+define private i1 @settings.machine(&ref %Context ~ctx, &ref ptr(%Str) ~args) {
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; Other forwarding has no effect on configured selectors.
+	&if icmp eq i64 ~plan/machineCount, 0 { &ret true }
+	~args = @arena.alloc(~ctx/project[]/files/requests/aliases, ~plan/machineCount)
+	; All roots must observe the same complete group.
+	&try icmp ne ptr ~args, null
+	~i: i64 = 0
+	~count: i64 = 0
+	; Direct selectors and forwarded machine arguments share encounter order.
+	&while icmp ult i64 ~i, ~plan/flagCount {
+		%word = @machine.string(~plan/flags[~i])
+		; Exclude unrelated flags from the effective machine group.
+		&if @option.machine(%word) {
+			; Keep the parser count and filtered arguments in lockstep.
+			&try icmp ult i64 ~count, ~plan/machineCount
+			~args[~count] = %word
+			~count = add i64 ~count, 1
+		}
+		~i = add i64 ~i, 1
+	}
+	&ret icmp eq i64 ~count, ~plan/machineCount
+}
+
+; Resolve directly into final storage. No set or mutable plan is shallow-copied.
+define private i1 @settings.resolve(&ref %Context ~ctx, &ref %Effective ~out, &ref %Array(%Str) ~target, ptr(%Str) %args) {
+	; Keep even the builtin level terminated for later Clang arguments.
+	~out/level/data = &z"-O0"
+	~out/level/len = 3
+	~out/optimization_origin = &"builtin"
+	~out/machine_origin = &"builtin"
+	; Measure the union after each layer so duplicates keep their first origin.
+	&try @settings.layer(~out, ~ctx, ~ctx/project[]/defaults, &"defaults")
+	~out/defaults_end = ~out/defines/items/len
+	&try @settings.layer(~out, ~ctx, ~target, &"target")
+	~out/target_end = ~out/defines/items/len
+	&ref ~plan: %BuildPlan = ~ctx/report/plan
+	; A driver-supplied O0 is a fallback. Only an explicit level overrides.
+	%bit = shl i32 1, &OptionFamily::Optimization
+	&if icmp ne i32 &(and i32 ~plan/explicitOptions, %bit), 0 {
+		~out/level = @machine.string(~plan/level)
+		~out/optimization_origin = &"cli"
+	}
+	; Internal callers can omit CLI definitions.
+	&if icmp ne ptr ~ctx/inputs/defines, null {
+		&ref ~cli: %Array(%Str) = ~ctx/inputs/defines[]/items
+		~i: i64 = 0
+		; Insert into the destination only. Other profiles still need the CLI set.
+		&while icmp ult i64 ~i, ~cli/len {
+			&try icmp sge i64 &(@string_set.insert(~out/defines, ~cli/data[~i])), 0
+			~i = add i64 ~i, 1
+		}
+	}
+	; A tune alone also replaces every selector from lower layers.
+	&if icmp ne ptr %args, null {
+		~out/machine = %args
+		~out/machineCount = ~plan/machineCount
+		~out/machine_origin = &"cli"
+	}
+	&ret true
+}
+
+; Build every record before discovery, once per invocation.
+define internal i1 @settings.prepare(&ref %Context ~ctx) {
+	; Direct loader clients may supply only a context.
+	&if icmp eq ptr ~ctx/project, null { &ret true }
+	&ref ~project: %Project = ~ctx/project[]
+	; No root can change the invocation-wide records after publication.
+	&if ~project/prepared { &ret true }
+	~args: ptr(%Str) = null
+	&try @settings.machine(~ctx, ~args)
+	~empty: %Array(%Str) = zeroinitializer
+	; Opaque and unmatched profiles have no target layer.
+	&try @settings.resolve(~ctx, ~project/fallback, ~empty, ~args)
+	~i: i64 = 0
+	; Each target owns its index even if its array is empty.
+	&while icmp ult i64 ~i, ~project/targets/len {
+		&ref ~entry: %TargetOptions = ~project/targets/data[~i]
+		&try @settings.resolve(~ctx, ~entry/effective, ~entry/words, ~args)
+		~i = add i64 ~i, 1
+	}
+	~project/prepared = true
+	&ret true
+}
+
+; Select after header normalization, borrowing only invocation-owned records.
+define internal void @settings.select(&ref %Context ~ctx) {
+	; Preserve stand-alone module clients with their own definition sets.
+	&if icmp eq ptr ~ctx/project, null { &ret }
+	&ref ~project: %Project = ~ctx/project[]
+	; Never expose a partially prepared record.
+	&if !~project/prepared { &ret }
+	~ctx/effective = &addr(~project/fallback)
+	~i: i64 = 0
+	; At most one canonical key can match a validated project.
+	&while icmp ult i64 ~i, ~project/targets/len {
+		&ref ~entry: %TargetOptions = ~project/targets/data[~i]
+		; Opaque triples have an empty key, which project validation rejects.
+		&if @str.equal(~entry/key, ~ctx/inputs/target/option_key) {
+			~ctx/effective = &addr(~entry/effective)
+			&break
+		}
+		~i = add i64 ~i, 1
+	}
+	~ctx/inputs/defines = &addr(~ctx/effective[]/defines)
+	&ret
+}
