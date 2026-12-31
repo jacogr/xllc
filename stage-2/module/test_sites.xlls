@@ -80,12 +80,9 @@ define internal i1 @test.runtime(&ref %Section ~out, i64 %depth) {
 ; A status-only rejection can ignore the returned pointer entirely.
 define private i1 @test.claim(&ref %FunctionEmitter ~work, %Span %site, i64 %id, %Str %success, %Str %payload) {
 	~work/scratch/len = 0
-	; Only sites with live scalar values need a named result.
-	&if icmp ne i64 %payload/len, 0 {
-		&try @buffer.append(~work/scratch, %payload)
-		&try @buffer.append(~work/scratch, &" = ")
-	}
-	&try @buffer.append(~work/scratch, &"call ptr ")
+	; Even an unused pointer needs a name to preserve authored numeric SSA.
+	&try @buffer.append(~work/scratch, %payload)
+	&try @buffer.append(~work/scratch, &" = call ptr ")
 	&try @test.claim_name(~work/scratch, ~work/inputs/module[]/global_depth)
 	&try @buffer.append(~work/scratch, &"(ptr ")
 	&try @buffer.append(~work/scratch, ~work/fn[]/record)
@@ -201,13 +198,11 @@ define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, ptr(%R
 	&try @array.reserve(~sites/data, ~sites/cap, ~sites/len, 1)
 	~sites/data[~sites/len] = ~row
 	~sites/len = add i64 ~sites/len, 1
-	; Status-only sites still forward their IDs without a payload branch.
-	&if icmp eq i64 ~row/words, 0 {
-		&ret @test.claim(~work, %site, ~sites/len, &"false", zeroinitializer)
-	}
 	~payload: %Str
 	&try @name.temp(~work, ~payload)
 	&try @test.claim(~work, %site, ~sites/len, &"false", ~payload)
+	; Status-only sites ignore the result without a payload branch.
+	&if icmp eq i64 ~row/words, 0 { &ret true }
 	; Null means another site already owns the payload or recording is off.
 	~live: %Str
 	~write: %Str

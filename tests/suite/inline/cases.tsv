@@ -95,3 +95,9 @@ owner	exit	1
 owner	contains	stderr	"INCOMPLETE duplicate"
 owner	absent	stderr	"FAIL duplicate"
 owner	contains	stderr	"error[test_incomplete]"
+
+# A status-only claim on a rejection edge must not consume a numeric SSA ID.
+numbered	run	["{xllc}","test","{dir}/numbered.xlls","-O0"]
+numbered	contains	stderr	"PASS numbered"
+numbered	run	["{xllc}","test","{dir}/numbered.xlls","-O3"]
+numbered	contains	stderr	"PASS numbered"

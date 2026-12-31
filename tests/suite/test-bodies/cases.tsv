@@ -35,7 +35,7 @@ records	count	sites.ll	9	"define private i1 @.xllc.test."
 records	count	sites.ll	2	"call i16 @wanted()"
 records	absent	sites.ll	"load i1, ptr %xllc."
 records	count	sites.ll	1	"define internal ptr @.xllc.test.claim("
-records	count	sites.ll	13	"call ptr @.xllc.test.claim("
+records	count	sites.ll	13	" = call ptr @.xllc.test.claim("
 records	absent	sites.ll	"discard"
 records	run	["tee","-a","sites.ll"]
 records	stdin-file	{dir}/claim.ll
