@@ -32,3 +32,30 @@ erased	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line
 erased	run	["{xllc}","inspect","--no-config","{dir}/erased.xlls","--symbol","@read","--json"]
 erased	exit	1
 erased	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":6,"column":12},"related":{"message":"SSA value defined here","location":{"line":5}},"data":{"base":"%p[]","field":"field","type":"T","reason":"unresolved"}}
+
+suffix	run	["{xllc}","check","--no-config","{dir}/suffix.xlls"]
+suffix	exit	1
+suffix	contains	stderr	"suffix.xlls:8:5: error[invalid_field_base]: cannot select 'machine' on '~t' because '%Thread algin 16' did not resolve to a type with named fields"
+suffix	contains	stderr	"suffix.xlls:7:2: note: storage declared here"
+suffix	contains	stderr	"suffix.xlls:7:14: note: trailing text after the struct name"
+suffix	contains	stderr	"'%Thread' is a visible struct, but the complete type did not resolve to it. Check the trailing text 'algin 16'"
+suffix	run	["{xllc}","inspect","--no-config","{dir}/suffix.xlls","--symbol","@run","--json"]
+suffix	exit	1
+suffix	json	stdout	/diagnostics/0	{"code":"invalid_field_base","location":{"line":8,"column":5},"related":{"location":{"line":7,"column":2}},"secondary":{"location":{"line":7,"column":14}},"data":{"base":"~t","field":"machine","type":"%Thread algin 16","reason":"unresolved","known_prefix":"%Thread","suffix":"algin 16"}}
+
+fallback	run	["{xllc}","check","--no-config","{dir}/fallback.xlls","--json"]
+fallback	exit	1
+fallback	absent	stdout	"known_prefix"
+fallback	count	stdout	4	"\"reason\":\"unresolved\""
+fallback	json	stdout	/diagnostics/0/data/type	"%Hidden algin 16"
+fallback	json	stdout	/diagnostics/1/data/type	"%Native algin 16"
+fallback	json	stdout	/diagnostics/2/data/type	"%Thread extra"
+fallback	json	stdout	/diagnostics/3/data/type	"%Threaded extra"
+fallback	json	stdout	/diagnostics/4/code	"unsized_type"
+fallback	json	stdout	/diagnostics/5/code	"unknown_field"
+
+aligned	run	["{xllc}","check","--no-config","{dir}/aligned.xlls"]
+aligned	run	["{xllc}","expand","--no-config","{dir}/aligned.xlls","-o","out.ll"]
+aligned	count	out.ll	2	"alloca %Thread"
+aligned	count	out.ll	1	"alloca %Thread, align 16"
+aligned	count	out.ll	1	"alloca %Native"

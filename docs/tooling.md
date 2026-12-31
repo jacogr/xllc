@@ -757,6 +757,10 @@ intended struct. For an array, select an element first. JSON reports
 `data.base`, `data.field`, `data.type` and `data.reason`. An `unresolved`
 reason means the compiler could not establish a named layout for the
 complete spelling. Check the declaration before changing the access.
+For example, if `%Thread` is a visible struct and a local declares
+`%Thread algin 16`, the secondary note points to `algin 16`. JSON retains
+the full type and adds `data.known_prefix` and `data.suffix` when the
+struct name is unambiguous. The compiler leaves the spelling unchanged.
 
 ### Diagnostic codes
 
