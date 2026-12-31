@@ -39,3 +39,25 @@ define internal i1 @ordinary() {
 	&try !@reject()
 	&try icmp eq i32 11, 12
 }
+
+@evaluations = internal global i32 0
+
+; Count the index evaluation without reloading it during reporting.
+define private i32 @index() {
+	%n = load i32, ptr @evaluations
+	store i32 &(add i32 %n, 1), ptr @evaluations
+	&ret %n
+}
+
+; An observed helper return carries the same index evidence as a direct guard.
+define private i1 @indexed() {
+	~data: [2 x i32] = zeroinitializer
+	~data[0] = 7
+	&ret icmp eq i32 ~data[@index()], 8
+}
+
+&test "indexed" { &try @indexed() }
+&test "once" {
+	%n = load i32, ptr @evaluations
+	&try icmp eq i32 %n, 1
+}

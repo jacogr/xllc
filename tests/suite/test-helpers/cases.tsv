@@ -91,7 +91,9 @@ boundaries	contains	stderr	"PASS normal"
 boundaries	contains	stderr	"PASS negative"
 boundaries	contains	stderr	"boundaries.xlls:36:20: expected true, actual false"
 boundaries	contains	stderr	"expected 12, actual 11"
-boundaries	contains	stderr	"5 selected, 2 passed, 3 failed"
+boundaries	contains	stderr	"left index @index() = 0"
+boundaries	contains	stderr	"PASS once"
+boundaries	contains	stderr	"7 selected, 3 passed, 4 failed"
 boundaries	run	["{xllc}","test","{dir}/boundaries.xlls","-O3","--json"]
 boundaries	exit	1
 boundaries	json	stdout	/cases/0/failure/actual	"1"
@@ -99,3 +101,6 @@ boundaries	json	stdout	/cases/1/status	"passed"
 boundaries	json	stdout	/cases/2/status	"passed"
 boundaries	json	stdout	/cases/3/failure/location/line	36
 boundaries	json	stdout	/cases/4/failure/actual	"11"
+boundaries	json	stdout	/cases/5/failure	{"index_count":1,"actual":"7","expected":"8"}
+boundaries	json	stdout	/cases/5/failure/indices/0	{"side":"left","expression":"@index()","bits":32,"value":"0"}
+boundaries	json	stdout	/cases/6/status	"passed"
