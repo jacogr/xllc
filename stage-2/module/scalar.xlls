@@ -4,6 +4,7 @@
 &import <lib:memory/arena> { @arena.create }
 &import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "access.xlls"
+&include "alignment.xlls"
 &include "../diagnostics/diagnostic.xlls"
 &import <lib:buffer> { @buffer.append, @buffer.append_decimal, @buffer.view }
 &include "../source/scanner.xlls"
@@ -837,61 +838,72 @@ define private i1 @scalar.large_bytes(&ref %Type ~typ) {
 	&ret icmp uge i64 %count/len, 4
 }
 
-; Count nested bytes only up to the cutoff. Still visit every dimension
-; to reject zero extents and check the innermost element.
-define private i1 @scalar.large_nested_bytes(ptr(%Type) ~array) {
-	~bytes: i64 = 1
-	&while icmp eq i32 ~array[]/kind, &Type::Array {
-		%count = @type.normal_count(~array[]/sequence[]/extent)
-		&if @str.equal(%count, &s"0") { &ret false }
-		&if icmp uge i64 %count/len, 4 {
-			~bytes = 1000
-		} &else &if icmp ult i64 ~bytes, 1000 {
-			; Both factors are at most 999.
-			~extent: i64 = 0
-			~i: i64 = 0
-			&while icmp ult i64 ~i, %count/len {
-				%digit = sub i8 %count/data[~i], '0'
-				~extent = add i64 &(mul i64 ~extent, 10), &(zext i8 %digit to i64)
-				~i = add i64 ~i, 1
-			}
-			~bytes = mul i64 ~bytes, ~extent
-		}
-		~array = @type.canonical(~array[]/children[])
+; Clamp counts before multiplying. The cutoff estimates scalar stores,
+; while LLVM still computes the exact byte size including padding.
+define private i64 @scalar.zero_count(&ref %Type ~array) {
+	%count = @type.normal_count(~array/sequence[]/extent)
+	&if icmp uge i64 %count/len, 4 { &ret 1000 }
+	~extent: i64 = 0
+	~i: i64 = 0
+	&while icmp ult i64 ~i, %count/len {
+		%digit = sub i8 %count/data[~i], '0'
+		~extent = add i64 &(mul i64 ~extent, 10), &(zext i8 %digit to i64)
+		~i = add i64 ~i, 1
 	}
-	&try icmp uge i64 ~bytes, 1000
-	&ret @str.equal(~array[]/llvm, &s"i8")
+	&ret ~extent
 }
 
-; Also recognize flat managed records with integer metadata and a large
-; byte payload. Unknown layouts, pointers and deeper records keep the store.
-define private i1 @scalar.bulk_zero(i1 %annotated, &ref %Type ~typ, %Str %value) {
+; Zero means unsupported or empty. Bound repeated by-value subgraphs.
+; Stop at pointers, including erased ptr(T) fields in generic descriptors.
+define private i64 @scalar.zero_leaves(&ref %Type ~source, i1 %known, &ref i64 ~budget) {
+	&if icmp eq i64 ~budget, 0 { &ret 0 }
+	~budget = sub i64 ~budget, 1
+	&ref ~typ: %Type = @type.canonical(~source)
+	&if @type.integer(~typ/llvm) { &ret 1 }
+	&if icmp eq i32 ~typ/kind, &Type::Pointer {
+		; Only registered layouts guarantee all-zero default pointers.
+		&ret zext i1 &(and i1 %known, &(@str.equal(~typ/llvm, &"ptr"))) to i64
+	}
+	&if icmp eq i32 ~typ/kind, &Type::Array {
+		%item = @scalar.zero_leaves(~typ/children[], %known, ~budget)
+		%total = mul i64 %item, &(@scalar.zero_count(~typ))
+		&ret select i1 &(icmp uge i64 %total, 1000), i64 1000, i64 %total
+	}
+	&if icmp ne i32 ~typ/kind, &Type::Named { &ret 0 }
+	&if icmp eq ptr ~typ/identity, null { &ret 0 }
+	&ref ~def: %TypeDef = ~typ/identity[]
+	&if ~def/native { &ret 0 }
+	~leaves: i64 = 0
+	~i: i64 = 0
+	; Check later fields even after crossing the threshold.
+	&while icmp ult i64 ~i, ~def/count {
+		%field = @scalar.zero_leaves(~def/fields[~i]/typ, %known, ~budget)
+		&if icmp eq i64 %field, 0 { &ret 0 }
+		~leaves = add i64 ~leaves, %field
+		~i = add i64 ~i, 1
+	}
+	&ret select i1 &(icmp uge i64 ~leaves, 1000), i64 1000, i64 ~leaves
+}
+
+; Keep ordinary scalar arrays and raw LLVM stores on their existing paths.
+define private i1 @scalar.bulk_zero(&ref %FunctionEmitter ~work, i1 %annotated, &ref %Type ~typ, %Str %value) {
 	&try %annotated
 	&try icmp eq i32 ~typ/kind, &Type::Array
 	&try @str.equal(%value, &s"zeroinitializer")
 	&if @scalar.large_bytes(~typ) { &ret true }
 	&ref ~element: %Type = @type.canonical(~typ/children[])
 	&if icmp eq i32 ~element/kind, &Type::Array {
-		&ret @scalar.large_nested_bytes(&addr(~typ))
-	}
-	&try icmp eq i32 ~element/kind, &Type::Named
-	&try icmp ne ptr ~element/identity, null
-	&ref ~def: %TypeDef = ~element/identity[]
-	&if or i1 ~def/native, &(icmp ne ptr ~def/generics, null) { &ret false }
-	&if @str.equal(@type.normal_count(~typ/sequence[]/extent), &s"0") { &ret false }
-	~large: i1 = false
-	~i: i64 = 0
-	&while icmp ult i64 ~i, ~def/count {
-		&ref ~field: %Type = @type.canonical(~def/fields[~i]/typ)
-		&if icmp eq i32 ~field/kind, &Type::Array {
-			~large = or i1 ~large, &(@scalar.large_bytes(~field))
-			&try @type.integer(~field/children[]/llvm)
-		} &else {
-			&try @type.integer(~field/llvm)
+		~leaf: ptr(%Type) = &addr(~element)
+		&while icmp eq i32 ~leaf[]/kind, &Type::Array {
+			~leaf = @type.canonical(~leaf[]/children[])
 		}
-		~i = add i64 ~i, 1
+		&try @str.equal(~leaf[]/llvm, &"i8")
+	} &else {
+		&try icmp eq i32 ~element/kind, &Type::Named
 	}
-	&ret ~large
+	%known = @alignment.known(~work/inputs/files[]/target, ~work/inputs/module[])
+	~budget: i64 = 1024
+	&ret icmp uge i64 &(@scalar.zero_leaves(~typ, %known, ~budget)), 1000
 }
 
 ; Keep the write at the declaration, including each visit to a loop body.
@@ -1099,7 +1111,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&if icmp ne ptr ~copy/type, null {
 				&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~target/type[], ~stmt/span)
 				&try @erased.copy(~work, ~target, ~copy, ~stmt/rhs, ~stmt/span)
-			} &else &if @scalar.bulk_zero(%annotated, ~target/type[], ~value/value) {
+			} &else &if @scalar.bulk_zero(~work, %annotated, ~target/type[], ~value/value) {
 				&try @scalar.zero(~work, ~target, ~stmt/span)
 			} &else {
 				&try @storage.store(~work, ~target, ~value/value, ~stmt/span)

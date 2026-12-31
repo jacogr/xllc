@@ -29,3 +29,12 @@ imported	contains	out.ll	"declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)"
 imported	count	out.ll	3	"call void @llvm.memset.p0.i64("
 imported	absent	out.ll	"store ["
 imported	run	["{opt}","-passes=verify","-disable-output","out.ll"]
+
+records	run	["{xllc}","expand","{dir}/records.xlls","-o","out.ll"]
+records	contains	out.ll	"getelementptr ([200 x %Entry], ptr null, i32 1)"
+records	absent	out.ll	"store [200 x %Entry]"
+records	run	["{lli}","out.ll"]
+records	exit	42
+records	run	["{xllc}","expand","{dir}/records.xlls","--target=custom-V1"]
+records	contains	stdout	"store [200 x %Entry] zeroinitializer"
+records	absent	stdout	"@llvm.memset"

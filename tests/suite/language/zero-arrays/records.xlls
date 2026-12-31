@@ -1,0 +1,22 @@
+; Copyright (c) 2026 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%View = &struct<T> { data: ptr(T), len: i64 }
+%Entry = &struct { present: i1, views: [2 x %View(i8)] }
+
+define i32 @main() {
+	~i: i32 = 0
+	~byte: i8 = 0
+	; Five scalar fields per entry, including the two borrowed pointers.
+	&while icmp ult i32 ~i, 2 {
+		~entries: [200 x %Entry] = zeroinitializer
+		&if ~entries[0]/present { &ret 1 }
+		&if icmp ne ptr ~entries[199]/views[1]/data, null { &ret 2 }
+		&if icmp ne i64 ~entries[199]/views[1]/len, 0 { &ret 3 }
+		~entries[0]/present = true
+		~entries[199]/views[1]/data = &addr(~byte)
+		~entries[199]/views[1]/len = 1
+		~i = add i32 ~i, 1
+	}
+	&ret 42
+}
