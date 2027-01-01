@@ -17,7 +17,7 @@ The [architecture](architecture.md) describes the two passes. [Native implementa
 
 The [native compile flags guide](compile-flags.md) covers command-line definitions, guard predicates and function-body selection.
 
-The [statement macro plan](statement-macros.md) covers stage 2 expansion, hygiene, diagnostic ancestry and the M1–M8 review points.
+The [statement macro plan](statement-macros.md) covers stage 2 expansion, hygiene, diagnostic ancestry and the M1–M8 review points. See the [M8 pilot results](statement-macro-pilots.md) and [replay instructions](statement-macro-replay.md).
 
 The [CLI and project options plan](cli-project-options.md) covers argument parsing, target defaults and per-root selection.
 
