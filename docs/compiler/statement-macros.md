@@ -174,3 +174,102 @@ skill using the existing commands. Run the full suite and `make verify`.
 Use isolated library and consumer examples plus a compiler-shaped fixture.
 Capture handwritten controls and compare source clarity alongside measured
 costs. Keep production bootstrap sources independent of this stage 2 feature.
+
+## Review 1 measurements
+
+M3 is internal. The [worker fixture](../../tests/suite/macros/expansion.xlls)
+uses ordinary prepared function signatures and loads the templates separately.
+The expansion retains exact physical ranges and a separate invocation ID per
+run. Two copies of the same caller block have different IDs and the same
+forwarding parent. The lowered function returns 42 from two additions of 21,
+uses storage introduced by an earlier call and omits the unused argument.
+Public check, expand and worker commit remain gated.
+
+### Reproduce the expansion workload
+
+Use Darwin arm64, LLVM 22.1.8 and the compiler built with
+`FINAL_FLAGS=-O3`. Run from the checkout root with the usual LLVM and SDK
+environment. The [measurement probe](../../tests/suite/macros/measure.xlls)
+times collection after loading and expansion of the first body before
+lowering. It accepts a file in its working directory. For example, this
+measures 1,024 nested calls that each duplicate their block.
+
+```sh
+mkdir -p build/m3
+build/xllc build tests/suite/macros/measure.xlls -O3 -o build/m3/measure
+(
+  cd build/m3
+  {
+    echo 'define void @f() {'
+    yes '&pair() { &put(1) }' | head -n 1024
+    echo '}'
+    echo '&macro &put($x) { use $x }'
+    echo '&macro &pair($b) { $b'
+    echo '$b }'
+    echo '&macro &nil() {}'
+  } > input.xlls
+  ./measure
+)
+```
+
+Use one warm-up and five fresh processes per input. The table gives
+independent medians. Peak RSS is Darwin `wait4` for the whole probe,
+including loading and teardown. Bytes and runs describe the worker section.
+These synthetic statements measure expansion only. Use `make test TEST=macros`
+for execution and error checks.
+
+| Input | Rows or depth | Calls | Bytes | Runs | Collect µs | Expand µs | RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ordinary | 8192 | 0 | 0 | 0 | 834 | <1 | 2.0 |
+| Repeated | 64 | 64 | 515 | 257 | 36 | 18 | 1.8 |
+| Repeated | 1024 | 1024 | 8195 | 4097 | 306 | 171 | 2.2 |
+| Repeated | 8192 | 8192 | 65539 | 32769 | 2408 | 1298 | 6.6 |
+| Nested | 64 | 192 | 1411 | 897 | 54 | 43 | 1.9 |
+| Nested | 1024 | 3072 | 22531 | 14337 | 682 | 463 | 2.8 |
+| Nested | 8192 | 24576 | 180227 | 114689 | 5756 | 4982 | 11.0 |
+| Empty | 1024 | 1024 | 1027 | 1025 | 229 | 71 | 2.0 |
+| Empty | 8192 | 8192 | 8195 | 8193 | 1760 | 461 | 3.4 |
+| Duplicating | 6 | 127 | 893 | 635 | 16 | 38 | 1.8 |
+| Duplicating | 10 | 2047 | 14333 | 10235 | 20 | 332 | 2.3 |
+| Duplicating | 14 | 32767 | 229373 | 163835 | 25 | 6376 | 10.9 |
+
+Keep the three declarations fixed. Replace the repeated input line with
+`use 1`, `&put(1)` or `&nil()` for ordinary, repeated or empty rows.
+For duplication use one line with `&pair() { ` repeated by depth, then
+`&put(1)`, then the same number of ` }` closers. Spaces and newlines count.
+A zero clock sample means the interval was below the timer's resolution.
+
+### Cost and failure boundaries
+
+A frame at depth 64 fails with `macro_depth_limit`. The braced function
+starts at zero and both calls and argument walks descend. A chain of 63
+nullary calls succeeded and 64 failed. Each function starts with 8,388,608
+work units. Charge each visited fragment by byte length, each invocation
+128, each substitution 16, each parameter comparison by key length and
+each skipped nested call one. Check before subtracting. A call to an empty
+template still allocates a trace and consumes budget. The empty workload
+above succeeded with 62,137 rows and failed at 62,138. Duplication failed
+at depth 15 with the same `macro_work_limit`. These internal limits bound
+expansion independently of the size of the original include graph.
+
+The main scaling risk is emitted work. Four extra levels of duplication
+grew 10,235 runs to 163,835. The worker releases its section and trace
+arena even after a partial expansion. The failure fixture checks recovery
+in a sibling after recursion, token joins, constructed qualifications,
+an unknown binding and excessive duplication.
+
+### Ordinary compilation
+
+Without a possible `&macro` spelling, collection skips the body inventory.
+With only `&include "../../stage-2/xllc.xlls"` in the probe input the
+additional collection pass took 1.18 ms versus 20.8 ms before this check.
+Comments and strings can trigger a full scan but cannot register a macro.
+An ordinary body in a module with macros allocates no expansion section.
+
+The public compiler does not yet include this pass. Against parent
+`c0534ea2` at fixed `XLLC_BUILD_VERSION=270101.1051-c0534ea`, ordinary
+`expand -o OUT.ll` and `build -o OUT.bc` matched byte for byte with the
+same three explicit import roots and `--no-config`. The compiler root
+produced 5,893,105 IR bytes and 1,902,256 bitcode bytes. The JSON reader
+produced 85,599 and 33,120, and the M2 source-view probe produced
+4,896,847 and 1,554,336. Repeat this comparison when wiring public use.

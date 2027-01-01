@@ -1,0 +1,153 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.reset, @buffer.view }
+&import <lib:str> { %Str, @str.equal }
+&include "../../../stage-2/module/prepare.xlls"
+&include "../../../stage-2/module/emit.xlls"
+&include "../../../stage-2/module/macro_expansion.xlls"
+
+; Prepare only the ordinary physical signatures. Template files enter
+; through the internal collector, never through the public compiler.
+define private i1 @probe.collect(&ref %Context ~ctx, &ref %Macros ~table, %Str %path) {
+	&try @include.load(~ctx/inputs, ~ctx/sources, ~ctx/diagnostics, ~ctx/fragments, %path)
+	&ret @macro.collect(~ctx, ~table)
+}
+
+; Both copies of the nested invocation point at the same caller tokens.
+; Their different invocation IDs share the forwarding chain.
+define private i1 @probe.origins(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state) {
+	&try icmp eq i32 ~state/count, 6
+	%second = ~state/traces[]/next
+	%first = %second[]/next
+	&try @span.same_start(%first[]/name, %second[]/name)
+	&try icmp eq i32 %first[]/name/file, 0
+	&try icmp eq i32 %first[]/parent, 3
+	&try icmp eq i32 %second[]/parent, 3
+	%twice = %first[]/next
+	&try icmp eq i32 %twice[]/parent, 2
+	&try icmp eq i32 %twice[]/name/file, 1
+	&try icmp eq i32 %twice[]/next[]/parent, 0
+	~copies: i32 = 0
+	~i: i64 = 0
+	; Every run reproduces exactly the bytes from its own lexical site.
+	&while icmp ult i64 ~i, ~work/expanded/len {
+		%run = ~work/expanded/data[~i]
+		~i = add i64 ~i, 1
+		&try icmp eq i32 %run/kind, &Mapping::Exact
+		%text = @span.bytes(~work/view, %run/site)
+		~mapped: %Mapping
+		&try @section.range(~work/expanded, %run/offset, &(add i64 %run/offset, %text/len), ~mapped)
+		&try @span.same_start(~mapped/site, %run/site)
+		; Both actual expressions are caller-authored through two templates.
+		&if @str.equal(%text, &"&(add i32 20, 1)") {
+			&try icmp eq i32 %run/site/file, 0
+			&try icmp eq i32 %run/expansion, &(add i32 ~copies, 4)
+			~copies = add i32 ~copies, 1
+		}
+	}
+	&ret icmp eq i32 ~copies, 2
+}
+
+; Emit private worker bytes for execution without publishing worker mappings.
+define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
+	&try @module.prepare(~ctx, &"data/run.xlls")
+	~table: %Macros = zeroinitializer
+	&try @probe.collect(~ctx, ~table, &"data/templates.xlls")
+	%plain = @module.find(~ctx/module, &"@ordinary")
+	&try icmp ne i64 %plain, -1
+	; Prepare real emission inputs and check the untouched sibling separately.
+	&try @emit.selected(~ctx, ~parent, ~ctx/module/data[%plain])
+	~sibling: %FunctionEmitter
+	@emitter.begin(~sibling, ~parent, ~ctx/module/data[%plain]/function)
+	&defer @emitter.release(~sibling)
+	~unused: %MacroExpansion = zeroinitializer
+	&try @macro.expand(~sibling, ~unused, ~table/bodies[]/next[])
+	&try icmp eq ptr ~sibling/view/expansion, null
+	&try icmp eq ptr ~sibling/expanded/data, null
+	%id = @module.find(~ctx/module, &"@main")
+	&try icmp ne i64 %id, -1
+	&ref ~decl: %Decl = ~ctx/module/data[%id]
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	~state: %MacroExpansion = zeroinitializer
+	&try @macro.expand(~work, ~state, ~table/bodies[])
+	&try @probe.origins(~work, ~state)
+	&try @emit.definition(~work, ~decl)
+	; The public commit gate must remain intact.
+	&if @emitter.commit(~parent, ~work) { &ret false }
+	~ir: %Buffer = zeroinitializer
+	&defer @buffer.reset(~ir)
+	&try @buffer.append(~ir, @buffer.view(~work/header/bytes))
+	&try @buffer.append(~ir, @buffer.view(~work/allocations/bytes))
+	&try @buffer.append(~ir, @buffer.view(~work/prologue/bytes))
+	&try @buffer.append(~ir, @buffer.view(~work/body/bytes))
+	&ret icmp eq i32 &(@file.write(&z"main.ll", @buffer.view(~ir))), &File::Ok
+}
+
+; Keep failure diagnostics local and require teardown of partial sections.
+define private i1 @probe.one(&ref %ModuleEmitter ~parent, &ref %MacroBody ~body, %Str %expected) {
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~fn: %Function = zeroinitializer
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, &addr(~fn))
+	~work/inputs/diagnostics = &addr(~items)
+	~state: %MacroExpansion = zeroinitializer
+	%ok = @macro.expand(~work, ~state, ~body)
+	%installed = icmp ne ptr ~work/view/expansion, null
+	~matched: i1 = false
+	; Read the recovered view while its section still exists.
+	&if %ok {
+		~matched = @str.equal(@buffer.view(~work/expanded/bytes), &"{  ; $x\0A\09&\22literal $x\22\0A\09qualified::@value()\0A }")
+	}
+	@emitter.release(~work)
+	&try icmp eq ptr ~work/expanded/data, null
+	&try icmp eq ptr ~work/expanded/bytes/data, null
+	&try icmp eq ptr ~work/arena/head, null
+	&try icmp eq i1 %installed, %ok
+	; Only the final sibling is expected to succeed.
+	&if icmp eq i64 %expected/len, 0 { &ret and i1 ~matched, &(icmp eq i64 ~items/len, 0) }
+	&try xor i1 %ok, true
+	&try icmp eq i64 ~items/len, 1
+	&ret @str.equal(~items/data[0]/code, %expected)
+}
+
+; Traverse independent workers in one physical source graph after failures.
+define private i1 @probe.errors(&ref %Context ~ctx) {
+	~table: %Macros = zeroinitializer
+	&try @probe.collect(~ctx, ~table, &"data/errors.xlls")
+	~parent: %ModuleEmitter = zeroinitializer
+	~parent/inputs/sources = &addr(~ctx/sources)
+	~row: ptr(%MacroBody) = ~table/bodies
+	&try @probe.one(~parent, ~row[], &"macro_depth_limit")
+	~row = ~row[]/next
+	~joins: i64 = 3
+	; Prefix joins and either side of qualification must fail independently.
+	&while icmp ne i64 ~joins, 0 {
+		~joins = sub i64 ~joins, 1
+		&try @probe.one(~parent, ~row[], &"macro_token_paste")
+		~row = ~row[]/next
+	}
+	&try @probe.one(~parent, ~row[], &"unknown_macro_parameter")
+	~row = ~row[]/next
+	&try @probe.one(~parent, ~row[], &"macro_work_limit")
+	&ret @probe.one(~parent, ~row[]/next[], &"")
+}
+
+; Keep physical inputs independent across the failure and execution fixtures.
+define i32 @main() {
+	~errors: %Context = zeroinitializer
+	%valid = @probe.errors(~errors)
+	%status = @context.finish(~errors, 0)
+	; An admission failure must never masquerade as an empty successful output.
+	&if !%valid { &ret 2 }
+	; Report teardown failures separately from assertion failures.
+	&if icmp ne i32 %status, 0 { &ret 3 }
+	~ctx: %Context = zeroinitializer
+	~parent: %ModuleEmitter = zeroinitializer
+	%ok = @probe.run(~ctx, ~parent)
+	@emitter.destroy(~parent)
+	&ret @context.finish(~ctx, &(select i1 %ok, i32 0, i32 4))
+}

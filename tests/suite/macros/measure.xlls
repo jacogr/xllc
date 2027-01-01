@@ -1,0 +1,43 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <stdio.h> { @dprintf }
+&import <time.h> { &CLOCK_MONOTONIC }
+&include "../../../stage-2/module/macro_expansion.xlls"
+&include "../../../stage-2/module/functions.xlls"
+
+; Isolate collection and expansion from loading, lowering and process startup.
+; The first braced body is the workload. Definitions may follow it.
+define private i1 @measure(&ref %Context ~ctx) {
+	&try @include.load(~ctx/inputs, ~ctx/sources, ~ctx/diagnostics, ~ctx/fragments, &"input.xlls")
+	~table: %Macros = zeroinitializer
+	%start = @system.monotonic_ns(&CLOCK_MONOTONIC)
+	&try @macro.collect(~ctx, ~table)
+	%collected = @system.monotonic_ns(&CLOCK_MONOTONIC)
+	~parent: %ModuleEmitter = zeroinitializer
+	~parent/inputs/sources = &addr(~ctx/sources)
+	~parent/inputs/diagnostics = &addr(~ctx/diagnostics)
+	~fn: %Function = zeroinitializer
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, &addr(~fn))
+	&defer @emitter.release(~work)
+	~state: %MacroExpansion = zeroinitializer
+	; An empty inventory is the ordinary module fast path.
+	&if icmp ne ptr ~table/bodies, null {
+		&try @macro.expand(~work, ~state, ~table/bodies[])
+	}
+	%end = @system.monotonic_ns(&CLOCK_MONOTONIC)
+	; Keep structural results comparable even for sub-clock timings.
+	&try icmp sge i64 %start, 0
+	&try icmp sge i64 %collected, %start
+	&try icmp sge i64 %end, %collected
+	%written = call i32 (i32, ptr, ...) @dprintf(i32 1, ptr &z"calls=%u bytes=%llu runs=%llu collect_ns=%llu expand_ns=%llu\0A", i32 ~state/count, i64 ~work/expanded/bytes/len, i64 ~work/expanded/len, i64 &(sub i64 %collected, %start), i64 &(sub i64 %end, %collected))
+	&ret icmp sgt i32 %written, 0
+}
+
+; Each sample owns a fresh source graph and worker arena.
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	%ok = @measure(~ctx)
+	&ret @context.finish(~ctx, &(select i1 %ok, i32 0, i32 1))
+}

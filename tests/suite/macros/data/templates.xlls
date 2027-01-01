@@ -1,0 +1,13 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&macro &start($dst) { $dst: i32 = 0 }
+&macro &repeat($unused, $body) {
+	&twice($body)
+}
+&macro &twice($action) {
+	$action
+	$action
+}
+&macro &plus($dst, $value) { $dst = add i32 $dst, $value }
+&macro &drop($unused) {}

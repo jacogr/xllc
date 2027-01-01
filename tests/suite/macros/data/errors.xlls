@@ -1,0 +1,53 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define void @recursive() { &loop() }
+define void @pasted() { &paste(name) }
+define void @namespace() { &qualify(io) }
+define void @suffix() { &tail(@write) }
+define void @unknown() { &bad() }
+define void @limit() { &explode() }
+define void @recovered() { &pass(qualified::@value()) }
+&macro &loop() { &loop() }
+&macro &paste($name) { %prefix$name = add i32 1, 2 }
+&macro &qualify($ns) { $ns::@write() }
+&macro &tail($name) { io::$name() }
+&macro &bad() { &ret $missing }
+&macro &explode() { &double() {
+	&double() {
+		&double() {
+			&double() {
+				&double() {
+					&double() {
+						&double() {
+							&double() {
+								&double() {
+									&double() {
+										&double() {
+											&double() {
+												&double() {
+													&double() {
+														&double() {
+															&double() { &empty() }
+														}
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+} }
+&macro &double($block) { $block
+$block }
+&macro &empty() {}
+&macro &pass($x) { ; $x
+	&"literal $x"
+	$x
+}

@@ -1,0 +1,168 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:memory/arena> { @arena.create }
+&import <lib:str> { %Str, @str.equal, @str.find_byte }
+&include "macros.xlls"
+&include "emitter.xlls"
+&include "../source/section.xlls"
+
+; Invocation IDs start at one. Zero always denotes the unexpanded caller.
+; The worker arena keeps ancestry live through lowering, independently of
+; the stack of lexical environments used to look up supplied arguments.
+%MacroTrace = &struct { id: i32, parent: i32, name: %Span, next: ptr(%MacroTrace) }
+%MacroExpansion = &struct { traces: ptr(%MacroTrace), count: i32, remaining: i64 }
+%MacroFrame = &struct { call: ptr(%MacroCall), outer: ptr(%MacroFrame) }
+
+; Charge before entering a fragment or searching its bindings. Empty calls
+; consume credit too, bounding ancestry even when no output bytes survive.
+define private i1 @macro.charge(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, %Span %site, i64 %cost) {
+	; Subtract only a checked amount, including on the last allowed step.
+	&if icmp ugt i64 %cost, ~state/remaining {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &"macro_work_limit", &"macro expansion work limit exceeded", &"reduce repeated or duplicating macro calls")
+	}
+	~state/remaining = sub i64 ~state/remaining, %cost
+	&ret true
+}
+
+; All copied ranges borrow physical bytes until the complete view is installed.
+define private i1 @macro.copy(&ref %FunctionEmitter ~work, %Span ~range, i64 %end, i32 %id) {
+	~range/end = %end
+	&ret @section.write(~work/expanded, @span.bytes(~work/inputs/sources[], ~range), &Mapping::Exact, ~range, %id)
+}
+
+; Resolve a whole token in the authoring frame. The actual fragment will
+; itself resolve parameters in the next outer frame, even when forwarded.
+define private ptr(%MacroSpan) @macro.argument(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, &ref %MacroFrame ~frame, %Span %site) {
+	%word = @span.bytes(~work/inputs/sources[], %site)
+	~param: ptr(%MacroSpan) = ~frame/call[]/target[]/params/first
+	~arg: ptr(%MacroSpan) = ~frame/call[]/args/first
+	; Collection already checked arity, so both lists advance together.
+	&while icmp ne ptr ~param, null {
+		%key = @span.bytes(~work/inputs/sources[], ~param[]/site)
+		; Long and repeated parameter searches share the fragment budget.
+		&if !@macro.charge(~work, ~state, %site, %key/len) { &ret null }
+		; Include the dollar sign in the comparison.
+		&if @str.equal(%key, %word) { &ret ~arg }
+		~param = ~param[]/next
+		~arg = ~arg[]/next
+	}
+	%failed = @diagnostics.error(~work/inputs/diagnostics[], %site, &"unknown_macro_parameter", &"unknown macro parameter", &"use a declared $parameter")
+	&ret null
+}
+
+; A scanner word can also contain a dollar within a longer LLVM name.
+; Reject those joins before a replacement could manufacture a symbol.
+define private i1 @macro.whole(&ref %Scanner ~scan, %Token %token, %Str %word) {
+	&try icmp eq i64 %token/split, 0
+	&try @macro.identifier(%word, '$')
+	; A mutable sigil ends its own scanner word immediately before a dollar.
+	&if icmp ne i64 %token/span/start, 0 {
+		%prior = ~scan/data[&(sub i64 %token/span/start, 1)]
+		&try icmp ne i8 %prior, '~'
+		&try xor i1 &(@scanner.word(%prior)), true
+	}
+	&ret true
+}
+
+; Allocate an invocation identity even when its template emits no bytes.
+define private i1 @macro.invoke(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, ptr(%MacroCall) %call, ptr(%MacroFrame) %frame, i32 %id, i32 %depth) {
+	; The fixed charge bounds both trace allocation and the i32 ID.
+	&try @macro.charge(~work, ~state, %call[]/name, 128)
+	%trace = @arena.create<%MacroTrace>(~work/arena)
+	&try icmp ne ptr %trace, null
+	~state/count = add i32 ~state/count, 1
+	%trace[]/id = ~state/count
+	%trace[]/parent = %id
+	%trace[]/name = %call[]/name
+	%trace[]/next = ~state/traces
+	~state/traces = %trace
+	~inner: %MacroFrame = zeroinitializer { call = %call, outer = %frame }
+	%body = %call[]/target[]/body
+	&ret @macro.walk(~work, ~state, @type.interior(%body[]/site), %body[]/first, &addr(~inner), %trace[]/id, %depth)
+}
+
+; Traverse only authored spans. The lexical frame controls substitution,
+; while id follows the dynamic call chain through forwarded blocks.
+define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, %Span ~pending, ptr(%MacroCall) ~call, ptr(%MacroFrame) %frame, i32 %id, i32 %depth) {
+	; Limit both invocation and argument recursion before allocating a scanner.
+	&if icmp uge i32 %depth, 64 {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~pending, &"macro_depth_limit", &"macro expansion nesting limit exceeded", &"reduce nested calls and forwarded arguments")
+	}
+	&try @macro.charge(~work, ~state, ~pending, &(sub i64 ~pending/end, ~pending/start))
+	; A plain caller argument has no lexical substitutions or nested calls.
+	&if and i1 &(icmp eq ptr %frame, null), &(icmp eq ptr ~call, null) {
+		&ret @macro.copy(~work, ~pending, ~pending/end, %id)
+	}
+	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~pending)
+	&defer @scanner.destroy(~scan)
+	~token: %Token
+	%deeper = add i32 %depth, 1
+	; Keep untouched runs contiguous, including comments and quoted text.
+	&while true {
+		&try @scanner.next(~scan, ~token)
+		; Flush the last unchanged slice exactly once.
+		&if icmp eq i32 ~token/kind, &Token::Eof {
+			&ret @macro.copy(~work, ~pending, ~pending/end, %id)
+		}
+		; Only a word may introduce a call or parameter reference.
+		&if icmp ne i32 ~token/kind, &Token::Word { &continue }
+		%site = ~token/span
+		; Skip calls already consumed as part of an enclosing invocation.
+		&while icmp ne ptr ~call, null {
+			; The next body can belong to a different source.
+			&if icmp ne i32 ~call[]/name/file, %site/file { &break }
+			; Stay on the next possible match and bound skipped nested calls.
+			&if icmp uge i64 ~call[]/name/start, %site/start { &break }
+			&try @macro.charge(~work, ~state, %site, 1)
+			~call = ~call[]/next
+		}
+		; Scanning a fragment without calls only visits potential parameters.
+		&if icmp ne ptr ~call, null {
+			; File and offset jointly identify one collected statement call.
+			&if and i1 &(icmp eq i32 ~call[]/name/file, %site/file), &(icmp eq i64 ~call[]/name/start, %site/start) {
+				&try @macro.copy(~work, ~pending, %site/start, %id)
+				&try @macro.invoke(~work, ~state, ~call, %frame, %id, %deeper)
+				; Balanced arguments are visited only where the template uses them.
+				~pending/start = ~call[]/full/end
+				~scan/pos = ~pending/start
+				~call = ~call[]/next
+				&continue
+			}
+		}
+		; Caller-authored LLVM identifiers are never template parameters.
+		&if icmp eq ptr %frame, null { &continue }
+		%word = @span.bytes(~work/inputs/sources[], %site)
+		; Leave ordinary words inside the pending slice.
+		&if icmp eq i64 &(@str.find_byte(%word, '$')), -1 { &continue }
+		; Only a standalone binding can replace a complete argument.
+		&if !@macro.whole(~scan, ~token, %word) {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &"macro_token_paste", &"macro parameter must be a complete token", &"pass a complete name or qualified reference")
+		}
+		; Bound the number of short, potentially discontiguous replacements.
+		&try @macro.charge(~work, ~state, %site, 16)
+		%actual = @macro.argument(~work, ~state, %frame[], %site)
+		&try icmp ne ptr %actual, null
+		&try @macro.copy(~work, ~pending, %site/start, %id)
+		~value: %Span = %actual[]/site
+		; Strip only the trailing block delimiters, introducing no scope.
+		~nested: ptr(%MacroCall) = null
+		&if %actual[]/block {
+			~value = @type.interior(~value)
+			~nested = %frame[]/call[]/next
+		}
+		&try @macro.walk(~work, ~state, ~value, ~nested, %frame[]/outer, %id, %deeper)
+		~pending/start = %site/end
+	}
+	unreachable
+}
+
+; Install one complete braced body per worker. On any failure the view
+; remains physical and emitter.release owns all partial bytes and traces.
+define internal i1 @macro.expand(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, &ref %MacroBody ~body) {
+	; Ordinary functions allocate no section and retain their original range.
+	&if icmp eq ptr ~body/first, null { &ret true }
+	~state/remaining = 8388608
+	&try @macro.walk(~work, ~state, ~body/site, ~body/first, null, 0, 0)
+	&ret @emitter.view(~work)
+}
