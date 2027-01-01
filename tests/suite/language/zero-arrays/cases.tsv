@@ -1,4 +1,4 @@
-# Copyright (c) 2026 xllc contributors
+# Copyright (c) 2026, 2027 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 edges	run	["{xllc}","expand","{dir}/edges.xlls","-o","out.ll"]
@@ -47,3 +47,13 @@ later	contains	out.ll	"getelementptr ([1000 x i8], ptr null, i32 1)"
 later	absent	out.ll	"store ["
 later	run	["{lli}","out.ll"]
 later	exit	42
+
+whole	run	["{xllc}","expand","{dir}/whole.xlls","-o","out.ll"]
+whole	count	out.ll	2	"call void @llvm.memset.p0.i64(ptr "
+whole	count	out.ll	2	"getelementptr (%Box, ptr null, i32 1)"
+whole	absent	out.ll	"store %Box zeroinitializer"
+whole	contains	out.ll	"store %Small zeroinitializer"
+whole	contains	out.ll	"store %Unsupported zeroinitializer"
+whole	contains	out.ll	"store %Native zeroinitializer"
+whole	run	["{lli}","out.ll"]
+whole	exit	42

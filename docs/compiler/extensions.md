@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -162,10 +162,10 @@ Keep initializer effects at the declaration on every iteration. Use one slot per
 The native compiler can lower `zeroinitializer` to one `llvm.memset.p0.i64` at an explicitly typed local declaration or a [later assignment](../../tests/suite/language/zero-arrays/later.xlls) to the bare name of an ordinary mutable local with its own storage. This avoids LLVM splitting a large aggregate store into thousands of scalar stores.
 
 - [Fixed byte arrays](../../tests/suite/language/zero-arrays/edges.xlls) qualify at 1,000 bytes across all dimensions, including shapes such as `[4 x [250 x i8]]`.
-- [Arrays of managed records](../../tests/suite/language/zero-arrays/records.xlls) qualify at 1,000 scalar fields across all elements. For example, 200 entries with five scalar fields each reach the cutoff. The compiler counts integers and descends through managed fields and fixed arrays. On known target layouts it also counts ordinary default-address-space pointers, including `ptr(T)`, without visiting the pointee. These profiles represent null with zero bits.
+- [Managed records](../../tests/suite/language/zero-arrays/whole.xlls) and [arrays of managed records](../../tests/suite/language/zero-arrays/records.xlls) qualify at 1,000 scalar fields across all elements. For example, 200 entries with five scalar fields each reach the cutoff. The compiler counts integers and descends through managed fields and fixed arrays. On known target layouts it also counts ordinary default-address-space pointers, including `ptr(T)`, without visiting the pointee. These profiles represent null with zero bits.
 - A zero extent, an unsupported field, an opaque record or exhaustion of the type traversal budget keeps the ordinary store. All fields must qualify even after the count reaches 1,000.
 
-The write stays at the original declaration or assignment on every loop iteration. LLVM computes the full array stride, including target padding, with the same expression as `&sizeof`. The call assumes no extra alignment. The compiler reuses a declared or imported intrinsic and emits a declaration on demand.
+The write stays at the original declaration or assignment on every loop iteration. LLVM computes the full allocation size, including target padding, with the same expression as `&sizeof`. The call assumes no extra alignment. The compiler reuses a declared or imported intrinsic and emits a declaration on demand.
 
 Writes to fields, indices, reference aliases and parameters retain their existing lowering, as do ownership transitions and raw LLVM stores. An uninitialized local still receives no write. The bootstrap keeps its ordinary stores.
 
