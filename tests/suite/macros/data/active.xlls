@@ -1,0 +1,18 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&cfg(define = "missing") {
+	&macro &wrap($ignored) { &wrap() }
+}
+define void @main() {
+	; &wrap() fake::@comment
+	~text: %Str = &s"&wrap() fake::@string"
+	&cfg(define = "missing") { &wrap(inactive::@call) }
+	&if true {
+		&wrap(~dst, &(add i32 1, 2)) {
+			&leaf(caller::@value())
+		}
+	}
+	&ret
+}
+&include "defs.xlls"

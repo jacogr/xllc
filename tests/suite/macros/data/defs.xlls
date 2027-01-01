@@ -1,0 +1,12 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&macro &wrap($dst, $value, $body) {
+	&relay($dst, $value, $body)
+}
+&macro &relay($dst, $value, $body) {
+	$dst = add i32 $value, 1
+	$body
+}
+&macro &leaf($arg) { provider::@write($arg) }
+&macro &unused() { dormant::@ignored() }

@@ -1,0 +1,17 @@
+# Copyright (c) 2026, 2027 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Only this internal probe links the collector.
+collection	run	["{xllc}","build","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-o","probe.bc"]
+collection	run	["cp","-R","{dir}/data","."]
+collection	run	["{lli}","probe.bc"]
+collection	eq	stderr	""
+
+# A complete declaration and well-formed use still fail in the public compiler.
+gated	run	["{xllc}","check","--no-config","{dir}/data/gated.xlls","--json"]
+gated	exit	1
+gated	json	stdout	/diagnostics/0	{"code":"unsupported_extension","location":{"line":4,"column":1}}
+gated	run	["{xllc}","expand","--no-config","{dir}/data/gated.xlls","-o","out.ll"]
+gated	exit	1
+gated	contains	stderr	"error[unsupported_extension]"
+gated	missing	out.ll

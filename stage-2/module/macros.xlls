@@ -1,0 +1,325 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:memory/arena> { @arena.create }
+&import <lib:str> { %Str, @str.equal, @str.slice, @str.find_byte }
+&include "../context.xlls"
+&include "../source/continuation.xlls"
+&include "header.xlls"
+&include "lexical.xlls"
+&include "type.xlls"
+
+; Keep each occurrence in authored coordinates. Block arguments retain both
+; braces so later substitution can distinguish them from ordinary arguments.
+%MacroSpan = &struct { site: %Span, block: i1, next: ptr(%MacroSpan) }
+%MacroSpans = &struct { first: ptr(%MacroSpan), last: ptr(%MacroSpan), len: i64 }
+%Macro = &struct { name: %Span, full: %Span, body: %Span, params: %MacroSpans, next: ptr(%Macro) }
+%MacroCall = &struct { name: %Span, full: %Span, target: ptr(%Macro), args: %MacroSpans, next: ptr(%MacroCall) }
+%Macros = &struct { definitions: ptr(%Macro), qualified: %MacroSpans, calls: ptr(%MacroCall), tail: ptr(%MacroCall) }
+
+; Lookup is independent of declaration order and never resolves a qualified name.
+define internal ptr(%Macro) @macro.find(&ref %Sources ~files, &ref %Macros ~macros, %Str %word) {
+	~row: ptr(%Macro) = ~macros/definitions
+	; Only complete definitions enter the list.
+	&while icmp ne ptr ~row, null {
+		; Compare the entire spelling, including the leading ampersand.
+		&if @str.equal(@span.bytes(~files, ~row[]/name), %word) { &ret ~row }
+		~row = ~row[]/next
+	}
+	&ret null
+}
+
+; Parameters and names use simple identifiers after one required sigil.
+define private i1 @macro.identifier(%Str %word, i8 %sigil) {
+	; A bare sigil cannot bind a name.
+	&try icmp ugt i64 %word/len, 1
+	&try icmp eq i8 %word/data[0], %sigil
+	&ret @lexical.storage_name(@str.slice(%word, 1, %word/len))
+}
+
+; Keep built-in statements, directives and operand forms ahead of user lookup.
+define private i1 @macro.reserved(%Str %name) {
+	&ret @operand.member(@str.slice(%name, 1, %name/len), &"macro addr alias alignof borrowed break builtin cfg const continue countof defer disown else embed enum hook if impl import in include init link mov move owned ref release ret scope sizeof struct test trait try type typeof unpack while s z")
+}
+
+; Append in source order so the final block consumes exactly one position.
+define private i1 @macro.append(&ref %Context ~ctx, &ref %MacroSpans ~args, %Span %site, i1 %block) {
+	%arg = @arena.create<%MacroSpan>(~ctx/arena)
+	; Leave both links unchanged on allocation failure.
+	&try icmp ne ptr %arg, null
+	%arg[]/site = %site
+	%arg[]/block = %block
+	%arg[]/next = null
+	; The first element has no predecessor.
+	&if icmp eq ptr ~args/last, null {
+		~args/first = %arg
+	} &else {
+		; Earlier entries stay stable in the context arena.
+		~args/last[]/next = %arg
+	}
+	~args/last = %arg
+	~args/len = add i64 ~args/len, 1
+	&ret true
+}
+
+; Use the scanner's balanced list grammar for parameters and actual arguments.
+define private i1 @macro.list(&ref %Context ~ctx, &ref %MacroSpans ~args, %Span %group, i1 %params) {
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, @type.interior(%group))
+	&defer @scanner.destroy(~scan)
+	~site: %Span
+	; Nested commas and quoted text belong to their enclosing argument.
+	&while true {
+		&try @scanner.element(~scan, ~site)
+		; Empty lists and a single trailing comma are complete.
+		&if icmp eq i64 ~site/start, ~site/end { &ret true }
+		; Actual arguments remain opaque until expansion.
+		&if %params {
+			%word = @span.bytes(~ctx/sources, ~site)
+			; Reject an expression in a binding position.
+			&if !@macro.identifier(%word, '$') {
+				&ret @diagnostics.error(~ctx/diagnostics, ~site, &"invalid_macro_parameter", &"expected a macro parameter", &"use $name")
+			}
+			~prior: ptr(%MacroSpan) = ~args/first
+			; Duplicate spellings would make substitution ambiguous.
+			&while icmp ne ptr ~prior, null {
+				; Locate the later binding rather than the enclosing group.
+				&if @str.equal(%word, @span.bytes(~ctx/sources, ~prior[]/site)) {
+					&ret @diagnostics.error(~ctx/diagnostics, ~site, &"duplicate_macro_parameter", &"duplicate macro parameter", &"give each parameter a distinct name")
+				}
+				~prior = ~prior[]/next
+			}
+		}
+		&try @macro.append(~ctx, ~args, ~site, false)
+	}
+	unreachable
+}
+
+; Validate the fixed declaration prefix before taking either group interior.
+define private i1 @macro.declare(&ref %Context ~ctx, &ref %Macros ~macros, &ref %Type.Parts ~parts) {
+	~valid: i1 = false
+	; Four units exclude missing groups and trailing tokens.
+	&if icmp eq i64 ~parts/len, 4 {
+		%params = @span.bytes(~ctx/sources, ~parts/first[2])
+		%body = @span.bytes(~ctx/sources, ~parts/last)
+		~valid = and i1 &(icmp eq i8 %params/data[0], '('), &(icmp eq i8 %body/data[0], '{')
+	}
+	; Scanner balance alone cannot distinguish braces from parentheses.
+	&if !~valid {
+		&ret @diagnostics.error(~ctx/diagnostics, ~parts/span, &"invalid_macro", &"invalid macro declaration", &"use &macro &name($arg) { ... }")
+	}
+	%site = ~parts/first[1]
+	%word = @span.bytes(~ctx/sources, %site)
+	; Only a complete local ampersand name may enter the table.
+	&if !@macro.identifier(%word, '&') {
+		&ret @diagnostics.error(~ctx/diagnostics, %site, &"invalid_macro_name", &"invalid macro name", &"use &name")
+	}
+	; Never change how an existing language form parses.
+	&if @macro.reserved(%word) {
+		&ret @diagnostics.error(~ctx/diagnostics, %site, &"reserved_macro_name", &"reserved macro name", &"choose a name outside the built-in vocabulary")
+	}
+	; The entire active include walk shares a namespace.
+	&if icmp ne ptr &(@macro.find(~ctx/sources, ~macros, %word)), null {
+		&ret @diagnostics.error(~ctx/diagnostics, %site, &"duplicate_macro", &"duplicate macro", &"rename the second macro")
+	}
+	%row = @arena.create<%Macro>(~ctx/arena)
+	&try icmp ne ptr %row, null
+	%row[] = zeroinitializer
+	%row[]/name = %site
+	%row[]/full = ~parts/span
+	%row[]/body = ~parts/last
+	; Publish only after every parameter has been validated.
+	&try @macro.list(~ctx, %row[]/params, ~parts/first[2], true)
+	%row[]/next = ~macros/definitions
+	~macros/definitions = %row
+	&ret true
+}
+
+; Consume exactly one balanced group without crossing the enclosing block.
+define private i1 @macro.group(&ref %Scanner ~scan, &ref %Span ~site) {
+	~token: %Token
+	; The caller has already checked the opening byte.
+	&try @scanner.next(~scan, ~token)
+	~site = ~token/span
+	; The matching closer restores the independent cursor to depth zero.
+	&while icmp ne i64 ~scan/depth, 0 {
+		&try @scanner.next(~scan, ~token)
+	}
+	~site/end = ~token/span/end
+	&ret true
+}
+
+; Bound lookahead to the rest of this body. The discovery cursor still
+; visits the arguments and nested calls at their original offsets.
+define private i1 @macro.call(&ref %Context ~ctx, &ref %Macros ~macros, ptr(%Macro) %target, %Span %name, %Span ~range) {
+	~range/start = %name/end
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~range)
+	&defer @scanner.destroy(~scan)
+	; A trailing block never replaces the ordinary argument list.
+	&if icmp ne i8 &(@path.follow(~scan, false)), '(' {
+		&ret @diagnostics.error(~ctx/diagnostics, %name, &"invalid_macro_call", &"expected macro arguments", &"supply a parenthesized argument list")
+	}
+	~group: %Span
+	&try @macro.group(~scan, ~group)
+	%use = @arena.create<%MacroCall>(~ctx/arena)
+	&try icmp ne ptr %use, null
+	%use[] = zeroinitializer
+	%use[]/name = %name
+	%use[]/target = %target
+	&try @macro.list(~ctx, %use[]/args, ~group, false)
+	; Only the last argument can use the trailing block spelling.
+	&if icmp eq i8 &(@path.follow(~scan, false)), '{' {
+		&try @macro.group(~scan, ~group)
+		&try @macro.append(~ctx, %use[]/args, ~group, true)
+	}
+	%use[]/full = %name
+	%use[]/full/end = ~group/end
+	%next = @path.follow(~scan, false)
+	; Permit a comment, enclosing close or end of the logical line.
+	&if and i1 &(icmp ne i8 %next, 0), &(icmp eq i64 &(@str.find_byte(&";}\0A", %next)), -1) {
+		&ret @diagnostics.error(~ctx/diagnostics, %use[]/full, &"invalid_macro_call", &"unexpected text after macro call", &"write one complete macro statement")
+	}
+	; Count the optional block before comparing with the declared bindings.
+	&if icmp ne i64 %use[]/args/len, %target[]/params/len {
+		&ret @diagnostics.error(~ctx/diagnostics, %use[]/full, &"macro_arity", &"macro argument count mismatch", &"supply one argument per parameter including any trailing block")
+	}
+	; Link validated uses in lexical order, outer before inner.
+	&if icmp eq ptr ~macros/tail, null {
+		~macros/calls = %use
+	} &else {
+		; Retain the previous occurrence even for a repeated target.
+		~macros/tail[]/next = %use
+	}
+	~macros/tail = %use
+	&ret true
+}
+
+; Discover uses in a balanced body including its outer braces. Keep qualified
+; sites separate from active import requests until a fragment is selected.
+define internal i1 @macro.discover(&ref %Context ~ctx, &ref %Macros ~macros, %Span %body) {
+	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, @type.interior(%body))
+	&defer @scanner.destroy(~scan)
+	~token: %Token
+	~start: i1 = true
+	~continued: i1 = false
+	; Walk every depth so a forwarded block retains its own lexical uses.
+	&while true {
+		&try @scanner.next(~scan, ~token)
+		; The outer closing brace lies beyond the bounded scanner.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; A comment cannot change continuation or introduce a use.
+		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
+		; A newline inside a list cannot start a statement.
+		&if icmp eq i32 ~token/kind, &Token::Newline {
+			~start = xor i1 ~continued, true
+			; Only a brace scope admits another statement at this depth.
+			&if icmp ne i64 ~scan/depth, 0 {
+				~start = and i1 ~start, &(icmp eq i8 ~scan/stack[&(sub i64 ~scan/depth, 1)]/expected, '}')
+			}
+			&continue
+		}
+		; Keep the complete token, including the qualifier, for origin lookup.
+		&if icmp ne i64 ~token/split, 0 {
+			&try @macro.append(~ctx, ~macros/qualified, ~token/span, false)
+		}
+		%first = ~scan/data[~token/span/start]
+		; Unknown spellings and built-ins stay with ordinary statement parsing.
+		&if and i1 ~start, &(icmp eq i8 %first, '&') {
+			%target = @macro.find(~ctx/sources, ~macros, @span.bytes(~ctx/sources, ~token/span))
+			; Discover only complete local names from the declaration table.
+			&if icmp ne ptr %target, null {
+				&try @macro.call(~ctx, ~macros, %target, ~token/span, %body)
+			}
+		}
+		~start = icmp eq i8 %first, '{'
+		~continued = icmp ne i64 &(@str.find_byte(&",=", %first)), -1
+	}
+	unreachable
+}
+
+; Respect target assignments between declarations, even without a newline.
+; Only borrow the header grammar. Discovery must never select a target.
+define private i1 @macro.statement(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %Span ~site) {
+	~site = zeroinitializer
+	~token: %Token
+	; An assignment ends at its quoted literal. Other items use logical lines.
+	&while true {
+		%previous = ~site/end
+		&try @scanner.step(~scan, false, ~site, ~token)
+		; Both a completed statement and fragment exhaustion return the span.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Quoted text and nested target types cannot introduce directives.
+		&if icmp ne i32 ~token/kind, &Token::Word { &continue }
+		; Only module scope can change the item boundary.
+		&if icmp ne i64 ~scan/depth, 0 { &continue }
+		; Other words have no special boundary here.
+		&if !@str.equal(@span.bytes(~ctx/sources, ~token/span), &"target") { &continue }
+		~tail: %Span = ~token/span
+		~tail/start = ~scan/pos
+		~tail/end = ~scan/end
+		~look = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~tail)
+		&defer @scanner.destroy(~look)
+		~literal: %Span = zeroinitializer
+		~triple: i1
+		&try @header.target(~ctx, ~look, ~token/span, ~triple, ~literal)
+		; An extension type leaves the real cursor at its opening parenthesis.
+		&if icmp eq i64 ~literal/end, 0 { &continue }
+		~scan/pos = ~literal/end
+		; Return preceding text before looking for a following declaration.
+		&if icmp ne i64 %previous, 0 {
+			~site/end = %previous
+			&ret true
+		}
+		~site = zeroinitializer
+	}
+	unreachable
+}
+
+; Internal entry point over the active include walk. Queue whole bodies so
+; earlier functions and templates can name definitions from later fragments.
+define internal i1 @macro.collect(&ref %Context ~ctx, &ref %Macros ~macros) {
+	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
+	~bodies: %MacroSpans = zeroinitializer
+	~i: i64 = 0
+	; The include walk already excluded inactive declarations and body text.
+	&while icmp ult i64 ~i, ~ctx/fragments/len {
+		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~ctx/fragments/data[~i])
+		&defer @scanner.destroy(~scan)
+		~i = add i64 ~i, 1
+		~site: %Span
+		~parts: %Type.Parts
+		; Keep grouped statements intact, even across physical newlines.
+		&while true {
+			&try @macro.statement(~ctx, ~scan, ~site)
+			; Empty ranges terminate this fragment only.
+			&if icmp eq i64 ~site/start, ~site/end { &break }
+			&try @type.parts(~parser, ~site, ~parts)
+			%first = @span.bytes(~ctx/sources, ~parts/first[0])
+			; Macro declarations own a body but never a function signature.
+			&if @str.equal(%first, &"&macro") {
+				&try @macro.declare(~ctx, ~macros, ~parts)
+			} &else {
+				; Globals and type aggregates cannot contain statement calls.
+				&if !@str.equal(%first, &"define") { &continue }
+				; A native function header may end before its opening brace.
+				%end = @span.bytes(~ctx/sources, ~parts/last)
+				; Skip trivia only when a body has yet to start.
+				&if and i1 &(icmp ne i8 %end/data[0], '{'), &(icmp eq i8 &(@path.follow(~scan, true)), '{') {
+					&try @scanner.statement(~scan, ~site)
+					&try @type.parts(~parser, ~site, ~parts)
+				}
+			}
+			%last = @span.bytes(~ctx/sources, ~parts/last)
+			; Only balanced braces supply a statement range.
+			&if icmp eq i8 %last/data[0], '{' {
+				&try @macro.append(~ctx, ~bodies, ~parts/last, true)
+			}
+		}
+	}
+	~body: ptr(%MacroSpan) = ~bodies/first
+	; No call lookup occurs until the complete table is available.
+	&while icmp ne ptr ~body, null {
+		&try @macro.discover(~ctx, ~macros, ~body[]/site)
+		~body = ~body[]/next
+	}
+	&ret true
+}
