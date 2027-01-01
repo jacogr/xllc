@@ -1,0 +1,10 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "provider.xlls" { &step }
+
+; A nested macro was never selected at this call site.
+define i32 @main() {
+	&inner(%answer, 41)
+	&ret %answer
+}

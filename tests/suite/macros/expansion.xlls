@@ -49,7 +49,7 @@ define private i1 @probe.origins(&ref %FunctionEmitter ~work, &ref %MacroExpansi
 	&ret icmp eq i32 ~copies, 2
 }
 
-; Emit private worker bytes for execution without publishing worker mappings.
+; Publish the worker mappings and run its definition in isolation.
 define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try @module.prepare(~ctx, &"data/run.xlls")
 	~table: %Macros = zeroinitializer
@@ -75,8 +75,8 @@ define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try @macro.expand(~work, ~state, ~table/bodies[])
 	&try @probe.origins(~work, ~state)
 	&try @emit.definition(~work, ~decl)
-	; The public commit gate must remain intact.
-	&if @emitter.commit(~parent, ~work) { &ret false }
+	; Every exact and generated span must survive publication.
+	&try @emitter.commit(~parent, ~work)
 	~ir: %Buffer = zeroinitializer
 	&defer @buffer.reset(~ir)
 	&try @buffer.append(~ir, @buffer.view(~work/header/bytes))

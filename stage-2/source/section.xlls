@@ -90,6 +90,59 @@ define internal i1 @section.append(&ref %Section ~out, &ref %Section ~src) {
 	&ret true
 }
 
+; Compose one copied interval with the expanded body. Split it at every
+; lexical boundary, preserving generated name spellings and synthetic gaps.
+define private i1 @section.project(&ref %Section ~map, &ref %Section ~view, %Mapping %run) {
+	~start: i64 = %run/site/start
+	; Each iteration exhausts one source run or reaches the interval end.
+	&while icmp ult i64 ~start, %run/site/end {
+		~part: %Mapping
+		&try @section.origin(~view, ~start, %run/site/end, ~part, true)
+		%offset = add i64 %run/offset, &(sub i64 ~start, %run/site/start)
+		&try @array.reserve(~map/data, ~map/cap, ~map/len, 1)
+		@section.record(~map, %offset, ~part/kind, ~part/site, 0)
+		; Generated and synthetic sites do not measure their output width.
+		%next = add i64 &(@section.run(~view, ~start)), 1
+		&if icmp eq i64 %next, ~view/len { &break }
+		~start = ~view/data[%next]/offset
+	}
+	&ret true
+}
+
+; Translate the private map before committing bytes. A generated instruction
+; points to the operation that started its range. No worker ID survives.
+define internal i1 @section.publish(&ref %Section ~out, &ref %Section ~view) {
+	~map: %Section = zeroinitializer
+	&defer @section.destroy(~map)
+	~i: i64 = 0
+	; Preserve already physical signatures and direct synthetic instructions.
+	&while icmp ult i64 ~i, ~out/len {
+		~run: %Mapping = ~out/data[~i]
+		~i = add i64 ~i, 1
+		; Only expanded coordinates require another translation.
+		&if icmp eq i32 ~run/site/file, -1 {
+			; A copied range can cross several different argument sites.
+			&if icmp eq i32 ~run/kind, &Mapping::Exact {
+				&try @section.project(~map, ~view, ~run)
+				&continue
+			}
+			~part: %Mapping
+			&try @section.origin(~view, ~run/site/start, ~run/site/end, ~part, true)
+			~run/site = ~part/site
+			; A separator supplies no physical diagnostic site.
+			&if icmp eq i32 ~part/kind, &Mapping::Synthetic { ~run/kind = &Mapping::Synthetic }
+		}
+		&try @array.reserve(~map/data, ~map/cap, ~map/len, 1)
+		@section.record(~map, ~run/offset, ~run/kind, ~run/site, 0)
+	}
+	@heap.release(~out/data)
+	~out/data = ~map/data
+	~out/len = ~map/len
+	~out/cap = ~map/cap
+	~map = zeroinitializer
+	&ret true
+}
+
 ; Both allocations are independent and may still be empty after failure.
 define internal void @section.destroy(&ref %Section ~out) {
 	@buffer.reset(~out/bytes)

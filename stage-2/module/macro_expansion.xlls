@@ -207,7 +207,7 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &"macro_token_paste", &"expected a local receiver", &"pass a receiver path or a complete expression")
 		}
 	}
-	unreachable
+	&ret false
 }
 
 ; Validate the finished byte stream before exposing it to lowering. A token
@@ -251,7 +251,7 @@ define private i1 @macro.boundaries(&ref %FunctionEmitter ~work, &ref %MacroExpa
 			~next = add i64 ~next, 1
 		}
 	}
-	unreachable
+	&ret false
 }
 
 ; Install one complete braced body per worker. On any failure the view

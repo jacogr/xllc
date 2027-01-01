@@ -1,0 +1,10 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "provider.xlls" { &step }
+
+; Selecting a macro cannot expose its helper to the caller.
+define i32 @main() {
+	&step(%answer, @private_add(40))
+	&ret %answer
+}

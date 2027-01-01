@@ -5,9 +5,9 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Statement macros
 
-This is a stage 2 implementation plan. The examples describe proposed syntax.
-Keep the public feature unavailable through review 2. Use internal fixtures
-during development. Stage 1 and the sources needed to bootstrap it stay unchanged.
+Stage 2 supports [statement macros](../language.md#statement-macros) through
+the ordinary compiler commands. This page records the implementation plan
+and review measurements. The Python bootstrap remains unchanged.
 
 ## What the caller writes
 
@@ -273,7 +273,7 @@ additional collection pass took 1.13 ms versus 20.8 ms before this check.
 Comments and strings can trigger a full scan but cannot register a macro.
 An ordinary body in a module with macros allocates no expansion section.
 
-The public compiler does not yet include this pass. Against parent
+At review 1 the public compiler did not include this pass. Against parent
 `c0534ea2` at fixed `XLLC_BUILD_VERSION=270101.1051-c0534ea`, ordinary
 `expand -o OUT.ll` and `build -o OUT.bc` matched byte for byte with the
 same three explicit import roots and `--no-config`. The compiler root

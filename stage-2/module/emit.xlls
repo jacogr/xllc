@@ -20,6 +20,9 @@
 &include "functions.xlls"
 &include "literals.xlls"
 &include "module.xlls"
+&include "macro_expansion.xlls"
+&include "../commands/inspect_calls.xlls"
+&include "usage_scan.xlls"
 &include "native.xlls"
 &include "operands.xlls"
 &include "parameters.xlls"
@@ -806,6 +809,22 @@ define private i1 @emit.reused(&ref %Module ~module, &ref %Decl ~item) {
 	&ret @signature.equal(~fn/signature, ~other/signature)
 }
 
+; Consume worker-only bytes for inspection before the common release path.
+define private i1 @emit.inspect_body(&ref %FunctionEmitter ~work, &ref %Decl ~item) {
+	%body = @emitter.body(~work, ~item/body)
+	; Focused symbols need lexical order even for repeated native instructions.
+	&if icmp ne ptr ~work/inspection, null {
+		&try @outgoing.expanded(~work/inputs/context[], ~work/view, %body, ~work/trace[]/traces)
+	}
+	; Usage and reference queries replay actual operands, never unused arguments.
+	&if icmp ne ptr ~work/inputs/module[]/usage/arena, null {
+		~scan = @scanner.init(~work/view, ~work/inputs/diagnostics[], %body)
+		&defer @scanner.destroy(~scan)
+		&try @usage.scan(~work/inputs/context[], ~work/view, ~work/inputs/module[], ~item, ~scan)
+	}
+	&ret true
+}
+
 ; This wrapper is the sole publication and cleanup point for a definition.
 define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(%Snapshot) %snapshot) {
 	; Trait contracts and associations contribute no ordinary LLVM declaration.
@@ -838,20 +857,30 @@ define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(
 	}
 	~work: %FunctionEmitter
 	@emitter.begin(~work, ~parent, ~fn)
+	%before = ~parent/inputs/diagnostics[]/len
+	~ok: i1 = true
+	; A failed expansion still takes the common trace, recovery and release path.
+	&if icmp ne ptr ~fn, null {
+		; Ordinary functions never allocate a mapped source view.
+		&if icmp ne ptr ~fn[]/expansion, null {
+			~state: %MacroExpansion = zeroinitializer
+			~ok = @macro.expand(~work, ~state, ~fn[]/expansion[])
+		}
+	}
 	; Only a focused definition retains lexical facts beyond worker release.
 	&if ~parent/inputs/module[]/focus/symbol_only {
 		~work/inspection = &addr(~parent/inputs/module[]/focus)
-		~work/inspection[]/body = @type.interior(@emitter.body(~work, ~item/body))
-		~work/inspection_scope = ~work/inspection[]/body
+		~work/inspection[]/body = @type.interior(~item/body)
+		~work/inspection_scope = @type.interior(@emitter.body(~work, ~item/body))
 	}
-	%before = ~parent/inputs/diagnostics[]/len
-	~ok: i1
 	; A global only stages its original declaration with constant substitutions.
 	&if %global {
 		~ok = @emit.span(~work/inputs, ~work/header, ~item/full, &addr(~work), &addr(~item))
-	} &else {
+	} &else &if ~ok {
 		; A function owns the additional instruction and setup sections.
 		~ok = @emit.definition(~work, ~item)
+		; Inspect only a complete body and keep the original diagnostics on failure.
+		&if and i1 ~ok, &(icmp ne ptr ~work/view/expansion, null) { ~ok = @emit.inspect_body(~work, ~item) }
 	}
 	; Commit only complete definitions, including their deferred globals.
 	&if ~ok { ~ok = @emitter.commit(~parent, ~work) }

@@ -4,6 +4,8 @@
 &import <lib:str> { @str.equal, @str.find_byte }
 &import "../context.xlls" { %Context }
 &include "../module/candidates.xlls"
+&include "../module/macro_traces.xlls"
+&import <lib:memory/arena> { @arena.create }
 &include "../module/lexical.xlls"
 &include "../module/module.xlls"
 &include "../module/type.xlls"
@@ -14,8 +16,8 @@
 &include "../source/span.xlls"
 
 ; Keep indirect targets unknown and never activate an unused declaration.
-define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
-	%word = @span.bytes(~ctx/sources, %site)
+define private i1 @outgoing.native(&ref %Context ~ctx, &ref %Sources ~files, %Span %site) {
+	%word = @span.bytes(~files, %site)
 	%name = @lexical.local(%word)
 	~row: %InspectCall = zeroinitializer {
 		site = %site,
@@ -27,7 +29,7 @@ define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
 	; An explicit global can identify an existing authored contract.
 	&if icmp eq i8 %name/data[0], '@' {
 		~row/kind = &s"native"
-		~id: i64 = @module.reference(~ctx/module, %site, %word)
+		~id: i64 = @module.reference(~ctx/module, @span.origin(~files, %site), %word)
 		; Ordinary globals use decoded physical names.
 		&if icmp eq i64 ~id, -1 { ~id = @module.find(~ctx/module, %word) }
 		; A missing LLVM prototype supplies no signature.
@@ -42,7 +44,7 @@ define private i1 @outgoing.native(&ref %Context ~ctx, %Span %site) {
 
 ; Recognize a native call operand followed by its argument opener. Bound each
 ; search to 64 significant tokens and the opcode's own nesting level.
-define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
+define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Sources ~files, &ref %Scanner ~scan) {
 	~token: %Token
 	~typed: i1 = false
 	~remaining: i64 = 0
@@ -59,7 +61,7 @@ define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 		&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
 		; Trivia cannot begin or end the pending argument list.
 		&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
-		%word = @span.bytes(~ctx/sources, ~token/span)
+		%word = @span.bytes(~files, ~token/span)
 		; Native call-like instructions share their initial operand syntax.
 		&if or i1 &(@str.equal(%word, &s"call")), &(or i1 &(@str.equal(%word, &s"invoke")), &(@str.equal(%word, &s"callbr"))) {
 			~typed = false
@@ -83,7 +85,7 @@ define private i1 @outgoing.scan(&ref %Context ~ctx, &ref %Scanner ~scan) {
 			; Only a parenthesized argument list confirms a call.
 			&if icmp eq i8 %word/data[0], '(' {
 				; Preserve the full qualified or quoted operand.
-				&try @outgoing.native(~ctx, ~pending)
+				&try @outgoing.native(~ctx, ~files, ~pending)
 				~remaining = 0
 				&continue
 			}
@@ -159,13 +161,41 @@ define private ptr(%InspectCall) @outgoing.sort(ptr(%InspectCall) ~head, i64 %co
 	&ret ~sentinel/next
 }
 
+; Scan native operands while the private bytes still exist. Sort and deduplicate
+; by expanded position before translating repeated template sites for display.
+define internal i1 @outgoing.expanded(&ref %Context ~ctx, &ref %Sources ~files, %Span %body, ptr(%MacroTrace) ~trace) {
+	&ref ~focus: %InspectTarget = ~ctx/module/focus
+	~scan = @scanner.init(~files, ~ctx/diagnostics, @type.interior(%body))
+	&defer @scanner.destroy(~scan)
+	&try @outgoing.scan(~ctx, ~files, ~scan)
+	~focus/calls = @outgoing.sort(~focus/calls, ~focus/count)
+	~row: ptr(%InspectCall) = ~focus/calls
+	; Argument and effect slots were already captured at their individual sites.
+	&while icmp ne ptr ~row, null {
+		~row[]/expansion = @trace.site(~files/expansion[], ~row[]/site, 0)
+		~row = ~row[]/next
+	}
+	; Retain the invocation tree in ID order only for the selected symbol.
+	&while icmp ne ptr ~trace, null {
+		%copy = @arena.create<%MacroTrace>(~ctx/arena)
+		&try icmp ne ptr %copy, null
+		%copy[] = ~trace[]
+		%copy[]/next = ~focus/expansions
+		~focus/expansions = %copy
+		~trace = ~trace[]/next
+	}
+	&ret true
+}
+
 ; Scan only the selected definition after successful semantic expansion.
 define internal i1 @outgoing.collect(&ref %Context ~ctx) {
 	&ref ~focus: %InspectTarget = ~ctx/module/focus
+	; An expanded worker already processed its native calls before release.
+	&if icmp ne ptr ~focus/expansions, null { &ret true }
 	~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~focus/body)
 	&defer @scanner.destroy(~scan)
 	; A partial scan cannot produce a complete call list.
-	&try @outgoing.scan(~ctx, ~scan)
+	&try @outgoing.scan(~ctx, ~ctx/sources, ~scan)
 	~focus/calls = @outgoing.sort(~focus/calls, ~focus/count)
 	&ret true
 }

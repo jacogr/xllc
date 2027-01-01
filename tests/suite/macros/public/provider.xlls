@@ -1,0 +1,17 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; A selected template can call a private operation in its declaring file.
+define private i32 @private_add(i32 %x) {
+	%y = add i32 %x, 1
+	&ret %y
+}
+
+&macro &inner($dst, $value) {
+	%temp = @private_add($value)
+	$dst = add i32 %temp, 0
+}
+
+&macro &step($dst, $value) {
+	&inner($dst, $value)
+}

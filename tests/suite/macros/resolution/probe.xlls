@@ -32,7 +32,7 @@ define private i1 @lower(&ref %ModuleEmitter ~parent, &ref %Macros ~table, %Str 
 	&try @buffer.append(~out, @buffer.view(~work/allocations/bytes))
 	&try @buffer.append(~out, @buffer.view(~work/prologue/bytes))
 	&try @buffer.append(~out, @buffer.view(~work/body/bytes))
-	; Publication is gated until M7. Inspect pending origins before release.
+	; Only the expanded implementation publishes backings.
 	&if @str.equal(%name, &"@assets") {
 		~entry: ptr(%PendingAsset) = ~work/pending
 		~count: i64 = 0
@@ -40,11 +40,11 @@ define private i1 @lower(&ref %ModuleEmitter ~parent, &ref %Macros ~table, %Str 
 		&while icmp ne ptr ~entry, null {
 			%site = ~entry[]/backing/site
 			&try icmp ne i32 %site/file, -1
-			&try @file.write_all(1, @span.bytes(~parent/inputs/sources[], %site))
 			~count = add i64 ~count, 1
 			~entry = ~entry[]/next
 		}
 		&try icmp eq i64 ~count, 3
+		&try @emitter.commit(~parent, ~work)
 	}
 	&ret true
 }
@@ -74,6 +74,19 @@ define private i1 @assets(&ref %ModuleEmitter ~parent, &ref %Macros ~table, &ref
 	&defer @buffer.reset(~actual)
 	&try @lower(~parent, ~table, &"@assets_control", ~items, ~control)
 	&try @lower(~parent, ~table, &"@assets", ~items, ~actual)
+	~slot: i64 = 0
+	~published: i64 = 0
+	; Read the actual committed origins after all worker storage is gone.
+	&while icmp ult i64 ~slot, ~parent/asset_count {
+		%site = ~parent/assets[~slot]/site
+		~slot = add i64 ~slot, 1
+		; Unreferenced slots have no committed backing.
+		&if icmp eq i64 %site/end, 0 { &continue }
+		&try icmp ne i32 %site/file, -1
+		&try @file.write_all(1, @span.bytes(~parent/inputs/sources[], %site))
+		~published = add i64 ~published, 1
+	}
+	&try icmp eq i64 ~published, 3
 	&ret @str.equal(@buffer.view(~control), @buffer.view(~actual))
 }
 
@@ -92,7 +105,7 @@ define private i1 @prefix(&ref %ModuleEmitter ~parent, &ref %Macros ~table) {
 	&ret @str.equal(@span.bytes(~parent/inputs/sources[], ~item/secondary), &"algin 16")
 }
 
-; Use real catalogue registrations without exposing macro expansion publicly.
+; Exercise real catalogue registrations and a separate worker table.
 define private i1 @probe(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try @module.prepare(~ctx, &"caller.xlls")
 	~table: %Macros = zeroinitializer

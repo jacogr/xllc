@@ -13,13 +13,14 @@
 &include "lib/file.xlls"
 &include "lib/timing.xlls"
 &include "module/module.xlls"
+&include "module/macro_records.xlls"
 &include "module/visibility.xlls"
 &include "snapshot.xlls"
 &include "source/include.xlls"
 &include "source/source.xlls"
 
 ; Zero-initialize once in final storage. Workers borrow fields, never a copy.
-%Context = &struct { project: ptr(%Project), effective: ptr(%Effective), target_origin: %Str, roots_ready: i1, usage_error: i1, arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, findings: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, testing: i1, tests: ptr(%TestPlan), filter: %Str, skip_tests: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
+%Context = &struct { macros: ptr(%Macros), project: ptr(%Project), effective: ptr(%Effective), target_origin: %Str, roots_ready: i1, usage_error: i1, arena: %Arena, inputs: %Inputs, sources: %Sources, fragments: %Fragments, diagnostics: %Diagnostics, findings: %Diagnostics, module: %Module, visibility: %Visibility, imports: %Imports, compiling: i1, testing: i1, tests: ptr(%TestPlan), filter: %Str, skip_tests: i1, reported: i1, human: i1, report: %RunReport, timing: %Timing, snapshot: ptr(%Snapshot) }
 
 ; Count each observation without making a worker depend on its retention.
 define internal void @context.finding(&ref %Context ~ctx, &ref %Diagnostic ~item) {

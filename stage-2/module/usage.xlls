@@ -8,6 +8,7 @@
 &import <lib:collections/index> { %Index, @index.find, @index.insert }
 &include "../source/span.xlls"
 &include "functions.xlls"
+&include "macro_traces.xlls"
 &include "type.xlls"
 
 ; Keep distinct access paths to the same candidate in separate audit rows.
@@ -21,6 +22,7 @@
 %UsageRow = &struct { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
 ; Only stable source offsets and permanent type spellings outlive a worker.
 %InspectLocal = &struct {
+	expansion: i32,
 	site: %Span, declaration: %Span, scope: %Span, mode: %Str, typ: %Str, inferred: i1, next: ptr(%InspectLocal)
 }
 ; The parameter ordinal includes the receiver. Only stable argument spans survive.
@@ -29,6 +31,7 @@
 %InspectArguments = &struct { sites: ptr(%Span), count: i64, known: i1, receiver: i1 }
 ; A candidate and optional trait slot survive substitution and worker release.
 %InspectCall = &struct {
+	expansion: i32,
 	arguments: %InspectArguments,
 	invalidations: ptr(%InspectInvalidation), tail: ptr(%InspectInvalidation),
 	site: %Span, kind: %Str, use: %Str, deferred: i1, implementation: %Span, physical: i64, candidate: i64, slot: i64, next: ptr(%InspectCall)
@@ -47,7 +50,7 @@
 	count: i64, first: ptr(%InspectAction), last: ptr(%InspectAction), events: ptr(%InspectEvent), tail: ptr(%InspectEvent)
 }
 ; The module owns one authored identity independent of optional site collection.
-%InspectTarget = &struct { cleanup: %InspectCleanup, query: %Str, symbol_only: i1, function_only: i1, candidate: i64, member: i64,
+%InspectTarget = &struct { expansions: ptr(%MacroTrace), cleanup: %InspectCleanup, query: %Str, symbol_only: i1, function_only: i1, candidate: i64, member: i64,
 	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),
 	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal), calls: ptr(%InspectCall), count: i64
 }

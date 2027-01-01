@@ -855,6 +855,38 @@ scalar values before cleanup, without re-evaluating the expected expression.
 A status mismatch records only a published error code when available.
 See the [failure record](compiler/inline-tests.md#failure-record) for the internal ABI.
 
+## Statement macros
+
+A top-level `&macro` declares a reusable sequence of statements. Invoke it at the start of a statement in a function, test or another macro. Put parentheses after the name even for an empty list. A trailing braced block supplies the final parameter.
+
+```llvm
+&macro &twice($body) {
+    $body
+    $body
+}
+
+&macro &add_to($dst, $value) {
+    %increment = add i32 $value, 0
+    $dst = add i32 $dst, %increment
+}
+
+define i32 @example(i32 %increment) {
+    ~total: i32 = 0
+    &twice() {
+        &add_to(~total, %increment)
+    }
+    &ret ~total
+}
+```
+
+Here both additions read the caller's `%increment`. The two private SSA definitions get distinct names. The supplied destination updates the same caller storage twice. Substitution preserves balanced token groups and removes the trailing block's outer braces. Each use evaluates the supplied code again. An unused argument does no runtime work. Bind a side effect to a local first if it should run once. Expansion adds no implicit scope. Ordinary control flow, ownership and cleanup rules apply, including early exits.
+
+Use simple identifiers for names and parameters. Active macro names must be unique across the module and cannot use reserved directives. An include makes definitions visible directly. To select a macro from another file, write `&import "provider.xlls" { &step }` and invoke `&step(%answer, 41)`. A namespace alias alone does not select macros. See the [caller](../tests/suite/macros/public/main.xlls) and [provider](../tests/suite/macros/public/provider.xlls). A helper written in the template resolves in its defining file. Supplied arguments retain the caller's imports and access rights.
+
+Pass caller locals explicitly. Template-local mutable and named SSA definitions are private to each invocation. Macro bodies cannot introduce numeric SSA names, labels or local aliases. Keep qualified names and individual tokens intact across substitutions. Nesting and expansion work are bounded, including forwarded blocks and empty calls. Reduce duplication or factor code into a function if you hit `macro_depth_limit` or `macro_work_limit`. The Python bootstrap does not support statement macros.
+
+Use `inspect FILE --json` for `macros` and authored `macro_calls`. Use `inspect FILE --symbol @main --json` to follow the function's `expansions` by ID and parent. Zero denotes the caller. Read each range with its source index, including `argument_sources` for calls that mix files. A range crossing substitutions identifies its first contiguous origin. For the complete output mapping use `expand FILE --function @main --mappings --report map.json -o main.ll`.
+
 ## Lexical cleanup
 
 Use `&defer` with one ordinary direct, callback or receiver call. Reaching the statement registers the call in the current function, conditional arm, loop body or `&scope`. The compiler resolves names there. It evaluates the target or receiver and then the arguments when leaving that scope, in reverse order of registration.

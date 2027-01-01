@@ -1,0 +1,67 @@
+# Copyright (c) 2026, 2027 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Execute nested imported expansions with two independent SSA temporaries.
+publish	run	["{xllc}","build","{dir}/main.xlls","-o","main.bc"]
+publish	run	["{lli}","main.bc"]
+publish	exit	42
+publish	run	["{xllc}","inspect","{dir}/main.xlls","--json"]
+publish	json	stdout	/macros/0	{"name":"&step","source":1,"name_range":[334,339]}
+publish	json	stdout	/macros/0/macro_calls/0	{"name":"&inner","source":1,"target_source":1,"target_range":[246,252]}
+publish	run	["{xllc}","inspect","{dir}/main.xlls","--symbol","@main","--json"]
+publish	json	stdout	/symbol/macro_calls/0	{"name":"&step","source":0,"name_range":[236,241],"target_source":1}
+publish	json	stdout	/symbol/expansions/3	{"name":"&inner","id":4,"parent":3,"source":1,"range":[357,363]}
+publish	json	stdout	/symbol/calls/0	{"source":1,"expansion":2,"range":[278,290],"argument_sources":[0],"argument_ranges":[[250,255]]}
+publish	json	stdout	/symbol/calls/1	{"source":1,"expansion":4,"range":[278,290],"argument_sources":[0],"argument_ranges":[[273,279]]}
+publish	run	["{xllc}","inspect","{dir}/main.xlls","--refs","@private_add","--json"]
+publish	json	stdout	/references/0	{"source":1,"range":[278,290],"kind":"call","enclosing":0}
+publish	run	["{xllc}","expand","{dir}/main.xlls","--function","@main","--mappings","--report","map.json","-o","frag.ll"]
+publish	json	map.json	/mappings/3	{"kind":"generated","source":1,"range":[278,291]}
+publish	json	map.json	/mappings/4	{"kind":"generated","source":0,"range":[250,255]}
+publish	json	map.json	/mappings/7	{"kind":"exact","source":0,"range":[242,248]}
+publish	absent	frag.ll	"&step"
+
+# Selecting a macro leaves other names in its provider inaccessible.
+isolation	run	["{xllc}","check","{dir}/hidden.xlls","--json"]
+isolation	exit	1
+isolation	json	stdout	/diagnostics/0	{"code":"missing_import","location":{"line":8,"column":2}}
+isolation	run	["{xllc}","check","{dir}/private.xlls","--json"]
+isolation	exit	1
+isolation	json	stdout	/diagnostics/0	{"code":"private_access","location":{"line":8,"column":17}}
+
+# Map LLVM errors through a copied argument and a renamed template operand.
+origins	run	["{xllc}","check","{dir}/raw.xlls","--json"]
+origins	exit	1
+origins	json	stdout	/diagnostics/0	{"code":"llvm_rejected_ir","location":{"line":10,"column":7,"range":[210,211]}}
+origins	run	["{xllc}","check","{dir}/generated.xlls","--json"]
+origins	exit	1
+origins	json	stdout	/diagnostics/0	{"code":"llvm_rejected_ir","location":{"line":6,"column":10,"range":[139,145]}}
+origins	run	["{xllc}","test","{dir}/site.xlls","--json"]
+origins	exit	1
+origins	json	stdout	/cases/0/failure	{"kind":"expectation","location":{"line":5,"column":2,"range":[113,118]},"actual":"false"}
+
+# Caller scope and template names remain readable after worker release.
+lifetime	run	["{xllc}","inspect","{dir}/lifetime.xlls","--symbol","@main","--json"]
+lifetime	json	stdout	/symbol/locals/0	{"name":"~saved","name_range":[229,235],"source":1,"scope_source":0,"scope_range":[211,235],"expansion":1}
+lifetime	json	stdout	/symbol/cleanup/actions/0	{"target":"@release_value","source":1,"scope_source":0,"scope_range":[211,235]}
+lifetime	json	stdout	/symbol/cleanup/events/0	{"source":0,"range":[228,234],"kind":"return"}
+lifetime	run	["{xllc}","expand","{dir}/asset.xlls","-o","asset.ll"]
+lifetime	contains	asset.ll	"store ptr @.xllc.embed.1"
+lifetime	contains	asset.ll	"@.xllc.embed.1 = private unnamed_addr constant"
+lifetime	run	["{xllc}","check","{dir}/asset.xlls","--json"]
+lifetime	json	stdout	/success	true
+
+# A transitive provider contributes only the prototype in a reachable body.
+prototype	run	["{xllc}","expand","{dir}/prototype.xlls","-o","out.ll"]
+prototype	contains	out.ll	"declare i32 @external(i32)"
+prototype	absent	out.ll	"@unused"
+prototype	run	["{xllc}","check","{dir}/prototype.xlls","--json"]
+prototype	json	stdout	/success	true
+prototype	run	["{xllc}","inspect","{dir}/prototype.xlls","--symbol","@main","--json"]
+prototype	json	stdout	/symbol/expansions/1	{"parent":1,"id":2,"name":"&forward","source":1}
+prototype	json	stdout	/symbol/calls/0	{"source":2,"expansion":2,"argument_sources":[0],"argument_ranges":[[222,224]],"target":{"name":"@external","source":2}}
+
+# The same selection grants a literal operand and a statement invocation.
+shared	run	["{xllc}","build","{dir}/both.xlls","-o","both.bc"]
+shared	run	["{lli}","both.bc"]
+shared	exit	45

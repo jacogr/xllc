@@ -303,7 +303,7 @@ define private i1 @call.effect(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 	~item: ptr(%InspectInvalidation) = @arena.create(~work/inputs/permanent[])
 	&try icmp ne ptr ~item, null
 	~item[]/parameter = %index
-	~item[]/site = %site
+	~item[]/site = @span.origin(~work/inputs/sources[], %site)
 	~item[]/edge = @call.edge_name(~work, @call.invalidation(~work, ~call, %effect))
 	~item[]/next = null
 	; The first effect anchors the list on its owning call.
@@ -676,7 +676,7 @@ define private i1 @call.arguments(&ref %FunctionEmitter ~work, &ref %ResolvedCal
 			&try @scanner.element(~scan, ~arg)
 		}
 		; Preserve the authored operand before nested calls materialize replacements.
-		&if icmp ne ptr ~call/observed, null { ~call/observed[]/arguments/sites[~i] = ~arg }
+		&if icmp ne ptr ~call/observed, null { ~call/observed[]/arguments/sites[~i] = @span.origin(~work/inputs/sources[], ~arg) }
 		&ref ~param: %Parameter = ~signature/args[~i]
 		~expected: ptr(%Type) = ~param/expected
 		; Methods and callbacks already carry the caller's rigid variables.
