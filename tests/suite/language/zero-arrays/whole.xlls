@@ -1,0 +1,28 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Row = &alias [499 x i8]
+%Box = &struct { rows: [2 x %Row], tag: i8, used: i64 }
+%Alias = &alias %Box
+%Small = &struct { rows: [2 x %Row], tag: i8 }
+%Unsupported = &struct { bytes: [1000 x i8], link: ptr addrspace(1) }
+%Native = type { [1000 x i8] }
+
+define void @fallback() {
+	~small: %Small = zeroinitializer
+	~unsupported: %Unsupported = zeroinitializer
+	~native: %Native = zeroinitializer
+	&ret
+}
+
+define i32 @main() {
+	; Exactly 1,000 leaves with padding before the final field.
+	~box: %Alias = zeroinitializer
+	&if icmp ne i64 ~box/used, 0 { &ret 1 }
+	~box/rows[1][498] = 77
+	~box/used = 99
+	~box = zeroinitializer
+	&if icmp ne i8 ~box/rows[1][498], 0 { &ret 2 }
+	&if icmp ne i64 ~box/used, 0 { &ret 3 }
+	&ret 42
+}

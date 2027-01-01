@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -891,21 +891,28 @@ define private i64 @scalar.zero_leaves(&ref %Type ~source, i1 %known, &ref i64 ~
 	&ret select i1 &(icmp uge i64 ~leaves, 1000), i64 1000, i64 ~leaves
 }
 
-; Keep ordinary scalar arrays and raw LLVM stores on their existing paths.
-define private i1 @scalar.bulk_zero(&ref %FunctionEmitter ~work, i1 %whole_local, &ref %Type ~typ, %Str %value) {
-	&try %whole_local
-	&try icmp eq i32 ~typ/kind, &Type::Array
-	&try @str.equal(%value, &s"zeroinitializer")
-	&if @scalar.large_bytes(~typ) { &ret true }
+; Keep ordinary scalar arrays on the existing store path.
+define private i1 @scalar.zero_array_candidate(&ref %Type ~typ) {
 	&ref ~element: %Type = @type.canonical(~typ/children[])
 	&if icmp eq i32 ~element/kind, &Type::Array {
 		~leaf: ptr(%Type) = &addr(~element)
 		&while icmp eq i32 ~leaf[]/kind, &Type::Array {
 			~leaf = @type.canonical(~leaf[]/children[])
 		}
-		&try @str.equal(~leaf[]/llvm, &"i8")
+		&ret @str.equal(~leaf[]/llvm, &"i8")
+	}
+	&ret icmp eq i32 ~element/kind, &Type::Named
+}
+
+define private i1 @scalar.bulk_zero(&ref %FunctionEmitter ~work, i1 %whole_local, &ref %Type ~typ, %Str %value) {
+	&try %whole_local
+	&try @str.equal(%value, &s"zeroinitializer")
+	&if icmp eq i32 ~typ/kind, &Type::Array {
+		&if @scalar.large_bytes(~typ) { &ret true }
+		&try @scalar.zero_array_candidate(~typ)
 	} &else {
-		&try icmp eq i32 ~element/kind, &Type::Named
+		&ref ~root: %Type = @type.canonical(~typ)
+		&try icmp eq i32 ~root/kind, &Type::Named
 	}
 	%known = @alignment.known(~work/inputs/files[]/target, ~work/inputs/module[])
 	~budget: i64 = 1024
