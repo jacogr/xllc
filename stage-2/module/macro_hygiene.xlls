@@ -196,7 +196,9 @@ define private i1 @hygiene.label(&ref %Hygiene ~plan, %Str %word) {
 	; An unquoted spelling still borrows reusable scratch storage.
 	&try @diagnostics.copy(~plan/arena, ~key)
 	~prior: i64
-	&ret @index.insert(~plan/reserved, ~key, 0, ~prior)
+	&try @index.insert(~plan/reserved, ~key, 0, ~prior)
+	; A visible type must not conceal a free branch target in the caller.
+	&ret @index.insert(~plan/values, ~key, 0, ~prior)
 }
 
 ; Inspect tokens in final execution order before any backing bytes can move.

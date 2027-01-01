@@ -160,7 +160,15 @@ define private i1 @probe.errors(&ref %Context ~ctx) {
 	%param = @module.find(~ctx/module, &"@parameter")
 	&try icmp ne i64 %param, -1
 	&try @probe.reject(~parent, ~row, ~ctx/module/data[%param]/function, &"ambiguous_macro_local", &"%Word", 47)
-	&ret @probe.reject(~parent, ~row, &addr(~fn), &"duplicate_macro_local", &"~a", 51)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"duplicate_macro_local", &"~a", 51)
+	; Labels and operands share one decoded identity across LLVM quoting.
+	%jump = @module.find(~ctx/module, &"@jump_plain")
+	&try icmp ne i64 %jump, -1
+	~row = @probe.body(~table, ~ctx/module/data[%jump]/body)
+	&try icmp ne ptr ~row, null
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"ambiguous_macro_local", &"%Word", 74)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"ambiguous_macro_local", &"%Word", 74)
+	&ret @probe.reject(~parent, ~row, &addr(~fn), &"ambiguous_macro_local", &"%\22Word\22", 75)
 }
 
 ; Emit the handwritten control through the ordinary selected-function path.

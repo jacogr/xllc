@@ -50,3 +50,26 @@ define i32 @overlap() { &repeat_slot() }
 	~a: i32 = 1
 	&scope { ~a: i32 = 2 }
 }
+define i32 @jump_plain() {
+	br label %start
+Word:
+	ret i32 42
+start:
+	&branch()
+}
+define i32 @jump_quoted() {
+	br label %start
+"Word":
+	ret i32 42
+start:
+	&branch()
+}
+define i32 @operand_quoted() {
+	br label %start
+Word:
+	ret i32 42
+start:
+	&quoted_branch()
+}
+&macro &branch() { br label %Word }
+&macro &quoted_branch() { br label %"Word" }
