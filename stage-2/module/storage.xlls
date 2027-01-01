@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:str> { %Str, @str.equal, @str.slice }
@@ -13,7 +13,7 @@
 &include "emitter.xlls"
 &include "literals.xlls"
 &include "parameters.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "type.xlls"
 &include "scalar.xlls"
 

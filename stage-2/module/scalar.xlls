@@ -31,7 +31,7 @@
 &include "receivers.xlls"
 &include "resolve.xlls"
 &include "slots.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "storage.xlls"
 &include "type.xlls"
 &include "typed.xlls"
@@ -775,6 +775,13 @@ define private i1 @scalar.array(&ref %FunctionEmitter ~work, &ref %Storage ~arra
 	&ret @scalar.elements(~work, ~scan, ~array, %rhs, ~handled, ~origin)
 }
 
+; Compare offsets only within the physical parameter list's source.
+define private i1 @scalar.parameter_site(&ref %FunctionEmitter ~work, %Span %site) {
+	%params = ~work/fn[]/signature/parameters
+	&try icmp eq i32 %site/file, %params/file
+	&ret icmp ult i64 %site/start, %params/end
+}
+
 ; A direct reference parameter borrows the caller's slot. A local alias
 ; or field cannot establish the same whole-slot replacement contract.
 define private i1 @scalar.pointer_slot(&ref %FunctionEmitter ~work, %Str %name, &ref %Storage ~target) {
@@ -782,7 +789,7 @@ define private i1 @scalar.pointer_slot(&ref %FunctionEmitter ~work, %Str %name, 
 	~param: ptr(%Binding) = @bindings.find(~work/bindings, %name)
 	&try icmp ne ptr ~param, null
 	&try ~param[]/reference
-	&ret icmp ult i64 ~param[]/site/start, ~work/fn[]/signature/parameters/end
+	&ret @scalar.parameter_site(~work, ~param[]/site)
 }
 
 ; A failed replacement leaves the original acquisition and cleanup intact.
@@ -1012,7 +1019,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&if and i1 %bare, &(xor i1 ~target/managed, true) {
 				%root = ~target/selection/path
 				&if icmp ne ptr %root, null {
-					~whole_local = icmp uge i64 %root[]/site/start, ~work/fn[]/signature/parameters/end
+					~whole_local = xor i1 &(@scalar.parameter_site(~work, %root[]/site)), true
 				}
 			}
 		}

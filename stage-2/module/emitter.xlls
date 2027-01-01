@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { %Arena, @arena.alloc, @arena.create, @arena.destroy }
@@ -15,7 +15,7 @@
 &include "usage.xlls"
 &include "functions.xlls"
 &include "module.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "substitution.xlls"
 &import <string.h> { @memcpy }
 
@@ -140,7 +140,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	; A nested argument can reach the reserved failure label before its outer guard.
 	failure: %Str, failure_defined: i1, split_return: i1,
-	inputs: %Emission, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
+	inputs: %Emission, view: %Sources, expanded: %Section, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, query_names: ptr(%QueryName), query_indexed: i1, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Path history shares the function arena, independent of binding scope.
 	path_changes: ptr(%PathChange), path_loop: ptr(%PathLoop), path_gaps: i64,
@@ -243,9 +243,36 @@ define internal i1 @name.literal(&ref %FunctionEmitter ~work, &ref %Str ~name) {
 define internal void @emitter.begin(&ref %FunctionEmitter ~work, &ref %ModuleEmitter ~parent, ptr(%Function) %fn) {
 	~work = zeroinitializer
 	~work/inputs = ~parent/inputs
+	; A nested worker starts with physical inputs, never its caller's body.
+	&if icmp ne ptr ~work/inputs/sources, null {
+		&if icmp ne ptr ~work/inputs/sources[]/expansion, null {
+			~work/inputs/sources = &addr(~work/inputs/context[]/sources)
+		}
+	}
 	~work/fn = %fn
 	~work/next_literal = ~parent/next_literal
 	ret void
+}
+
+; Install only a complete braced body built in the worker's own section.
+; The inventory and graph remain borrowed. No physical ID may alias the view.
+define internal i1 @emitter.view(&ref %FunctionEmitter ~work) {
+	&try icmp ne ptr ~work/fn, null
+	&try icmp ule i64 ~work/inputs/sources[]/len, 4294967295
+	&try icmp uge i64 ~work/expanded/bytes/len, 2
+	&try icmp eq i8 ~work/expanded/bytes/data[0], '{'
+	&try icmp eq i8 ~work/expanded/bytes/data[&(sub i64 ~work/expanded/bytes/len, 1)], '}'
+	~work/view = ~work/inputs/sources[]
+	~work/view/expansion = &addr(~work/expanded)
+	~work/inputs/sources = &addr(~work/view)
+	&ret true
+}
+
+; The definition and its signature always retain authored coordinates.
+define internal %Span @emitter.body(&ref %FunctionEmitter ~work, %Span %authored) {
+	&if icmp eq ptr ~work/view/expansion, null { &ret %authored }
+	~body: %Span = zeroinitializer { file = -1, end = ~work/expanded/bytes/len }
+	&ret ~body
 }
 
 ; The entry label is already in the header when late allocations arrive.
@@ -264,6 +291,8 @@ define private i1 @emitter.append(&ref %ModuleEmitter ~parent, &ref %FunctionEmi
 ; Only the final exact run can change in place. Save its end by value across
 ; reallocations. The atomic literal append is last and needs no rollback.
 define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEmitter ~work) {
+	; Worker-local offsets must not escape before publication maps exist.
+	&try icmp eq ptr ~work/view/expansion, null
 	%bytes = ~parent/output/bytes/len
 	%runs = ~parent/output/len
 	~end: i64 = 0
@@ -337,6 +366,12 @@ define internal void @emitter.release(&ref %FunctionEmitter ~work) {
 	~work/guard_yes = null
 	~work/guard_no = null
 	~work/scans = zeroinitializer
+	~work/inputs/sources = null
+	~work/view = zeroinitializer
+	; A failed append can leave only the mapping allocation.
+	&if or i1 &(icmp ne ptr ~work/expanded/data, null), &(icmp ne ptr ~work/expanded/bytes/data, null) {
+		@section.destroy(~work/expanded)
+	}
 	@arena.destroy(~work/arena)
 	ret void
 }

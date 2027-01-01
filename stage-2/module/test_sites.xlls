@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { %Array, @array.reserve }
@@ -10,7 +10,7 @@
 &import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.append, @buffer.append_decimal, @buffer.view }
 &include "conditional.xlls"
 &include "emitter.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "storage.xlls"
 
 ; A typed call already knows its domain. Native icmp supplies only LLVM spelling.

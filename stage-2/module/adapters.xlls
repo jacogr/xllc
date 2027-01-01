@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write2, @fmt.write3 }
@@ -6,7 +6,7 @@
 &import <lib:str> { %Str, @str.equal }
 &include "module.xlls"
 &include "contexts.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 
 ; Convert only input addresses whose validated target expects a value.
 define private i1 @adapter.load(&ref %Parameter ~from, &ref %Parameter ~to) {

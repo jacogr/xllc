@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -12,7 +12,7 @@
 &include "moves.xlls"
 &include "cleanup_inspection.xlls"
 &include "regions.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "type.xlls"
 
 ; Each static exit needs its own SSA names but the same lexical lookup bounds.

@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { @array.reserve }
@@ -223,7 +223,7 @@ define internal i1 @flow.finish(&ref %FunctionEmitter ~work) {
 	}
 	; A missing else always leaves a continuation requiring a terminator.
 	&if !~flow/block/terminated {
-		~end: %Span = ~work/inputs/module[]/data[~work/fn[]/decl]/body
+		~end: %Span = @emitter.body(~work, ~work/inputs/module[]/data[~work/fn[]/decl]/body)
 		~end/start = sub i64 ~end/end, 1
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~end, &s"missing_terminator", &s"function ends with an open block", &s"add a return, branch or unreachable on every path")
 	}

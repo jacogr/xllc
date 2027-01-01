@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -27,7 +27,7 @@ define private i64 @borrow.parameter(&ref %Signature ~sig, ptr(%StoragePath) %ro
 	~i: i64 = 0
 	; Hidden ABI operands never appear in the source list.
 	&while icmp ult i64 ~i, ~sig/count {
-		&if icmp eq i64 ~sig/args[~i]/name_span/start, %root[]/site/start { &ret ~i }
+		&if @span.same_start(~sig/args[~i]/name_span, %root[]/site) { &ret ~i }
 		~i = add i64 ~i, 1
 	}
 	&ret ~sig/count

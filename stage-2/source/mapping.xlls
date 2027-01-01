@@ -1,0 +1,50 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { %Buffer }
+&include "input.xlls"
+
+; Zero is an ordinary origin. Nonzero IDs index a worker's expansion chains.
+&enum Mapping { Exact, Generated, Synthetic }
+%Mapping = &struct { offset: i64, kind: i32, expansion: i32, site: %Span }
+%Section = &struct { bytes: %Buffer, data: ptr(%Mapping), len: i64, cap: i64 }
+
+; A half-open range must fit one run. A cursor at EOF uses the final
+; run's end, while a cursor at an interior boundary uses the next run.
+define internal i1 @section.range(&ref %Section ~out, i64 %start, i64 %end, &ref %Mapping ~origin) {
+	&try icmp ule i64 %start, %end
+	&try icmp ule i64 %end, ~out/bytes/len
+	&try icmp ne i64 ~out/len, 0
+	~lo: i64 = 0
+	~hi: i64 = ~out/len
+	; The first run always starts at zero and hi is exclusive.
+	&while icmp ugt i64 &(sub i64 ~hi, ~lo), 1 {
+		%mid = add i64 ~lo, &(lshr i64 &(sub i64 ~hi, ~lo), 1)
+		; A boundary belongs to the new run.
+		&if icmp ule i64 ~out/data[%mid]/offset, %start {
+			~lo = %mid
+		} &else {
+			; Later starts cannot contain this byte.
+			~hi = %mid
+		}
+	}
+	&if icmp ult i64 ~hi, ~out/len {
+		&try icmp ule i64 %end, ~out/data[~hi]/offset
+	}
+	~origin = ~out/data[~lo]
+	&if icmp eq i32 ~origin/kind, &Mapping::Exact {
+		~origin/site/start = add i64 ~origin/site/start, &(sub i64 %start, ~origin/offset)
+		~origin/site/end = add i64 ~origin/site/start, &(sub i64 %end, %start)
+	}
+	~origin/offset = %start
+	&ret true
+}
+
+; A byte lookup at EOF still has no source byte.
+define internal i32 @section.lookup(&ref %Section ~out, i64 %offset, &ref %Span ~site) {
+	~site = zeroinitializer
+	~origin: %Mapping
+	&if !@section.range(~out, %offset, &(add i64 %offset, 1), ~origin) { &ret &Mapping::Synthetic }
+	~site = ~origin/site
+	&ret ~origin/kind
+}

@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:str> { %Str }
@@ -8,7 +8,7 @@
 &include "bindings.xlls"
 &include "constants.xlls"
 &include "emitter.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "type.xlls"
 
 ; Match LLVM's signed index conversion without parsing arbitrarily long width

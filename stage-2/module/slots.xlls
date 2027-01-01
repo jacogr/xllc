@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:str> { %Str, @str.equal }
@@ -14,7 +14,7 @@
 &include "bindings.xlls"
 &include "constants.xlls"
 &include "emitter.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "type.xlls"
 
 ; Emit one named instruction into the entry section regardless of the current

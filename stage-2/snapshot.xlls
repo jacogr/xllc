@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/string_set> { %StringSet }
@@ -6,7 +6,7 @@
 &import <lib:memory/arena> { %Arena, %Arena.Block }
 &import <lib:str> { %Str }
 &include "module/module.xlls"
-&include "module/section.xlls"
+&include "source/section.xlls"
 
 ; Only reports retain committed function data and tool metadata.
 %FunctionStats = &struct {
