@@ -100,7 +100,7 @@ define private i1 @probe.one(&ref %ModuleEmitter ~parent, &ref %MacroBody ~body,
 	~matched: i1 = false
 	; Read the recovered view while its section still exists.
 	&if %ok {
-		~matched = @str.equal(@buffer.view(~work/expanded/bytes), &"{  ; $x\0A\09&\22literal $x\22\0A\09qualified::@value()\0A }")
+		~matched = @str.equal(@buffer.view(~work/expanded/bytes), &"{  ; $x\0A\09&\22literal $x\22\0A\09qualified::@value()\0A\0A&if true { &ret }\0A&if true { &ret }\0A\0A[]; $x\0A\0A[@\22quoted;$x\22]; $x\0A }")
 	}
 	@emitter.release(~work)
 	&try icmp eq ptr ~work/expanded/data, null
@@ -123,7 +123,7 @@ define private i1 @probe.errors(&ref %Context ~ctx) {
 	~row: ptr(%MacroBody) = ~table/bodies
 	&try @probe.one(~parent, ~row[], &"macro_depth_limit")
 	~row = ~row[]/next
-	~joins: i64 = 3
+	~joins: i64 = 7
 	; Prefix joins and either side of qualification must fail independently.
 	&while icmp ne i64 ~joins, 0 {
 		~joins = sub i64 ~joins, 1

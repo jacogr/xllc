@@ -220,18 +220,18 @@ for execution and error checks.
 
 | Input | Rows or depth | Calls | Bytes | Runs | Collect µs | Expand µs | RSS MiB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Ordinary | 8192 | 0 | 0 | 0 | 834 | <1 | 2.0 |
-| Repeated | 64 | 64 | 515 | 257 | 36 | 18 | 1.8 |
-| Repeated | 1024 | 1024 | 8195 | 4097 | 306 | 171 | 2.2 |
-| Repeated | 8192 | 8192 | 65539 | 32769 | 2408 | 1298 | 6.6 |
-| Nested | 64 | 192 | 1411 | 897 | 54 | 43 | 1.9 |
-| Nested | 1024 | 3072 | 22531 | 14337 | 682 | 463 | 2.8 |
-| Nested | 8192 | 24576 | 180227 | 114689 | 5756 | 4982 | 11.0 |
-| Empty | 1024 | 1024 | 1027 | 1025 | 229 | 71 | 2.0 |
-| Empty | 8192 | 8192 | 8195 | 8193 | 1760 | 461 | 3.4 |
-| Duplicating | 6 | 127 | 893 | 635 | 16 | 38 | 1.8 |
-| Duplicating | 10 | 2047 | 14333 | 10235 | 20 | 332 | 2.3 |
-| Duplicating | 14 | 32767 | 229373 | 163835 | 25 | 6376 | 10.9 |
+| Ordinary | 8192 | 0 | 0 | 0 | 804 | <1 | 2.0 |
+| Repeated | 64 | 64 | 515 | 257 | 29 | 17 | 1.8 |
+| Repeated | 1024 | 1024 | 8195 | 4097 | 294 | 178 | 2.2 |
+| Repeated | 8192 | 8192 | 65539 | 32769 | 2368 | 1557 | 6.7 |
+| Nested | 64 | 192 | 1411 | 897 | 53 | 49 | 1.9 |
+| Nested | 1024 | 3072 | 22531 | 14337 | 656 | 526 | 2.9 |
+| Nested | 8192 | 24576 | 180227 | 114689 | 5275 | 4271 | 11.0 |
+| Empty | 1024 | 1024 | 1027 | 1025 | 223 | 76 | 2.0 |
+| Empty | 8192 | 8192 | 8195 | 8193 | 1726 | 490 | 3.4 |
+| Duplicating | 6 | 127 | 893 | 635 | 13 | 40 | 1.8 |
+| Duplicating | 10 | 2047 | 14333 | 10235 | 18 | 382 | 2.3 |
+| Duplicating | 14 | 32767 | 229373 | 163835 | 25 | 5996 | 10.9 |
 
 Keep the three declarations fixed. Replace the repeated input line with
 `use 1`, `&put(1)` or `&nil()` for ordinary, repeated or empty rows.
@@ -258,11 +258,18 @@ arena even after a partial expansion. The failure fixture checks recovery
 in a sibling after recursion, token joins, constructed qualifications,
 an unknown binding and excessive duplication.
 
+Before installing the view, scan the final bytes and advance a cursor
+through the mapping runs. Every token must fit one exact run. This rejects
+a supplied `io::` next to authored `@write`, even after forwarding.
+Delimiter pairs may enclose several runs. The measurement includes this
+pass. M5 must handle the receiver suffix in `$reader.advance()` explicitly
+while retaining the ban on assembled names.
+
 ### Ordinary compilation
 
 Without a possible `&macro` spelling, collection skips the body inventory.
 With only `&include "../../stage-2/xllc.xlls"` in the probe input the
-additional collection pass took 1.18 ms versus 20.8 ms before this check.
+additional collection pass took 1.13 ms versus 20.8 ms before this check.
 Comments and strings can trigger a full scan but cannot register a macro.
 An ordinary body in a module with macros allocates no expansion section.
 

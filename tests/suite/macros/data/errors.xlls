@@ -5,9 +5,28 @@ define void @recursive() { &loop() }
 define void @pasted() { &paste(name) }
 define void @namespace() { &qualify(io) }
 define void @suffix() { &tail(@write) }
+define void @joined() { &join(io::) }
+define void @quoted() { &quote(@) }
+define void @joined_forward() { &forward(io::) }
+define void @quoted_forward() { &forward_quote(@) }
 define void @unknown() { &bad() }
 define void @limit() { &explode() }
-define void @recovered() { &pass(qualified::@value()) }
+define void @recovered() { &pass(qualified::@value)
+&take_arg(&if true { &leaf() })
+&relay_arg(&if true { &leaf() })
+&ignore(&if true { &loop() })
+&pack() {}
+&pack(@"quoted;$x") }
+&macro &pack($x) {[$x]; $x
+}
+&macro &join($x) { $x@write() }
+&macro &quote($x) { $x"foo"() }
+&macro &forward($x) { &join($x) }
+&macro &forward_quote($x) { &quote($x) }
+&macro &take_arg($x) {$x}
+&macro &relay_arg($x) {&take_arg($x)}
+&macro &leaf() {&ret}
+&macro &ignore($x) {}
 &macro &loop() { &loop() }
 &macro &paste($name) { %prefix$name = add i32 1, 2 }
 &macro &qualify($ns) { $ns::@write() }
@@ -49,5 +68,5 @@ $block }
 &macro &empty() {}
 &macro &pass($x) { ; $x
 	&"literal $x"
-	$x
+	$x()
 }

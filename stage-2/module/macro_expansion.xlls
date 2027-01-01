@@ -146,13 +146,58 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 		&try @macro.copy(~work, ~pending, %site/start, %id)
 		~value: %Span = %actual[]/site
 		; Strip only the trailing block delimiters, introducing no scope.
-		~nested: ptr(%MacroCall) = null
-		&if %actual[]/block {
-			~value = @type.interior(~value)
-			~nested = %frame[]/call[]/next
+		&if %actual[]/block { ~value = @type.interior(~value) }
+		; A statement block can occur inside an ordinary argument too.
+		; The bounded scan skips earlier calls under the same work budget.
+		~nested: ptr(%MacroCall) = %frame[]/call[]/next
+		; An invocation at the end of the inventory has no nested sites.
+		&if icmp ne ptr ~nested, null {
+			; Later siblings cannot contribute calls to this argument.
+			&if icmp uge i64 ~nested[]/name/start, ~value/end { ~nested = null }
 		}
 		&try @macro.walk(~work, ~state, ~value, ~nested, %frame[]/outer, %id, %deeper)
 		~pending/start = %site/end
+	}
+	unreachable
+}
+
+; Validate the finished byte stream before exposing it to lowering. A token
+; must fit a single contiguous origin. Delimiter pairs can cross arbitrarily
+; many runs and empty edits leave the surrounding origins adjacent.
+define private i1 @macro.boundaries(&ref %FunctionEmitter ~work, %Span %body) {
+	~view: %Sources = ~work/inputs/sources[]
+	~view/expansion = &addr(~work/expanded)
+	~range: %Span = zeroinitializer { file = -1, end = ~work/expanded/bytes/len }
+	; Scratch scanner failures cannot publish a transient file ID.
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~scan = @scanner.init(~view, ~items, ~range)
+	&defer @scanner.destroy(~scan)
+	~token: %Token
+	~next: i64 = 1
+	; Advance both cursors monotonically. Trivia and quotes are tokens too.
+	&while true {
+		; Each input fragment was balanced before substitution.
+		&if !@scanner.next(~scan, ~token) {
+			; Preserve an allocation failure without inventing a syntax error.
+			&try icmp ne i64 ~items/len, 0
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %body, &"macro_token_paste", &"invalid token after substitution", &"separate the supplied fragment from adjacent tokens")
+		}
+		; A completed traversal proves that the final token also fits.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Horizontal spaces can cross multiple complete runs.
+		&while icmp ult i64 ~next, ~work/expanded/len {
+			%edge = ~work/expanded/data[~next]/offset
+			; The next run begins outside this token.
+			&if icmp uge i64 %edge, ~token/span/end { &break }
+			; Point at the physical fragment contributing the joined prefix.
+			&if icmp ugt i64 %edge, ~token/span/start {
+				~origin: %Mapping
+				&try @section.range(~work/expanded, ~token/span/start, %edge, ~origin)
+				&ret @diagnostics.error(~work/inputs/diagnostics[], ~origin/site, &"macro_token_paste", &"substitution joins separate tokens", &"pass a complete token or qualified name")
+			}
+			~next = add i64 ~next, 1
+		}
 	}
 	unreachable
 }
@@ -164,5 +209,6 @@ define internal i1 @macro.expand(&ref %FunctionEmitter ~work, &ref %MacroExpansi
 	&if icmp eq ptr ~body/first, null { &ret true }
 	~state/remaining = 8388608
 	&try @macro.walk(~work, ~state, ~body/site, ~body/first, null, 0, 0)
+	&try @macro.boundaries(~work, ~body/site)
 	&ret @emitter.view(~work)
 }
