@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.alloc, @arena.create }
@@ -524,7 +524,7 @@ define internal void @borrow.discharge(&ref %FunctionEmitter ~work, &ref %Owner 
 			~i = sub i64 ~i, 1
 			&ref ~def: %Definition = ~work/definitions/data[~i]
 			; Derived pointer definitions can share their owner's availability.
-			&if icmp eq i64 ~def/site/start, ~owner/site/start {
+			&if @span.same_start(~def/site, ~owner/site) {
 				~root = ~def/path
 				&break
 			}
@@ -534,7 +534,7 @@ define internal void @borrow.discharge(&ref %FunctionEmitter ~work, &ref %Owner 
 		%binding = @bindings.find(~work/bindings, %name)
 		; Fresh call temporaries have no named caller slot.
 		&if icmp ne ptr %binding, null {
-			&if icmp eq i64 %binding[]/site/start, ~owner/site/start { ~root = %binding[]/storage/selection/path }
+			&if @span.same_start(%binding[]/site, ~owner/site) { ~root = %binding[]/storage/selection/path }
 		}
 	}
 	; A consuming call loses proof without proving deallocation.

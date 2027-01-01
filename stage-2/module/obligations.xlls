@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write3, @fmt.write4 }
@@ -119,7 +119,7 @@ define private void @obligation.repair(&ref %FunctionEmitter ~work, &ref %Owner 
 	}
 	; Sibling arms, intervening registrations and replacement bindings need local judgment.
 	&if icmp ne i64 ~work/flow/fresh, ~work/flow/region/id { ret void }
-	&if icmp ne i64 ~work/flow/region/site/start, ~owner/site/start { ret void }
+	&if !@span.same_start(~work/flow/region/site, ~owner/site) { ret void }
 	; The success continuation has not been checked yet. Never assume a transfer.
 	%rollback = @str.equal(%kind, &s"try_failure")
 	&if %rollback {

@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -133,7 +133,7 @@ define internal ptr(%Owner) @move.binding(&ref %FunctionEmitter ~work, %Str %nam
 	; Only the declaring binding may move or reactivate this slot.
 	&if icmp ne ptr ~owner, null {
 		; Compare declaration locations independently of table relocation.
-		&if icmp eq i64 ~binding[]/site/start, ~owner[]/site/start { &ret ~owner }
+		&if @span.same_start(~binding[]/site, ~owner[]/site) { &ret ~owner }
 	}
 	&ret null
 }

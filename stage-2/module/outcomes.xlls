@@ -225,7 +225,7 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 		&if icmp eq ptr ~def, null { &continue }
 		; Keep raw LLVM operands opaque while rejecting a second definition.
 		&if and i1 &(icmp ne ptr ~def[]/owner, null), &(icmp ne i32 ~def[]/kind, &Definition::Outcome) {
-			&if icmp eq i64 ~token/span/start, ~def[]/site/start { &continue }
+			&if @span.same_start(~token/span, ~def[]/site) { &continue }
 			; Native assignments use the same function-wide SSA namespace.
 			&if icmp eq i8 &(@path.follow(~scan, false)), '=' {
 				&ret @flow.error(~work, ~token/span, ~def[]/site, &s"owner declared here", &s"duplicate_owner", &s"cannot redefine an SSA owner", &s"use a fresh SSA name")
@@ -235,7 +235,7 @@ define private i1 @outcome.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan
 		; Ordinary SSA definitions retain their existing verifier rules.
 		&if icmp ne i32 ~def[]/kind, &Definition::Outcome { &continue }
 		; The binding token is deliberately just outside its own body.
-		&if icmp eq i64 ~token/span/start, ~def[]/site/start { &continue }
+		&if @span.same_start(~token/span, ~def[]/site) { &continue }
 		; Both the native instruction scanner and managed parser recorded type positions.
 		&if @outcome.type_site(~work, ~token/span) { &continue }
 		; A second native definition can precede or follow the managed binding.

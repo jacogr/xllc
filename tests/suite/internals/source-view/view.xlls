@@ -114,6 +114,18 @@ define private i1 @failure(&ref %ModuleEmitter ~parent, &ref %Decl ~decl) {
 	&ret icmp eq i64 ~items/data[0]/primary/end, ~work/expanded/bytes/len
 }
 
+; An early local can precede the physical signature end numerically.
+; It must still be eligible for a whole-local bulk zero.
+define private i1 @bulk(&ref %ModuleEmitter ~parent, &ref %Decl ~decl) {
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	&try @section.generated(~work/expanded, &"{\0A ~a: [1000 x i8]\0A ~a = zeroinitializer\0A &ret 99\0A}", ~decl/body)
+	&try @emitter.view(~work)
+	&try @emit.definition(~work, ~decl)
+	&ret ~work/needs_memset
+}
+
 ; A native-only replacement must read and copy from the active view.
 define private i1 @native_copy(&ref %ModuleEmitter ~parent, &ref %Decl ~decl) {
 	~work: %FunctionEmitter
@@ -125,8 +137,24 @@ define private i1 @native_copy(&ref %ModuleEmitter ~parent, &ref %Decl ~decl) {
 	&ret @str.equal(@buffer.view(~work/body/bytes), &"ret i32 99 }")
 }
 
+; A reference to a parameter slot at the same offset is not its owner.
+define private i1 @identity() {
+	~binding: %Binding = zeroinitializer { name = &"~alias" }
+	~binding/storage/address = &"%slot"
+	~binding/site/start = 12
+	~owner: %Owner = zeroinitializer { object = ~binding/storage, site = ~binding/site }
+	~entry: %Cleanup = zeroinitializer { owner = &addr(~owner) }
+	~work: %FunctionEmitter = zeroinitializer { cleanup = &addr(~entry) }
+	~work/bindings/data = &addr(~binding)
+	~work/bindings/len = 1
+	&try icmp eq ptr &(@move.binding(~work, &"~alias")), &addr(~owner)
+	~binding/site/file = -1
+	&ret icmp eq ptr &(@move.binding(~work, &"~alias")), null
+}
+
 define private i1 @probe(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try @ranges()
+	&try @identity()
 	&try @module.prepare(~ctx, &"body.xlls")
 	&try @emit.module(~ctx, ~parent)
 	%id = @module.find(~ctx/module, &"@plain")
@@ -135,6 +163,7 @@ define private i1 @probe(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try @expanded(~parent, ~decl)
 	&try @failure(~parent, ~decl)
 	&try @native_copy(~parent, ~decl)
+	&try @bulk(~parent, ~decl)
 	&try icmp eq i64 ~ctx/sources/len, 1
 	&try icmp eq i64 ~ctx/inputs/len, 1
 	&try icmp eq ptr ~ctx/sources/expansion, null
