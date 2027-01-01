@@ -424,7 +424,7 @@ define private i1 @path.extract(&ref %FunctionEmitter ~work, %Str %aggregate, &r
 ; Suggest one dereference only when the immediate pointee declares the field.
 define private i1 @path.pointer_field(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~path, %Span ~field, %Str %name) {
 	~path/end = sub i64 ~field/start, 1
-	%base = @span.bytes(~work/inputs/sources[], ~path)
+	%base = @span.authored(~work/inputs/sources[], ~path)
 	~item: %Diagnostic = zeroinitializer {
 		code = &"missing_dereference",
 		primary = ~field,
@@ -642,7 +642,7 @@ define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~ty
 		}
 	}
 	&if !%bare { ~root/end = sub i64 %field/start, 1 }
-	~base = @span.bytes(~work/inputs/sources[], ~root)
+	~base = @span.authored(~work/inputs/sources[], ~root)
 	&owned ~path: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~path)
 	&if and i1 &(xor i1 %bare, true), &(icmp ne i64 ~prior/relative/end, 0) {

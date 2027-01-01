@@ -17,6 +17,18 @@ define internal %Str @span.bytes(&ref %Sources ~files, %Span %span) {
 	&ret @str.slice(@sources.bytes(~files, %span/file), %span/start, %span/end)
 }
 
+; Display a rewritten binding by its original spelling. Lookup and
+; deduplication continue to use the worker-local bytes and coordinates.
+define internal %Str @span.authored(&ref %Sources ~files, %Span %site) {
+	&if and i1 &(icmp eq i32 %site/file, -1), &(icmp ne ptr ~files/expansion, null) {
+		~origin: %Mapping
+		&if @section.range(~files/expansion[], %site/start, %site/end, ~origin) {
+			&if icmp eq i32 ~origin/kind, &Mapping::Generated { &ret @span.bytes(~files, ~origin/site) }
+		}
+	}
+	&ret @span.bytes(~files, %site)
+}
+
 ; Resolve the start to a one-based line and byte column. Both CR and LF
 ; occupy byte columns on the preceding line. EOF is a valid cursor position.
 define internal %Location @span.location(&ref %Sources ~files, %Span %span) {

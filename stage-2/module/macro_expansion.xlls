@@ -7,11 +7,8 @@
 &include "emitter.xlls"
 &include "../source/section.xlls"
 
-; Invocation IDs start at one. Zero always denotes the unexpanded caller.
-; The worker arena keeps ancestry live through lowering, independently of
-; the stack of lexical environments used to look up supplied arguments.
-%MacroTrace = &struct { id: i32, parent: i32, name: %Span, next: ptr(%MacroTrace) }
-%MacroExpansion = &struct { traces: ptr(%MacroTrace), count: i32, remaining: i64 }
+&include "macro_traces.xlls"
+
 %MacroFrame = &struct { call: ptr(%MacroCall), outer: ptr(%MacroFrame) }
 
 ; Charge before entering a fragment or searching its bindings. Empty calls
@@ -85,6 +82,7 @@ define private i1 @macro.invoke(&ref %FunctionEmitter ~work, &ref %MacroExpansio
 ; Traverse only authored spans. The lexical frame controls substitution,
 ; while id follows the dynamic call chain through forwarded blocks.
 define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, %Span ~pending, ptr(%MacroCall) ~call, ptr(%MacroFrame) %frame, i32 %id, i32 %depth) {
+	~state/active = %id
 	; Limit both invocation and argument recursion before allocating a scanner.
 	&if icmp uge i32 %depth, 64 {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], ~pending, &"macro_depth_limit", &"macro expansion nesting limit exceeded", &"reduce nested calls and forwarded arguments")
@@ -123,6 +121,7 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 			&if and i1 &(icmp eq i32 ~call[]/name/file, %site/file), &(icmp eq i64 ~call[]/name/start, %site/start) {
 				&try @macro.copy(~work, ~pending, %site/start, %id)
 				&try @macro.invoke(~work, ~state, ~call, %frame, %id, %deeper)
+				~state/active = %id
 				; Balanced arguments are visited only where the template uses them.
 				~pending/start = ~call[]/full/end
 				~scan/pos = ~pending/start
@@ -164,7 +163,7 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 ; Validate the finished byte stream before exposing it to lowering. A token
 ; must fit a single contiguous origin. Delimiter pairs can cross arbitrarily
 ; many runs and empty edits leave the surrounding origins adjacent.
-define private i1 @macro.boundaries(&ref %FunctionEmitter ~work, %Span %body) {
+define private i1 @macro.boundaries(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state) {
 	~view: %Sources = ~work/inputs/sources[]
 	~view/expansion = &addr(~work/expanded)
 	~range: %Span = zeroinitializer { file = -1, end = ~work/expanded/bytes/len }
@@ -181,7 +180,9 @@ define private i1 @macro.boundaries(&ref %FunctionEmitter ~work, %Span %body) {
 		&if !@scanner.next(~scan, ~token) {
 			; Preserve an allocation failure without inventing a syntax error.
 			&try icmp ne i64 ~items/len, 0
-			&ret @diagnostics.error(~work/inputs/diagnostics[], %body, &"macro_token_paste", &"invalid token after substitution", &"separate the supplied fragment from adjacent tokens")
+			~site = ~items/data[0]/primary
+			~state/active = @trace.site(~work/expanded, ~site, 0)
+			&ret @diagnostics.error(~work/inputs/diagnostics[], ~site, &"macro_token_paste", &"invalid token after substitution", &"separate the supplied fragment from adjacent tokens")
 		}
 		; A completed traversal proves that the final token also fits.
 		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
@@ -194,6 +195,7 @@ define private i1 @macro.boundaries(&ref %FunctionEmitter ~work, %Span %body) {
 			&if icmp ugt i64 %edge, ~token/span/start {
 				~origin: %Mapping
 				&try @section.range(~work/expanded, ~token/span/start, %edge, ~origin)
+				~state/active = ~origin/expansion
 				&ret @diagnostics.error(~work/inputs/diagnostics[], ~origin/site, &"macro_token_paste", &"substitution joins separate tokens", &"pass a complete token or qualified name")
 			}
 			~next = add i64 ~next, 1
@@ -207,8 +209,24 @@ define private i1 @macro.boundaries(&ref %FunctionEmitter ~work, %Span %body) {
 define internal i1 @macro.expand(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, &ref %MacroBody ~body) {
 	; Ordinary functions allocate no section and retain their original range.
 	&if icmp eq ptr ~body/first, null { &ret true }
+	; Capture both collection cursors before the first fallible walk.
+	~work/trace = @arena.create(~work/arena)
+	&try icmp ne ptr ~work/trace, null
+	~work/trace[] = zeroinitializer
+	~work/trace[]/errors = ~work/inputs/diagnostics[]/len
+	&if icmp ne ptr ~work/inputs/context, null {
+		~work/trace[]/findings = ~work/inputs/context[]/findings/len
+	}
+	%ok = @macro.materialize(~work, ~state, ~body)
+	; Never retain the caller's stack address through deferred cleanup.
+	~work/trace[]/state = ~state
+	&if %ok { ~work/trace[]/state/active = 0 }
+	&ret %ok
+}
+
+define private i1 @macro.materialize(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, &ref %MacroBody ~body) {
 	~state/remaining = 8388608
 	&try @macro.walk(~work, ~state, ~body/site, ~body/first, null, 0, 0)
-	&try @macro.boundaries(~work, ~body/site)
+	&try @macro.boundaries(~work, ~state)
 	&ret @emitter.view(~work)
 }

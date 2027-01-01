@@ -12,8 +12,14 @@
 ; A half-open range must fit one run. A cursor at EOF uses the final
 ; run's end, while a cursor at an interior boundary uses the next run.
 define internal i1 @section.range(&ref %Section ~out, i64 %start, i64 %end, &ref %Mapping ~origin) {
-	&try icmp ule i64 %start, %end
-	&try icmp ule i64 %end, ~out/bytes/len
+	&ret @section.origin(~out, %start, %end, ~origin, false)
+}
+
+; Diagnostics can select the leading operation of a mixed expression.
+; Mapping and token validation still require a complete contiguous range.
+define internal i1 @section.origin(&ref %Section ~out, i64 %start, i64 ~end, &ref %Mapping ~origin, i1 %clip) {
+	&try icmp ule i64 %start, ~end
+	&try icmp ule i64 ~end, ~out/bytes/len
 	&try icmp ne i64 ~out/len, 0
 	~lo: i64 = 0
 	~hi: i64 = ~out/len
@@ -29,12 +35,15 @@ define internal i1 @section.range(&ref %Section ~out, i64 %start, i64 %end, &ref
 		}
 	}
 	&if icmp ult i64 ~hi, ~out/len {
-		&try icmp ule i64 %end, ~out/data[~hi]/offset
+		&if icmp ugt i64 ~end, ~out/data[~hi]/offset {
+			&try %clip
+			~end = ~out/data[~hi]/offset
+		}
 	}
 	~origin = ~out/data[~lo]
 	&if icmp eq i32 ~origin/kind, &Mapping::Exact {
 		~origin/site/start = add i64 ~origin/site/start, &(sub i64 %start, ~origin/offset)
-		~origin/site/end = add i64 ~origin/site/start, &(sub i64 %end, %start)
+		~origin/site/end = add i64 ~origin/site/start, &(sub i64 ~end, %start)
 	}
 	~origin/offset = %start
 	&ret true

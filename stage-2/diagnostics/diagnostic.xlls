@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { @array.reserve }
@@ -13,6 +13,11 @@
 &enum Fact { String, Integer, Strings }
 %Fact = &struct { key: %Str, kind: i32, string: %Str, integer: i64, strings: ptr(%Str), count: i64 }
 
+; Only translated diagnostics own invocation chains. Each head belongs to
+; one evidence location and walks from the innermost call to its caller.
+%InvocationNote = &struct { name: %Span, parent: ptr(%InvocationNote) }
+%ExpansionNotes = &struct { primary: ptr(%InvocationNote), related: ptr(%InvocationNote), secondary: ptr(%InvocationNote) }
+
 ; An empty note omits the related location. Help is optional when no fix is known.
 %Diagnostic = &struct {
 	code: %Str, primary: %Span,
@@ -21,7 +26,13 @@
 	related: %Span, secondary: %Span, secondary_note: %Str,
 	note: %Str,
 	help: %Str,
-	facts: [&Diagnostic.MaxFacts x %Fact], factCount: i32, factsTruncated: i1
+	facts: [&Diagnostic.MaxFacts x %Fact], factCount: i32, factsTruncated: i1, expansions: ptr(%ExpansionNotes)
+}
+
+; Ordinary records have no allocation and all three renderers see empty lists.
+define internal %ExpansionNotes @diagnostic.notes(&ref %Diagnostic ~item) {
+	&if icmp eq ptr ~item/expansions, null { &ret zeroinitializer }
+	&ret ~item/expansions[]
 }
 
 ; Text lives independently of worker arenas and the movable record array.

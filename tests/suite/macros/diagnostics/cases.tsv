@@ -1,0 +1,26 @@
+# Copyright (c) 2026, 2027 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Internal workers only. Render after teardown, including a failed pre-view join.
+evidence	run	["{xllc}","build","--no-config","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-o","probe.bc"]
+evidence	run	["cp","{dir}/root.xlls","{dir}/templates.xlls","."]
+evidence	run	["{lli}","probe.bc"]
+evidence	contains	stderr	"templates.xlls:4:31: error[macro_token_paste]"
+evidence	contains	stderr	"templates.xlls:28:23: note: expanded from &join"
+evidence	contains	stderr	"templates.xlls:4:22: note: expanded from &forward"
+evidence	json	stdout	/diagnostics/0	{"code":"macro_token_paste","location":{"range":[121,125],"expansions":[{"name":"&join","line":28},{"name":"&forward","line":4}]}}
+evidence	json	stdout	/diagnostics/1	{"code":"invalid_field_base","location":{"range":[575,577],"expansions":[{"name":"&inner"},{"name":"&outer"}]},"related":{"location":{"range":[161,163],"expansions":[{"name":"&inner"},{"name":"&outer"}]}},"data":{"base":"~n"}}
+# The same inner call forwards two different caller arguments.
+evidence	json	stdout	/findings/0	{"code":"init_uninitialized","location":{"range":[209,211],"expansions":[{"name":"&read_value","line":33},{"name":"&load","line":8}]},"related":{"location":{"range":[190,192]}},"data":{"value":"~n"}}
+evidence	json	stdout	/findings/1	{"code":"init_uninitialized","location":{"range":[233,235],"expansions":[{"name":"&read_value","line":33},{"name":"&load","line":10}]},"data":{"value":"~m"}}
+# Two exits replay one deferred use. The next worker reads in the caller.
+evidence	count	stderr	2	"finding[borrow_invalidated]"
+evidence	contains	stderr	"templates.xlls:15:2: note: expanded from &later"
+evidence	contains	stderr	"templates.xlls:14:2: note: expanded from &get"
+evidence	contains	stderr	"templates.xlls:16:2: note: expanded from &reset"
+evidence	json	stdout	/findings/2	{"code":"borrow_invalidated","location":{"range":[293,295],"expansions":[{"name":"&later"}]},"related":{"location":{"range":[703,709],"expansions":[{"name":"&get","line":14}]}},"secondary":{"location":{"range":[305,307],"expansions":[{"name":"&reset","line":16}]}}}
+evidence	json	stdout	/findings/3	{"location":{"range":[392,394]},"related":{"location":{"expansions":[{"name":"&get","line":21}]}},"secondary":{"location":{"expansions":[{"name":"&reset","line":22}]}}}
+evidence	json	report.json	/diagnostics/0/location/expansions	[{"name":"&join"},{"name":"&forward"}]
+evidence	json	report.json	/findings/2/secondary/location/expansions	[{"name":"&reset","line":16}]
+evidence	json	inspect.json	/symbol/findings/2/secondary/location/expansions	[{"name":"&reset","line":16}]
+evidence	json	inspect.json	/symbol/findings/3/related/location/expansions	[{"name":"&get","line":21}]

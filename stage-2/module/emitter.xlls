@@ -10,6 +10,7 @@
 &import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.reset }
 &include "../source/source.xlls"
 &include "bindings.xlls"
+&include "macro_traces.xlls"
 &include "contexts.xlls"
 &include "type.xlls"
 &include "usage.xlls"
@@ -140,7 +141,7 @@ define internal ptr(%Signature) @call.signature(&ref %ResolvedCall ~call) {
 	witnesses: ptr(%Witness), cleanup: ptr(%Cleanup),
 	; A nested argument can reach the reserved failure label before its outer guard.
 	failure: %Str, failure_defined: i1, split_return: i1,
-	inputs: %Emission, view: %Sources, expanded: %Section, fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
+	inputs: %Emission, view: %Sources, expanded: %Section, trace: ptr(%WorkerTrace), fn: ptr(%Function), arena: %Arena, scratch: %Buffer,
 	bindings: %Bindings, aliases: %LocalAliases, definitions: %Definitions, query_names: ptr(%QueryName), query_indexed: i1, replacements: %Replacements, calls: ptr(%ResolvedCall), depth: i64,
 	; Path history shares the function arena, independent of binding scope.
 	path_changes: ptr(%PathChange), path_loop: ptr(%PathLoop), path_gaps: i64,
@@ -336,6 +337,15 @@ define internal void @cleanup.drop(&ref %FunctionEmitter ~work, ptr(%Cleanup) %m
 
 ; All success and failure paths release borrowed views before name storage.
 define internal void @emitter.release(&ref %FunctionEmitter ~work) {
+	; Replay and deduplication have finished. Resolve evidence before any
+	; worker allocation or source view can be released, including on failure.
+	&if icmp ne ptr ~work/trace, null {
+		@trace.translate(~work/trace[], ~work/arena, ~work/expanded, ~work/inputs/diagnostics[], ~work/trace[]/errors)
+		&if icmp ne ptr ~work/inputs/context, null {
+			@trace.translate(~work/trace[], ~work/arena, ~work/expanded, ~work/inputs/context[]/findings, ~work/trace[]/findings)
+		}
+		~work/trace = null
+	}
 	@cleanup.drop(~work, null)
 	@section.destroy(~work/header)
 	@section.destroy(~work/allocations)

@@ -13,7 +13,7 @@
 
 ; A pending argument can be a whole call expression, even one starting with ~.
 define private %Str @obligation.name(&ref %FunctionEmitter ~work, &ref %Owner ~owner) {
-	%name = @span.bytes(~work/inputs/sources[], ~owner/site)
+	%name = @span.authored(~work/inputs/sources[], ~owner/site)
 	; An SSA registration records the exact authored name, including quotes.
 	&if ~owner/ssa { &ret %name }
 	; Only a single storage name denotes a binding the caller can reuse.
