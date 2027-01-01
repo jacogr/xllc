@@ -5,7 +5,7 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Built-in `&` identifiers
 
-XLLC has **31 named operations**. The first column lists each spelling once. **Both** marks the 28 spellings shared with the [Python bootstrap](compiler/bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 3 additional operations available in the native compiler.
+XLLC has **31 named operations**. The first column lists each spelling once. **Both** marks the 27 spellings shared with the [Python bootstrap](compiler/bootstrap.md), which accepts a smaller set of contexts. **Native** marks the 4 additional operations available in the native compiler.
 
 Count a word once even when it has several uses. [Literal prefixes, nesting and user-defined names](#other-ampersand-forms) are separate. A comment or quoted LLVM string containing an ampersand does not invoke an operation.
 
@@ -27,6 +27,7 @@ See [source inclusion](language.md#source-inclusion), [names and exports](bindin
 
 | Name | Stages | Example and effect |
 |---|---|---|
+| `&macro` | Native | `&macro &stop() { &ret }` declares a [statement macro](language.md#statement-macros). Invoke it with `&stop()` in a void function. |
 | `&const` | Both | `&const Limit = 64` defines a literal. Native code also accepts [named bytes](inputs.md#named-bytes) and their lengths. Both stages lower [read-only inputs](compiler/bootstrap.md#read-only-inputs) such as `&const T ~x` and `ptr(&const T)`. Native XLLC checks access and accepts `&const` on arguments to preserving type parameters. |
 | `&enum` | Both | `&enum State { Ready, Done }` defines integer members such as `&State::Ready`. Native `%Opcode = &enum i8 { Trap }` gives `&Opcode::Trap` the distinct type `%Opcode`. |
 | `&struct` | Both | `%Pair = &struct { left: i32, right: i32 }` declares fields. |
@@ -86,11 +87,12 @@ See [owned bindings](language.md#owned-bindings), [transferring arguments](langu
 |---|---|
 | `&(add i32 %x, 1)`, `&(@read())` | Materialize a nested instruction or call once. There is no keyword between the sigil and the opening parenthesis. |
 | `&"hi"`, `&z"hi"`, `&s"hi"` | Both stages default to a slice. Write `s` for an explicit slice or `z` for a terminated pointer. The [same prefixes](compiler/syntax.md#byte-literals-and-files) follow `&embed`, as in `&embed s"file"`. |
+| `&stop()`, `&twice() { @tick() }` | User-defined statement macro names can start with either case. The trailing block supplies the final argument. Invocation names do not add built-ins. |
 | `&Limit`, `&Buffer.InitialCapacity`, `&State::Ready` | User-defined constants and enum members start with an uppercase letter. A namespace can qualify the entire reference, as in `lexer::&Token::Identifier`. |
 
 ## Consistency checks for changes
 
-- Keep lowercase words for built-ins and uppercase starts for user substitutions. Check both the declaration and use sites before adding a spelling.
+- Use lowercase for built-ins and an uppercase initial for constants and enum members. A single import can select both a macro and a constant. For example, `&Run()` invokes a macro as a statement and `&Run` supplies a constant as an operand. Check both the declaration and use sites before adding a spelling.
 - Prefer an operand in parentheses for a query or explicit conversion to LLVM text. Keep statements readable as a keyword followed by their arguments. In `&defer(failure) @close(%fd)` the parentheses filter the exit, and the following call supplies the action.
 - Check whether a change needs a new word at all. Locals use `~n: i32 = 0`, assignment uses `~n = 1`, calls use `@f()` and fields use `%pair/left`. None requires a directive.
 - When changing a form, update its row, stage coverage and matching language section. Check the [bootstrap subset](compiler/bootstrap.md) and a native example. Keep retired spellings such as `&in`, `&unpack`, `&link` and `&~x` out of the active count.

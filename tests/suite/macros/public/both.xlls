@@ -1,0 +1,16 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "shared.xlls" { &Run }
+
+; A statement selects the macro.
+define i32 @invoke() {
+	&Run()
+}
+
+; An operand selects the constant from the same registration.
+define i32 @main() {
+	%value = @invoke()
+	%total = add i32 %value, &Run
+	&ret %total
+}

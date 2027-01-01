@@ -177,18 +177,19 @@ define internal i1 @imports.select(&ref %Context ~ctx, &ref %Registration ~regis
 	~key: %Str
 	; Keep the sigil and apply the same LLVM decoding as ordinary lookup.
 	&try @module.key(~ctx/arena, %word, ~key)
-	; A statement macro has no physical symbol or activation slot.
-	&if and i1 &(icmp ne ptr ~ctx/macros, null), &(icmp eq i8 %word/data[0], '&') {
-		%macro = @macro.find(~ctx/sources, ~ctx/macros[], %word)
-		; Constants continue through the ordinary export table.
-		&if icmp ne ptr %macro, null {
-			; Only a declaration in this provider's closure can be selected.
-			&if @bitrows.test(~ctx/visibility/includes, &(zext i32 %root to i64), &(zext i32 %macro[]/name/file to i64)) { &ret true }
-		}
-	}
+	; A single selection may expose both a literal and a statement macro.
+	; Bind the literal normally. Macro visibility checks the registration itself.
 	~entry/id = @imports.exposed(~ctx, %root, ~key)
 	; Missing, private and internal names cannot grant a bit or activate a slot.
 	&if icmp eq i64 ~entry/id, -1 {
+		; A macro-only selection has no physical symbol or activation slot.
+		&if and i1 &(icmp ne ptr ~ctx/macros, null), &(icmp eq i8 %word/data[0], '&') {
+			%macro = @macro.find(~ctx/sources, ~ctx/macros[], %word)
+			; The spelling must belong to this provider's include closure.
+			&if icmp ne ptr %macro, null {
+				&if @bitrows.test(~ctx/visibility/includes, &(zext i32 %root to i64), &(zext i32 %macro[]/name/file to i64)) { &ret true }
+			}
+		}
 		; Distinguish a known hidden name from an unknown public spelling.
 		&try @imports.absent(~ctx, %root, ~entry/site, ~key)
 		&ret @imports.missing(~ctx, ~entry/site, ~key, ~registration)

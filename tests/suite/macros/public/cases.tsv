@@ -60,3 +60,8 @@ prototype	json	stdout	/success	true
 prototype	run	["{xllc}","inspect","{dir}/prototype.xlls","--symbol","@main","--json"]
 prototype	json	stdout	/symbol/expansions/1	{"parent":1,"id":2,"name":"&forward","source":1}
 prototype	json	stdout	/symbol/calls/0	{"source":2,"expansion":2,"argument_sources":[0],"argument_ranges":[[222,224]],"target":{"name":"@external","source":2}}
+
+# The same selection grants a literal operand and a statement invocation.
+shared	run	["{xllc}","build","{dir}/both.xlls","-o","both.bc"]
+shared	run	["{lli}","both.bc"]
+shared	exit	45
