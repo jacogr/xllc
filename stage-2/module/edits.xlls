@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { @array.reserve }
@@ -46,8 +46,7 @@ define internal i1 @edits.replace(&ref %Edits ~edits, %Span ~site, %Str %replace
 ; Replacing a delimited type with a bare pointer can join adjacent words.
 ; Insert separators only where the original bytes supply no token boundary.
 define internal i1 @edits.pointer(&ref %Edits ~edits, %Span ~site, %Str %abi) {
-	%file = zext i32 ~site/file to i64
-	%bytes = ~edits/files[]/data[%file]/bytes
+	%bytes = @sources.bytes(~edits/files[], ~site/file)
 	~gap: %Span = ~site
 	~gap/end = ~site/start
 	; A compact array can put the count separator directly before ptr.
@@ -327,8 +326,7 @@ define internal i1 @edits.interface(&ref %Edits ~edits, %Span ~site, i8 %byte) {
 		&if icmp ne ptr ~scope, null {
 			; A generic function can itself return a native vector.
 			&if icmp eq i64 ~scope[]/site/start, ~site/start {
-				%file = zext i32 ~site/file to i64
-				%bytes = ~edits/files[]/data[%file]/bytes
+				%bytes = @sources.bytes(~edits/files[], ~site/file)
 				; A compact result such as !i32 or %Value may lower to a bare word.
 				&if icmp ult i64 ~scope[]/site/end, ~edits/pending/end {
 					; Preserve existing trivia and separate all adjacent result tokens.

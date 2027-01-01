@@ -1,0 +1,155 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { @buffer.view }
+&import <lib:str> { @str.equal }
+&include "../../../../stage-2/module/emit.xlls"
+&include "../../../../stage-2/module/prepare.xlls"
+
+define private i1 @ranges() {
+	~map: %Section = zeroinitializer
+	&defer @section.destroy(~map)
+	~piece: %Section = zeroinitializer
+	&defer @section.destroy(~piece)
+	~site: %Span = zeroinitializer { file = 3, start = 10, end = 12 }
+	&try @section.write(~map, &"ab", &Mapping::Exact, ~site, 1)
+	~site/start = 12
+	~site/end = 14
+	&try @section.write(~piece, &"cd", &Mapping::Exact, ~site, 2)
+	&try @section.append(~map, ~piece)
+	~site/start = 14
+	~site/end = 16
+	&try @section.write(~map, &"ef", &Mapping::Exact, ~site, 2)
+	&try icmp eq i64 ~map/len, 2
+	~origin: %Mapping
+	&try @section.range(~map, 3, 5, ~origin)
+	&try icmp eq i32 ~origin/expansion, 2
+	&try icmp eq i32 ~origin/site/file, 3
+	&try icmp eq i64 ~origin/site/start, 13
+	&try icmp eq i64 ~origin/site/end, 15
+	&if @section.range(~map, 1, 3, ~origin) { &ret false }
+	&try @section.range(~map, 6, 6, ~origin)
+	&try icmp eq i64 ~origin/site/start, 16
+	&try icmp eq i64 ~origin/site/end, 16
+	~byte: %Span
+	&try icmp eq i32 &(@section.lookup(~map, 6, ~byte)), &Mapping::Synthetic
+	&try @section.generated(~map, &"replacement", ~site)
+	&try @section.range(~map, 6, 9, ~origin)
+	&try icmp eq i32 ~origin/kind, &Mapping::Generated
+	&try icmp eq i64 ~origin/site/start, 14
+	&try icmp eq i64 ~origin/site/end, 16
+	&try @section.synthetic(~map, &" ")
+	&try @section.range(~map, 17, 18, ~origin)
+	&try icmp eq i32 ~origin/kind, &Mapping::Synthetic
+	&try @section.write(~map, &" ", &Mapping::Synthetic, zeroinitializer, 3)
+	&try @section.write(~map, &"x", &Mapping::Generated, ~site, 3)
+	&try @section.write(~map, &"y", &Mapping::Generated, ~site, 4)
+	&try icmp eq i64 ~map/len, 7
+	&if @section.range(~map, 20, 22, ~origin) { &ret false }
+	&ret xor i1 &(@section.range(~map, 20, 19, ~origin)), true
+}
+
+; Start a second worker while the first view is live. Both use the same ID.
+define private i1 @nested(&ref %FunctionEmitter ~outer, &ref %Decl ~decl) {
+	~parent: %ModuleEmitter = zeroinitializer { inputs = ~outer/inputs }
+	~inner: %FunctionEmitter
+	@emitter.begin(~inner, ~parent, ~decl/function)
+	&defer @emitter.release(~inner)
+	&try @str.equal(@span.bytes(~inner/inputs/sources[], @emitter.body(~inner, ~decl/body)), &"{ ret i32 1 }")
+	&try @section.generated(~inner/expanded, &"{xptr(i8)y}", ~decl/body)
+	&try @emitter.view(~inner)
+	%body = @emitter.body(~inner, ~decl/body)
+	~edits: %Edits = zeroinitializer { files = ~inner/inputs/sources, pending = %body, out = &addr(~inner/body) }
+	~site: %Span = %body
+	~site/start = 2
+	~site/end = 9
+	&try @edits.pointer(~edits, ~site, &"ptr")
+	&ret @str.equal(@buffer.view(~inner/body/bytes), &"{x ptr ")
+}
+
+define private i1 @expanded(&ref %ModuleEmitter ~parent, &ref %Decl ~decl) {
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	&try @section.generated(~work/expanded, &"{\0Aentry:\0A ; &move\0A %next = add i32 40, 2\0A &ret %next\0A}", ~decl/body)
+	&try @emitter.view(~work)
+	&try @nested(~work, ~decl)
+	&try icmp eq ptr ~work/view/data, ~parent/inputs/sources[]/data
+	&try icmp eq i64 ~work/view/len, ~parent/inputs/sources[]/len
+	&try icmp eq ptr ~work/view/edges/data, ~parent/inputs/sources[]/edges/data
+	%body = @emitter.body(~work, ~decl/body)
+	&try icmp eq i32 %body/file, -1
+	%loc = @span.location(~work/view, %body)
+	&try icmp eq i64 %loc/line, 4
+	&if @sources.edge(~work/view, ~decl/body, 0, &SourceEdge::Include) { &ret false }
+	~found: %Span = zeroinitializer
+	&try @query.ssa(~work, %body, &"%next", ~found, ~work/inputs/diagnostics[])
+	&try icmp eq i32 ~found/file, -1
+	&try @str.equal(@span.bytes(~work/view, ~found), &"%next")
+	&try @emit.definition(~work, ~decl)
+	&try ~work/tracking
+	&try @str.equal(@buffer.view(~work/header/bytes), &"define i32 @plain() {\0Aentry:\0A ; &move\0A ")
+	&try @str.equal(@buffer.view(~work/body/bytes), &"%next = add i32 40, 2\0A ret i32 %next\0A}")
+	&ret xor i1 &(@emitter.commit(~parent, ~work)), true
+}
+
+; Exercise a failed lowering with a local diagnostic sink. Publication of
+; expanded diagnostics is gated separately from this internal worker probe.
+define private i1 @failure(&ref %ModuleEmitter ~parent, &ref %Decl ~decl) {
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	~work/inputs/diagnostics = &addr(~items)
+	&try @section.generated(~work/expanded, &"{ ~x: i32 = 1", ~decl/body)
+	&if @emitter.view(~work) { &ret false }
+	&try icmp eq ptr ~work/inputs/sources, ~parent/inputs/sources
+	&try @section.generated(~work/expanded, &" }", ~decl/body)
+	&try @emitter.view(~work)
+	&if @emit.definition(~work, ~decl) { &ret false }
+	&try icmp eq i64 ~items/len, 1
+	&try @str.equal(~items/data[0]/code, &"missing_terminator")
+	&try icmp eq i32 ~items/data[0]/primary/file, -1
+	&ret icmp eq i64 ~items/data[0]/primary/end, ~work/expanded/bytes/len
+}
+
+; A native-only replacement must read and copy from the active view.
+define private i1 @native_copy(&ref %ModuleEmitter ~parent, &ref %Decl ~decl) {
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	&try @section.generated(~work/expanded, &"{ ret i32 99 }", ~decl/body)
+	&try @emitter.view(~work)
+	&try @emit.definition(~work, ~decl)
+	&ret @str.equal(@buffer.view(~work/body/bytes), &"ret i32 99 }")
+}
+
+define private i1 @probe(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
+	&try @ranges()
+	&try @module.prepare(~ctx, &"body.xlls")
+	&try @emit.module(~ctx, ~parent)
+	%id = @module.find(~ctx/module, &"@plain")
+	&try icmp ne i64 %id, -1
+	&ref ~decl: %Decl = ~ctx/module/data[%id]
+	&try @expanded(~parent, ~decl)
+	&try @failure(~parent, ~decl)
+	&try @native_copy(~parent, ~decl)
+	&try icmp eq i64 ~ctx/sources/len, 1
+	&try icmp eq i64 ~ctx/inputs/len, 1
+	&try icmp eq ptr ~ctx/sources/expansion, null
+	&try icmp eq i32 ~decl/body/file, 0
+	~sibling: %FunctionEmitter
+	@emitter.begin(~sibling, ~parent, ~decl/function)
+	&defer @emitter.release(~sibling)
+	&try @emit.definition(~sibling, ~decl)
+	&ret @str.equal(@buffer.view(~sibling/body/bytes), &"ret i32 1 }")
+}
+
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	~parent: %ModuleEmitter = zeroinitializer
+	%ok = @probe(~ctx, ~parent)
+	@emitter.destroy(~parent)
+	&ret @context.finish(~ctx, &(select i1 %ok, i32 0, i32 1))
+}

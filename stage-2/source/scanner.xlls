@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { @array.reserve }
@@ -22,8 +22,8 @@
 ; bytes and stable diagnostics owner, never a movable source descriptor.
 define internal &owned %Scanner @scanner.init(&ref %Sources ~files, &ref %Diagnostics ~items, %Span %range) {
 	&owned ~scan: %Scanner = zeroinitializer
-	%id = zext i32 %range/file to i64
-	~scan/data = ~files/data[%id]/bytes/data
+	%bytes = @sources.bytes(~files, %range/file)
+	~scan/data = %bytes/data
 	~scan/file = %range/file
 	~scan/pos = %range/start
 	~scan/end = %range/end

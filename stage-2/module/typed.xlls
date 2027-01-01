@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:str> { %Str, @str.equal, @str.find_byte }
@@ -12,7 +12,7 @@
 &include "literals.xlls"
 &include "type.xlls"
 &include "scalar.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 
 ; Qualified native pointers are direct operands while retaining their exact
 ; address space. Keep the general managed storage and inference rules unchanged.

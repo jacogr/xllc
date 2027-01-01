@@ -1,13 +1,14 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/index> { %Index, @index.destroy }
-&import <lib:buffer> { %Buffer, @buffer.append, @buffer.destroy, @buffer.take }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.destroy, @buffer.take, @buffer.view }
 &import <lib:array> { @array.reserve }
 &import <lib:memory/heap> { @heap.release }
 &import <lib:str> { %Str }
 &include "../lib/file.xlls"
 &include "input.xlls"
+&include "mapping.xlls"
 
 ; Borrow the original input and allocate a selected view only for body guards. The site records the
 ; first source inclusion, which can differ from the first input request.
@@ -17,10 +18,19 @@
 %SourceEdge = &struct { site: %Span, target: i32, kind: i32 }
 %SourceEdges = &struct { data: ptr(%SourceEdge), len: i64, cap: i64 }
 ; File IDs are zero-based unsigned i32 indices independent of input order.
-%Sources = &struct { data: ptr(%Source), len: i64, cap: i64, edges: %SourceEdges }
+%Sources = &struct { data: ptr(%Source), len: i64, cap: i64, edges: %SourceEdges, expansion: ptr(%Section) }
+
+; Only a view reserves the final i32 ID. It has no descriptor or visibility row.
+define internal %Str @sources.bytes(&ref %Sources ~files, i32 %file) {
+	&if and i1 &(icmp eq i32 %file, -1), &(icmp ne ptr ~files/expansion, null) {
+		&ret @buffer.view(~files/expansion[]/bytes)
+	}
+	&ret ~files/data[&(zext i32 %file to i64)]/bytes
+}
 
 ; Append in discovery order, independently of first inclusion and target visits.
 define internal i1 @sources.edge(&ref %Sources ~files, %Span %site, i32 %target, i32 %kind) {
+	&try icmp eq ptr ~files/expansion, null
 	; Direct loader roots have no requesting statement.
 	&if icmp eq i64 %site/end, 0 { &ret true }
 	; A repeated include load can replay the same physical include statements.
@@ -64,6 +74,7 @@ define internal i1 @source.index(&ref %Source ~src) {
 
 ; Register a snapshot once, leaving an input reusable after indexing failure.
 define internal i32 @sources.register(&ref %Sources ~files, &ref %Inputs ~inputs, i64 %input, %Span %site, &ref i32 ~id) {
+	&if icmp ne ptr ~files/expansion, null { &ret &File::NoSpace }
 	%existing = ~inputs/data[%input]/source
 	; Repeated requests preserve both the source ID and the original site.
 	&if icmp ne i64 %existing, -1 {
@@ -97,6 +108,7 @@ define internal i32 @sources.register(&ref %Sources ~files, &ref %Inputs ~inputs
 
 ; Load a resolved path as source, registering even a previously data-only input.
 define internal i32 @sources.load(&ref %Sources ~files, &ref %Inputs ~inputs, %Str %path, %Span %site, &ref i32 ~id) {
+	&if icmp ne ptr ~files/expansion, null { &ret &File::NoSpace }
 	~input: i64
 	%status = @inputs.load(~inputs, %path, %site, ~input)
 	; Unreadable inputs must never acquire source metadata.
@@ -126,6 +138,7 @@ define internal i1 @source.mask(&ref %Source ~src, i64 ~pos, i64 %end) {
 
 ; Discard selected views and line indexes before releasing the input owner.
 define internal void @sources.destroy(&ref %Sources ~files) {
+	&if icmp ne ptr ~files/expansion, null { &ret }
 	; Only published descriptors own complete line indexes.
 	&while icmp ne i64 ~files/len, 0 {
 		~files/len = sub i64 ~files/len, 1

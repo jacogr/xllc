@@ -31,7 +31,7 @@
 &include "receivers.xlls"
 &include "resolve.xlls"
 &include "slots.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "storage.xlls"
 &include "type.xlls"
 &include "typed.xlls"

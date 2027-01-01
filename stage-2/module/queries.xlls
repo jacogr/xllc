@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -17,7 +17,7 @@
 &include "module.xlls"
 &include "path.xlls"
 &include "receivers.xlls"
-&include "section.xlls"
+&include "../source/section.xlls"
 &include "storage.xlls"
 &include "type.xlls"
 &include "diagnostics.xlls"
@@ -97,7 +97,7 @@ define internal i1 @query.ssa(&ref %FunctionEmitter ~work, %Span %site, %Str %wo
 	}
 	; Build the function-wide index only for a possible name collision.
 	&if !~work/query_indexed {
-		%body = @type.interior(~work/inputs/module[]/data[~work/fn[]/decl]/body)
+		%body = @type.interior(@emitter.body(~work, ~work/inputs/module[]/data[~work/fn[]/decl]/body))
 		~scan = @scanner.init(~work/inputs/sources[], ~items, %body)
 		&defer @scanner.destroy(~scan)
 		; Never use a partial index after a scanning failure.
