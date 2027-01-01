@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -16,6 +16,8 @@ The [explicit memory rules](../explicit-memory.md) describe checked, source-dire
 The [architecture](architecture.md) describes the two passes. [Native implementation](native.md) covers type matching, layout and lowering. [Inspection internals](inspect.md) describes the original declaration and diagnostic design. [Cleanup and ownership](ownership.md) records experimental native work and its limits.
 
 The [native compile flags guide](compile-flags.md) covers command-line definitions, guard predicates and function-body selection.
+
+The [statement macro plan](statement-macros.md) covers stage 2 expansion, hygiene, diagnostic ancestry and the M1–M8 review points.
 
 The [CLI and project options plan](cli-project-options.md) covers argument parsing, target defaults and per-root selection.
 
