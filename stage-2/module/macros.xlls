@@ -13,9 +13,11 @@
 ; braces so later substitution can distinguish them from ordinary arguments.
 %MacroSpan = &struct { site: %Span, block: i1, next: ptr(%MacroSpan) }
 %MacroSpans = &struct { first: ptr(%MacroSpan), last: ptr(%MacroSpan), len: i64 }
-%Macro = &struct { name: %Span, full: %Span, body: %Span, params: %MacroSpans, next: ptr(%Macro) }
+; Each balanced body owns a contiguous subsequence of the authored call list.
+%MacroBody = &struct { site: %Span, first: ptr(%MacroCall), next: ptr(%MacroBody) }
+%Macro = &struct { name: %Span, full: %Span, body: ptr(%MacroBody), params: %MacroSpans, next: ptr(%Macro) }
 %MacroCall = &struct { name: %Span, full: %Span, target: ptr(%Macro), args: %MacroSpans, next: ptr(%MacroCall) }
-%Macros = &struct { definitions: ptr(%Macro), qualified: %MacroSpans, calls: ptr(%MacroCall), tail: ptr(%MacroCall) }
+%Macros = &struct { bodies: ptr(%MacroBody), definitions: ptr(%Macro), qualified: %MacroSpans, calls: ptr(%MacroCall), tail: ptr(%MacroCall) }
 
 ; Lookup is independent of declaration order and never resolves a qualified name.
 define internal ptr(%Macro) @macro.find(&ref %Sources ~files, &ref %Macros ~macros, %Str %word) {
@@ -30,7 +32,7 @@ define internal ptr(%Macro) @macro.find(&ref %Sources ~files, &ref %Macros ~macr
 }
 
 ; Parameters and names use simple identifiers after one required sigil.
-define private i1 @macro.identifier(%Str %word, i8 %sigil) {
+define internal i1 @macro.identifier(%Str %word, i8 %sigil) {
 	; A bare sigil cannot bind a name.
 	&try icmp ugt i64 %word/len, 1
 	&try icmp eq i8 %word/data[0], %sigil
@@ -126,7 +128,6 @@ define private i1 @macro.declare(&ref %Context ~ctx, &ref %Macros ~macros, &ref 
 	%row[] = zeroinitializer
 	%row[]/name = %site
 	%row[]/full = ~parts/span
-	%row[]/body = ~parts/last
 	; Publish only after every parameter has been validated.
 	&try @macro.list(~ctx, %row[]/params, ~parts/first[2], true)
 	%row[]/next = ~macros/definitions
@@ -274,11 +275,34 @@ define private i1 @macro.statement(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 	unreachable
 }
 
+; Rule out a declaration before allocating a body inventory. Quoted and
+; commented matches only trigger the authoritative scanner, never a binding.
+define private i1 @macro.possible(&ref %Context ~ctx) {
+	~i: i64 = 0
+	; An active declaration cannot span two include fragments.
+	&while icmp ult i64 ~i, ~ctx/fragments/len {
+		~part: %Str = @span.bytes(~ctx/sources, ~ctx/fragments/data[~i])
+		~i = add i64 ~i, 1
+		; Retain at least six bytes from a candidate sigil to the range end.
+		&while icmp uge i64 ~part/len, 6 {
+			%at = @str.find_byte(~part, '&')
+			; The absent sentinel also lies beyond the final possible spelling.
+			&if icmp ugt i64 %at, &(sub i64 ~part/len, 6) { &break }
+			; A prefix match is sufficient to require the complete grammar.
+			&if @str.equal(@str.slice(~part, %at, &(add i64 %at, 6)), &"&macro") { &ret true }
+			~part = @str.slice(~part, &(add i64 %at, 1), ~part/len)
+		}
+	}
+	&ret false
+}
+
 ; Internal entry point over the active include walk. Queue whole bodies so
 ; earlier functions and templates can name definitions from later fragments.
 define internal i1 @macro.collect(&ref %Context ~ctx, &ref %Macros ~macros) {
+	; A root without a possible declaration needs no secondary traversal.
+	&if !@macro.possible(~ctx) { &ret true }
 	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
-	~bodies: %MacroSpans = zeroinitializer
+	~last: ptr(%MacroBody) = null
 	~i: i64 = 0
 	; The include walk already excluded inactive declarations and body text.
 	&while icmp ult i64 ~i, ~ctx/fragments/len {
@@ -295,7 +319,8 @@ define internal i1 @macro.collect(&ref %Context ~ctx, &ref %Macros ~macros) {
 			&try @type.parts(~parser, ~site, ~parts)
 			%first = @span.bytes(~ctx/sources, ~parts/first[0])
 			; Macro declarations own a body but never a function signature.
-			&if @str.equal(%first, &"&macro") {
+			%definition = @str.equal(%first, &"&macro")
+			&if %definition {
 				&try @macro.declare(~ctx, ~macros, ~parts)
 			} &else {
 				; Globals and type aggregates cannot contain statement calls.
@@ -311,14 +336,38 @@ define internal i1 @macro.collect(&ref %Context ~ctx, &ref %Macros ~macros) {
 			%last = @span.bytes(~ctx/sources, ~parts/last)
 			; Only balanced braces supply a statement range.
 			&if icmp eq i8 %last/data[0], '{' {
-				&try @macro.append(~ctx, ~bodies, ~parts/last, true)
+				%row = @arena.create<%MacroBody>(~ctx/arena)
+				&try icmp ne ptr %row, null
+				%row[] = zeroinitializer
+				%row[]/site = ~parts/last
+				; Link in source order so the first call in each body stays stable.
+				&if icmp eq ptr ~last, null {
+					~macros/bodies = %row
+				} &else {
+					; Later definitions need no separate call index.
+					~last[]/next = %row
+				}
+				~last = %row
+				; Expansion enters a template through this same body descriptor.
+				&if %definition { ~macros/definitions[]/body = %row }
 			}
 		}
 	}
-	~body: ptr(%MacroSpan) = ~bodies/first
+	~body: ptr(%MacroBody) = ~macros/bodies
 	; No call lookup occurs until the complete table is available.
 	&while icmp ne ptr ~body, null {
+		%before = ~macros/tail
 		&try @macro.discover(~ctx, ~macros, ~body[]/site)
+		; Unchanged tails identify bodies that require no expansion worker.
+		&if icmp ne ptr %before, ~macros/tail {
+			; The very first discovery has no predecessor.
+			&if icmp eq ptr %before, null {
+				~body[]/first = ~macros/calls
+			} &else {
+				; Skip all calls from preceding bodies in constant time.
+				~body[]/first = %before[]/next
+			}
+		}
 		~body = ~body[]/next
 	}
 	&ret true

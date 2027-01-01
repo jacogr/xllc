@@ -1,0 +1,12 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @main() {
+	&start(~sum)
+	&repeat(21) {
+		&plus(~sum, &(add i32 20, 1))
+	}
+	&drop(@never())
+	&ret ~sum
+}
+define i32 @ordinary() { ret i32 7 }

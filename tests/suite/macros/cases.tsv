@@ -1,7 +1,7 @@
 # Copyright (c) 2026, 2027 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
-# Only this internal probe links the collector.
+# Inspect active authored statements through the internal collector.
 collection	run	["{xllc}","build","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-o","probe.bc"]
 collection	run	["cp","-R","{dir}/data","."]
 collection	run	["{lli}","probe.bc"]
@@ -15,3 +15,23 @@ gated	run	["{xllc}","expand","--no-config","{dir}/data/gated.xlls","-o","out.ll"
 gated	exit	1
 gated	contains	stderr	"error[unsupported_extension]"
 gated	missing	out.ll
+
+# Lower a forwarded block twice, omitting a call with no definition.
+expansion	run	["{xllc}","build","{dir}/expansion.xlls","-I","{bindings}","-I","lib={lib}","-o","expand.bc"]
+expansion	run	["cp","-R","{dir}/data","."]
+expansion	run	["{lli}","expand.bc"]
+expansion	eq	stderr	""
+expansion	count	main.ll	2	"add i32 20, 1"
+expansion	count	main.ll	0	"@never"
+expansion	run	["{lli}","main.ll"]
+expansion	exit	42
+
+# Pin structural measurements while allowing platform-dependent timings.
+measure	run	["{xllc}","build","{dir}/measure.xlls","-I","{bindings}","-I","lib={lib}","-o","measure.bc"]
+measure	run	["cp","{dir}/data/run.xlls","input.xlls"]
+measure	run	["{lli}","measure.bc"]
+measure	contains	stdout	"calls=0 bytes=0 runs=0 "
+measure	run	["cp","{dir}/data/active.xlls","input.xlls"]
+measure	run	["cp","{dir}/data/defs.xlls","."]
+measure	run	["{lli}","measure.bc"]
+measure	contains	stdout	"calls=3 bytes=231 runs=15 "
