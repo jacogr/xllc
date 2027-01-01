@@ -7,6 +7,18 @@
 &include "../../../stage-2/module/emit.xlls"
 &include "../../../stage-2/module/macro_expansion.xlls"
 
+; Function and macro bodies share the lexical table. Select by physical span.
+define private ptr(%MacroBody) @probe.body(&ref %Macros ~table, %Span %target) {
+	~row: ptr(%MacroBody) = ~table/bodies
+	; Skip intervening definitions without assuming a fixed declaration order.
+	&while icmp ne ptr ~row, null {
+		; Collected bodies include their opening brace.
+		&if @span.same_start(~row[]/site, %target) { &ret ~row }
+		~row = ~row[]/next
+	}
+	&ret null
+}
+
 ; Lower an expanded body against its real signature while retaining the
 ; ordinary sibling's frozen module inputs and all authored type visibility.
 define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
@@ -46,7 +58,25 @@ define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 		~quoted = add i64 ~quoted, 1
 	}
 	&try icmp eq i64 ~quoted, 4
+	; Virtual lowering errors stay local until the diagnostic bridge is installed.
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~work/inputs/diagnostics = &addr(~items)
 	&try @emit.definition(~work, ~decl)
+	; Exercise inferred and guarded slots against real call signatures.
+	%bindings = @module.find(~ctx/module, &"@bindings")
+	&try icmp ne i64 %bindings, -1
+	~other: %FunctionEmitter
+	@emitter.begin(~other, ~parent, ~ctx/module/data[%bindings]/function)
+	&defer @emitter.release(~other)
+	~other/inputs/diagnostics = &addr(~items)
+	~second: %MacroExpansion = zeroinitializer
+	%body = @probe.body(~table, ~ctx/module/data[%bindings]/body)
+	&try icmp ne ptr %body, null
+	&try @macro.expand(~other, ~second, %body[])
+	&try @file.write_all(1, @buffer.view(~other/expanded/bytes))
+	; Call visibility for virtual spans is exercised after M5 resolves origins.
+	&try icmp eq i32 ~second/active, 0
 	~ir: %Buffer = zeroinitializer
 	&defer @buffer.reset(~ir)
 	&try @buffer.append(~ir, @buffer.view(~work/header/bytes))
@@ -57,12 +87,11 @@ define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 }
 
 ; A rejected worker must retain the authored site and never publish a view.
-define private i1 @probe.reject(&ref %ModuleEmitter ~parent, &ref ptr(%MacroBody) ~row, %Str %code, %Str %spelling, i64 %line) {
+define private i1 @probe.reject(&ref %ModuleEmitter ~parent, &ref ptr(%MacroBody) ~row, ptr(%Function) %fn, %Str %code, %Str %spelling, i64 %line) {
 	~items: %Diagnostics = zeroinitializer
 	&defer @diagnostics.destroy(~items)
-	~fn: %Function = zeroinitializer
 	~work: %FunctionEmitter
-	@emitter.begin(~work, ~parent, &addr(~fn))
+	@emitter.begin(~work, ~parent, %fn)
 	&defer @emitter.release(~work)
 	~work/inputs/diagnostics = &addr(~items)
 	~state: %MacroExpansion = zeroinitializer
@@ -90,14 +119,15 @@ define private i1 @probe.errors(&ref %Context ~ctx) {
 	~parent/inputs/module = &addr(~ctx/module)
 	~parent/inputs/sources = &addr(~ctx/sources)
 	~parent/inputs/diagnostics = &addr(~ctx/diagnostics)
+	~fn: %Function = zeroinitializer
 	~row: ptr(%MacroBody) = ~table/bodies
-	&try @probe.reject(~parent, ~row, &"free_macro_local", &"%caller", 20)
-	&try @probe.reject(~parent, ~row, &"free_macro_local", &"~s", 21)
-	&try @probe.reject(~parent, ~row, &"duplicate_macro_local", &"%\22x\22", 24)
-	&try @probe.reject(~parent, ~row, &"macro_numeric_ssa", &"%0", 26)
-	&try @probe.reject(~parent, ~row, &"macro_label", &"here", 27)
-	&try @probe.reject(~parent, ~row, &"macro_local_alias", &"&alias", 28)
-	&try @probe.reject(~parent, ~row, &"ambiguous_macro_local", &"%Word", 29)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"free_macro_local", &"%caller", 20)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"free_macro_local", &"~s", 21)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"duplicate_macro_local", &"%\22x\22", 24)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"macro_numeric_ssa", &"%0", 26)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"macro_label", &"here", 27)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"macro_local_alias", &"&alias", 28)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"ambiguous_macro_local", &"%Word", 29)
 	%id = @module.find(~ctx/module, &"@forward")
 	&try icmp ne i64 %id, -1
 	~work: %FunctionEmitter
@@ -119,7 +149,18 @@ define private i1 @probe.errors(&ref %Context ~ctx) {
 	&try @str.equal(@span.bytes(~ctx/sources, ~origin/site), &"%x")
 	~found = zeroinitializer
 	&try @query.ssa(~work, zeroinitializer, &"%__m6", ~found, ~ctx/diagnostics)
-	&ret icmp eq i64 ~found/end, 0
+	&try icmp eq i64 ~found/end, 0
+	; Exercise earlier, later and parameter captures in the visible type namespace.
+	%early = @module.find(~ctx/module, &"@early")
+	&try icmp ne i64 %early, -1
+	~row = @probe.body(~table, ~ctx/module/data[%early]/body)
+	&try icmp ne ptr ~row, null
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"ambiguous_macro_local", &"%Word", 47)
+	&try @probe.reject(~parent, ~row, &addr(~fn), &"ambiguous_macro_local", &"%Word", 48)
+	%param = @module.find(~ctx/module, &"@parameter")
+	&try icmp ne i64 %param, -1
+	&try @probe.reject(~parent, ~row, ~ctx/module/data[%param]/function, &"ambiguous_macro_local", &"%Word", 47)
+	&ret @probe.reject(~parent, ~row, &addr(~fn), &"duplicate_macro_local", &"~a", 51)
 }
 
 ; Emit the handwritten control through the ordinary selected-function path.

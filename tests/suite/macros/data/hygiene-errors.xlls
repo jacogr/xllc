@@ -34,3 +34,19 @@ define void @forward(i32 %__m1) {
 		%y = add i32 %v, %x
 	} &else %err { &ret %err }
 }
+define i32 @early() {
+	%Word = add i32 40, 2
+	&read_word()
+}
+define i32 @late() {
+	&read_raw()
+	%Word = add i32 40, 2
+}
+define i32 @parameter(i32 %Word) { &read_word() }
+define i32 @overlap() { &repeat_slot() }
+&macro &read_word() { &ret %Word }
+&macro &read_raw() { ret i32 %Word }
+&macro &repeat_slot() {
+	~a: i32 = 1
+	&scope { ~a: i32 = 2 }
+}

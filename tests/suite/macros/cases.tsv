@@ -50,6 +50,10 @@ hygiene	contains	stdout	"~__m3: %Local = %__m2"
 hygiene	contains	stdout	"%__m4 = add i32 ~__m3, %__m2"
 hygiene	contains	stdout	"%__m8 = add i32 ~__m7, %__m6"
 hygiene	contains	stdout	"%answer = add i32 ~sum, 0"
+hygiene	contains	stdout	"~__m1 = @plain()"
+hygiene	contains	stdout	"&if ~__m2 = @maybe() { &ret ~__m2 }"
+hygiene	contains	stdout	"&ret ~__m1"
+hygiene	run	["{xllc}","check","data/handwritten.xlls"]
 hygiene	same	main.ll	control.ll
 hygiene	run	["{lli}","main.ll"]
 hygiene	exit	42

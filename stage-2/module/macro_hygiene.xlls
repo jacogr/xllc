@@ -16,9 +16,11 @@
 
 ; Sparse exceptions distinguish lexical binding owners from dynamic ancestry.
 %MacroOrigin = &struct { start: i64, end: i64, id: i32, next: ptr(%MacroOrigin) }
-%PrivateName = &struct { first: %Span, expansion: i32, definition: %Span, width: i64, sigil: i8, fresh: %Str }
+%PrivateName = &struct { first: %Span, expansion: i32, definition: %Span, width: i64, sigil: i8, fresh: %Str, depth: i64, scope: i64 }
+; Delay ambiguous operands and implicit writes until later caller declarations are known.
+%Capture = &struct { key: %Str, origin: %Mapping, next: ptr(%Capture) }
 %Hygiene = &struct {
-	active: ptr(i32), arena: %Arena, scratch: %Buffer, reserved: %Index, identities: %Index,
+	active: ptr(i32), values: %Index, risks: ptr(%Capture), guard: i64, arena: %Arena, scratch: %Buffer, reserved: %Index, identities: %Index,
 	names: ptr(%PrivateName), len: i64, cap: i64, serial: i64,
 	edits: %Section, cursor: i64, pending: i64, queries: ptr(%QueryName)
 }
@@ -63,9 +65,50 @@ define private i1 @hygiene.keep(&ref %Hygiene ~plan, &ref %Section ~src, i64 %en
 	&ret true
 }
 
+; Keys borrow the original buffer until the scan and collision check finish.
+define private i1 @hygiene.defer_check(&ref %Hygiene ~plan, %Str %key, %Mapping %origin) {
+	%risk = @arena.create<%Capture>(~plan/arena)
+	&try icmp ne ptr %risk, null
+	%risk[]/key = %key
+	%risk[]/origin = %origin
+	%risk[]/next = ~plan/risks
+	~plan/risks = %risk
+	&ret true
+}
+
+; An implicit write may introduce a slot only when it cannot mean the caller's
+; slot. A visible type in an operand position must never select caller SSA.
+define private i1 @hygiene.check(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan) {
+	~risk: ptr(%Capture) = ~plan/risks
+	; Every risk is tested once against the completed caller inventory.
+	&while icmp ne ptr ~risk, null {
+		%key = ~risk[]/key
+		%origin = ~risk[]/origin
+		~risk = ~risk[]/next
+		; Without a matching declaration ordinary typing decides validity.
+		&if icmp eq i64 &(@index.find(~plan/values, %key)), -1 { &continue }
+		~plan/active[] = %origin/expansion
+		; Require an explicit private declaration or a supplied destination.
+		&if icmp eq i8 %key/data[0], '~' {
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %origin/site, &"free_macro_local", &"implicit write conflicts with caller storage", &"declare the local or pass it as an argument")
+		}
+		&ret @diagnostics.error(~work/inputs/diagnostics[], %origin/site, &"ambiguous_macro_local", &"visible type conflicts with a caller value", &"pass the value as an argument")
+	}
+	&ret true
+}
+
+; A sibling block has a different opening offset even at equal nesting depth.
+define private i1 @hygiene.live(&ref %PrivateName ~name, &ref %Scanner ~scan) {
+	&try icmp ne i64 ~name/definition/end, 0
+	; SSA and outermost storage live throughout the body.
+	&if icmp eq i64 ~name/depth, 0 { &ret true }
+	&try icmp ule i64 ~name/depth, ~scan/depth
+	&ret icmp eq i64 ~name/scope, ~scan/stack[&(sub i64 ~name/depth, 1)]/span/start
+}
+
 ; Intern the decoded spelling together with its lexical invocation. A use
 ; may precede the definition, so every occurrence shares one provisional ID.
-define private i1 @hygiene.local(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan, i32 %owner, %Str %key, %Span %token, %Mapping %origin, i1 %defines) {
+define private i1 @hygiene.local(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan, i32 %owner, %Str %key, %Span %token, %Mapping %origin, i1 %defines, i1 %implicit, i1 %guard, &ref %Scanner ~scan) {
 	~plan/scratch/len = 0
 	&try @buffer.append_decimal(~plan/scratch, &(zext i32 %owner to i64))
 	; The sigil separates the numeric owner from the name.
@@ -86,13 +129,26 @@ define private i1 @hygiene.local(&ref %FunctionEmitter ~work, &ref %Hygiene ~pla
 		~plan/names[~id]/sigil = %key/data[0]
 	}
 	&ref ~name: %PrivateName = ~plan/names[~id]
-	; Never silently turn two definitions into distinct values.
-	&if %defines {
-		; Report the later spelling and retain the original binding.
-		&if icmp ne i64 ~name/definition/end, 0 {
-			&ret @resolve.conflict(~work/inputs/diagnostics[], %origin/site, ~name/definition, &"duplicate_macro_local", &"duplicate macro local", &"define each private local once per invocation")
+	%live = @hygiene.live(~name, ~scan)
+	; An unannotated assignment updates a live slot or infers a new one.
+	&if or i1 %defines, &(and i1 %implicit, &(xor i1 %live, true)) {
+		; Disjoint blocks may reuse storage names, active bindings may not.
+		&if %live {
+			&ret @resolve.conflict(~work/inputs/diagnostics[], %origin/site, ~name/definition, &"duplicate_macro_local", &"duplicate macro local", &"rename the overlapping binding")
 		}
+		; A bare write to a caller slot must not turn into a private declaration.
+		&if %implicit { &try @hygiene.defer_check(~plan, %key, %origin) }
 		~name/definition = %origin/site
+		; The ordinary lowerer scopes identical fresh storage names by block.
+		&if icmp eq i8 ~name/sigil, '~' {
+			~name/depth = ~scan/depth
+			; The upcoming block owns a conditional outcome.
+			&if %guard { ~plan/guard = add i64 ~id, 1 }
+			; A top-level slot has no opening delimiter.
+			&if icmp ne i64 ~scan/depth, 0 {
+				~name/scope = ~scan/stack[&(sub i64 ~scan/depth, 1)]/span/start
+			}
+		}
 	}
 	%width = sub i64 %token/end, %token/start
 	; A quoted use can be wider than its equivalent plain declaration.
@@ -165,6 +221,13 @@ define private i1 @hygiene.scan(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan
 		&if or i1 &(icmp eq i32 ~token/kind, &Token::Newline), &(icmp eq i32 ~token/kind, &Token::Comment) { &continue }
 		%token = ~token/span
 		%word = @span.bytes(~view, %token)
+		; Attach the pending outcome to its arm before examining nested uses.
+		&if and i1 &(icmp ne i64 ~plan/guard, 0), &(@str.equal(%word, &"{")) {
+			%slot = sub i64 ~plan/guard, 1
+			~plan/names[%slot]/depth = ~scan/depth
+			~plan/names[%slot]/scope = %token/start
+			~plan/guard = 0
+		}
 		%previous = ~prior
 		~prior = %word
 		%annotated = ~annotation
@@ -233,7 +296,9 @@ define private i1 @hygiene.scan(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan
 		%condition = or i1 &(@str.equal(%previous, &"&if")), &(@str.equal(%previous, &"&while"))
 		%failure = and i1 &(@str.equal(%previous, &"&else")), &(icmp eq i8 %next, '{')
 		%equals = and i1 &(icmp eq i8 %next, '='), &(xor i1 %annotated, true)
-		%defines = or i1 %colon, &(and i1 %ssa, &(or i1 %equals, %failure))
+		%guard = or i1 %failure, &(and i1 %condition, %equals)
+		%defines = or i1 %colon, &(or i1 %guard, &(and i1 %ssa, %equals))
+		%implicit = and i1 %mutable, &(and i1 %equals, &(xor i1 %guard, true))
 		; Only ordinary declarations participate in function-wide queries.
 		&if and i1 %ssa, &(and i1 %defines, &(xor i1 &(or i1 %condition, %failure), true)) {
 			&try @hygiene.query(~work, ~plan, %token)
@@ -245,6 +310,8 @@ define private i1 @hygiene.scan(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan
 		&if !%private {
 			~unused: i64
 			&try @index.insert(~plan/reserved, ~key, 0, ~unused)
+			; Type-only uses do not reserve a caller value.
+			&if or i1 %defines, %implicit { &try @index.insert(~plan/values, ~key, 0, ~unused) }
 			&continue
 		}
 		; A type/value collision has no safe implicit interpretation.
@@ -255,10 +322,12 @@ define private i1 @hygiene.scan(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan
 				&if %defines {
 					&ret @diagnostics.error(~work/inputs/diagnostics[], ~origin/site, &"ambiguous_macro_local", &"macro local conflicts with a visible type", &"rename the local")
 				}
+				; A destination annotation unambiguously selects the type.
+				&if !%annotated { &try @hygiene.defer_check(~plan, ~key, ~origin) }
 				&continue
 			}
 		}
-		&try @hygiene.local(~work, ~plan, ~owner, ~key, %token, ~origin, %defines)
+		&try @hygiene.local(~work, ~plan, ~owner, ~key, %token, ~origin, %defines, %implicit, %guard, ~scan)
 	}
 	unreachable
 }
@@ -381,6 +450,7 @@ define internal i1 @macro.hygiene(&ref %FunctionEmitter ~work, ptr(%MacroOrigin)
 	&defer @section.destroy(~plan/edits)
 	&defer @arena.destroy(~plan/arena)
 	&defer @index.destroy(~plan/reserved)
+	&defer @index.destroy(~plan/values)
 	&defer @index.destroy(~plan/identities)
 	&defer @buffer.reset(~plan/scratch)
 	&try icmp ne ptr ~work/fn, null
@@ -395,11 +465,13 @@ define internal i1 @macro.hygiene(&ref %FunctionEmitter ~work, ptr(%MacroOrigin)
 		~previous: i64
 		&try @module.key(~plan/arena, %word, ~key)
 		&try @index.insert(~plan/reserved, ~key, 0, ~previous)
+		&try @index.insert(~plan/values, ~key, 0, ~previous)
 	}
 	%scanned = @hygiene.scan(~work, ~plan, %owners)
 	; Capture the final allocation after any growth during scanning.
 	&defer @heap.release(~plan/names)
 	&try %scanned
+	&try @hygiene.check(~work, ~plan)
 	; Caller-only tokens require no new mapping storage.
 	&if icmp ne i64 ~plan/len, 0 { &try @hygiene.apply(~work, ~plan) }
 	~query: ptr(%QueryName) = ~plan/queries

@@ -10,6 +10,7 @@ define i32 @main() {
 	&outer(~sum, %__m1, %Local)
 	&outer(~sum, %__m1, %Local)
 	&assign(%answer, ~sum)
+	&blocks()
 	&ret %answer
 }
 
@@ -22,3 +23,17 @@ define i32 @plain() { ret i32 7 }
 	~t: i32 = sub i32 %a, $val
 	$dest = add i32 $dest, ~t}
 &macro &assign($dest, $src) {$dest = add i32 $src, 0}
+
+&macro &blocks() {&if true { ~a: i32 = 1 } &else { ~a: i32 = 2 }
+	&scope { ~a: i32 = 3 }
+	&scope { ~a: i32 = 4 }}
+
+declare ?i32 @maybe()
+define i32 @bindings() { &bind() }
+&macro &bind() {
+	~x = @plain()
+	~x = @plain()
+	&if ~a = @maybe() { &ret ~a }
+	&if ~a = @maybe() { &ret ~a }
+	&ret ~x
+}
