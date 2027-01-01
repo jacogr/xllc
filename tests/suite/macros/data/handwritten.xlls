@@ -1,0 +1,20 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @main() {
+	%__m1 = add i32 1, 0
+	~sum: i32 = 0
+	%Local = &alias i32
+	%__m2: i32 = add i32 %__m1, 20
+	~__m3: %Local = %__m2
+	%__m4 = add i32 ~__m3, %__m2
+	~__m5: i32 = sub i32 %__m4, %__m2
+	~sum = add i32 ~sum, ~__m5
+	%__m6: i32 = add i32 %__m1, 20
+	~__m7: %Local = %__m6
+	%__m8 = add i32 ~__m7, %__m6
+	~__m9: i32 = sub i32 %__m8, %__m6
+	~sum = add i32 ~sum, ~__m9
+	%answer = add i32 ~sum, 0
+	&ret %answer
+}

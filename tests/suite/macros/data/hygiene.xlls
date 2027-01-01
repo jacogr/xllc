@@ -1,0 +1,24 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Word = &alias i32
+
+define i32 @main() {
+	%__m1 = add i32 1, 0
+	~sum: i32 = 0
+	%Local = &alias i32
+	&outer(~sum, %__m1, %Local)
+	&outer(~sum, %__m1, %Local)
+	&assign(%answer, ~sum)
+	&ret %answer
+}
+
+define i32 @plain() { ret i32 7 }
+
+&macro &outer($dst, $x, $typ) {%a: i32 = add i32 $x, 20
+	~t: $typ = %a
+	&inner($dst, ~t, %"a")}
+&macro &inner($dest, $tmp, $val) {%a = add i32 $tmp, $val
+	~t: i32 = sub i32 %a, $val
+	$dest = add i32 $dest, ~t}
+&macro &assign($dest, $src) {$dest = add i32 $src, 0}

@@ -1,0 +1,416 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:array> { @array.reserve }
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.reset, @buffer.view }
+&import <lib:collections/index> { %Index, @index.destroy, @index.find, @index.insert }
+&import <lib:memory/arena> { %Arena, @arena.create, @arena.destroy }
+&import <lib:memory/heap> { @heap.release }
+&import <lib:str> { %Str, @str.equal, @str.slice }
+&import <string.h> { @memcpy, @memmove }
+&include "access.xlls"
+&include "emitter.xlls"
+&include "functions.xlls"
+&include "../source/continuation.xlls"
+&include "../source/section.xlls"
+
+; Sparse exceptions distinguish lexical binding owners from dynamic ancestry.
+%MacroOrigin = &struct { start: i64, end: i64, id: i32, next: ptr(%MacroOrigin) }
+%PrivateName = &struct { first: %Span, expansion: i32, definition: %Span, width: i64, sigil: i8, fresh: %Str }
+%Hygiene = &struct {
+	active: ptr(i32), arena: %Arena, scratch: %Buffer, reserved: %Index, identities: %Index,
+	names: ptr(%PrivateName), len: i64, cap: i64, serial: i64,
+	edits: %Section, cursor: i64, pending: i64, queries: ptr(%QueryName)
+}
+
+; Append one output mapping. During planning, kinds above Synthetic encode
+; private name IDs. Neither the temporary IDs nor plan storage escape on error.
+define private i1 @hygiene.append(&ref %Section ~edits, i64 %offset, %Span %site, i32 %kind, i32 %expansion) {
+	&try @array.reserve(~edits/data, ~edits/cap, ~edits/len, 1)
+	~edits/data[~edits/len]/offset = %offset
+	~edits/data[~edits/len]/site = %site
+	~edits/data[~edits/len]/kind = %kind
+	~edits/data[~edits/len]/expansion = %expansion
+	~edits/len = add i64 ~edits/len, 1
+	&ret true
+}
+
+; Split only the exact intervals touching an edit. Preserve all intervening
+; mappings, including their invocation IDs, without copying the body.
+define private i1 @hygiene.keep(&ref %Hygiene ~plan, &ref %Section ~src, i64 %end) {
+	; Each iteration consumes a run or reaches the next replacement.
+	&while icmp ult i64 ~plan/pending, %end {
+		%run = ~src/data[~plan/cursor]
+		%next = add i64 ~plan/cursor, 1
+		~stop: i64 = %end
+		; An earlier edit can have consumed the remainder of this run.
+		&if icmp ult i64 %next, ~src/len {
+			%edge = ~src/data[%next]/offset
+			; Never combine adjacent origins.
+			&if icmp ule i64 %edge, %end {
+				~plan/cursor = %next
+				; An earlier replacement already consumed this entire run.
+				&if icmp ule i64 %edge, ~plan/pending { &continue }
+				~stop = %edge
+			}
+		}
+		~site: %Span = %run/site
+		~site/start = add i64 ~site/start, &(sub i64 ~plan/pending, %run/offset)
+		~site/end = add i64 ~site/start, &(sub i64 ~stop, ~plan/pending)
+		&try @hygiene.append(~plan/edits, ~plan/pending, ~site, &Mapping::Exact, %run/expansion)
+		~plan/pending = ~stop
+	}
+	&ret true
+}
+
+; Intern the decoded spelling together with its lexical invocation. A use
+; may precede the definition, so every occurrence shares one provisional ID.
+define private i1 @hygiene.local(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan, i32 %owner, %Str %key, %Span %token, %Mapping %origin, i1 %defines) {
+	~plan/scratch/len = 0
+	&try @buffer.append_decimal(~plan/scratch, &(zext i32 %owner to i64))
+	; The sigil separates the numeric owner from the name.
+	&try @buffer.append(~plan/scratch, %key)
+	~lookup: %Str = @buffer.view(~plan/scratch)
+	~id: i64 = @index.find(~plan/identities, ~lookup)
+	; Only a distinct identity needs a permanent lookup key.
+	&if icmp eq i64 ~id, -1 {
+		&try @diagnostics.copy(~plan/arena, ~lookup)
+		~id = ~plan/len
+		~previous: i64
+		&try @index.insert(~plan/identities, ~lookup, ~id, ~previous)
+		&try @array.reserve(~plan/names, ~plan/cap, ~plan/len, 1)
+		~plan/len = add i64 ~plan/len, 1
+		~plan/names[~id] = zeroinitializer
+		~plan/names[~id]/first = %origin/site
+		~plan/names[~id]/expansion = %origin/expansion
+		~plan/names[~id]/sigil = %key/data[0]
+	}
+	&ref ~name: %PrivateName = ~plan/names[~id]
+	; Never silently turn two definitions into distinct values.
+	&if %defines {
+		; Report the later spelling and retain the original binding.
+		&if icmp ne i64 ~name/definition/end, 0 {
+			&ret @resolve.conflict(~work/inputs/diagnostics[], %origin/site, ~name/definition, &"duplicate_macro_local", &"duplicate macro local", &"define each private local once per invocation")
+		}
+		~name/definition = %origin/site
+	}
+	%width = sub i64 %token/end, %token/start
+	; A quoted use can be wider than its equivalent plain declaration.
+	&if icmp ugt i64 %width, ~name/width { ~name/width = %width }
+	&try @hygiene.keep(~plan, ~work/expanded, %token/start)
+	; The expansion work limit bounds the number of provisional IDs.
+	%kind = add i32 3, &(trunc i64 ~id to i32)
+	&try @hygiene.append(~plan/edits, %token/start, %origin/site, %kind, %origin/expansion)
+	~plan/pending = %token/end
+	&ret true
+}
+
+; A visible named type consumes no provisional value identity. Resolve it
+; at the physical definition site, independently of the caller's aliases.
+define private i1 @hygiene.type(&ref %FunctionEmitter ~work, %Mapping %origin, %Str %word) {
+	; Isolated statement probes need no prepared module.
+	&try icmp ne ptr ~work/inputs/module, null
+	&ref ~module: %Module = ~work/inputs/module[]
+	&try icmp ne ptr ~module/access/view, null
+	%id = @access.lookup(~module, %origin/site/file, %word)
+	&try icmp ne i64 %id, -1
+	&try @access.visible(~module, %origin/site/file, %id)
+	%decl = @candidate.origin(~module, %id)
+	&ret icmp eq i32 %decl[]/kind, &Decl::Type
+}
+
+; Reuse the worker's forward SSA inventory for type queries after relocation.
+define private i1 @hygiene.query(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan, %Span %token) {
+	%entry = @arena.create<%QueryName>(~work/arena)
+	&try icmp ne ptr %entry, null
+	%entry[]/site = %token
+	%entry[]/next = ~plan/queries
+	~plan/queries = %entry
+	&ret true
+}
+
+; Caller labels and SSA values occupy the same LLVM namespace. Reserve
+; the decoded percent spelling even when the block has no incoming branch.
+define private i1 @hygiene.label(&ref %Hygiene ~plan, %Str %word) {
+	~plan/scratch/len = 0
+	&try @buffer.append_byte(~plan/scratch, '%')
+	&try @buffer.append(~plan/scratch, %word)
+	~key: %Str
+	&try @module.key(~plan/arena, @buffer.view(~plan/scratch), ~key)
+	; An unquoted spelling still borrows reusable scratch storage.
+	&try @diagnostics.copy(~plan/arena, ~key)
+	~prior: i64
+	&ret @index.insert(~plan/reserved, ~key, 0, ~prior)
+}
+
+; Inspect tokens in final execution order before any backing bytes can move.
+define private i1 @hygiene.scan(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan, ptr(%MacroOrigin) ~owners) {
+	~view: %Sources = ~work/inputs/sources[]
+	~view/expansion = &addr(~work/expanded)
+	~range: %Span = zeroinitializer { file = -1, end = ~work/expanded/bytes/len }
+	~scan = @scanner.init(~view, ~work/inputs/diagnostics[], ~range)
+	&defer @scanner.destroy(~scan)
+	~token: %Token
+	~prior: %Str = zeroinitializer
+	~binding: i1 = false
+	~annotation: i1 = false
+	~assignment: i1 = false
+	~run: i64 = 0
+	; Boundary validation already proved each token lies in one exact run.
+	&while true {
+		&try @scanner.next(~scan, ~token)
+		; Caller reservations and forward definitions are now complete.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Neither line trivia nor comments interrupt an assignment prefix.
+		&if or i1 &(icmp eq i32 ~token/kind, &Token::Newline), &(icmp eq i32 ~token/kind, &Token::Comment) { &continue }
+		%token = ~token/span
+		%word = @span.bytes(~view, %token)
+		%previous = ~prior
+		~prior = %word
+		%annotated = ~annotation
+		; Only a local's colon introduces a type. A block label ends a prefix.
+		~annotation = and i1 ~binding, &(@str.equal(%word, &":"))
+		~binding = or i1 &(icmp eq i8 %word/data[0], '%'), &(icmp eq i8 %word/data[0], '~')
+		; Advance to the run containing this token.
+		&while icmp ult i64 &(add i64 ~run, 1), ~work/expanded/len {
+			; The next run begins after this token.
+			&if icmp ugt i64 ~work/expanded/data[&(add i64 ~run, 1)]/offset, %token/start { &break }
+			~run = add i64 ~run, 1
+		}
+		~origin: %Mapping = ~work/expanded/data[~run]
+		~origin/site/start = add i64 ~origin/site/start, &(sub i64 %token/start, ~origin/offset)
+		~origin/site/end = add i64 ~origin/site/start, %word/len
+		~plan/active[] = ~origin/expansion
+		~owner: i32 = ~origin/expansion
+		; A forwarded argument uses the enclosing lexical frame, possibly zero.
+		&while icmp ne ptr ~owners, null {
+			; Later tokens may still belong to this same supplied fragment.
+			&if icmp ult i64 %token/start, ~owners[]/end {
+				; A gap before the next exception uses dynamic ownership.
+				&if icmp uge i64 %token/start, ~owners[]/start { ~owner = ~owners[]/id }
+				&break
+			}
+			~owners = ~owners[]/next
+		}
+		%private = icmp ne i32 ~owner, 0
+		; A caller alias has no SSA declaration. Keep the name reserved.
+		&if @str.equal(%word, &"&alias") {
+			; Local type declarations need separate lexical scoping.
+			&if %private {
+				&ret @diagnostics.error(~work/inputs/diagnostics[], ~origin/site, &"macro_local_alias", &"local type alias inside a macro", &"declare the alias in the caller")
+			}
+			; Remove the provisional declaration when the RHS names an alias.
+			&if ~assignment { ~plan/queries = ~plan/queries[]/next }
+		}
+		; An equals token retains the possible alias until its RHS arrives.
+		&if @str.equal(%word, &"=") { &continue }
+		~assignment = false
+		%first = %word/data[0]
+		%ssa = icmp eq i8 %first, '%'
+		%mutable = icmp eq i8 %first, '~'
+		%next = @path.follow(~scan, true)
+		%colon = icmp eq i8 %next, ':'
+		; Only a bare label owns a colon outside a sigil binding.
+		&if xor i1 &(or i1 %ssa, %mutable), true {
+			; Block labels need a separate control-flow identity.
+			&if and i1 %private, %colon {
+				&ret @diagnostics.error(~work/inputs/diagnostics[], ~origin/site, &"macro_label", &"macro-authored label", &"keep labels in the caller")
+			}
+			; Even an unreferenced caller label excludes the spelling.
+			&if %colon { &try @hygiene.label(~plan, %word) }
+			&continue
+		}
+		; Numeric LLVM slots depend on all preceding instructions.
+		&if and i1 %ssa, %private {
+			; Leave bare sigil diagnostics to ordinary parsing.
+			&if icmp ugt i64 %word/len, 1 {
+				; Quoted numerals remain named values.
+				&if icmp ult i8 &(sub i8 %word/data[1], '0'), 10 {
+					&ret @diagnostics.error(~work/inputs/diagnostics[], ~origin/site, &"macro_numeric_ssa", &"numeric SSA slot inside a macro", &"use a named SSA local")
+				}
+			}
+		}
+		%condition = or i1 &(@str.equal(%previous, &"&if")), &(@str.equal(%previous, &"&while"))
+		%failure = and i1 &(@str.equal(%previous, &"&else")), &(icmp eq i8 %next, '{')
+		%equals = and i1 &(icmp eq i8 %next, '='), &(xor i1 %annotated, true)
+		%defines = or i1 %colon, &(and i1 %ssa, &(or i1 %equals, %failure))
+		; Only ordinary declarations participate in function-wide queries.
+		&if and i1 %ssa, &(and i1 %defines, &(xor i1 &(or i1 %condition, %failure), true)) {
+			&try @hygiene.query(~work, ~plan, %token)
+			~assignment = %equals
+		}
+		~key: %Str
+		&try @module.key(~plan/arena, %word, ~key)
+		; Supplied destinations and caller-authored uses retain their spelling.
+		&if !%private {
+			~unused: i64
+			&try @index.insert(~plan/reserved, ~key, 0, ~unused)
+			&continue
+		}
+		; A type/value collision has no safe implicit interpretation.
+		&if %ssa {
+			; Mutable names never enter the module type namespace.
+			&if @hygiene.type(~work, ~origin, %word) {
+				; Definitions make a visible type spelling ambiguous.
+				&if %defines {
+					&ret @diagnostics.error(~work/inputs/diagnostics[], ~origin/site, &"ambiguous_macro_local", &"macro local conflicts with a visible type", &"rename the local")
+				}
+				&continue
+			}
+		}
+		&try @hygiene.local(~work, ~plan, ~owner, ~key, %token, ~origin, %defines)
+	}
+	unreachable
+}
+
+; Pick one collision-free spelling per identity. Padding to the widest
+; authored occurrence makes every edit nonshrinking, even for LLVM escapes.
+define private i1 @hygiene.fresh(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan, &ref %PrivateName ~name) {
+	; A name seen only in operands must never capture a caller binding.
+	&if icmp eq i64 ~name/definition/end, 0 {
+		&ret @diagnostics.error(~work/inputs/diagnostics[], ~name/first, &"free_macro_local", &"unbound macro local", &"declare the local or pass it as an argument")
+	}
+	; Every retry consumes a new serial, including after a caller collision.
+	&while true {
+		~plan/serial = add i64 ~plan/serial, 1
+		~plan/scratch/len = 0
+		&try @buffer.append_byte(~plan/scratch, ~name/sigil)
+		&try @buffer.append(~plan/scratch, &"__m")
+		&try @buffer.append_decimal(~plan/scratch, ~plan/serial)
+		; Retain the same spelling at plain and quoted uses.
+		&while icmp ult i64 ~plan/scratch/len, ~name/width {
+			&try @buffer.append_byte(~plan/scratch, '_')
+		}
+		%word = @buffer.view(~plan/scratch)
+		; Caller reservations include names first seen after the invocation.
+		&if icmp ne i64 &(@index.find(~plan/reserved, %word)), -1 { &continue }
+		; A fresh local must also stay distinct from named types.
+		&if icmp ne ptr ~work/inputs/module, null {
+			; Keep a module type available for later queries.
+			&if icmp ne ptr &(@module.find_type(~work/inputs/module[], %word)), null { &continue }
+		}
+		~name/fresh = %word
+		&ret @diagnostics.copy(~plan/arena, ~name/fresh)
+	}
+	unreachable
+}
+
+; Resolve provisional edit widths without modifying any live bytes.
+define private i1 @hygiene.grow(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan, &ref i64 ~growth) {
+	~i: i64 = 0
+	; A name is freshened only after seeing every caller reservation.
+	&while icmp ult i64 ~i, ~plan/len {
+		~plan/active[] = ~plan/names[~i]/expansion
+		&try @hygiene.fresh(~work, ~plan, ~plan/names[~i])
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	; Bound repeated wide replacements before the one byte reservation.
+	&while icmp ult i64 ~i, ~plan/edits/len {
+		%run = ~plan/edits/data[~i]
+		~i = add i64 ~i, 1
+		; Unchanged fragments move without changing length.
+		&if icmp eq i32 %run/kind, &Mapping::Exact { &continue }
+		%id = zext i32 &(sub i32 %run/kind, 3) to i64
+		%extra = sub i64 ~plan/names[%id]/fresh/len, &(sub i64 %run/site/end, %run/site/start)
+		; Bound additional output independently of spelling equivalence.
+		&if icmp ugt i64 %extra, &(sub i64 8388608, ~growth) {
+			~plan/active[] = %run/expansion
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %run/site, &"macro_work_limit", &"macro name expansion limit exceeded", &"reduce repeated or escaped names")
+		}
+		~growth = add i64 ~growth, %extra
+	}
+	&ret true
+}
+
+; Move intervals from right to left in the existing worker buffer. The
+; replacement run keeps the entire original spelling for diagnostics.
+define private i1 @hygiene.apply(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan) {
+	&ref ~out: %Section = ~work/expanded
+	&try @hygiene.keep(~plan, ~out, ~out/bytes/len)
+	~growth: i64 = 0
+	&try @hygiene.grow(~work, ~plan, ~growth)
+	&try @array.reserve(~out/bytes/data, ~out/bytes/cap, ~out/bytes/len, ~growth)
+	~out/bytes/len = add i64 ~out/bytes/len, ~growth
+	~query: ptr(%QueryName) = ~plan/queries
+	~i: i64 = ~plan/edits/len
+	; Every moved source lies to the left of the already rewritten suffix.
+	&while icmp ne i64 ~i, 0 {
+		~i = sub i64 ~i, 1
+		&ref ~run: %Mapping = ~plan/edits/data[~i]
+		%old = ~run/offset
+		%width = sub i64 ~run/site/end, ~run/site/start
+		%edited = icmp ne i32 ~run/kind, &Mapping::Exact
+		~size: i64 = %width
+		; Replacement bytes live in the independent name arena.
+		&if %edited {
+			%id = zext i32 &(sub i32 ~run/kind, 3) to i64
+			%text = ~plan/names[%id]/fresh
+			~size = %text/len
+			~growth = sub i64 ~growth, &(sub i64 ~size, %width)
+			~run/kind = &Mapping::Generated
+			@memcpy(&addr(~out/bytes/data[&(add i64 %old, ~growth)]), %text/data, ~size)
+		} &else &if icmp ne i64 ~growth, 0 {
+			; The two ranges can overlap even for a single extra byte.
+			@memmove(&addr(~out/bytes/data[&(add i64 %old, ~growth)]), &addr(~out/bytes/data[%old]), %width)
+		}
+		~run/offset = add i64 %old, ~growth
+		; Query records are already linked in reverse declaration order.
+		&while icmp ne ptr ~query, null {
+			; Earlier declarations await a preceding run.
+			&if icmp ult i64 ~query[]/site/start, %old { &break }
+			~query[]/site/start = add i64 ~query[]/site/start, ~growth
+			~query[]/site/end = add i64 ~query[]/site/end, ~growth
+			; A replacement always covers the entire definition token.
+			&if %edited { ~query[]/site/end = add i64 ~query[]/site/start, ~size }
+			~query = ~query[]/next
+		}
+	}
+	@heap.release(~out/data)
+	~out/data = ~plan/edits/data
+	~out/len = ~plan/edits/len
+	~out/cap = ~plan/edits/cap
+	~plan/edits = zeroinitializer
+	&ret true
+}
+
+; Install query keys only after the final buffer reservation. All temporary
+; lookup tables and uncommitted mapping storage die on every return path.
+define internal i1 @macro.hygiene(&ref %FunctionEmitter ~work, ptr(%MacroOrigin) %owners, &ref i32 ~active) {
+	~plan: %Hygiene = zeroinitializer { active = &addr(~active) }
+	&defer @section.destroy(~plan/edits)
+	&defer @arena.destroy(~plan/arena)
+	&defer @index.destroy(~plan/reserved)
+	&defer @index.destroy(~plan/identities)
+	&defer @buffer.reset(~plan/scratch)
+	&try icmp ne ptr ~work/fn, null
+	~i: i64 = 0
+	; Unused parameters still occupy their caller-visible names.
+	&while icmp ult i64 ~i, ~work/fn[]/signature/count {
+		%word = ~work/fn[]/signature/args[~i]/name
+		~i = add i64 ~i, 1
+		; Anonymous parameters have no spelling to reserve.
+		&if icmp eq i64 %word/len, 0 { &continue }
+		~key: %Str
+		~previous: i64
+		&try @module.key(~plan/arena, %word, ~key)
+		&try @index.insert(~plan/reserved, ~key, 0, ~previous)
+	}
+	%scanned = @hygiene.scan(~work, ~plan, %owners)
+	; Capture the final allocation after any growth during scanning.
+	&defer @heap.release(~plan/names)
+	&try %scanned
+	; Caller-only tokens require no new mapping storage.
+	&if icmp ne i64 ~plan/len, 0 { &try @hygiene.apply(~work, ~plan) }
+	~query: ptr(%QueryName) = ~plan/queries
+	%bytes = @buffer.view(~work/expanded/bytes)
+	; Share the same decoded spelling as ordinary SSA query indexing.
+	&while icmp ne ptr ~query, null {
+		&try @module.key(~work/arena, @str.slice(%bytes, ~query[]/site/start, ~query[]/site/end), ~query[]/key)
+		~query = ~query[]/next
+	}
+	~work/query_names = ~plan/queries
+	~work/query_indexed = true
+	~active = 0
+	&ret true
+}

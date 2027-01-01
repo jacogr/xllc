@@ -4,6 +4,7 @@
 &import <lib:memory/arena> { @arena.create }
 &import <lib:str> { %Str, @str.equal, @str.find_byte }
 &include "macros.xlls"
+&include "macro_hygiene.xlls"
 &include "emitter.xlls"
 &include "../source/section.xlls"
 
@@ -11,8 +12,8 @@
 ; The worker arena keeps ancestry live through lowering, independently of
 ; the stack of lexical environments used to look up supplied arguments.
 %MacroTrace = &struct { id: i32, parent: i32, name: %Span, next: ptr(%MacroTrace) }
-%MacroExpansion = &struct { traces: ptr(%MacroTrace), count: i32, remaining: i64 }
-%MacroFrame = &struct { call: ptr(%MacroCall), outer: ptr(%MacroFrame) }
+%MacroExpansion = &struct { traces: ptr(%MacroTrace), count: i32, remaining: i64, active: i32, ownership: ptr(%MacroOrigin), last: ptr(%MacroOrigin) }
+%MacroFrame = &struct { id: i32, call: ptr(%MacroCall), outer: ptr(%MacroFrame) }
 
 ; Charge before entering a fragment or searching its bindings. Empty calls
 ; consume credit too, bounding ancestry even when no output bytes survive.
@@ -26,7 +27,29 @@ define private i1 @macro.charge(&ref %FunctionEmitter ~work, &ref %MacroExpansio
 }
 
 ; All copied ranges borrow physical bytes until the complete view is installed.
-define private i1 @macro.copy(&ref %FunctionEmitter ~work, %Span ~range, i64 %end, i32 %id) {
+define private i1 @macro.copy(&ref %FunctionEmitter ~work, &ref %MacroExpansion ~state, ptr(%MacroFrame) %frame, %Span ~range, i64 %end, i32 %id) {
+	; Empty edits cannot own a local token.
+	&if icmp eq i64 ~range/start, %end { &ret true }
+	~owner: i32 = 0
+	; A forwarded argument belongs to the frame that supplied its bytes.
+	&if icmp ne ptr %frame, null { ~owner = %frame[]/id }
+	; Store only exceptions to the dynamic ancestry on the mapping run.
+	&if icmp ne i32 ~owner, %id {
+		%origin = @arena.create<%MacroOrigin>(~work/arena)
+		&try icmp ne ptr %origin, null
+		%origin[]/start = ~work/expanded/bytes/len
+		%origin[]/end = add i64 %origin[]/start, &(sub i64 %end, ~range/start)
+		%origin[]/id = ~owner
+		%origin[]/next = null
+		; Preserve copy order for a single forward cursor.
+		&if icmp eq ptr ~state/last, null {
+			~state/ownership = %origin
+		} &else {
+			; The earlier range cannot overlap a later append.
+			~state/last[]/next = %origin
+		}
+		~state/last = %origin
+	}
 	~range/end = %end
 	&ret @section.write(~work/expanded, @span.bytes(~work/inputs/sources[], ~range), &Mapping::Exact, ~range, %id)
 }
@@ -77,7 +100,7 @@ define private i1 @macro.invoke(&ref %FunctionEmitter ~work, &ref %MacroExpansio
 	%trace[]/name = %call[]/name
 	%trace[]/next = ~state/traces
 	~state/traces = %trace
-	~inner: %MacroFrame = zeroinitializer { call = %call, outer = %frame }
+	~inner: %MacroFrame = zeroinitializer { id = %trace[]/id, call = %call, outer = %frame }
 	%body = %call[]/target[]/body
 	&ret @macro.walk(~work, ~state, @type.interior(%body[]/site), %body[]/first, &addr(~inner), %trace[]/id, %depth)
 }
@@ -92,7 +115,7 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 	&try @macro.charge(~work, ~state, ~pending, &(sub i64 ~pending/end, ~pending/start))
 	; A plain caller argument has no lexical substitutions or nested calls.
 	&if and i1 &(icmp eq ptr %frame, null), &(icmp eq ptr ~call, null) {
-		&ret @macro.copy(~work, ~pending, ~pending/end, %id)
+		&ret @macro.copy(~work, ~state, %frame, ~pending, ~pending/end, %id)
 	}
 	~scan = @scanner.init(~work/inputs/sources[], ~work/inputs/diagnostics[], ~pending)
 	&defer @scanner.destroy(~scan)
@@ -103,7 +126,7 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 		&try @scanner.next(~scan, ~token)
 		; Flush the last unchanged slice exactly once.
 		&if icmp eq i32 ~token/kind, &Token::Eof {
-			&ret @macro.copy(~work, ~pending, ~pending/end, %id)
+			&ret @macro.copy(~work, ~state, %frame, ~pending, ~pending/end, %id)
 		}
 		; Only a word may introduce a call or parameter reference.
 		&if icmp ne i32 ~token/kind, &Token::Word { &continue }
@@ -121,7 +144,7 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 		&if icmp ne ptr ~call, null {
 			; File and offset jointly identify one collected statement call.
 			&if and i1 &(icmp eq i32 ~call[]/name/file, %site/file), &(icmp eq i64 ~call[]/name/start, %site/start) {
-				&try @macro.copy(~work, ~pending, %site/start, %id)
+				&try @macro.copy(~work, ~state, %frame, ~pending, %site/start, %id)
 				&try @macro.invoke(~work, ~state, ~call, %frame, %id, %deeper)
 				; Balanced arguments are visited only where the template uses them.
 				~pending/start = ~call[]/full/end
@@ -143,7 +166,7 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 		&try @macro.charge(~work, ~state, %site, 16)
 		%actual = @macro.argument(~work, ~state, %frame[], %site)
 		&try icmp ne ptr %actual, null
-		&try @macro.copy(~work, ~pending, %site/start, %id)
+		&try @macro.copy(~work, ~state, %frame, ~pending, %site/start, %id)
 		~value: %Span = %actual[]/site
 		; Strip only the trailing block delimiters, introducing no scope.
 		&if %actual[]/block { ~value = @type.interior(~value) }
@@ -210,5 +233,6 @@ define internal i1 @macro.expand(&ref %FunctionEmitter ~work, &ref %MacroExpansi
 	~state/remaining = 8388608
 	&try @macro.walk(~work, ~state, ~body/site, ~body/first, null, 0, 0)
 	&try @macro.boundaries(~work, ~body/site)
+	&try @macro.hygiene(~work, ~state/ownership, ~state/active)
 	&ret @emitter.view(~work)
 }

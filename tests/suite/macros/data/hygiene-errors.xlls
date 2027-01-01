@@ -1,0 +1,36 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Word = &alias i32
+
+define void @capture(i32 %caller) { &read() }
+define void @mutable() { ~s: i32 = 0
+	&write()
+}
+define void @duplicate() { &twice() }
+define void @numeric() { &slot() }
+define void @labels() { &jump() }
+define void @aliases() { &local() }
+define void @ambiguous() { &bad_type() }
+define void @forward(i32 %__m1) {
+	"__m3":
+	&future()
+	%__m2 = add i32 1, 0
+}
+&macro &read() { &ret %caller }
+&macro &write() { ~s = 2 }
+&macro &twice() {
+	%x = add i32 1, 2
+	%"x" = add i32 2, 3
+}
+&macro &slot() { %0 = add i32 1, 2 }
+&macro &jump() { here: ret void }
+&macro &local() { %Local = &alias i32 }
+&macro &bad_type() { %Word = add i32 1, 2 }
+&macro &future() {
+	%a = add i32 %"x", 1
+	%x: %Word = add i32 2, 3
+	&if %v = @maybe() {
+		%y = add i32 %v, %x
+	} &else %err { &ret %err }
+}

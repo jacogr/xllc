@@ -1,0 +1,153 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.reset, @buffer.view }
+&import <lib:str> { %Str, @str.equal }
+&include "../../../stage-2/module/prepare.xlls"
+&include "../../../stage-2/module/emit.xlls"
+&include "../../../stage-2/module/macro_expansion.xlls"
+
+; Lower an expanded body against its real signature while retaining the
+; ordinary sibling's frozen module inputs and all authored type visibility.
+define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
+	&try @module.prepare(~ctx, &"data/hygiene.xlls")
+	~table: %Macros = zeroinitializer
+	&try @macro.collect(~ctx, ~table)
+	%plain = @module.find(~ctx/module, &"@plain")
+	&try icmp ne i64 %plain, -1
+	&try @emit.selected(~ctx, ~parent, ~ctx/module/data[%plain])
+	%id = @module.find(~ctx/module, &"@main")
+	&try icmp ne i64 %id, -1
+	&ref ~decl: %Decl = ~ctx/module/data[%id]
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	~state: %MacroExpansion = zeroinitializer
+	&try @macro.expand(~work, ~state, ~table/bodies[])
+	&try icmp eq i32 ~state/active, 0
+	&try @file.write_all(1, @buffer.view(~work/expanded/bytes))
+	; A supplied alias stays out of the forward value index.
+	~alias: %Span = zeroinitializer
+	&try @query.ssa(~work, zeroinitializer, &"%Local", ~alias, ~ctx/diagnostics)
+	&try icmp eq i64 ~alias/end, 0
+	; Preserve lexical spelling and dynamic ancestry on forwarded edits.
+	~quoted: i64 = 0
+	~i: i64 = 0
+	; The two inner calls each read the forwarded token twice.
+	&while icmp ult i64 ~i, ~work/expanded/len {
+		%run = ~work/expanded/data[~i]
+		~i = add i64 ~i, 1
+		; Only a rewritten local can have a generated mapping.
+		&if icmp ne i32 %run/kind, &Mapping::Generated { &continue }
+		; A plain and quoted spelling can share an identity but not display bytes.
+		&if !@str.equal(@span.bytes(~ctx/sources, %run/site), &"%\22a\22") { &continue }
+		%expected = select i1 &(icmp ult i64 ~quoted, 2), i32 2, i32 4
+		&try icmp eq i32 %run/expansion, %expected
+		~quoted = add i64 ~quoted, 1
+	}
+	&try icmp eq i64 ~quoted, 4
+	&try @emit.definition(~work, ~decl)
+	~ir: %Buffer = zeroinitializer
+	&defer @buffer.reset(~ir)
+	&try @buffer.append(~ir, @buffer.view(~work/header/bytes))
+	&try @buffer.append(~ir, @buffer.view(~work/allocations/bytes))
+	&try @buffer.append(~ir, @buffer.view(~work/prologue/bytes))
+	&try @buffer.append(~ir, @buffer.view(~work/body/bytes))
+	&ret icmp eq i32 &(@file.write(&z"main.ll", @buffer.view(~ir))), &File::Ok
+}
+
+; A rejected worker must retain the authored site and never publish a view.
+define private i1 @probe.reject(&ref %ModuleEmitter ~parent, &ref ptr(%MacroBody) ~row, %Str %code, %Str %spelling, i64 %line) {
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~fn: %Function = zeroinitializer
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, &addr(~fn))
+	&defer @emitter.release(~work)
+	~work/inputs/diagnostics = &addr(~items)
+	~state: %MacroExpansion = zeroinitializer
+	; Success would admit an accidental capture or an unsupported spelling.
+	&if @macro.expand(~work, ~state, ~row[]) { &ret false }
+	&try icmp eq ptr ~work/view/expansion, null
+	&try icmp eq i32 ~state/active, 1
+	&try icmp eq i64 ~items/len, 1
+	&try @str.equal(~items/data[0]/code, %code)
+	%site = ~items/data[0]/primary
+	&try @str.equal(@span.bytes(~parent/inputs/sources[], %site), %spelling)
+	%where = @span.location(~parent/inputs/sources[], %site)
+	&try icmp eq i64 %where/line, %line
+	~row = ~row[]/next
+	&ret true
+}
+
+; The first private use precedes its declaration. A parameter, label and
+; later caller assignment reserve the initial generated spellings.
+define private i1 @probe.errors(&ref %Context ~ctx) {
+	&try @module.prepare(~ctx, &"data/hygiene-errors.xlls")
+	~table: %Macros = zeroinitializer
+	&try @macro.collect(~ctx, ~table)
+	~parent: %ModuleEmitter = zeroinitializer
+	~parent/inputs/module = &addr(~ctx/module)
+	~parent/inputs/sources = &addr(~ctx/sources)
+	~parent/inputs/diagnostics = &addr(~ctx/diagnostics)
+	~row: ptr(%MacroBody) = ~table/bodies
+	&try @probe.reject(~parent, ~row, &"free_macro_local", &"%caller", 20)
+	&try @probe.reject(~parent, ~row, &"free_macro_local", &"~s", 21)
+	&try @probe.reject(~parent, ~row, &"duplicate_macro_local", &"%\22x\22", 24)
+	&try @probe.reject(~parent, ~row, &"macro_numeric_ssa", &"%0", 26)
+	&try @probe.reject(~parent, ~row, &"macro_label", &"here", 27)
+	&try @probe.reject(~parent, ~row, &"macro_local_alias", &"&alias", 28)
+	&try @probe.reject(~parent, ~row, &"ambiguous_macro_local", &"%Word", 29)
+	%id = @module.find(~ctx/module, &"@forward")
+	&try icmp ne i64 %id, -1
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~ctx/module/data[%id]/function)
+	&defer @emitter.release(~work)
+	~state: %MacroExpansion = zeroinitializer
+	&try @macro.expand(~work, ~state, ~row[])
+	&try icmp eq i32 ~state/active, 0
+	&try @file.write_all(1, @buffer.view(~work/expanded/bytes))
+	; A query sees the rewritten definition but never a scoped outcome.
+	~found: %Span = zeroinitializer
+	&try ~work/query_indexed
+	&try @query.ssa(~work, zeroinitializer, &"%__m5", ~found, ~ctx/diagnostics)
+	&try icmp eq i32 ~found/file, -1
+	&try @str.equal(@span.bytes(~work/view, ~found), &"%__m5")
+	~origin: %Mapping
+	&try @section.range(~work/expanded, ~found/start, ~found/end, ~origin)
+	&try icmp eq i32 ~origin/kind, &Mapping::Generated
+	&try @str.equal(@span.bytes(~ctx/sources, ~origin/site), &"%x")
+	~found = zeroinitializer
+	&try @query.ssa(~work, zeroinitializer, &"%__m6", ~found, ~ctx/diagnostics)
+	&ret icmp eq i64 ~found/end, 0
+}
+
+; Emit the handwritten control through the ordinary selected-function path.
+define private i1 @probe.control() {
+	~ctx: %Context = zeroinitializer
+	&defer @context.finish(~ctx, 0)
+	~parent: %ModuleEmitter = zeroinitializer
+	&defer @emitter.destroy(~parent)
+	&try @module.prepare(~ctx, &"data/handwritten.xlls")
+	%id = @module.find(~ctx/module, &"@main")
+	&try icmp ne i64 %id, -1
+	&try @emit.selected(~ctx, ~parent, ~ctx/module/data[%id])
+	&ret icmp eq i32 &(@file.write(&z"control.ll", @buffer.view(~parent/output/bytes))), &File::Ok
+}
+
+; Surface internal assertions as a process failure after worker teardown.
+define i32 @main() {
+	; Compare against independently lowered, explicit local names.
+	&if !@probe.control() { &ret 5 }
+	~errors: %Context = zeroinitializer
+	%checked = @probe.errors(~errors)
+	%status = @context.finish(~errors, 0)
+	; Preserve distinct process statuses for the two source graphs.
+	&if !%checked { &ret 2 }
+	&if icmp ne i32 %status, 0 { &ret 3 }
+	~ctx: %Context = zeroinitializer
+	~parent: %ModuleEmitter = zeroinitializer
+	%ok = @probe.run(~ctx, ~parent)
+	@emitter.destroy(~parent)
+	&ret @context.finish(~ctx, &(select i1 %ok, i32 0, i32 4))
+}
