@@ -69,6 +69,8 @@ define private i1 @probe.reject(%Str %path, %Str %code, %Str %site) {
 	~table: %Macros = zeroinitializer
 	; A successful collection must never satisfy a rejection fixture.
 	&if @probe.load(~ctx, ~table, %path) { &ret false }
+	; Recognising a directive boundary must not install a target profile.
+	&try icmp eq i64 ~ctx/inputs/target/triple/len, 0
 	&try icmp eq i64 ~ctx/diagnostics/len, 1
 	&try @str.equal(~ctx/diagnostics/data[0]/code, %code)
 	&try @str.equal(@span.bytes(~ctx/sources, ~ctx/diagnostics/data[0]/primary), %site)
@@ -78,6 +80,8 @@ define private i1 @probe.reject(%Str %path, %Str %code, %Str %site) {
 
 ; Isolate syntax failures so recovery cannot hide a missing diagnostic.
 define private i1 @probe.errors() {
+	; A target assignment ends at the literal even before a same-line function.
+	&try @probe.reject(&"data/target.xlls", &"macro_arity", &"&stop(1)")
 	&try @probe.reject(&"data/duplicate.xlls", &"duplicate_macro", &"&one")
 	&try @probe.reject(&"data/param.xlls", &"duplicate_macro_parameter", &"$x")
 	&try @probe.reject(&"data/invalid.xlls", &"invalid_macro_parameter", &"x")

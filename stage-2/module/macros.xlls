@@ -5,6 +5,7 @@
 &import <lib:str> { %Str, @str.equal, @str.slice, @str.find_byte }
 &include "../context.xlls"
 &include "../source/continuation.xlls"
+&include "header.xlls"
 &include "lexical.xlls"
 &include "type.xlls"
 
@@ -235,6 +236,44 @@ define internal i1 @macro.discover(&ref %Context ~ctx, &ref %Macros ~macros, %Sp
 	unreachable
 }
 
+; Respect target assignments between declarations, even without a newline.
+; Only borrow the header grammar. Discovery must never select a target.
+define private i1 @macro.statement(&ref %Context ~ctx, &ref %Scanner ~scan, &ref %Span ~site) {
+	~site = zeroinitializer
+	~token: %Token
+	; An assignment ends at its quoted literal. Other items use logical lines.
+	&while true {
+		%previous = ~site/end
+		&try @scanner.step(~scan, false, ~site, ~token)
+		; Both a completed statement and fragment exhaustion return the span.
+		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
+		; Quoted text and nested target types cannot introduce directives.
+		&if icmp ne i32 ~token/kind, &Token::Word { &continue }
+		; Only module scope can change the item boundary.
+		&if icmp ne i64 ~scan/depth, 0 { &continue }
+		; Other words have no special boundary here.
+		&if !@str.equal(@span.bytes(~ctx/sources, ~token/span), &"target") { &continue }
+		~tail: %Span = ~token/span
+		~tail/start = ~scan/pos
+		~tail/end = ~scan/end
+		~look = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~tail)
+		&defer @scanner.destroy(~look)
+		~literal: %Span = zeroinitializer
+		~triple: i1
+		&try @header.target(~ctx, ~look, ~token/span, ~triple, ~literal)
+		; An extension type leaves the real cursor at its opening parenthesis.
+		&if icmp eq i64 ~literal/end, 0 { &continue }
+		~scan/pos = ~literal/end
+		; Return preceding text before looking for a following declaration.
+		&if icmp ne i64 %previous, 0 {
+			~site/end = %previous
+			&ret true
+		}
+		~site = zeroinitializer
+	}
+	unreachable
+}
+
 ; Internal entry point over the active include walk. Queue whole bodies so
 ; earlier functions and templates can name definitions from later fragments.
 define internal i1 @macro.collect(&ref %Context ~ctx, &ref %Macros ~macros) {
@@ -250,7 +289,7 @@ define internal i1 @macro.collect(&ref %Context ~ctx, &ref %Macros ~macros) {
 		~parts: %Type.Parts
 		; Keep grouped statements intact, even across physical newlines.
 		&while true {
-			&try @scanner.statement(~scan, ~site)
+			&try @macro.statement(~ctx, ~scan, ~site)
 			; Empty ranges terminate this fragment only.
 			&if icmp eq i64 ~site/start, ~site/end { &break }
 			&try @type.parts(~parser, ~site, ~parts)
