@@ -14,6 +14,7 @@
 &include "inspect_calls.xlls"
 &include "../diagnostics/json.xlls"
 &include "../module/functions.xlls"
+&include "../module/macro_records.xlls"
 &include "../module/globals.xlls"
 &include "../module/module.xlls"
 &include "../module/type.xlls"
@@ -471,6 +472,12 @@ define private i1 @inspect.json.locals(&ref %Json ~out, &ref %Sources ~files, pt
 	&while icmp ne ptr ~row, null {
 		; Name and scope ranges inherit the selected definition's source.
 		&try @json.object(~out)
+		; A generated local points at its original name and invocation.
+		&if icmp ne i32 ~row[]/expansion, 0 {
+			&try @json.field.unsigned(~out, &"source", &(zext i32 ~row[]/site/file to i64))
+			&try @json.field.unsigned(~out, &"scope_source", &(zext i32 ~row[]/scope/file to i64))
+			&try @json.field.unsigned(~out, &"expansion", &(zext i32 ~row[]/expansion to i64))
+		}
 		; Retain the sigil and any quoted spelling.
 		&try @inspect.json.site(~out, ~row[]/declaration, @span.bytes(~files, ~row[]/site), ~row[]/site)
 		; A condition name is declared before the scope that can use it.
@@ -549,7 +556,7 @@ define private i1 @inspect.json.operations(&ref %Json ~out, &ref %Sources ~files
 }
 
 ; Actions own registration data. Events reuse their IDs across static paths.
-define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~log) {
+define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~log, i1 %expanded) {
 	; Empty definitions still expose a complete inventory.
 	&try @json.field.object(~out, &s"cleanup")
 	; Registration order is independent of reverse replay order.
@@ -569,6 +576,11 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 			&try @json.field.string(~out, &s"filter", ~action[]/filter)
 		}
 		; Keep the exact directive or owner acquisition site.
+		; Expanded records can cross file boundaries.
+		&if %expanded {
+			&try @json.field.unsigned(~out, &"source", &(zext i32 ~action[]/site/file to i64))
+			&try @json.field.unsigned(~out, &"scope_source", &(zext i32 ~action[]/scope/file to i64))
+		}
 		&try @json.range(~out, &s"range", ~action[]/site)
 		; The scope excludes both braces.
 		&try @json.range(~out, &s"scope_range", ~action[]/scope)
@@ -595,6 +607,10 @@ define private i1 @inspect.json.cleanup(&ref %Json ~out, &ref %InspectCleanup ~l
 		; Distinguish reservations from committed ownership changes.
 		&try @json.field.string(~out, &s"kind", ~event[]/kind)
 		; Event ranges belong to the selected function's source.
+		; Expanded records can cross file boundaries.
+		&if %expanded {
+			&try @json.field.unsigned(~out, &"source", &(zext i32 ~event[]/site/file to i64))
+		}
 		&try @json.range(~out, &s"range", ~event[]/site)
 		; Zero is reserved for an exit rather than a single transition.
 		&if icmp ne i64 ~event[]/id, 0 {
@@ -660,6 +676,27 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 	&while icmp ne ptr ~row, null {
 		; Call ranges inherit the selected definition's source.
 		&try @json.object(~out)
+		; An operation and its actuals may come from different files.
+		&if icmp ne ptr ~module/focus/expansions, null {
+			&try @json.field.unsigned(~out, &"source", &(zext i32 ~row[]/site/file to i64))
+			&try @json.field.unsigned(~out, &"expansion", &(zext i32 ~row[]/expansion to i64))
+			; The source list has the same order as the written argument ranges.
+			&if ~row[]/arguments/known {
+				~arg: i64 = 0
+				; The receiver has its own range outside the argument group.
+				&if ~row[]/arguments/receiver {
+					&try @json.field.unsigned(~out, &"receiver_source", &(zext i32 ~row[]/arguments/sites[0]/file to i64))
+					~arg = 1
+				}
+				&try @json.field.array(~out, &"argument_sources")
+				; Each supplied operand retains its own physical file.
+				&while icmp ult i64 ~arg, ~row[]/arguments/count {
+					&try @json.unsigned(~out, &(zext i32 ~row[]/arguments/sites[~arg]/file to i64))
+					~arg = add i64 ~arg, 1
+				}
+				&try @json.end_array(~out)
+			}
+		}
 		; The operand is an operation token or direct or indirect callee.
 		&try @json.range(~out, &s"range", ~row[]/site)
 		; Native LLVM observations have no shorthand argument information.
@@ -680,6 +717,10 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 			&while icmp ne ptr ~effect, null {
 				&try @json.object(~out)
 				&try @json.field.unsigned(~out, &s"parameter", ~effect[]/parameter)
+				; Expanded records can cross file boundaries.
+				&if icmp ne ptr ~module/focus/expansions, null {
+					&try @json.field.unsigned(~out, &"source", &(zext i32 ~effect[]/site/file to i64))
+				}
 				&try @json.range(~out, &s"range", ~effect[]/site)
 				&try @json.field.string(~out, &s"edge", ~effect[]/edge)
 				&try @json.end_object(~out)
@@ -726,6 +767,83 @@ define private i1 @inspect.json.calls(&ref %Json ~out, &ref %Sources ~files, &re
 		; Each operand is an independent call expression.
 		&try @json.end_object(~out)
 		~row = ~row[]/next
+	}
+	&ret @json.end_array(~out)
+}
+
+; A declaration and each invocation own separate, physical token ranges.
+define private i1 @inspect.json.macro_calls(&ref %Json ~out, &ref %Sources ~files, ptr(%MacroCall) ~call) {
+	; Preserve ordinary reports byte for byte.
+	&if icmp eq ptr ~call, null { &ret true }
+	&try @json.field.array(~out, &"macro_calls")
+	; Nested block invocations retain their own argument lists.
+	&while icmp ne ptr ~call, null {
+		&try @json.object(~out)
+		&try @json.field.unsigned(~out, &"source", &(zext i32 ~call[]/name/file to i64))
+		&try @inspect.json.site(~out, ~call[]/full, @span.bytes(~files, ~call[]/name), ~call[]/name)
+		&try @json.field.unsigned(~out, &"target_source", &(zext i32 ~call[]/target[]/name/file to i64))
+		&try @json.range(~out, &"target_range", ~call[]/target[]/name)
+		&try @json.field.array(~out, &"arguments")
+		~arg: ptr(%MacroSpan) = ~call[]/args/first
+		; An explicit trailing block includes its braces.
+		&while icmp ne ptr ~arg, null {
+			&try @json.object(~out)
+			&try @json.range(~out, &"range", ~arg[]/site)
+			&try @json.field.boolean(~out, &"block", ~arg[]/block)
+			&try @json.end_object(~out)
+			~arg = ~arg[]/next
+		}
+		&try @json.end_array(~out)
+		&try @json.end_object(~out)
+		~call = ~call[]/next
+	}
+	&ret @json.end_array(~out)
+}
+
+; Keep macro declarations separate from the LLVM declaration ordinal space.
+define private i1 @inspect.json.macros(&ref %Json ~out, &ref %Context ~ctx) {
+	&try @json.field.array(~out, &"macros")
+	~row: ptr(%Macro) = ~ctx/macros[]/definitions
+	; Every declaration is navigable even when no function invokes it.
+	&while icmp ne ptr ~row, null {
+		&try @json.object(~out)
+		&try @json.field.unsigned(~out, &"source", &(zext i32 ~row[]/name/file to i64))
+		&try @inspect.json.site(~out, ~row[]/full, @span.bytes(~ctx/sources, ~row[]/name), ~row[]/name)
+		&try @json.range(~out, &"body_range", ~row[]/body[]/site)
+		&try @json.field.array(~out, &"parameters")
+		~arg: ptr(%MacroSpan) = ~row[]/params/first
+		; Parameters are authored in the same file as their declaration.
+		&while icmp ne ptr ~arg, null {
+			&try @json.object(~out)
+			&try @json.field.string(~out, &"name", @span.bytes(~ctx/sources, ~arg[]/site))
+			&try @json.range(~out, &"range", ~arg[]/site)
+			&try @json.end_object(~out)
+			~arg = ~arg[]/next
+		}
+		&try @json.end_array(~out)
+		&try @inspect.json.macro_calls(~out, ~ctx/sources, ~row[]/body[]/first)
+		&try @json.end_object(~out)
+		~row = ~row[]/next
+	}
+	&ret @json.end_array(~out)
+}
+
+; The focused expansion tree disambiguates repeated calls to the same template.
+define private i1 @inspect.json.expansions(&ref %Json ~out, &ref %Context ~ctx) {
+	~trace: ptr(%MacroTrace) = ~ctx/module/focus/expansions
+	; Only a successfully lowered expanded definition owns this tree.
+	&if icmp eq ptr ~trace, null { &ret true }
+	&try @json.field.array(~out, &"expansions")
+	; ID zero denotes the caller and is never a separate row.
+	&while icmp ne ptr ~trace, null {
+		&try @json.object(~out)
+		&try @json.field.unsigned(~out, &"id", &(zext i32 ~trace[]/id to i64))
+		&try @json.field.unsigned(~out, &"parent", &(zext i32 ~trace[]/parent to i64))
+		&try @json.field.unsigned(~out, &"source", &(zext i32 ~trace[]/name/file to i64))
+		&try @json.field.string(~out, &"name", @span.bytes(~ctx/sources, ~trace[]/name))
+		&try @json.range(~out, &"range", ~trace[]/name)
+		&try @json.end_object(~out)
+		~trace = ~trace[]/next
 	}
 	&ret @json.end_array(~out)
 }
@@ -813,6 +931,11 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 	} &else &if icmp eq i32 ~item/kind, &Decl::Function {
 		; Include source signatures for declarations and definitions.
 		&try @inspect.json.function(~out, ~files, ~module, ~item/function[], ~module/focus/symbol_only)
+		; Raw invocation ranges exist independently of focused lowering.
+		&if icmp ne ptr ~item/function[]/expansion, null {
+			&try @inspect.json.macro_calls(~out, ~files, ~item/function[]/expansion[]/first)
+			&try @inspect.json.expansions(~out, ~ctx)
+		}
 		; Prototypes and whole-module inventories have no observation rows.
 		&if and i1 ~module/focus/symbol_only, ~item/function[]/definition {
 			; Only a successfully committed definition reaches this renderer.
@@ -820,7 +943,7 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 			; Inline only the selected definition's outgoing interfaces.
 			&try @inspect.json.calls(~out, ~files, ~module)
 			; Only the selected worker owns these static cleanup facts.
-			&try @inspect.json.cleanup(~out, ~module/focus/cleanup)
+			&try @inspect.json.cleanup(~out, ~module/focus/cleanup, &(icmp ne ptr ~module/focus/expansions, null))
 			; The focused command visits only this body, never its callees.
 			&try @findings.json(~out, ~files, ~ctx/findings)
 		}
@@ -1025,6 +1148,8 @@ define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	}
 	; Finish the inventory before referring to its entries.
 	&try @json.end_array(~out)
+	; Link template sites without disturbing ordinary declaration IDs.
+	&if icmp ne ptr ~ctx/macros, null { &try @inspect.json.macros(~out, ~ctx) }
 	; A symbol report omits edges, imports and unrelated interfaces.
 	&if ~ctx/module/focus/symbol_only {
 		; The authored candidate may not have an active declaration slot.

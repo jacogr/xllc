@@ -17,6 +17,7 @@
 &include "lexical.xlls"
 &include "literals.xlls"
 &include "module.xlls"
+&include "macros.xlls"
 &include "type.xlls"
 &include "typedef.xlls"
 
@@ -966,6 +967,12 @@ define private i1 @collect.fragment(&ref %Context ~ctx, &ref %Scanner ~scan, i64
 		; Ownership is expressed on the parameter and discharged in the body.
 		&if @str.equal(%first, &s"&hook") {
 			&ret @diagnostics.error(~ctx/diagnostics, ~head/full, &s"removed_hook", &s"&hook is no longer supported", &s"use a consuming function with &owned &ref and &disown")
+		}
+		; Preserve the authored template for expansion, never for native passthrough.
+		&if @str.equal(%first, &"&macro") {
+			&try @macro.register(~ctx, ~head/full)
+			&try @collect.omit(~ctx, ~head/full)
+			&continue
 		}
 		; Establish declaration-local scope before any result or body is read.
 		&try @collect.attached(~ctx, ~head)

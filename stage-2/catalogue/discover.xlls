@@ -6,6 +6,7 @@
 &include "../context.xlls"
 &include "../module/lexical.xlls"
 &include "../module/literals.xlls"
+&include "../module/macros.xlls"
 &include "../module/path.xlls"
 &include "../source/scanner.xlls"
 
@@ -163,7 +164,8 @@ define private i1 @imports.entry(%Token %token, %Str %name) {
 	&try icmp ugt i64 %name/len, 1
 	; Constants and individual enum members share the ordinary literal grammar.
 	&if icmp eq i8 %name/data[0], '&' {
-		&ret @literal.reference(@str.slice(%name, 1, %name/len))
+		; Statement macros share the ampersand sigil with literal exports.
+		&ret or i1 &(@macro.identifier(%name, '&')), &(@literal.reference(@str.slice(%name, 1, %name/len)))
 	}
 	; A digit starts a numeric LLVM ID, so every remaining byte must be decimal.
 	&if icmp ult i8 &(sub i8 %name/data[1], '0'), 10 {

@@ -9,15 +9,9 @@
 &include "lexical.xlls"
 &include "type.xlls"
 
-; Keep each occurrence in authored coordinates. Block arguments retain both
-; braces so later substitution can distinguish them from ordinary arguments.
-%MacroSpan = &struct { site: %Span, block: i1, next: ptr(%MacroSpan) }
-%MacroSpans = &struct { first: ptr(%MacroSpan), last: ptr(%MacroSpan), len: i64 }
-; Each balanced body owns a contiguous subsequence of the authored call list.
-%MacroBody = &struct { site: %Span, first: ptr(%MacroCall), next: ptr(%MacroBody) }
-%Macro = &struct { name: %Span, full: %Span, body: ptr(%MacroBody), params: %MacroSpans, next: ptr(%Macro) }
-%MacroCall = &struct { name: %Span, full: %Span, target: ptr(%Macro), args: %MacroSpans, next: ptr(%MacroCall) }
-%Macros = &struct { bodies: ptr(%MacroBody), definitions: ptr(%Macro), qualified: %MacroSpans, calls: ptr(%MacroCall), tail: ptr(%MacroCall) }
+&include "macro_records.xlls"
+&include "functions.xlls"
+&include "visibility.xlls"
 
 ; Lookup is independent of declaration order and never resolves a qualified name.
 define internal ptr(%Macro) @macro.find(&ref %Sources ~files, &ref %Macros ~macros, %Str %word) {
@@ -93,7 +87,7 @@ define private i1 @macro.list(&ref %Context ~ctx, &ref %MacroSpans ~args, %Span 
 		}
 		&try @macro.append(~ctx, ~args, ~site, false)
 	}
-	unreachable
+	&ret false
 }
 
 ; Validate the fixed declaration prefix before taking either group interior.
@@ -133,6 +127,54 @@ define private i1 @macro.declare(&ref %Context ~ctx, &ref %Macros ~macros, &ref 
 	%row[]/next = ~macros/definitions
 	~macros/definitions = %row
 	&ret true
+}
+
+; Attach a declaration directly during the ordinary module walk. Imported
+; providers participate before selections freeze, including unused helpers.
+define internal i1 @macro.register(&ref %Context ~ctx, %Span %site) {
+	; Modules without templates never allocate a secondary inventory.
+	&if icmp eq ptr ~ctx/macros, null {
+		~ctx/macros = @arena.create(~ctx/arena)
+		&try icmp ne ptr ~ctx/macros, null
+		~ctx/macros[] = zeroinitializer
+	}
+	~parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
+	&defer @type.destroy(~parser)
+	~parts: %Type.Parts
+	&try @type.parts(~parser, %site, ~parts)
+	&try @macro.declare(~ctx, ~ctx/macros[], ~parts)
+	%row = @arena.create<%MacroBody>(~ctx/arena)
+	&try icmp ne ptr %row, null
+	%row[] = zeroinitializer
+	%row[]/site = ~parts/last
+	~ctx/macros[]/definitions[]/body = %row
+	&ret true
+}
+
+; An include exposes the declaration directly. Imports grant only a named
+; selection in the requesting file, never all templates in a reachable file.
+define private i1 @macro.visible(&ref %Context ~ctx, %Span %site, %Span %name) {
+	%file = zext i32 %name/file to i64
+	; A nested call in a provider uses that provider's own include closure.
+	&if @bitrows.test(~ctx/visibility/includes, &(zext i32 %site/file to i64), %file) { &ret true }
+	~reg: ptr(%Registration) = ~ctx/imports/first
+	; Selection validation has already identified the exporting closure.
+	&while icmp ne ptr ~reg, null {
+		%row = ~reg
+		~reg = ~reg[]/next
+		; Other sources cannot grant their selections to this invocation.
+		&if icmp ne i32 %row[]/site/file, %site/file { &continue }
+		; A like-named constant from another provider cannot grant access.
+		&if !@bitrows.test(~ctx/visibility/includes, &(zext i32 %row[]/provider to i64), %file) { &continue }
+		~entry: ptr(%ImportEntry) = %row[]/entries
+		; The table has exactly one active declaration per spelling.
+		&while icmp ne ptr ~entry, null {
+			; A namespace registration has no explicit entries.
+			&if @str.equal(@span.bytes(~ctx/sources, ~entry[]/site), @span.bytes(~ctx/sources, %name)) { &ret true }
+			~entry = ~entry[]/next
+		}
+	}
+	&ret @resolve.conflict(~ctx/diagnostics, %site, %name, &"missing_import", &"macro is unavailable in this file", &"select the macro by name with &import")
 }
 
 ; Consume exactly one balanced group without crossing the enclosing block.
@@ -228,13 +270,17 @@ define internal i1 @macro.discover(&ref %Context ~ctx, &ref %Macros ~macros, %Sp
 			%target = @macro.find(~ctx/sources, ~macros, @span.bytes(~ctx/sources, ~token/span))
 			; Discover only complete local names from the declaration table.
 			&if icmp ne ptr %target, null {
+				; Standalone collector fixtures have no frozen module graph.
+				&if icmp eq ptr ~ctx/macros, &addr(~macros) {
+					&try @macro.visible(~ctx, ~token/span, %target[]/name)
+				}
 				&try @macro.call(~ctx, ~macros, %target, ~token/span, %body)
 			}
 		}
 		~start = icmp eq i8 %first, '{'
 		~continued = icmp ne i64 &(@str.find_byte(&",=", %first)), -1
 	}
-	unreachable
+	&ret false
 }
 
 ; Respect target assignments between declarations, even without a newline.
@@ -272,7 +318,7 @@ define private i1 @macro.statement(&ref %Context ~ctx, &ref %Scanner ~scan, &ref
 		}
 		~site = zeroinitializer
 	}
-	unreachable
+	&ret false
 }
 
 ; Rule out a declaration before allocating a body inventory. Quoted and
@@ -369,6 +415,51 @@ define internal i1 @macro.collect(&ref %Context ~ctx, &ref %Macros ~macros) {
 			}
 		}
 		~body = ~body[]/next
+	}
+	&ret true
+}
+
+; A body owns its call list. Do not retain a pointer into the movable module
+; declaration array or scan for its location again during focused emission.
+define private i1 @macro.index_body(&ref %Context ~ctx, %Span %site, &ref ptr(%MacroCall) ~first) {
+	&ref ~table: %Macros = ~ctx/macros[]
+	~table/calls = null
+	~table/tail = null
+	&try @macro.discover(~ctx, ~table, %site)
+	~first = ~table/calls
+	&ret true
+}
+
+; Wait for all providers and explicit name selections before connecting uses.
+define internal i1 @macro.bind(&ref %Context ~ctx) {
+	; Ordinary modules have no additional body traversal.
+	&if icmp eq ptr ~ctx/macros, null { &ret true }
+	~template: ptr(%Macro) = ~ctx/macros[]/definitions
+	; Bind nested calls before entering any worker, including forward uses.
+	&while icmp ne ptr ~template, null {
+		&ref ~body: %MacroBody = ~template[]/body[]
+		&try @macro.index_body(~ctx, ~body/site, ~body/first)
+		~template = ~template[]/next
+	}
+	~i: i64 = 0
+	; Indexed test bodies and deferred definitions follow the same path.
+	&while icmp ult i64 ~i, ~ctx/module/len {
+		&ref ~decl: %Decl = ~ctx/module/data[~i]
+		~i = add i64 ~i, 1
+		; Prototypes and non-function declarations have no statement scope.
+		&if icmp eq ptr ~decl/function, null { &continue }
+		; External prototypes share the function record shape.
+		&if !~decl/function[]/definition { &continue }
+		~first: ptr(%MacroCall) = null
+		&try @macro.index_body(~ctx, ~decl/body, ~first)
+		; Unchanged workers need no expansion descriptor.
+		&if icmp eq ptr ~first, null { &continue }
+		%row = @arena.create<%MacroBody>(~ctx/arena)
+		&try icmp ne ptr %row, null
+		%row[] = zeroinitializer
+		%row[]/site = ~decl/body
+		%row[]/first = ~first
+		~decl/function[]/expansion = %row
 	}
 	&ret true
 }

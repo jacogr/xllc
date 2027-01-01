@@ -1,0 +1,15 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare i32 @external(i32)
+declare i32 @unused(i32)
+
+&macro &forward($x) {
+	%tmp = @external($x)
+	&ret %tmp
+}
+
+&macro &dormant($x) {
+	%tmp = @unused($x)
+	&ret %tmp
+}

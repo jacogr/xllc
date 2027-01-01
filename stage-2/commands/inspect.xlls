@@ -523,6 +523,16 @@ define internal i1 @inspect.row(&ref %Buffer ~out, &ref %Context ~ctx, &ref %Dec
 define internal i1 @inspect.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&ref ~files: %Sources = &addr(~ctx/sources)
 	&ref ~module: %Module = &addr(~ctx/module)
+	; Templates share navigation paths but never consume a declaration ID.
+	&if icmp ne ptr ~ctx/macros, null {
+		~macro: ptr(%Macro) = ~ctx/macros[]/definitions
+		; Print the declaration location even for an unused template.
+		&while icmp ne ptr ~macro, null {
+			&try @inspect.position(~out, ~files, ~macro[]/name, false)
+			&try icmp eq i32 &(@fmt.write1(~out, &"macro {}\0A", @span.bytes(~files, ~macro[]/name))), &Fmt::Ok
+			~macro = ~macro[]/next
+		}
+	}
 	; Keep physical edges separate from interleaved declarations.
 	&try @inspect.edges(~out, ~files)
 	~i: i64 = 0

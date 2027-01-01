@@ -21,103 +21,7 @@
 &include "inspect.xlls"
 &include "../diagnostics/json.xlls"
 
-; Replay only unambiguous explicit references across the original declaration.
-; This covers untouched native instructions as well as rewritten operands.
-define private i1 @usage.scan(&ref %Context ~ctx, &ref %Module ~module, &ref %Decl ~item, &ref %Scanner ~scan) {
-	&ref ~files: %Sources = ~ctx/sources
-	~token: %Token
-	~pending: i64 = -1
-	~depth: i64 = 0
-	; The scanner shields comments, strings and quoted LLVM identifiers.
-	&while true {
-		%before = ~scan/depth
-		; Retain the original half-open token range at every nesting depth.
-		&try @scanner.next(~scan, ~token)
-		; The bounded span contains exactly one authored declaration.
-		&if icmp eq i32 ~token/kind, &Token::Eof { &ret true }
-		; Test the next significant token at the name's depth, skipping an entire
-		; balanced type argument list even when it contains nested LLVM vectors.
-		&if and i1 &(icmp ne i64 ~pending, -1), &(icmp eq i64 %before, ~depth) {
-			; Native call operands can span comments and physical lines.
-			&if icmp eq i32 ~token/kind, &Token::Comment { &continue }
-			; A newline alone does not end a native call instruction.
-			&if icmp eq i32 ~token/kind, &Token::Newline { &continue }
-			%next = ~scan/data[~token/span/start]
-			; Resume at the original depth after explicit type arguments.
-			&if icmp eq i8 %next, '<' { &continue }
-			~module/usage/data[~pending]/call = icmp eq i8 %next, '('
-			~pending = -1
-		}
-		; Quoted globals are names but quoted strings are opaque.
-		&if and i1 &(icmp ne i32 ~token/kind, &Token::Word), &(icmp ne i32 ~token/kind, &Token::QuotedName) { &continue }
-		; A redeclaration is not a use of the first prototype.
-		&if icmp eq i64 ~token/span/start, ~item/name_span/start { &continue }
-		%word = @span.bytes(~files, ~token/span)
-		~id: i64 = -1
-		~symbol: i64 = -1
-		~provenance: i32 = &UsageSource::Ordinary
-		; Preserve the selected source contract even when another occurrence emits.
-		&if icmp ne i64 ~token/split, 0 {
-			; The operation belongs to dispatch, only the trait is imported.
-			%method = @lexical.method(%word)
-			&if icmp ne i64 %method, -1 { ~token/span/end = add i64 ~token/span/start, %method }
-			~provenance = &UsageSource::Namespace
-			~id = @module.selection(~module, ~token/span)
-			%local = @lexical.local(%word)
-			; Qualified enum uses retain the member as well as the owner.
-			&if icmp eq i8 %local/data[0], '&' {
-				~symbol = @module.find_literal(~module, @str.slice(%local, 1, %local/len))
-			}
-		} &else &if icmp eq i8 %word/data[0], '@' {
-			; A trait slot declares a method and never refers to a same-named global.
-			&if icmp ne ptr ~item/trait, null { &continue }
-			~id = @module.selected(~module, ~token/span/file, %word)
-			; The selected interface can expose a different physical name.
-			&if icmp ne i64 ~id, -1 {
-				~provenance = &UsageSource::Selective
-			} &else {
-				; Ordinary globals still use the decoded declaration index.
-				~id = @module.selection(~module, ~token/span)
-				; Provider-local prototype sites already carry an authored ID.
-				&if icmp eq i64 ~id, -1 {
-					~id = @candidate.usage(~module, ~token/span/file, @module.find(~module, %word))
-				}
-			}
-		} &else &if icmp eq i8 %word/data[0], '&' {
-			; Use the literal operand table, including individual enum members.
-			~symbol = @module.find_literal(~module, @str.slice(%word, 1, %word/len))
-			; Other directives and address markers have no literal identity.
-			&if icmp ne i64 ~symbol, -1 {
-				~id = ~module/symbols/data[~symbol]/decl
-				; A member selection cannot classify an adjacent sibling.
-				&if icmp eq i64 &(@module.selected(~module, ~token/span/file, %word)), ~symbol {
-					~provenance = &UsageSource::Selective
-				}
-			}
-		}
-		; Never infer a named type from a percent-prefixed SSA token.
-		&if icmp eq i64 ~id, -1 { &continue }
-		&ref ~target: %Decl = @candidate.origin(~module, ~id)
-		; Focused replay must use the same identity as semantic type observations.
-		&if and i1 ~target/shared_opaque, &(icmp ne ptr ~module/usage/filter, null) { ~id = ~target/previous }
-		; Only the grouped audit excludes local and recursive references.
-		&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~target/full/file, ~token/span/file) { &continue }
-		%slot = ~module/usage/len
-		~binding: %UsageBinding = zeroinitializer
-		; Separate distinct aliases of a common physical declaration.
-		&try @imports.binding(~ctx, ~token/span, ~token/span, &s"", ~id, ~symbol, ~provenance, ~binding)
-		; Deduplicate replay against semantic observations by authored identity.
-		&try @usage.record(~module/usage, ~token/span, ~id, ~symbol, ~provenance, ~item/candidate, false, ~binding)
-		; Only a new function site needs its operand role refined by replay.
-		&if icmp ne i32 ~target/kind, &Decl::Function { &continue }
-		; The grouped audit does not distinguish calls from addresses.
-		&if and i1 &(icmp ne ptr ~module/usage/filter, null), &(icmp ne i64 %slot, ~module/usage/len) {
-			~pending = %slot
-			~depth = ~scan/depth
-		}
-	}
-	&ret true
-}
+&include "../module/usage_scan.xlls"
 
 ; Match the compact declaration inventory while preserving candidate identity.
 define private i1 @usage.collect(&ref %Context ~ctx) {
@@ -158,10 +62,16 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 		; Active output rows can refer to a different physical candidate.
 		&if !%literal { ~id = ~module/data[~i]/candidate }
 		&ref ~origin: %Decl = @candidate.origin(~module, ~id)
-		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~origin/full)
+		~range: %Span = ~origin/full
+		; Expanded bodies replayed only consumed operands before teardown.
+		&if icmp ne ptr ~origin/function, null {
+			; Do not record unused argument text from the original invocation.
+			&if icmp ne ptr ~origin/function[]/expansion, null { ~range = ~origin/header }
+		}
+		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, ~range)
 		&defer @scanner.destroy(~scan)
 		; Keep each scanner local to its source.
-		&try @usage.scan(~ctx, ~module, ~origin, ~scan)
+		&try @usage.scan(~ctx, ~ctx/sources, ~module, ~origin, ~scan)
 		~i = add i64 ~i, 1
 	}
 	&ret true

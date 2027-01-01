@@ -7,14 +7,13 @@ collection	run	["cp","-R","{dir}/data","."]
 collection	run	["{lli}","probe.bc"]
 collection	eq	stderr	""
 
-# A complete declaration and well-formed use still fail in the public compiler.
-gated	run	["{xllc}","check","--no-config","{dir}/data/gated.xlls","--json"]
-gated	exit	1
-gated	json	stdout	/diagnostics/0	{"code":"unsupported_extension","location":{"line":4,"column":1}}
-gated	run	["{xllc}","expand","--no-config","{dir}/data/gated.xlls","-o","out.ll"]
-gated	exit	1
-gated	contains	stderr	"error[unsupported_extension]"
-gated	missing	out.ll
+# Public declarations disappear from emitted IR.
+published	run	["{xllc}","check","--no-config","{dir}/data/gated.xlls","--json"]
+published	json	stdout	/success	true
+published	run	["{xllc}","expand","--no-config","{dir}/data/gated.xlls","-o","out.ll"]
+published	contains	out.ll	"ret void"
+published	absent	out.ll	"&macro"
+published	absent	out.ll	"&stop"
 
 # Lower a forwarded block twice, omitting a call with no definition.
 expansion	run	["{xllc}","build","{dir}/expansion.xlls","-I","{bindings}","-I","lib={lib}","-o","expand.bc"]

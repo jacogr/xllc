@@ -349,6 +349,20 @@ define internal i1 @test.record(&ref %FunctionEmitter ~work, %Span %site, %Str %
 	&ref ~sites: %Array(%TestSite) = ~work/inputs/module[]/test_sites
 	&try @array.reserve(~sites/data, ~sites/cap, ~sites/len, 1)
 	~sites/data[~sites/len] = ~row
+	; Runtime diagnostics read the saved copy after worker teardown.
+	&if icmp ne ptr ~work/view/expansion, null {
+		&ref ~saved: %TestSite = ~sites/data[~sites/len]
+		~saved/site = @span.origin(~work/view, ~row/site)
+		~saved/call = @span.origin(~work/view, ~row/call)
+		~saved/expected = @span.origin(~work/view, ~row/expected)
+		&try @diagnostics.copy(~work/inputs/permanent[], ~saved/predicate)
+		~i: i64 = 0
+		; Recorded comparison indices can originate in different supplied operands.
+		&while icmp ult i64 ~i, &(@test.retained(~row)) {
+			~saved/indices/entries[~i]/span = @span.origin(~work/view, ~row/indices/entries[~i]/span)
+			~i = add i64 ~i, 1
+		}
+	}
 	~sites/len = add i64 ~sites/len, 1
 	~payload: %Str
 	&try @name.temp(~work, ~payload)

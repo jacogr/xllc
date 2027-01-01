@@ -77,6 +77,14 @@ xllc build main.xlls -o ./sum-check
 - Select dependencies explicitly with `&import "math.xlls" { @sum }`. For `&import <stdio.h> { @printf }`, supply the external [libc bindings](https://github.com/jacogr/xllc-bindings) with `-I "$BINDINGS_DIR"`. Use `xllc inspect main.xlls --no-config -I "$BINDINGS_DIR" --json` and follow `provider_source` into `sources` to check `stdio.h.xlls`. Pass `-I lib=helpers` for `<lib:array>` in `helpers/array.xlls`. The compiler checkout supplies libc, lib and LLVM via `xllc.jsonc`. For an isolated native compiler invocation use `--no-config -I "$BINDINGS_DIR" -I "lib=$LIB_DIR" -I "llvm=$LLVM_BINDINGS_DIR"`. Make defaults to `vendor/xllc-bindings/bindings/libc`, `vendor/xllc-lib/lib` and `vendor/xllc-bindings/bindings/llvm`, respectively. Each directory must exist. Derive a provider’s key from its relative filename by removing only the final `.xlls`.
 - Check the matching revision's [builtins](https://github.com/jacogr/xllc/blob/master/docs/builtins.md) and [language reference](https://github.com/jacogr/xllc/blob/master/docs/language.md) for unfamiliar syntax. Prefer local docs when the installed compiler predates master.
 
+## Expand a statement macro
+
+Use stage 2 for statement macros. For example, declare `&macro &assign($dst, $value) { $dst = add i32 $value, 0 }` at top level and write `&assign(%copy, %input)` as a statement. Across files select it with `&import "ops.xlls" { &assign }`. Keep names unique across active files. Template helpers use the defining file's imports. Supply caller locals explicitly. Private named SSA and mutable locals are fresh per invocation.
+
+A trailing block supplies the last parameter, as in `&twice() { @tick() }`. Repeated uses repeat side effects. Expansion creates no scope, so check early returns and deferred calls at the invocation. Avoid numeric SSA definitions, labels, local aliases and token pasting. Keep bootstrap sources macro-free.
+
+Use `inspect FILE --json` for declarations and `inspect FILE --symbol @main --json` for the expansion tree. Match call and argument ranges to their own source indices, then check `expand FILE --function @main --mappings --report map.json -o main.ll`. See [statement macros](https://github.com/jacogr/xllc/blob/master/docs/language.md#statement-macros).
+
 ## Check lifetimes and results
 
 Use plain `&try` to propagate absence from `?U` to `?T` or to propagate matching failures. For `try_optional` in a native unowned `i1` predicate, write `%queues = &try(success) @state.queues.read(~r, ~cfg)` if absence should run failure cleanup and return `false`. The call runs once and a present `false` binds normally. The reader handles any rollback. Use `&if` for custom handling.

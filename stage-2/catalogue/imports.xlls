@@ -8,6 +8,7 @@
 &import <lib:memory/arena> { @arena.alloc, @arena.create }
 &import <lib:str> { %Str, @str.equal, @str.slice }
 &include "../module/access.xlls"
+&include "../module/macros.xlls"
 &include "../module/implementations.xlls"
 &include "providers.xlls"
 &include "../module/candidates.xlls"
@@ -176,6 +177,15 @@ define internal i1 @imports.select(&ref %Context ~ctx, &ref %Registration ~regis
 	~key: %Str
 	; Keep the sigil and apply the same LLVM decoding as ordinary lookup.
 	&try @module.key(~ctx/arena, %word, ~key)
+	; A statement macro has no physical symbol or activation slot.
+	&if and i1 &(icmp ne ptr ~ctx/macros, null), &(icmp eq i8 %word/data[0], '&') {
+		%macro = @macro.find(~ctx/sources, ~ctx/macros[], %word)
+		; Constants continue through the ordinary export table.
+		&if icmp ne ptr %macro, null {
+			; Only a declaration in this provider's closure can be selected.
+			&if @bitrows.test(~ctx/visibility/includes, &(zext i32 %root to i64), &(zext i32 %macro[]/name/file to i64)) { &ret true }
+		}
+	}
 	~entry/id = @imports.exposed(~ctx, %root, ~key)
 	; Missing, private and internal names cannot grant a bit or activate a slot.
 	&if icmp eq i64 ~entry/id, -1 {
@@ -490,6 +500,53 @@ define private i1 @imports.operands(&ref %Context ~ctx, &ref %Scanner ~scan, &re
 	unreachable
 }
 
+; Queue each template once, including recursive references. The expansion
+; worker diagnoses actual recursion under its own nesting and work limits.
+define private void @imports.enqueue(ptr(%MacroCall) ~call, &ref ptr(%Macro) ~pending) {
+	; Calls in forwarded blocks are part of the authored inventory too.
+	&while icmp ne ptr ~call, null {
+		%target = ~call[]/target
+		~call = ~call[]/next
+		; Repeated invocations share one physical provider contract.
+		&if %target[]/needed { &continue }
+		%target[]/needed = true
+		%target[]/pending = ~pending
+		~pending = %target
+	}
+	&ret
+}
+
+; An imported fragment with only templates and prototypes has no emitted
+; gaps. Replay reachable bodies separately before freezing physical slots.
+define private i1 @imports.templates(&ref %Context ~ctx) {
+	; Avoid a declaration walk for ordinary modules.
+	&if icmp eq ptr ~ctx/macros, null { &ret true }
+	~pending: ptr(%Macro) = null
+	~i: i64 = 0
+	; Seed from every definition before activation can grow the module.
+	&while icmp ult i64 ~i, ~ctx/module/len {
+		%fn = ~ctx/module/data[~i]/function
+		~i = add i64 ~i, 1
+		; Only a definition with a bound call contributes dependencies.
+		&if icmp eq ptr %fn, null { &continue }
+		&if icmp eq ptr %fn[]/expansion, null { &continue }
+		@imports.enqueue(%fn[]/expansion[]/first, ~pending)
+	}
+	~skip: ptr(%Omission) = null
+	; A template can depend on a second provider through a nested macro.
+	&while icmp ne ptr ~pending, null {
+		%body = ~pending[]/body
+		~pending = ~pending[]/pending
+		@imports.enqueue(%body[]/first, ~pending)
+		; Root prototypes already own physical slots.
+		&if @bitrows.test(~ctx/visibility/includes, 0, &(zext i32 %body[]/site/file to i64)) { &continue }
+		~scan = @scanner.init(~ctx/sources, ~ctx/diagnostics, @type.interior(%body[]/site))
+		&defer @scanner.destroy(~scan)
+		&try @imports.operands(~ctx, ~scan, ~skip)
+	}
+	&ret true
+}
+
 ; All declarations in the root closure were already active before imports.
 define private i1 @imports.required(&ref %Context ~ctx) {
 	~i: i64 = ~ctx/imports/root_parts
@@ -592,6 +649,9 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	}
 	; Retained provider code may depend on otherwise unselected externals.
 	&try @imports.required(~ctx)
+	; Imported macro bodies can reference dormant provider declarations.
+	&try @macro.bind(~ctx)
+	&try @imports.templates(~ctx)
 	; Selections are now final, including forward references from signatures.
 	&try @access.freeze(~ctx/module, ~ctx/sources, ~ctx/diagnostics, ~ctx/visibility)
 	; A receiver may activate a prototype while workers borrow declaration slots.

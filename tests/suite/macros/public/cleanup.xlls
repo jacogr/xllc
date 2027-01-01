@@ -1,0 +1,12 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Private cleanup registered in the caller's lexical scope.
+define private void @release_value(i32 %x) {
+	&ret
+}
+
+&macro &remember($x) {
+	~saved: i32 = $x
+	&defer @release_value(~saved)
+}

@@ -334,7 +334,7 @@ define private i1 @hygiene.scan(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan
 		}
 		&try @hygiene.local(~work, ~plan, ~owner, ~key, %token, ~origin, %defines, %implicit, %guard, ~scan)
 	}
-	unreachable
+	&ret false
 }
 
 ; Pick one collision-free spelling per identity. Padding to the widest
@@ -366,7 +366,7 @@ define private i1 @hygiene.fresh(&ref %FunctionEmitter ~work, &ref %Hygiene ~pla
 		~name/fresh = %word
 		&ret @diagnostics.copy(~plan/arena, ~name/fresh)
 	}
-	unreachable
+	&ret false
 }
 
 ; Resolve provisional edit widths without modifying any live bytes.

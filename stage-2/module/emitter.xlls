@@ -167,6 +167,20 @@ define internal i1 @emitter.direct(&ref %FunctionEmitter ~work, &ref %Type ~typ,
 	&ret true
 }
 
+; A function-wide scope spans every replacement. Keep the entire authored
+; interior even if the first expansion consumes most of the virtual body.
+define internal %Span @emitter.scope_origin(&ref %FunctionEmitter ~work, %Span %scope) {
+	; Nested scopes keep the physical site where their block starts.
+	&if icmp eq i32 %scope/file, -1 {
+		%end = sub i64 ~work/expanded/bytes/len, 1
+		; Entry-label discovery may trim the start but preserves the final brace.
+		&if icmp eq i64 %scope/end, %end {
+			&ret ~work/inspection[]/body
+		}
+	}
+	&ret @span.origin(~work/inputs/sources[], %scope)
+}
+
 ; Retain the resolved object type before a lexical scope or worker disappears.
 ; The report is published only after the selected definition commits.
 define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Span %declaration, %Span %scope, %Str %mode, &ref %Type ~typ, i1 %inferred) {
@@ -175,8 +189,9 @@ define internal i1 @emitter.local(&ref %FunctionEmitter ~work, %Span %site, %Spa
 	; A partial record is never linked into the query.
 	&try icmp ne ptr ~row, null
 	~row[]/site = %site
-	~row[]/declaration = %declaration
-	~row[]/scope = %scope
+	~row[]/expansion = @trace.site(~work/expanded, ~row[]/site, 0)
+	~row[]/declaration = @span.origin(~work/inputs/sources[], %declaration)
+	~row[]/scope = @emitter.scope_origin(~work, %scope)
 	~row[]/mode = %mode
 	~row[]/inferred = %inferred
 	~row[]/next = null
@@ -292,8 +307,16 @@ define private i1 @emitter.append(&ref %ModuleEmitter ~parent, &ref %FunctionEmi
 ; Only the final exact run can change in place. Save its end by value across
 ; reallocations. The atomic literal append is last and needs no rollback.
 define internal i1 @emitter.commit(&ref %ModuleEmitter ~parent, &ref %FunctionEmitter ~work) {
-	; Worker-local offsets must not escape before publication maps exist.
-	&try icmp eq ptr ~work/view/expansion, null
+	; Translate every private output before mutating any parent section.
+	&if icmp ne ptr ~work/view/expansion, null {
+		; Only a validated expansion may publish a virtual body.
+		&try icmp ne ptr ~work/trace, null
+		&try @section.publish(~work/header, ~work/expanded)
+		&try @section.publish(~work/allocations, ~work/expanded)
+		&try @section.publish(~work/prologue, ~work/expanded)
+		&try @section.publish(~work/body, ~work/expanded)
+		&try @section.publish(~work/literals, ~work/expanded)
+	}
 	%bytes = ~parent/output/bytes/len
 	%runs = ~parent/output/len
 	~end: i64 = 0

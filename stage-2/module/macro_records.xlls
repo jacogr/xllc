@@ -1,0 +1,15 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&include "../source/input.xlls"
+
+; Keep each occurrence in authored coordinates. Block arguments retain both
+; braces so later substitution can distinguish them from ordinary arguments.
+%MacroSpan = &struct { site: %Span, block: i1, next: ptr(%MacroSpan) }
+%MacroSpans = &struct { first: ptr(%MacroSpan), last: ptr(%MacroSpan), len: i64 }
+; Each balanced body owns a contiguous subsequence of the authored call list.
+%MacroBody = &struct { site: %Span, first: ptr(%MacroCall), next: ptr(%MacroBody) }
+; A separate work list visits reachable provider bodies once before emission.
+%Macro = &struct { needed: i1, pending: ptr(%Macro), name: %Span, full: %Span, body: ptr(%MacroBody), params: %MacroSpans, next: ptr(%Macro) }
+%MacroCall = &struct { name: %Span, full: %Span, target: ptr(%Macro), args: %MacroSpans, next: ptr(%MacroCall) }
+%Macros = &struct { bodies: ptr(%MacroBody), definitions: ptr(%Macro), qualified: %MacroSpans, calls: ptr(%MacroCall), tail: ptr(%MacroCall) }
