@@ -593,7 +593,7 @@ define internal i1 @imports.resolve(&ref %Context ~ctx) {
 	; Retained provider code may depend on otherwise unselected externals.
 	&try @imports.required(~ctx)
 	; Selections are now final, including forward references from signatures.
-	&try @access.freeze(~ctx/module, ~ctx/diagnostics, ~ctx/visibility)
+	&try @access.freeze(~ctx/module, ~ctx/sources, ~ctx/diagnostics, ~ctx/visibility)
 	; A receiver may activate a prototype while workers borrow declaration slots.
 	; Reserve the remaining dormant suffix before handing out any borrows.
 	&try @array.reserve(~ctx/module/data, ~ctx/module/cap, ~ctx/module/len, &(sub i64 ~ctx/module/candidates/len, ~ctx/module/len))

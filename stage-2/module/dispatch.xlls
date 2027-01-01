@@ -52,7 +52,7 @@ define private i1 @dispatch.bind(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	%implicit = icmp ne ptr ~call/receiver/actual, null
 	; Only implicit calls to authored methods need a synthetic trait reference.
 	&if and i1 %implicit, &(icmp ne ptr ~module/usage/filter, null) {
-		&try @usage.record(~module/usage, %site, ~selected[]/decl, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
+		&try @usage.record(~module/usage, @span.origin(~work/inputs/sources[], %site), ~selected[]/decl, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
 	}
 	~dispatch/implementation = ~impl
 	~dispatch/method = ~selected
@@ -89,7 +89,7 @@ define private i1 @dispatch.concrete(&ref %FunctionEmitter ~work, &ref %Type ~ow
 	; A concrete call also refers to the selected physical target.
 	&if icmp ne ptr ~module/usage/filter, null {
 		&ref ~target: %Decl = ~module/data[~impl/slots[%slot]/target[]/decl]
-		&try @usage.record(~module/usage, %site, ~target/candidate, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
+		&try @usage.record(~module/usage, @span.origin(~work/inputs/sources[], %site), ~target/candidate, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
 	}
 	~bound: ptr(%Bound) = @arena.create(~work/arena)
 	; Each call owns its context operand until the last cleanup replay.
@@ -135,13 +135,20 @@ define internal i1 @dispatch.qualified(&ref %FunctionEmitter ~work, &ref %Type ~
 	&ret @dispatch.concrete(~work, ~owner, ~call, ~impl[], %slot)
 }
 
+; Only a substituted use changes the requester of a deferred contract.
+define private i32 @dispatch.requester(&ref %FunctionEmitter ~work, %Span %site) {
+	; Ordinary inferred sites can borrow unrelated signature locations.
+	&if icmp ne i32 %site/file, -1 { &ret ~work/fn[]/signature/return_span/file }
+	&ret @span.source(~work/inputs/sources[], %site)
+}
+
 ; Search reachable registrations by owner and operation only. No argument
 ; type, target identity or registration order can break a tie.
 define internal i1 @dispatch.fallback(&ref %FunctionEmitter ~work, &ref %Type ~owner, &ref %ResolvedCall ~call) {
 	&ref ~module: %Module = ~work/inputs/module[]
 	%site = ~call/receiver/operation
 	%name = @span.bytes(~work/inputs/sources[], %site)
-	%source = zext i32 ~work/fn[]/signature/return_span/file to i64
+	%source = zext i32 &(@dispatch.requester(~work, %site)) to i64
 	~entry: ptr(%Impl) = ~module/implementations
 	~chosen: ptr(%Impl) = null
 	~slot: i64 = -1
@@ -182,12 +189,12 @@ define internal i1 @dispatch.access(&ref %FunctionEmitter ~work, &ref %Type ~for
 ; A deferred declaration has no ordinary output slot. Its authored signature
 ; still supplies the requester for every nested lookup, including inferred types.
 define private i1 @dispatch.reachable(&ref %FunctionEmitter ~work, %Span %site, %Span %provider, %Str %name) {
-	%requester = zext i32 ~work/fn[]/signature/return_span/file to i64
+	%requester = zext i32 &(@dispatch.requester(~work, %site)) to i64
 	%file = zext i32 %provider/file to i64
 	; An import can supply behaviour without exposing a single spelling.
 	&if @bitrows.test(~work/inputs/module[]/access/view[]/reachable, %requester, %file) {
 		; The owning signature identifies the requester even for nested evidence.
-		&ret @usage.behavior(~work/inputs/module[]/usage, ~work/fn[]/signature/return_span/file, %site, %provider, &s"implementation", %name)
+		&ret @usage.behavior(~work/inputs/module[]/usage, @dispatch.requester(~work, %site), @span.origin(~work/inputs/sources[], %site), %provider, &s"implementation", %name)
 	}
 	&ret @resolve.conflict(~work/inputs/diagnostics[], %site, %provider, &s"unreachable_implementation", &s"trait implementation is not reachable from this file", &s"add an empty import of the implementation provider with &import \22provider.xlls\22 {}")
 }

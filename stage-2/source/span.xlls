@@ -18,6 +18,25 @@ define internal %Str @span.bytes(&ref %Sources ~files, %Span %span) {
 	&ret @str.slice(@sources.bytes(~files, %span/file), %span/start, %span/end)
 }
 
+; Use the first authored token for lookup, including heads of mixed ranges.
+; Keep the virtual span separately for diagnostics and local scope checks.
+define internal %Span @span.origin(&ref %Sources ~files, %Span %site) {
+	; Physical parameters and ordinary functions retain their original identity.
+	&if icmp ne i32 %site/file, -1 { &ret %site }
+	; Missing or synthetic runs never grant access to a physical declaration.
+	&if icmp eq ptr ~files/expansion, null { &ret %site }
+	~run: %Mapping
+	&if !@section.origin(~files/expansion[], %site/start, %site/end, ~run, true) { &ret %site }
+	&if icmp eq i32 ~run/kind, &Mapping::Synthetic { &ret %site }
+	&ret ~run/site
+}
+
+; Visibility rows use the same physical file as the qualified site index.
+define internal i32 @span.source(&ref %Sources ~files, %Span %site) {
+	%origin = @span.origin(~files, %site)
+	&ret %origin/file
+}
+
 ; Display a rewritten binding by its original spelling. Lookup and
 ; deduplication continue to use the worker-local bytes and coordinates.
 define internal %Str @span.authored(&ref %Sources ~files, %Span %site) {

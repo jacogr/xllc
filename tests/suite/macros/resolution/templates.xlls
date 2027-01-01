@@ -1,0 +1,58 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "destination.xlls" as io
+&import "destination.xlls" { @selected }
+&import "source.xlls" as other
+
+%Peek = &trait { i32 @peek(&const Self) }
+&impl %Peek for other::%Reader { peek = @fallback }
+
+; The nonconventional target is reachable only through trait fallback.
+define private i32 @fallback(&const other::%Reader ~reader) { &ret 5 }
+; The suffix selects this private extension independently of the caller.
+define private i32 @reader.local(other::%Reader %reader) { &ret 9 }
+
+; The helper belongs to this file alone.
+define private i32 @hidden() { &ret 7 }
+define<T> private i32 @read(&const T ~value) { &ret 3 }
+
+; Ordinary lowering supplies a byte-for-byte reference for the body.
+define i32 @control(other::%Reader %r) {
+	%__m1 = other::@pick()
+	%__m2 = io::@pick()
+	%__m3 = @selected()
+	%__m4 = @hidden()
+	~__m5: other::%Reader = %r
+	%__m6 = @read(&addr(~__m5))
+	%__m7 = %r.advance()
+	%__m8 = ~__m5.advance()
+	%__m9 = %r.local()
+	%__m10 = ~__m5.peek()
+	&ret %__m10
+}
+
+&macro &forward($value, $reader, $type) {&combine($value, $reader, $type)}
+&macro &combine($value, $reader, $type) {%a = $value
+	%b = io::@pick()
+	%c = @selected()
+	%d = @hidden()
+	~local: $type = $reader
+	%e = @read(&addr(~local))
+	%f = $reader.advance()
+	%g = ~local.advance()
+	%h = $reader.local()
+	&peek(%i, ~local)
+	&ret %i}
+&macro &peek($dst, $reader) {$dst = $reader.peek()}
+&macro &pass($x) { &ret $x }
+&macro &advance($x) { &ret $x.advance() }
+&macro &partial_name($x) { &ret $x.invalid.name() }
+&macro &consume($value) {
+	~receiver = $value
+	&advance(~receiver)
+}
+
+&macro &empty() {}
+&macro &load_asset($value) {~b = $value
+	~c: &typeof(&embed z"caller.xlls") = &embed z"caller.xlls"}

@@ -293,7 +293,7 @@ define private i1 @path.step(&ref %FunctionEmitter ~work, &ref %Storage ~object,
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %group, &s"missing_element_annotation", &s"opaque pointer has no element annotation", ~help)
 	}
 	; Both dereference and indexing require the selected element layout.
-	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~element[], %group)
+	&try @access.layout(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~element[], %group)
 	; Ordinary discovery skips indices. An unevaluated query must still
 	; reject invalid names, non-integer indices and calls inside brackets.
 	&if !%emit {
@@ -521,7 +521,7 @@ define private void @path.type_prefix(&ref %FunctionEmitter ~work, &ref %Type ~t
 	&if icmp ne ptr %def[]/target, null { &ret }
 	&if icmp ne ptr %def[]/generics, null { &ret }
 	&if icmp eq ptr ~module/access/view, null { &ret }
-	&if !@access.visible(~module, %head/file, %def[]/decl) { &ret }
+	&if !@access.visible(~module, @span.source(~files, %head), %def[]/decl) { &ret }
 	; Query the same scoped and raw destinations as &typeof, including forward uses.
 	~ssa: %Span = zeroinitializer
 	&if !@query.ssa(~work, %head, %word, ~ssa, ~ignored) { &ret }
@@ -600,8 +600,8 @@ define private void @path.alias_note(&ref %FunctionEmitter ~work, &ref %Type ~ty
 		&if icmp eq ptr ~module/access/view, null { &ret }
 		; Namespace imports grant access only to the selected occurrence.
 		&if icmp ne i64 %name/len, %word/len {
-			&if icmp ne i64 &(@module.selection(~module, %written)), %def[]/decl { &ret }
-		} &else &if !@access.visible(~module, %written/file, %def[]/decl) { &ret }
+			&if icmp ne i64 &(@module.selection(~module, @span.origin(~work/inputs/sources[], %written))), %def[]/decl { &ret }
+		} &else &if !@access.visible(~module, @span.source(~work/inputs/sources[], %written), %def[]/decl) { &ret }
 		&if icmp ne ptr &(@type.canonical(%def[]/target[])), &addr(~typ) { &ret }
 		~site = ~module/data[%def[]/decl]/name_span
 	}

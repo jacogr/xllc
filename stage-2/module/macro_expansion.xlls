@@ -2,7 +2,7 @@
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
-&import <lib:str> { %Str, @str.equal, @str.find_byte }
+&import <lib:str> { %Str, @str.equal, @str.find_byte, @str.slice }
 &include "macros.xlls"
 &include "macro_hygiene.xlls"
 &include "emitter.xlls"
@@ -159,13 +159,24 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 		%word = @span.bytes(~work/inputs/sources[], %site)
 		; Leave ordinary words inside the pending slice.
 		&if icmp eq i64 &(@str.find_byte(%word, '$')), -1 { &continue }
-		; Only a standalone binding can replace a complete argument.
-		&if !@macro.whole(~scan, ~token, %word) {
+		; Only a complete .operation followed by a call can follow a parameter.
+		~parameter: %Span = %site
+		%dot = @str.find_byte(%word, '.')
+		; A dot starts a possible operation, never a pasted identifier.
+		&if icmp ne i64 %dot, -1 {
+			%suffix = @str.slice(%word, &(add i64 %dot, 1), %word/len)
+			; Other dotted words remain subject to the whole-identifier check.
+			&if and i1 &(@lexical.storage_name(%suffix)), &(icmp eq i8 &(@path.follow(~scan, true)), '(') {
+				~parameter/end = add i64 %site/start, %dot
+			}
+		}
+		; Reject qualified, prefixed or partially assembled words.
+		&if !@macro.whole(~scan, ~token, @span.bytes(~work/inputs/sources[], ~parameter)) {
 			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &"macro_token_paste", &"macro parameter must be a complete token", &"pass a complete name or qualified reference")
 		}
 		; Bound the number of short, potentially discontiguous replacements.
 		&try @macro.charge(~work, ~state, %site, 16)
-		%actual = @macro.argument(~work, ~state, %frame[], %site)
+		%actual = @macro.argument(~work, ~state, %frame[], ~parameter)
 		&try icmp ne ptr %actual, null
 		&try @macro.copy(~work, ~state, %frame, ~pending, %site/start, %id)
 		~value: %Span = %actual[]/site
@@ -179,8 +190,22 @@ define private i1 @macro.walk(&ref %FunctionEmitter ~work, &ref %MacroExpansion 
 			; Later siblings cannot contribute calls to this argument.
 			&if icmp uge i64 ~nested[]/name/start, ~value/end { ~nested = null }
 		}
+		%begin = ~work/expanded/bytes/len
 		&try @macro.walk(~work, ~state, ~value, ~nested, %frame[]/outer, %id, %deeper)
-		~pending/start = %site/end
+		~pending/start = ~parameter/end
+		; Keep the actual and operation in separate scanner words even for SSA.
+		&if icmp ne i64 ~parameter/end, %site/end {
+			; A suffix must never extend a global, empty argument or arbitrary word.
+			&if icmp ult i64 %begin, ~work/expanded/bytes/len {
+				%first = ~work/expanded/bytes/data[%begin]
+				; The ordinary receiver parser validates the remaining path.
+				&if or i1 &(icmp eq i8 %first, '~'), &(icmp eq i8 %first, '%') {
+					&try @section.synthetic(~work/expanded, &" ")
+					&continue
+				}
+			}
+			&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &"macro_token_paste", &"expected a local receiver", &"pass a receiver path or a complete expression")
+		}
 	}
 	unreachable
 }

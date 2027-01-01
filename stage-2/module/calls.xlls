@@ -579,7 +579,7 @@ define private i1 @call.written_field(&ref %FunctionEmitter ~work, &ref %Resolve
 		&try @str.equal(%fn[]/linkage, &s"external")
 	}
 	&ref ~decl: %Decl = ~work/inputs/module[]/data[%fn[]/decl]
-	&try icmp eq i32 ~decl/body/file, ~call/site/file
+	&try icmp eq i32 ~decl/body/file, &(@span.source(~work/inputs/sources[], ~call/site))
 	&try @str.equal(~decl/name, ~call/name)
 	&ref ~sig: %Signature = %fn[]/signature
 	&try icmp eq ptr ~sig/generics, null
@@ -1255,7 +1255,7 @@ define private i1 @call.finish(&ref %FunctionEmitter ~work, &ref %ResolvedCall ~
 
 ; Recognize physical globals, selected catalogue functions and receiver operations alike.
 define internal i1 @call.head(&ref %FunctionEmitter ~work, &ref %Type.Parts ~parts, i8 %first) {
-	%sigil = @module.sigil(~work/inputs/module[], ~parts/first[0], %first)
+	%sigil = @module.sigil(~work/inputs/module[], @span.origin(~work/inputs/sources[], ~parts/first[0]), %first)
 	&ret or i1 &(icmp eq i8 %sigil, '@'), &(@receiver.syntax(~work, ~parts))
 }
 
@@ -1702,13 +1702,13 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 		%extra = zext i1 %explicit to i64
 		; Direct calls have a single global name before their groups.
 		&if icmp ne i64 ~parts/len, &(add i64 %extra, 2) { &ret @emit.unsupported(~work/inputs/diagnostics[], %site) }
-		%candidate = @module.reference(~work/inputs/module[], ~head, @span.bytes(~work/inputs/sources[], ~head))
+		%candidate = @module.reference(~work/inputs/module[], @span.origin(~work/inputs/sources[], ~head), @span.bytes(~work/inputs/sources[], ~head))
 		; Borrow the provider's source types but call the physical owner's symbol.
 		&if icmp ne i64 %candidate, -1 {
 			~selected = @candidate.origin(~work/inputs/module[], %candidate)
 			%word = @span.bytes(~work/inputs/sources[], ~head)
 			; Only a qualified producer conveys a namespace to its result.
-			&if icmp ne i8 %word/data[0], '@' { ~call/provider = ~head }
+			&if icmp ne i8 %word/data[0], '@' { ~call/provider = @span.origin(~work/inputs/sources[], ~head) }
 			&ref ~output: %Decl = @module.output(~work/inputs/module[], %candidate)
 			~call/name = ~output/name
 			~call/fn = ~selected[]/function
@@ -1718,7 +1718,7 @@ define internal i1 @call.resolve(&ref %FunctionEmitter ~work, &ref %Type.Parts ~
 			&ref ~module: %Module = &addr(~work/inputs/module[])
 			~id: i64
 			; A provider-only prototype may exist without a local registration.
-			&try @access.ordinary(~module, ~work/inputs/diagnostics[], ~head, ~call/name, ~id)
+			&try @access.ordinary(~module, ~work/inputs/sources[], ~work/inputs/diagnostics[], ~head, ~call/name, ~id)
 			; Preserve unknown-call diagnostics for absent names.
 			&if icmp ne i64 ~id, -1 {
 				&ref ~decl: %Decl = @candidate.origin(~module, ~id)

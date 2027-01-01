@@ -75,7 +75,8 @@ define private i1 @probe.run(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try icmp ne ptr %body, null
 	&try @macro.expand(~other, ~second, %body[])
 	&try @file.write_all(1, @buffer.view(~other/expanded/bytes))
-	; Call visibility for virtual spans is exercised after M5 resolves origins.
+	; Resolve both calls through their original declarations.
+	&try @emit.definition(~other, ~ctx/module/data[%bindings])
 	&try icmp eq i32 ~second/active, 0
 	~ir: %Buffer = zeroinitializer
 	&defer @buffer.reset(~ir)

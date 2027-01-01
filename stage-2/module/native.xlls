@@ -15,9 +15,9 @@
 ; Qualified and selected operands have already passed provider lookup.
 define internal i1 @native.global(&ref %Emission ~ctx, %Span %site, %Str %word) {
 	; Provider-local prototype activations also retain an exact site binding.
-	&if icmp ne i64 &(@module.reference(~ctx/module[], %site, %word)), -1 { &ret true }
+	&if icmp ne i64 &(@module.reference(~ctx/module[], @span.origin(~ctx/sources[], %site), %word)), -1 { &ret true }
 	~id: i64
-	&ret @access.ordinary(~ctx/module[], ~ctx/diagnostics[], %site, %word, ~id)
+	&ret @access.ordinary(~ctx/module[], ~ctx/sources[], ~ctx/diagnostics[], %site, %word, ~id)
 }
 
 ; Numeric slots cannot collide with named types, including quoted digits.
@@ -50,12 +50,12 @@ define internal i1 @native.interface(&ref %Emission ~ctx, ptr(%Function) ~fn, %S
 			~i = add i64 ~i, 1
 		}
 	}
-	&ret @access.require(~ctx/module[], ~ctx/diagnostics[], %site, %id, -1)
+	&ret @access.require(~ctx/module[], ~ctx/sources[], ~ctx/diagnostics[], %site, %id, -1)
 }
 
 ; Fold repeated references by decoded declaration ID, retaining the first use.
 define private i1 @native.observe(&ref %FunctionEmitter ~work, &ref ptr(%NativeName) ~names, %Span %site, %Str %word, i1 %local) {
-	%id = @native.hidden(~work/inputs/module[], %site/file, %word)
+	%id = @native.hidden(~work/inputs/module[], @span.source(~work/inputs/sources[], %site), %word)
 	; Ordinary SSA values do not require a symbol table.
 	&if icmp eq i64 %id, -1 { &ret true }
 	~row: ptr(%NativeName) = ~names
@@ -157,7 +157,7 @@ define private i1 @native.scan(&ref %FunctionEmitter ~work, &ref %Scanner ~scan)
 	}
 	; Most functions have no collisions at all.
 	&if icmp eq ptr ~first, null { &ret true }
-	&ret @access.require(~work/inputs/module[], ~work/inputs/diagnostics[], ~first[]/site, ~first[]/id, -1)
+	&ret @access.require(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~first[]/site, ~first[]/id, -1)
 }
 
 ; Release the delimiter stack on either a diagnostic or successful validation.

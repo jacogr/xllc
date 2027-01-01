@@ -245,7 +245,7 @@ define internal i1 @storage.source(&ref %FunctionEmitter ~work, %Span ~site, i1 
 
 define private i1 @storage.loadable(&ref %FunctionEmitter ~work, &ref %Storage ~object, %Span ~site, &ref %Value ~out) {
 	; A reference may expose an opaque handle only by address.
-	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~object/type[], ~site)
+	&try @access.layout(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~object/type[], ~site)
 	; Reading an entire tracked value would silently duplicate its resource.
 	&try @owner.copy(~work, ~object/address, ~site)
 	; An erased object is addressable but cannot supply an SSA load.
@@ -345,7 +345,7 @@ define internal i1 @storage.operand(&ref %FunctionEmitter ~work, &ref %Edits ~ed
 define internal i1 @storage.store(&ref %FunctionEmitter ~work, &ref %Storage ~target, %Str %value, %Span %site) {
 	~work/scratch/len = 0
 	; The store needs the destination object layout.
-	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~target/type[], %site)
+	&try @access.layout(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~target/type[], %site)
 	; Assignments always produce a single final store.
 	&try @buffer.append(~work/scratch, &s"store ")
 	; The destination supplies the erased LLVM type.

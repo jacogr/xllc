@@ -46,13 +46,13 @@ define private i1 @resolve.count(&ref %Type.Parser ~parser, &ref %Module ~module
 	&if icmp eq i64 %id, -1 {
 		&ret @literal.unknown(~parser/diagnostics[], ~module, ~typ/sequence[]/count, %word, true)
 	}
-	&ret @resolve.extent(~module, ~parser/diagnostics[], %id, ~typ/sequence[]/count, ~typ/sequence[]/extent)
+	&ret @resolve.extent(~module, ~parser/sources[], ~parser/diagnostics[], %id, ~typ/sequence[]/count, ~typ/sequence[]/extent)
 }
 
 ; Managed types and raw LLVM arrays require the same nonnegative scalar.
-define internal i1 @resolve.extent(&ref %Module ~module, &ref %Diagnostics ~items, i64 %id, %Span %site, &ref %Str ~out) {
+define internal i1 @resolve.extent(&ref %Module ~module, &ref %Sources ~files, &ref %Diagnostics ~items, i64 %id, %Span %site, &ref %Str ~out) {
 	; An extent names exactly one constant or member.
-	&try @access.literal(~module, ~items, %site, %id)
+	&try @access.literal(~module, ~files, ~items, %site, %id)
 	&ref ~symbol: %Symbol = ~module/symbols/data[%id]
 	; Never interpret the authored byte expression as a decimal operand.
 	&if icmp eq ptr ~module/data[~symbol/decl]/literal[]/bytes, null {
@@ -152,7 +152,7 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	&if %focused {
 		; Avoid inspecting unrelated spans during interface and body resolution.
 		&if icmp ne i64 %id, ~module/focus/candidate { &ret true }
-	} &else &if icmp eq i32 ~module/data[%id]/full/file, ~typ/span/file {
+	} &else &if icmp eq i32 ~module/data[%id]/full/file, &(@span.source(~parser/sources[], ~typ/span)) {
 		; The grouped audit only records cross-file uses.
 		&ret true
 	}
@@ -173,7 +173,7 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	~written/end = add i64 ~written/start, &(add i64 %prefix, ~typ/llvm/len)
 	; Type interfaces can precede selection binding. Group all unqualified
 	; occurrences together and classify them after the requester index freezes.
-	&ret @usage.record(~module/usage, ~written, %id, -1, &UsageSource::Ordinary, -1, false, zeroinitializer)
+	&ret @usage.record(~module/usage, @span.origin(~parser/sources[], ~written), %id, -1, &UsageSource::Ordinary, -1, false, zeroinitializer)
 }
 
 ; Resolve a callback in its enclosing declaration scope. A function type
@@ -291,9 +291,9 @@ define private i1 @resolve.occurrence(&ref %Type.Parser ~parser, &ref %Module ~m
 				~site: %Span = ~typ/span
 				~site/end = sub i64 ~site/end, &(sub i64 %base/len, ~typ/llvm/len)
 				; Preserve provider provenance independently of canonical equality.
-				&if icmp ne i64 %base/len, %spelling/len { ~typ/provider = ~site }
+				&if icmp ne i64 %base/len, %spelling/len { ~typ/provider = @span.origin(~parser/sources[], ~site) }
 				; Test the alias itself independently of its target.
-				&try @access.require(~module, ~parser/diagnostics[], ~site, ~typ/identity[]/decl, -1)
+				&try @access.require(~module, ~parser/sources[], ~parser/diagnostics[], ~site, ~typ/identity[]/decl, -1)
 			}
 		}
 		; Record the written constructor before erasure or transparent alias expansion.
@@ -869,7 +869,7 @@ define private i1 @resolve.projection(&ref %Type.Parser ~parser, &ref %Module ~m
 		; Named embedded fields use the same ordinal table as runtime paths.
 		&try icmp eq i8 %text/data[~pos], '/'
 		&try icmp ne ptr ~typ[]/identity, null
-		&try @access.layout(~module, ~parser/diagnostics[], ~typ[], ~source/site)
+		&try @access.layout(~module, ~parser/sources[], ~parser/diagnostics[], ~typ[], ~source/site)
 		%start = add i64 ~pos, 1
 		~pos = %start
 		; Separators and brackets end the current name.

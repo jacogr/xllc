@@ -131,12 +131,12 @@ define private i1 @query.named(&ref %FunctionEmitter ~work, %Span %site, %Str %w
 		~typ: ptr(%TypeDef) = @module.find_type(~module, %word)
 		; Missing types leave the SSA lookup as the sole candidate.
 		&if icmp eq ptr ~typ, null { &ret true }
-		%id = @access.type(~module, %site/file, ~typ[]/decl)
+		%id = @access.type(~module, @span.source(~work/inputs/sources[], %site), ~typ[]/decl)
 		~type_site = ~module/data[%id]/name_span
 		; Hidden types cannot make a visible SSA name ambiguous.
 		&if icmp ne ptr ~module/access/view, null {
 			; Keep the normal access error if neither namespace is available.
-			&if !@access.visible(~module, %site/file, %id) {
+			&if !@access.visible(~module, @span.source(~work/inputs/sources[], %site), %id) {
 				&try @query.ssa(~work, %site, %word, ~value_site, ~work/inputs/diagnostics[])
 				~named = icmp eq i64 ~value_site/end, 0
 				&ret true
@@ -227,11 +227,12 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i32 %mo
 	; An embedded asset has a recorded representation and needs no backing
 	; allocation when used only for discovery.
 	&if @str.equal(%word, &s"&embed") {
-		%id = @literal.request(~work/inputs/module[], ~parts/first[0])
+		~limit: i64
+		%id = @literal.operand_request(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/files[], ~parts/first[0], ~limit)
 		; Require the exact request, including the optional terminator marker.
 		&if icmp eq i64 %id, -1 { &ret @emit.unsupported(~parser/diagnostics[], ~parts/span) }
 		; Extra tokens must not disappear from an unevaluated expression.
-		&if icmp ne i64 ~work/inputs/files[]/embeds/data[%id]/site/end, ~parts/span/end {
+		&if icmp ne i64 ~limit, ~parts/span/end {
 			&ret @emit.unsupported(~parser/diagnostics[], ~parts/span)
 		}
 		&ret @default.resolve(~work, ~parts/first[0], %word, %expected, false, ~out)

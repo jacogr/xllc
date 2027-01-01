@@ -108,7 +108,7 @@ define internal i1 @storage.local(&ref %FunctionEmitter ~work, ptr(%Type) ~typ, 
 	~out/readonly = false
 	~out/type = @type.canonical(~typ[])
 	; Reject an unsized object before emitting its stack allocation.
-	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~out/type[], %site)
+	&try @access.layout(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~out/type[], %site)
 	&if icmp ne i64 ~alignment/end, 0 { &ret @slot.aligned(~work, %site, ~alignment, ~out) }
 	; LLVM supplies the ABI alignment for every fixed representation.
 	&if !@type.runtime_sized(~out/type[]) {
@@ -149,7 +149,7 @@ define internal i1 @storage.temporary(&ref %FunctionEmitter ~work, ptr(%Type) ~t
 	; Even a nonempty array or record can contain only zero-sized elements.
 	&if or i1 %record, %sequence {
 		; A snapshot also stores the concrete value inline.
-		&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~actual, %site)
+		&try @access.layout(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~actual, %site)
 		~out/readonly = false
 		~out/type = &addr(~actual)
 		&ret @slot.emit(~work, %site, ~out/address, &s" = alloca { ", ~actual/llvm, &s", i8 }", zeroinitializer)

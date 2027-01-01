@@ -8,7 +8,7 @@ evidence	run	["{lli}","probe.bc"]
 evidence	contains	stderr	"templates.xlls:4:31: error[macro_token_paste]"
 evidence	contains	stderr	"templates.xlls:28:23: note: expanded from &join"
 evidence	contains	stderr	"templates.xlls:4:22: note: expanded from &forward"
-evidence	json	stdout	/diagnostics/0	{"code":"macro_token_paste","location":{"range":[121,125],"expansions":[{"name":"&join","line":28},{"name":"&forward","line":4}]}}
+evidence	json	stdout	/diagnostics/0	{"code":"macro_token_paste","location":{"range":[121,122],"expansions":[{"name":"&join","line":28},{"name":"&forward","line":4}]}}
 evidence	json	stdout	/diagnostics/1	{"code":"invalid_field_base","location":{"range":[575,577],"expansions":[{"name":"&inner"},{"name":"&outer"}]},"related":{"location":{"range":[161,163],"expansions":[{"name":"&inner"},{"name":"&outer"}]}},"data":{"base":"~n"}}
 # The same inner call forwards two different caller arguments.
 evidence	json	stdout	/findings/0	{"code":"init_uninitialized","location":{"range":[209,211],"expansions":[{"name":"&read_value","line":33},{"name":"&load","line":8}]},"related":{"location":{"range":[190,192]}},"data":{"value":"~n"}}
@@ -28,5 +28,8 @@ evidence	json	inspect.json	/symbol/findings/3/related/location/expansions	[{"nam
 evidence	contains	stderr	"cannot select 'no' on '~n[0]'"
 evidence	json	stdout	/diagnostics/2	{"code":"invalid_field_base","data":{"base":"~n[0]"}}
 evidence	json	stdout	/diagnostics/3	{"code":"readonly_store","data":{"path":"~n[0]"}}
+evidence	json	stdout	/diagnostics/2/location/expansions	[{"name":"&index_error"}]
+evidence	json	stdout	/diagnostics/3/location/expansions	[{"name":"&store_error"}]
+evidence	json	stdout	/diagnostics/4	{"code":"live_owner_assignment","location":{"expansions":[{"name":"&replace_live"}]},"related":{"location":{"expansions":[{"name":"&replace_live"}]}}}
 evidence	absent	stdout	"~__m1"
 evidence	absent	stderr	"~__m1"

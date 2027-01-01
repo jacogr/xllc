@@ -124,9 +124,9 @@ define internal i1 @emit.symbol(&ref %Emission ~ctx, ptr(%FunctionEmitter) %owne
 	; Forward lookup is complete before any declaration is emitted.
 	&if icmp eq i64 %id, -1 { &ret @literal.unknown(~ctx/diagnostics[], ~ctx/module[], %site, %word, false) }
 	; Raw global types bypass the managed type resolver.
-	&if %extent { &ret @resolve.extent(~ctx/module[], ~ctx/diagnostics[], %id, %site, ~result) }
+	&if %extent { &ret @resolve.extent(~ctx/module[], ~ctx/sources[], ~ctx/diagnostics[], %id, %site, ~result) }
 	; Check the exact written member before consuming its value.
-	&try @access.literal(~ctx/module[], ~ctx/diagnostics[], %site, %id)
+	&try @access.literal(~ctx/module[], ~ctx/sources[], ~ctx/diagnostics[], %site, %id)
 	&ref ~symbol: %Symbol = ~ctx/module[]/symbols/data[%id]
 	~bytes: ptr(%ByteLiteral) = ~ctx/module[]/data[~symbol/decl]/literal[]/bytes
 	; An operand requiring storage must participate in the owner's commit.
@@ -239,9 +239,9 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		&if icmp ne ptr ~callback, null {
 			; Ignore constants and expressions without a known direct symbol.
 			&if and i1 &(icmp eq ptr %work, null), &(icmp eq i8 %byte, '@') {
-				~id: i64 = @module.reference(~ctx/module[], ~token/span, %raw)
+				~id: i64 = @module.reference(~ctx/module[], @span.origin(~ctx/sources[], ~token/span), %raw)
 				; The native visibility pass already validated ordinary names.
-				&if icmp eq i64 ~id, -1 { ~id = @access.lookup(~ctx/module[], ~token/span/file, %raw) }
+				&if icmp eq i64 ~id, -1 { ~id = @access.lookup(~ctx/module[], @span.source(~ctx/sources[], ~token/span), %raw) }
 				; A selected provider can share another declaration's output name.
 				&if icmp ne i64 ~id, -1 {
 					&try @callback.address(%owner, ~token/span, ~callback[], @candidate.origin(~ctx/module[], ~id))
@@ -405,12 +405,12 @@ define private i1 @emit.tokens(&ref %Emission ~ctx, &ref %Edits ~edits, &ref %Sc
 		}
 		; Explicit aliases can also occur in native calls and initializers.
 		&if icmp eq i8 %byte, '@' {
-			%candidate = @module.reference(~ctx/module[], ~token/span, %raw)
+			%candidate = @module.reference(~ctx/module[], @span.origin(~ctx/sources[], ~token/span), %raw)
 			; Unselected globals retain their original spelling.
 			&if icmp ne i64 %candidate, -1 {
 				&ref ~target: %Decl = @module.output(~ctx/module[], %candidate)
 				; Local prototype activation must preserve native spelling and escapes.
-				&if or i1 &(icmp ne i64 ~token/split, 0), &(icmp ne i64 &(@module.selected(~ctx/module[], ~token/span/file, %raw)), -1) {
+				&if or i1 &(icmp ne i64 ~token/split, 0), &(icmp ne i64 &(@module.selected(~ctx/module[], @span.source(~ctx/sources[], ~token/span), %raw)), -1) {
 					; Preserve every native argument and attribute outside the name.
 					&try @edits.replace(~edits, ~token/span, ~target/name)
 				}

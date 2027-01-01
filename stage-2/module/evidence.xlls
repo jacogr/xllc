@@ -84,7 +84,7 @@ define internal i1 @evidence.operand(&ref %FunctionEmitter ~work, %Span %site, &
 			&ret @evidence.call(~work, ~inner, %site, ~value, %defaults)
 		}
 		&ret true
-	} &else &if icmp eq i8 &(@module.sigil(~work/inputs/module[], %site, %word/data[0])), '@' {
+	} &else &if icmp eq i8 &(@module.sigil(~work/inputs/module[], @span.origin(~work/inputs/sources[], %site), %word/data[0])), '@' {
 		; Keep the selected source declaration without inventing a value type.
 		&ret @value.direct(~work, %site, %word, ~value)
 	} &else &if icmp eq i8 %word/data[0], '%' {

@@ -57,9 +57,12 @@ define private i1 @hygiene.keep(&ref %Hygiene ~plan, &ref %Section ~src, i64 %en
 			}
 		}
 		~site: %Span = %run/site
-		~site/start = add i64 ~site/start, &(sub i64 ~plan/pending, %run/offset)
-		~site/end = add i64 ~site/start, &(sub i64 ~stop, ~plan/pending)
-		&try @hygiene.append(~plan/edits, ~plan/pending, ~site, &Mapping::Exact, %run/expansion)
+		; Receiver separators have no authored range to split.
+		&if icmp eq i32 %run/kind, &Mapping::Exact {
+			~site/start = add i64 ~site/start, &(sub i64 ~plan/pending, %run/offset)
+			~site/end = add i64 ~site/start, &(sub i64 ~stop, ~plan/pending)
+		}
+		&try @hygiene.append(~plan/edits, ~plan/pending, ~site, %run/kind, %run/expansion)
 		~plan/pending = ~stop
 	}
 	&ret true
@@ -381,7 +384,7 @@ define private i1 @hygiene.grow(&ref %FunctionEmitter ~work, &ref %Hygiene ~plan
 		%run = ~plan/edits/data[~i]
 		~i = add i64 ~i, 1
 		; Unchanged fragments move without changing length.
-		&if icmp eq i32 %run/kind, &Mapping::Exact { &continue }
+		&if icmp ult i32 %run/kind, 3 { &continue }
 		%id = zext i32 &(sub i32 %run/kind, 3) to i64
 		%extra = sub i64 ~plan/names[%id]/fresh/len, &(sub i64 %run/site/end, %run/site/start)
 		; Bound additional output independently of spelling equivalence.
@@ -402,6 +405,7 @@ define private i1 @hygiene.apply(&ref %FunctionEmitter ~work, &ref %Hygiene ~pla
 	~growth: i64 = 0
 	&try @hygiene.grow(~work, ~plan, ~growth)
 	&try @array.reserve(~out/bytes/data, ~out/bytes/cap, ~out/bytes/len, ~growth)
+	~end: i64 = ~out/bytes/len
 	~out/bytes/len = add i64 ~out/bytes/len, ~growth
 	~query: ptr(%QueryName) = ~plan/queries
 	~i: i64 = ~plan/edits/len
@@ -410,8 +414,10 @@ define private i1 @hygiene.apply(&ref %FunctionEmitter ~work, &ref %Hygiene ~pla
 		~i = sub i64 ~i, 1
 		&ref ~run: %Mapping = ~plan/edits/data[~i]
 		%old = ~run/offset
-		%width = sub i64 ~run/site/end, ~run/site/start
-		%edited = icmp ne i32 ~run/kind, &Mapping::Exact
+		; Original offsets measure synthetic separators as well as authored runs.
+		%width = sub i64 ~end, %old
+		~end = %old
+		%edited = icmp uge i32 ~run/kind, 3
 		~size: i64 = %width
 		; Replacement bytes live in the independent name arena.
 		&if %edited {

@@ -1,11 +1,7 @@
 ; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-%Bytes = &struct { data: ptr(i8), inline: [4 x i8] }
-%View = &struct { data: ptr(i8), len: i64 }
-declare &borrowed %View @view(&const %Bytes ~b)
-declare void @use(%View)
-declare void @mut(&ref(invalidate) %Bytes ~b)
-
 define void @ordinary() { &ret }
 define void @probe(&ref %Bytes ~b) { &ret }
+
+&include "templates.xlls"
