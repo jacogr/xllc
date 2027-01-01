@@ -1,0 +1,17 @@
+# Copyright (c) 2026, 2027 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Compare the full implementation inside the probe, including hidden operands.
+origins	run	["{xllc}","build","--no-config","{dir}/probe.xlls","-I","{bindings}","-I","lib={lib}","-o","probe.bc"]
+origins	run	["cp","{dir}/caller.xlls","{dir}/templates.xlls","{dir}/source.xlls","{dir}/destination.xlls","."]
+origins	run	["{lli}","probe.bc"]
+origins	eq	stderr	""
+origins	contains	stdout	"%__m1 = call i32 @from_caller()"
+origins	contains	stdout	"%__m2 = call i32 @\"from template\"()"
+origins	contains	stdout	"call i32 @selected_target()"
+origins	contains	stdout	"call i32 @hidden()"
+origins	contains	stdout	"call i32 @read(ptr %xllc.1, i64 ptrtoint"
+origins	count	stdout	4	"call i32 @reader.advance("
+origins	contains	stdout	"call i32 @reader.local(%Reader %r)"
+origins	contains	stdout	"call i32 %xllc.4(ptr %xllc.1, ptr @.xllc.table.0)"
+origins	contains	stdout	"call %Reader @produce()"

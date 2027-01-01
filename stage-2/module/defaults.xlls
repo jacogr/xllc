@@ -128,14 +128,14 @@ define internal i1 @default.resolve(&ref %FunctionEmitter ~work, %Span %site, %S
 		; Inline literals and embed directives have no named declaration.
 		&if icmp ne i64 %id, -1 {
 			; Access belongs to this member, independently of the type name.
-			&try @access.literal(~work/inputs/module[], ~work/inputs/diagnostics[], %site, %id)
+			&try @access.literal(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], %site, %id)
 			%owner = ~work/inputs/module[]/symbols/data[%id]/decl
 			~actual = ~work/inputs/module[]/data[%owner]/literal[]/domain
 			; A declared domain is stronger than any contextual integer width.
 			&if icmp ne ptr ~actual, null {
 				; Preserve a qualified member's provider without mutating its siblings.
-				&if icmp ne i64 &(@module.selection(~work/inputs/module[], %site)), -1 {
-					&ret @type.provenance(~work/arena, %site, ~actual)
+				&if icmp ne i64 &(@module.selection(~work/inputs/module[], @span.origin(~work/inputs/sources[], %site))), -1 {
+					&ret @type.provenance(~work/arena, @span.origin(~work/inputs/sources[], %site), ~actual)
 				}
 				&ret true
 			}

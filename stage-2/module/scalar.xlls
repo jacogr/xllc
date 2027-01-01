@@ -61,7 +61,7 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 	}
 	~out/value = %word
 	; Both explicit and qualified addresses can have mapped physical names.
-	%candidate = @module.reference(~work/inputs/module[], %site, %word)
+	%candidate = @module.reference(~work/inputs/module[], @span.origin(~work/inputs/sources[], %site), %word)
 	; Ordinary LLVM addresses keep their authored spelling.
 	&if icmp ne i64 %candidate, -1 {
 		&ref ~target: %Decl = @module.output(~work/inputs/module[], %candidate)
@@ -70,7 +70,7 @@ define internal i1 @value.direct(&ref %FunctionEmitter ~work, %Span %site, %Str 
 	} &else &if icmp eq i8 %word/data[0], '@' {
 		~id: i64
 		; A managed address operand also names its physical declaration.
-		&try @access.ordinary(~work/inputs/module[], ~work/inputs/diagnostics[], %site, %word, ~id)
+		&try @access.ordinary(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], %site, %word, ~id)
 		; Unknown native addresses have no declaration to check.
 		&if icmp ne i64 ~id, -1 { ~out/symbol = @candidate.origin(~work/inputs/module[], ~id) }
 	}
@@ -1142,7 +1142,7 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 			&try @scalar.transfer(~work, ~stmt, ~target)
 			; The final write remains at the original execution point.
 			&if icmp ne ptr ~copy/type, null {
-				&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~target/type[], ~stmt/span)
+				&try @access.layout(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~target/type[], ~stmt/span)
 				&try @erased.copy(~work, ~target, ~copy, ~stmt/rhs, ~stmt/span)
 			} &else &if @scalar.bulk_zero(~work, ~whole_local, ~target/type[], ~value/value) {
 				&try @scalar.zero(~work, ~target, ~stmt/span)
@@ -1406,7 +1406,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 	; A void return may consist only of the directive.
 	&if @str.equal(%name, &s"&ret") { &ret @call.return(~work, ~stmt/span, ~stmt/second) }
 	; Storage and indexed receivers can start statements without an assignment.
-	%local = icmp ne i64 &(@str.find_byte(&s"~%", @module.sigil(~work/inputs/module[], ~stmt/first, %name/data[0]))), -1
+	%local = icmp ne i64 &(@str.find_byte(&s"~%", @module.sigil(~work/inputs/module[], @span.origin(~work/inputs/sources[], ~stmt/first), %name/data[0]))), -1
 	~candidate: i1 = and i1 %local, &(icmp eq i64 ~stmt/equal/end, 0)
 	; An uninitialized declaration can end in a parenthesized type.
 	&if and i1 ~candidate, &(icmp ne i64 ~stmt/second/end, 0) {
@@ -1456,7 +1456,7 @@ define private i1 @scalar.statement(&ref %FunctionEmitter ~work, &ref %Statement
 		&if and i1 &(xor i1 %colon, true), &(icmp ne i8 ~scan/data[~stmt/second/start], '=') {
 			&ret @emit.unsupported(~scan/diagnostics[], ~stmt/first)
 		}
-		%byte = @module.sigil(~work/inputs/module[], ~stmt/rhs, ~scan/data[~stmt/rhs/start])
+		%byte = @module.sigil(~work/inputs/module[], @span.origin(~work/inputs/sources[], ~stmt/rhs), ~scan/data[~stmt/rhs/start])
 		; An ordinary opcode still needs its own native operand walk.
 		&if or i1 ~stmt/owned, &(or i1 ~stmt/typed_rhs, &(icmp ne i64 &(@str.find_byte(&s"~&%@(", %byte)), -1)) {
 			&ret @scalar.ssa(~work, ~stmt, %name, %colon, %scope)

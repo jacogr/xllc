@@ -131,12 +131,12 @@ define private i1 @query.named(&ref %FunctionEmitter ~work, %Span %site, %Str %w
 		~typ: ptr(%TypeDef) = @module.find_type(~module, %word)
 		; Missing types leave the SSA lookup as the sole candidate.
 		&if icmp eq ptr ~typ, null { &ret true }
-		%id = @access.type(~module, %site/file, ~typ[]/decl)
+		%id = @access.type(~module, @span.source(~work/inputs/sources[], %site), ~typ[]/decl)
 		~type_site = ~module/data[%id]/name_span
 		; Hidden types cannot make a visible SSA name ambiguous.
 		&if icmp ne ptr ~module/access/view, null {
 			; Keep the normal access error if neither namespace is available.
-			&if !@access.visible(~module, %site/file, %id) {
+			&if !@access.visible(~module, @span.source(~work/inputs/sources[], %site), %id) {
 				&try @query.ssa(~work, %site, %word, ~value_site, ~work/inputs/diagnostics[])
 				~named = icmp eq i64 ~value_site/end, 0
 				&ret true

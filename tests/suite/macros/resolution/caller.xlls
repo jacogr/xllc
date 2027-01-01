@@ -1,0 +1,23 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "source.xlls" as io
+&include "templates.xlls"
+
+; Initialize ordinary emission before entering the independent workers.
+define void @ordinary() { ret void }
+
+; Caller and template both use io with different bindings.
+define i32 @expanded(io::%Reader %r) {
+	&forward(io::@pick(), %r, io::%Reader)
+}
+
+; Supplying a private name through a template never grants private access.
+define i32 @denied() { &pass(@hidden()) }
+define i32 @joined() { &advance(@hidden) }
+define i32 @partial() { &partial_name(%r) }
+define i32 @hidden_suffix(io::%Reader %r) { &pass(%r.local()) }
+define i32 @raw_denied() { &pass(call i32 @hidden()) }
+define i32 @caller_suffix(io::%Reader %r) { &pass(%r.advance()) }
+define i32 @qualified_producer() { &consume(io::@produce()) }
+define i32 @missing_selection() { &pass(@selected()) }

@@ -29,7 +29,7 @@ define internal i1 @outcome.header(&ref %FunctionEmitter ~work, %Span ~condition
 	; Empty conditions retain the ordinary missing-condition diagnostic.
 	&if icmp eq i64 ~condition/end, 0 { &ret true }
 	%text = @span.bytes(~work/inputs/sources[], ~condition)
-	%sigil = @module.sigil(~work/inputs/module[], ~condition, %text/data[0])
+	%sigil = @module.sigil(~work/inputs/module[], @span.origin(~work/inputs/sources[], ~condition), %text/data[0])
 	; Native instructions, negation and literals remain boolean tests.
 	&if icmp eq i64 &(@str.find_byte(&s"@%~&", %sigil)), -1 { &ret true }
 	~test/call = ~condition

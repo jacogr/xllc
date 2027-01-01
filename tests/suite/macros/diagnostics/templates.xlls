@@ -1,7 +1,7 @@
 ; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
-define void @bad() { &forward(io::) }
+define void @bad() { &forward(@   ) }
 define void @invalid() { &outer(~n) }
 define void @read() {
 	~n: i32
@@ -26,7 +26,7 @@ define void @caller() {
 define void @sibling() { &done() }
 
 &macro &forward($x) { &join($x) }
-&macro &join($x) { $x@write() }
+&macro &join($x) { $x"abcd"() }
 &macro &outer($x) { &inner($x) }
 &macro &inner($x) { $x: i32 = 0
 	$x/no = 1 }
@@ -37,13 +37,33 @@ define void @sibling() { &done() }
 &macro &reset($b) { @mut($b) }
 &macro &done() { &ret }
 
-define void @indexed() {
+&macro &index_error() {
 	~n: [2 x i32] = zeroinitializer
 	~n[0]/no = 1
 	&ret
 }
-define void @readonly() {
+&macro &store_error() {
 	~n: ptr(&const i32) = null
 	~n[0] = 1
 	&ret
 }
+
+; Expose the contracts to the including worker and their authored uses.
+%Bytes = &struct { data: ptr(i8), inline: [4 x i8] }
+%View = &struct { data: ptr(i8), len: i64 }
+declare &borrowed %View @view(&const %Bytes ~b)
+declare void @use(%View)
+declare void @mut(&ref(invalidate) %Bytes ~b)
+
+%Resource = &struct { n: i32 }
+declare &owned %Resource @make()
+&macro &replace_live() {
+	~r = @make()
+	~r = @make()
+	&ret
+}
+
+; All three workers run after recovery and use real private names.
+define void @indexed() { &index_error() }
+define void @readonly() { &store_error() }
+define void @ownership() { &replace_live() }

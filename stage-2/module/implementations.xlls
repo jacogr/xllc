@@ -26,7 +26,7 @@ define private i1 @impl.target(&ref %Context ~ctx, %Span %site, %Str %word, &ref
 	; Bare targets use the same local and included candidates as direct calls.
 	&if icmp eq i64 ~id, -1 {
 		; Retain the original linkage diagnostic even for an unused association.
-		&try @access.ordinary(~module, ~ctx/diagnostics, %site, %word, ~id)
+		&try @access.ordinary(~module, ~ctx/sources, ~ctx/diagnostics, %site, %word, ~id)
 		; The caller distinguishes a bad override from a missing convention.
 		&if icmp eq i64 ~id, -1 { &ret true }
 	}

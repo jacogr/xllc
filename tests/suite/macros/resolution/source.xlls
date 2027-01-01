@@ -1,0 +1,8 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+%Reader = &struct { n: i32 }
+declare i32 @from_caller()
+@pick = &alias @from_caller
+declare i32 @reader.advance(%Reader)
+declare %Reader @produce()

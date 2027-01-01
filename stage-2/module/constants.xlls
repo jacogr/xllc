@@ -213,7 +213,7 @@ define internal i1 @type.layout(&ref %FunctionEmitter ~work, &ref %Type ~typ, %S
 		&ret @section.generated(~work/body, ~value, %site)
 	}
 	; Layout operands include both explicit queries and generic arguments.
-	&try @access.layout(~work/inputs/module[], ~work/inputs/diagnostics[], ~typ, %site)
+	&try @access.layout(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/diagnostics[], ~typ, %site)
 	; Validate the whole object once before emitting either component.
 	&if !@constant.fixed(~work, ~typ) {
 		&ret @diagnostics.error(~work/inputs/diagnostics[], %site, &s"unsized_type", &s"layout query requires a sized type", &s"provide a sized type or measure a pointer to it")
