@@ -26,7 +26,8 @@ define private i32 @default.category(&ref %FunctionEmitter ~work, %Span ~site, %
 	&if icmp eq i8 %word/data[0], '&' {
 		; The discovery record knows whether the authored asset requested a terminator.
 		&if @str.equal(%word, &s"&embed") {
-			%request = @literal.request(~module, ~site)
+			~limit: i64
+			%request = @literal.operand_request(~module, ~work/inputs/sources[], ~work/inputs/files[], ~site, ~limit)
 			; The operand emitter diagnoses an unavailable request.
 			&if icmp eq i64 %request, -1 { &ret &Default::None }
 			&ret select i1 ~work/inputs/files[]/embeds/data[%request]/terminated, i32 &Default::String, i32 &Default::Slice

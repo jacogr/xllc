@@ -579,7 +579,7 @@ define private i1 @call.written_field(&ref %FunctionEmitter ~work, &ref %Resolve
 		&try @str.equal(%fn[]/linkage, &s"external")
 	}
 	&ref ~decl: %Decl = ~work/inputs/module[]/data[%fn[]/decl]
-	&try icmp eq i32 ~decl/body/file, ~call/site/file
+	&try icmp eq i32 ~decl/body/file, &(@span.source(~work/inputs/sources[], ~call/site))
 	&try @str.equal(~decl/name, ~call/name)
 	&ref ~sig: %Signature = %fn[]/signature
 	&try icmp eq ptr ~sig/generics, null

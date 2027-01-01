@@ -52,3 +52,7 @@ define i32 @control(other::%Reader %r) {
 	~receiver = $value
 	&advance(~receiver)
 }
+
+&macro &empty() {}
+&macro &load_asset($value) {~b = $value
+	~c: &typeof(&embed z"caller.xlls") = &embed z"caller.xlls"}

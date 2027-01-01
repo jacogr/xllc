@@ -227,11 +227,12 @@ define private i1 @query.read(&ref %FunctionEmitter ~work, %Span %range, i32 %mo
 	; An embedded asset has a recorded representation and needs no backing
 	; allocation when used only for discovery.
 	&if @str.equal(%word, &s"&embed") {
-		%id = @literal.request(~work/inputs/module[], ~parts/first[0])
+		~limit: i64
+		%id = @literal.operand_request(~work/inputs/module[], ~work/inputs/sources[], ~work/inputs/files[], ~parts/first[0], ~limit)
 		; Require the exact request, including the optional terminator marker.
 		&if icmp eq i64 %id, -1 { &ret @emit.unsupported(~parser/diagnostics[], ~parts/span) }
 		; Extra tokens must not disappear from an unevaluated expression.
-		&if icmp ne i64 ~work/inputs/files[]/embeds/data[%id]/site/end, ~parts/span/end {
+		&if icmp ne i64 ~limit, ~parts/span/end {
 			&ret @emit.unsupported(~parser/diagnostics[], ~parts/span)
 		}
 		&ret @default.resolve(~work, ~parts/first[0], %word, %expected, false, ~out)

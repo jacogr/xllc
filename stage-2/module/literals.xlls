@@ -42,6 +42,25 @@ define internal i64 @literal.request(&ref %Module ~module, %Span %site) {
 	&ret @index.find(~module/requests, @module.site_key(~key, %site))
 }
 
+; Match the entire discovered operand within one exact run. Return the end
+; in the worker's coordinates so bounded scans never consume a physical offset.
+define internal i64 @literal.operand_request(&ref %Module ~module, &ref %Sources ~sources, &ref %Inputs ~files, %Span %site, &ref i64 ~end) {
+	%origin = @span.origin(~sources, %site)
+	%id = @literal.request(~module, %origin)
+	; Discovery alone may establish an asset identity.
+	&if icmp eq i64 %id, -1 { &ret -1 }
+	%request = ~files/embeds/data[%id]/site
+	~end = add i64 %site/start, &(sub i64 %request/end, %request/start)
+	; Physical operands already belong to the indexed source snapshot.
+	&if icmp ne i32 %site/file, -1 { &ret %id }
+	~run: %Mapping
+	; Never complete a partial request with text supplied by a different run.
+	&if !@section.range(~sources/expansion[], %site/start, ~end, ~run) { &ret -1 }
+	; A generated spelling cannot stand for an authored path.
+	&if icmp ne i32 ~run/kind, &Mapping::Exact { &ret -1 }
+	&ret %id
+}
+
 ; Only an explicit z selects a pointer for a scanned inline string.
 define internal i1 @literal.terminated(%Str %word) {
 	&ret icmp eq i8 %word/data[1], 'z'
@@ -302,12 +321,13 @@ define internal i1 @literal.length(&ref %Type.Parser ~parser, &ref %Module ~modu
 	&if icmp ne i8 %word/data[0], '&' { &ret true }
 	; A recorded request refers to the original snapshot, including trailing zeros.
 	&if @str.equal(%word, &s"&embed") {
-		%request = @literal.request(~module, ~parts/first[0])
+		~end: i64
+		%request = @literal.operand_request(~module, ~parser/sources[], ~files, ~parts/first[0], ~end)
 		; A malformed expression cannot supply a known length.
 		&if icmp eq i64 %request, -1 { &ret true }
 		&ref ~use: %EmbedUse = ~files/embeds/data[%request]
 		; Reject trailing operands after the path.
-		&if icmp ne i64 ~use/site/end, ~parts/span/end { &ret true }
+		&if icmp ne i64 ~end, ~parts/span/end { &ret true }
 		&ret @literal.unsigned(~parser/arena[], ~files/data[~use/input]/bytes/len, ~out)
 	}
 	; Both an inline string and a symbolic name are single scanner tokens.

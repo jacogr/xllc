@@ -31,7 +31,22 @@ define private i1 @lower(&ref %ModuleEmitter ~parent, &ref %Macros ~table, %Str 
 	; Compare the entire implementation without the different function names.
 	&try @buffer.append(~out, @buffer.view(~work/allocations/bytes))
 	&try @buffer.append(~out, @buffer.view(~work/prologue/bytes))
-	&ret @buffer.append(~out, @buffer.view(~work/body/bytes))
+	&try @buffer.append(~out, @buffer.view(~work/body/bytes))
+	; Publication is gated until M7. Inspect pending origins before release.
+	&if @str.equal(%name, &"@assets") {
+		~entry: ptr(%PendingAsset) = ~work/pending
+		~count: i64 = 0
+		; Representation queries must not request additional backings.
+		&while icmp ne ptr ~entry, null {
+			%site = ~entry[]/backing/site
+			&try icmp ne i32 %site/file, -1
+			&try @file.write_all(1, @span.bytes(~parent/inputs/sources[], %site))
+			~count = add i64 ~count, 1
+			~entry = ~entry[]/next
+		}
+		&try icmp eq i64 ~count, 3
+	}
+	&ret true
 }
 
 ; Verify the post-teardown code and the physical spelling of a rejected use.
@@ -49,6 +64,32 @@ define private i1 @reject(&ref %ModuleEmitter ~parent, &ref %Macros ~table, %Str
 	&try icmp ne ptr ~item/expansions, null
 	&try icmp ne ptr ~item/expansions[]/primary, null
 	&ret @str.equal(@span.bytes(~parent/inputs/sources[], ~item/primary), %token)
+}
+
+; Compare discovery, query folding and storage with the handwritten control.
+define private i1 @assets(&ref %ModuleEmitter ~parent, &ref %Macros ~table, &ref %Diagnostics ~items) {
+	~control: %Buffer = zeroinitializer
+	~actual: %Buffer = zeroinitializer
+	&defer @buffer.reset(~control)
+	&defer @buffer.reset(~actual)
+	&try @lower(~parent, ~table, &"@assets_control", ~items, ~control)
+	&try @lower(~parent, ~table, &"@assets", ~items, ~actual)
+	&ret @str.equal(@buffer.view(~control), @buffer.view(~actual))
+}
+
+; The written suffix and its advice must survive an unrelated empty expansion.
+define private i1 @prefix(&ref %ModuleEmitter ~parent, &ref %Macros ~table) {
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~out: %Buffer = zeroinitializer
+	&defer @buffer.reset(~out)
+	; The misspelled type is not a valid field base.
+	&if @lower(~parent, ~table, &"@prefix", ~items, ~out) { &ret false }
+	&try icmp eq i64 ~items/len, 1
+	&ref ~item: %Diagnostic = ~items/data[0]
+	&try @str.equal(~item/secondary_note, &"trailing text after the struct name")
+	&try icmp ne i32 ~item/secondary/file, -1
+	&ret @str.equal(@span.bytes(~parent/inputs/sources[], ~item/secondary), &"algin 16")
 }
 
 ; Use real catalogue registrations without exposing macro expansion publicly.
@@ -72,6 +113,8 @@ define private i1 @probe(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 	&try @lower(~parent, ~table, &"@caller_suffix", ~ctx/diagnostics, ~actual)
 	&try @lower(~parent, ~table, &"@qualified_producer", ~ctx/diagnostics, ~actual)
 	&try @file.write_all(1, @buffer.view(~actual))
+	&try @assets(~parent, ~table, ~ctx/diagnostics)
+	&try @prefix(~parent, ~table)
 	&try @reject(~parent, ~table, &"@hidden_suffix", &"private_access", &"local")
 	&try @reject(~parent, ~table, &"@raw_denied", &"private_access", &"@hidden")
 	&try @reject(~parent, ~table, &"@missing_selection", &"missing_import", &"@selected")

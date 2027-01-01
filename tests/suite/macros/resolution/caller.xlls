@@ -21,3 +21,26 @@ define i32 @raw_denied() { &pass(call i32 @hidden()) }
 define i32 @caller_suffix(io::%Reader %r) { &pass(%r.advance()) }
 define i32 @qualified_producer() { &consume(io::@produce()) }
 define i32 @missing_selection() { &pass(@selected()) }
+
+; The first request remains caller text. The next two cross template boundaries.
+define i64 @assets() {&empty()
+	~a: ptr(i8) = &embed z"source.xlls"
+	&load_asset(&embed z"destination.xlls")
+	&ret &countof(&embed "source.xlls")
+}
+
+; Use identical backing slots and discovery queries without expansion.
+define i64 @assets_control() {
+	~a: ptr(i8) = &embed z"source.xlls"
+	~b = &embed z"destination.xlls"
+	~c: &typeof(&embed z"caller.xlls") = &embed z"caller.xlls"
+	&ret &countof(&embed "source.xlls")
+}
+
+%Thread = &struct { machine: i64, program: i64 }
+define void @prefix() {
+	&empty()
+	~t: %Thread algin 16 = zeroinitializer
+	~t/machine = 1
+	&ret
+}

@@ -521,7 +521,7 @@ define private void @path.type_prefix(&ref %FunctionEmitter ~work, &ref %Type ~t
 	&if icmp ne ptr %def[]/target, null { &ret }
 	&if icmp ne ptr %def[]/generics, null { &ret }
 	&if icmp eq ptr ~module/access/view, null { &ret }
-	&if !@access.visible(~module, %head/file, %def[]/decl) { &ret }
+	&if !@access.visible(~module, @span.source(~files, %head), %def[]/decl) { &ret }
 	; Query the same scoped and raw destinations as &typeof, including forward uses.
 	~ssa: %Span = zeroinitializer
 	&if !@query.ssa(~work, %head, %word, ~ssa, ~ignored) { &ret }
