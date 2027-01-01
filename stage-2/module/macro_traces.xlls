@@ -8,22 +8,21 @@
 ; The worker arena keeps ancestry live through lowering, independently of
 ; the stack of lexical environments used to look up supplied arguments.
 %MacroTrace = &struct { id: i32, parent: i32, name: %Span, next: ptr(%MacroTrace) }
-%MacroExpansion = &struct { traces: ptr(%MacroTrace), count: i32, remaining: i64, active: i32 }
 
 ; Build one temporary dense index on the first retained invocation. A long
 ; list of sibling calls then costs one traversal, not one per note.
 %WorkerTrace = &struct {
-	state: %MacroExpansion, errors: i64, findings: i64,
+	traces: ptr(%MacroTrace), count: i32, active: i32, errors: i64, findings: i64,
 	index: ptr(ptr(%MacroTrace)), attempted: i1
 }
 
 define private i1 @trace.index(&ref %WorkerTrace ~trace, &ref %Arena ~arena) {
 	&if ~trace/attempted { &ret icmp ne ptr ~trace/index, null }
 	~trace/attempted = true
-	~n: i64 = zext i32 ~trace/state/count to i64
+	~n: i64 = zext i32 ~trace/count to i64
 	~index: ptr(ptr(%MacroTrace)) = @arena.alloc(~arena, &(add i64 ~n, 1))
 	&try icmp ne ptr ~index, null
-	~row: ptr(%MacroTrace) = ~trace/state/traces
+	~row: ptr(%MacroTrace) = ~trace/traces
 	&while icmp ne i64 ~n, 0 {
 		&try icmp ne ptr ~row, null
 		&try icmp eq i64 &(zext i32 ~row[]/id to i64), ~n
@@ -40,7 +39,7 @@ define private ptr(%InvocationNote) @trace.copy(&ref %WorkerTrace ~trace, &ref %
 	~head: ptr(%InvocationNote) = null
 	~next: ptr(ptr(%InvocationNote)) = &addr(~head)
 	&while icmp ne i32 ~id, 0 {
-		&if icmp ugt i32 ~id, ~trace/state/count { &ret null }
+		&if icmp ugt i32 ~id, ~trace/count { &ret null }
 		%row = ~trace/index[&(zext i32 ~id to i64)]
 		&if icmp uge i32 %row[]/parent, ~id { &ret null }
 		~next[] = @arena.create(~text)
@@ -75,7 +74,7 @@ define internal void @trace.translate(&ref %WorkerTrace ~trace, &ref %Arena ~are
 		~primary: i32 = 0
 		~related: i32 = 0
 		~secondary: i32 = 0
-		&if !~item/unlocated { ~primary = @trace.site(~body, ~item/primary, ~trace/state/active) }
+		&if !~item/unlocated { ~primary = @trace.site(~body, ~item/primary, ~trace/active) }
 		&if icmp ne i64 ~item/note/len, 0 { ~related = @trace.site(~body, ~item/related, 0) }
 		&if icmp ne i64 ~item/secondary_note/len, 0 { ~secondary = @trace.site(~body, ~item/secondary, 0) }
 		; Complete all mandatory translations before allocating optional notes.

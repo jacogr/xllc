@@ -35,3 +35,25 @@ measure	run	["cp","{dir}/data/active.xlls","input.xlls"]
 measure	run	["cp","{dir}/data/defs.xlls","."]
 measure	run	["{lli}","measure.bc"]
 measure	contains	stdout	"calls=3 bytes=231 runs=15 "
+
+# The two outer invocations forward their own SSA and mutable temporaries.
+hygiene	run	["{xllc}","build","{dir}/hygiene.xlls","-I","{bindings}","-I","lib={lib}","-o","hygiene.bc"]
+hygiene	run	["cp","-R","{dir}/data","."]
+hygiene	run	["{lli}","hygiene.bc"]
+hygiene	eq	stderr	""
+hygiene	contains	stdout	"%__m4 = add i32 %__m5, 1"
+hygiene	contains	stdout	"%__m5: %Word = add i32 2, 3"
+hygiene	contains	stdout	"&if %__m6 = @maybe()"
+hygiene	contains	stdout	"&else %__m8 { &ret %__m8 }"
+hygiene	contains	stdout	"%Local = &alias i32"
+hygiene	contains	stdout	"~__m3: %Local = %__m2"
+hygiene	contains	stdout	"%__m4 = add i32 ~__m3, %__m2"
+hygiene	contains	stdout	"%__m8 = add i32 ~__m7, %__m6"
+hygiene	contains	stdout	"%answer = add i32 ~sum, 0"
+hygiene	contains	stdout	"~__m1 = @plain()"
+hygiene	contains	stdout	"&if ~__m2 = @maybe() { &ret ~__m2 }"
+hygiene	contains	stdout	"&ret ~__m1"
+hygiene	run	["{xllc}","check","data/handwritten.xlls"]
+hygiene	same	main.ll	control.ll
+hygiene	run	["{lli}","main.ll"]
+hygiene	exit	42
