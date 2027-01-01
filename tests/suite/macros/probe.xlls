@@ -1,0 +1,106 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:str> { %Str, @str.equal }
+&include "../../../stage-2/module/macros.xlls"
+
+; Load the same active fragments as ordinary collection, with no public gate.
+define private i1 @probe.load(&ref %Context ~ctx, &ref %Macros ~table, %Str %path) {
+	&try @include.load(~ctx/inputs, ~ctx/sources, ~ctx/diagnostics, ~ctx/fragments, %path)
+	&ret @macro.collect(~ctx, ~table)
+}
+
+; Check authored ranges after both scanner and included file traversal finish.
+define private i1 @probe.active(&ref %Context ~ctx) {
+	~table: %Macros = zeroinitializer
+	&try @probe.load(~ctx, ~table, &"data/active.xlls")
+	; An earlier function sees a later declaration from an included file.
+	%wrap = ~table/calls
+	&try icmp ne ptr %wrap, null
+	&try @str.equal(@span.bytes(~ctx/sources, %wrap[]/name), &"&wrap")
+	&try icmp eq i32 %wrap[]/full/file, 0
+	&try icmp eq i32 %wrap[]/target[]/full/file, 1
+	&try @str.equal(@span.bytes(~ctx/sources, %wrap[]/target[]/params/last[]/site), &"$body")
+	; The nested comma belongs to one argument and the block is last.
+	&try icmp eq i64 %wrap[]/args/len, 3
+	&try @str.equal(@span.bytes(~ctx/sources, %wrap[]/args/first[]/site), &"~dst")
+	&try @str.equal(@span.bytes(~ctx/sources, %wrap[]/args/first[]/next[]/site), &"&(add i32 1, 2)")
+	&try %wrap[]/args/last[]/block
+	&try icmp eq i64 %wrap[]/args/last[]/site/end, %wrap[]/full/end
+	; Calls inside the supplied block precede calls from later templates.
+	%leaf = %wrap[]/next
+	&try icmp ne ptr %leaf, null
+	&try @str.equal(@span.bytes(~ctx/sources, %leaf[]/name), &"&leaf")
+	%forward = %leaf[]/next
+	&try icmp ne ptr %forward, null
+	&try icmp eq ptr %forward[]/next, null
+	&try @str.equal(@span.bytes(~ctx/sources, %forward[]/full), &"&relay($dst, $value, $body)")
+	&try @str.equal(@span.bytes(~ctx/sources, %forward[]/args/last[]/site), &"$body")
+	&try icmp eq i32 %forward[]/args/last[]/site/file, 1
+	; Preserve lexical references without selecting the unused provider.
+	&try icmp eq ptr ~ctx/imports/uses, null
+	&try icmp eq i64 ~table/qualified/len, 3
+	%caller = ~table/qualified/first[]/site
+	&try icmp eq i64 %caller/start, %leaf[]/args/first[]/site/start
+	&try icmp eq i32 %caller/file, 0
+	&try @str.equal(@span.bytes(~ctx/sources, %caller), &"caller::@value")
+	%provider = ~table/qualified/first[]/next[]/site
+	&try icmp eq i32 %provider/file, 1
+	&try @str.equal(@span.bytes(~ctx/sources, %provider), &"provider::@write")
+	&ret @str.equal(@span.bytes(~ctx/sources, ~table/qualified/last[]/site), &"dormant::@ignored")
+}
+
+; A split function header still owns its nullary statement call.
+define private i1 @probe.split() {
+	~ctx: %Context = zeroinitializer
+	&defer @context.finish(~ctx, 0)
+	~table: %Macros = zeroinitializer
+	&try @probe.load(~ctx, ~table, &"data/gated.xlls")
+	&try icmp ne ptr ~table/calls, null
+	&try icmp eq ptr ~table/calls, ~table/tail
+	&try icmp eq i64 ~table/calls[]/args/len, 0
+	&ret @str.equal(@span.bytes(~ctx/sources, ~table/calls[]/full), &"&stop()")
+}
+
+; Consume exactly one expected diagnostic while the original source is live.
+define private i1 @probe.reject(%Str %path, %Str %code, %Str %site) {
+	~ctx: %Context = zeroinitializer
+	&defer @context.finish(~ctx, 0)
+	~table: %Macros = zeroinitializer
+	; A successful collection must never satisfy a rejection fixture.
+	&if @probe.load(~ctx, ~table, %path) { &ret false }
+	&try icmp eq i64 ~ctx/diagnostics/len, 1
+	&try @str.equal(~ctx/diagnostics/data[0]/code, %code)
+	&try @str.equal(@span.bytes(~ctx/sources, ~ctx/diagnostics/data[0]/primary), %site)
+	~ctx/reported = true
+	&ret true
+}
+
+; Isolate syntax failures so recovery cannot hide a missing diagnostic.
+define private i1 @probe.errors() {
+	&try @probe.reject(&"data/duplicate.xlls", &"duplicate_macro", &"&one")
+	&try @probe.reject(&"data/param.xlls", &"duplicate_macro_parameter", &"$x")
+	&try @probe.reject(&"data/invalid.xlls", &"invalid_macro_parameter", &"x")
+	&try @probe.reject(&"data/reserved.xlls", &"reserved_macro_name", &"&if")
+	&try @probe.reject(&"data/groups.xlls", &"invalid_macro", &"&macro &bad[$x] {}")
+	&try @probe.reject(&"data/arity.xlls", &"macro_arity", &"&one(1) {}")
+	&try @probe.reject(&"data/missing.xlls", &"invalid_macro_call", &"&one")
+	&try @probe.reject(&"data/comma.xlls", &"missing_list_element", &",")
+	&try @probe.reject(&"data/extra.xlls", &"invalid_macro_call", &"&one(1) {}")
+	&ret @probe.reject(&"data/broken.xlls", &"mismatched_closing_delimiter", &"]")
+}
+
+; Distinct statuses separate discovery, teardown and negative cases.
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	%ok = @probe.active(~ctx)
+	%status = @context.finish(~ctx, 0)
+	; The active fixture must complete without diagnostics.
+	&if !%ok { &ret 2 }
+	&if icmp ne i32 %status, 0 { &ret 3 }
+	; The public rejection fixture is valid for the internal collector.
+	&if !@probe.split() { &ret 5 }
+	; Require every syntax rejection at its authored range.
+	&if !@probe.errors() { &ret 4 }
+	&ret 0
+}
