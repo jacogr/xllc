@@ -8,7 +8,7 @@
 &include "aliases.xlls"
 &include "queries.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.reset, @buffer.append, @buffer.append_byte, @buffer.append_decimal, @buffer.destroy, @buffer.view }
 &include "../source/continuation.xlls"
 &include "../source/span.xlls"
 &include "bindings.xlls"
@@ -424,7 +424,9 @@ define private i1 @path.extract(&ref %FunctionEmitter ~work, %Str %aggregate, &r
 ; Suggest one dereference only when the immediate pointee declares the field.
 define private i1 @path.pointer_field(&ref %FunctionEmitter ~work, &ref %Type ~typ, %Span ~path, %Span ~field, %Str %name) {
 	~path/end = sub i64 ~field/start, 1
-	%base = @span.authored(~work/inputs/sources[], ~path)
+	~display: %Buffer = zeroinitializer
+	&defer @buffer.reset(~display)
+	%base = @span.path(~work/inputs/sources[], ~path, ~display)
 	~item: %Diagnostic = zeroinitializer {
 		code = &"missing_dereference",
 		primary = ~field,
@@ -642,11 +644,15 @@ define private i1 @path.invalid_base(&ref %FunctionEmitter ~work, &ref %Type ~ty
 		}
 	}
 	&if !%bare { ~root/end = sub i64 %field/start, 1 }
-	~base = @span.authored(~work/inputs/sources[], ~root)
+	~display: %Buffer = zeroinitializer
+	&defer @buffer.reset(~display)
+	~base = @span.path(~work/inputs/sources[], ~root, ~display)
 	&owned ~path: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~path)
 	&if and i1 &(xor i1 %bare, true), &(icmp ne i64 ~prior/relative/end, 0) {
-		%prefix = @span.bytes(~work/inputs/sources[], ~prior/relative)
+		~display_prefix: %Buffer = zeroinitializer
+		&defer @buffer.reset(~display_prefix)
+		%prefix = @span.path(~work/inputs/sources[], ~prior/relative, ~display_prefix)
 		&if icmp eq i32 &(@fmt.write2(~path, &"{}/{}", %prefix, ~base)), &Fmt::Ok { ~base = @buffer.view(~path) }
 	}
 	%name = @span.bytes(~work/inputs/sources[], %field)

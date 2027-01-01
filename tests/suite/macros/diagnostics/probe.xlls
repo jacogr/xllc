@@ -3,7 +3,8 @@
 
 &import <lib:encoding/json> { %Json, @json.object, @json.end_object, @json.finish, @json.destroy }
 &import <lib:buffer> { %Buffer, @buffer.view, @buffer.reset }
-&import <lib:str> { @str.equal }
+&import <lib:str> { @str.equal, @str.find_byte }
+&import <lib:memory/arena> { @arena.create }
 &import <lib:collections/string_set> { %StringSet }
 &include "../../../../stage-2/commands/machine.xlls"
 &include "../../../../stage-2/commands/inspect_json.xlls"
@@ -30,6 +31,35 @@ define private i1 @spelling(&ref %Sources ~files, i32 %file) {
 	&try icmp eq i32 &(@trace.site(~body, ~site, 0)), 1
 	&try icmp eq i64 ~site/start, 161
 	&ret icmp eq i64 ~site/end, 163
+}
+
+; Substitute the two ~n tokens just as hygiene does, keeping the index
+; and field in their original runs. Exercise the real path diagnostics.
+define private i1 @indexed(&ref %ModuleEmitter ~parent, &ref %Decl ~decl, %Span ~rest) {
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	~work/trace = @arena.create(~work/arena)
+	&try icmp ne ptr ~work/trace, null
+	~work/trace[] = zeroinitializer
+	~work/trace[]/errors = ~work/inputs/diagnostics[]/len
+	~work/trace[]/findings = ~work/inputs/context[]/findings/len
+	~i: i64 = 0
+	&while icmp ult i64 ~i, 2 {
+		%offset = @str.find_byte(@span.bytes(~work/inputs/sources[], ~rest), '~')
+		&try icmp ne i64 %offset, -1
+		~part: %Span = ~rest
+		~part/end = add i64 ~rest/start, %offset
+		&try @section.source(~work/expanded, ~work/inputs/sources[], ~part)
+		~part/start = ~part/end
+		~part/end = add i64 ~part/start, 2
+		&try @section.generated(~work/expanded, &"~__m1", ~part)
+		~rest/start = ~part/end
+		~i = add i64 ~i, 1
+	}
+	&try @section.source(~work/expanded, ~work/inputs/sources[], ~rest)
+	&try @emitter.view(~work)
+	&ret xor i1 &(@emit.definition(~work, ~decl)), true
 }
 
 define private i1 @one(&ref %ModuleEmitter ~parent, &ref %Decl ~decl, &ref %MacroBody ~body) {
@@ -95,6 +125,11 @@ define private i1 @probe(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
 
 	&try icmp eq i64 ~n, 6
 	&try icmp eq i64 ~ctx/diagnostics/len, 2
+	; The two final definitions follow the macro declarations.
+	&while icmp ne ptr ~row[]/next[]/next, null { ~row = ~row[]/next }
+	&try @indexed(~parent, ~ctx/module/data[%id], ~row[]/site)
+	&try @indexed(~parent, ~ctx/module/data[%id], ~row[]/next[]/site)
+	&try icmp eq i64 ~ctx/diagnostics/len, 4
 	&try icmp eq i64 ~ctx/findings/len, 4
 	&try icmp eq ptr ~ctx/findings/data[3]/expansions[]/primary, null
 	&try icmp eq ptr ~ctx/findings/data[0]/expansions[]/related, null

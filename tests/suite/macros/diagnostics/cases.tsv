@@ -24,3 +24,9 @@ evidence	json	report.json	/diagnostics/0/location/expansions	[{"name":"&join"},{
 evidence	json	report.json	/findings/2/secondary/location/expansions	[{"name":"&reset","line":16}]
 evidence	json	inspect.json	/symbol/findings/2/secondary/location/expansions	[{"name":"&reset","line":16}]
 evidence	json	inspect.json	/symbol/findings/3/related/location/expansions	[{"name":"&get","line":21}]
+# A private name and its original index occupy different mapping runs.
+evidence	contains	stderr	"cannot select 'no' on '~n[0]'"
+evidence	json	stdout	/diagnostics/2	{"code":"invalid_field_base","data":{"base":"~n[0]"}}
+evidence	json	stdout	/diagnostics/3	{"code":"readonly_store","data":{"path":"~n[0]"}}
+evidence	absent	stdout	"~__m1"
+evidence	absent	stderr	"~__m1"

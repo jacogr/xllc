@@ -9,18 +9,8 @@
 %Mapping = &struct { offset: i64, kind: i32, expansion: i32, site: %Span }
 %Section = &struct { bytes: %Buffer, data: ptr(%Mapping), len: i64, cap: i64 }
 
-; A half-open range must fit one run. A cursor at EOF uses the final
-; run's end, while a cursor at an interior boundary uses the next run.
-define internal i1 @section.range(&ref %Section ~out, i64 %start, i64 %end, &ref %Mapping ~origin) {
-	&ret @section.origin(~out, %start, %end, ~origin, false)
-}
-
-; Diagnostics can select the leading operation of a mixed expression.
-; Mapping and token validation still require a complete contiguous range.
-define internal i1 @section.origin(&ref %Section ~out, i64 %start, i64 ~end, &ref %Mapping ~origin, i1 %clip) {
-	&try icmp ule i64 %start, ~end
-	&try icmp ule i64 ~end, ~out/bytes/len
-	&try icmp ne i64 ~out/len, 0
+; Find the containing run for a valid cursor in a nonempty section.
+define internal i64 @section.run(&ref %Section ~out, i64 %start) {
 	~lo: i64 = 0
 	~hi: i64 = ~out/len
 	; The first run always starts at zero and hi is exclusive.
@@ -34,13 +24,30 @@ define internal i1 @section.origin(&ref %Section ~out, i64 %start, i64 ~end, &re
 			~hi = %mid
 		}
 	}
-	&if icmp ult i64 ~hi, ~out/len {
-		&if icmp ugt i64 ~end, ~out/data[~hi]/offset {
+	&ret ~lo
+}
+
+; A half-open range must fit one run. A cursor at EOF uses the final
+; run's end, while a cursor at an interior boundary uses the next run.
+define internal i1 @section.range(&ref %Section ~out, i64 %start, i64 %end, &ref %Mapping ~origin) {
+	&ret @section.origin(~out, %start, %end, ~origin, false)
+}
+
+; Diagnostics can select the leading operation of a mixed expression.
+; Mapping and token validation still require a complete contiguous range.
+define internal i1 @section.origin(&ref %Section ~out, i64 %start, i64 ~end, &ref %Mapping ~origin, i1 %clip) {
+	&try icmp ule i64 %start, ~end
+	&try icmp ule i64 ~end, ~out/bytes/len
+	&try icmp ne i64 ~out/len, 0
+	%lo = @section.run(~out, %start)
+	%hi = add i64 %lo, 1
+	&if icmp ult i64 %hi, ~out/len {
+		&if icmp ugt i64 ~end, ~out/data[%hi]/offset {
 			&try %clip
-			~end = ~out/data[~hi]/offset
+			~end = ~out/data[%hi]/offset
 		}
 	}
-	~origin = ~out/data[~lo]
+	~origin = ~out/data[%lo]
 	&if icmp eq i32 ~origin/kind, &Mapping::Exact {
 		~origin/site/start = add i64 ~origin/site/start, &(sub i64 %start, ~origin/offset)
 		~origin/site/end = add i64 ~origin/site/start, &(sub i64 ~end, %start)

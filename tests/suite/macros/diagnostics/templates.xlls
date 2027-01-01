@@ -36,3 +36,14 @@ define void @sibling() { &done() }
 &macro &later($v) { &defer @use($v) }
 &macro &reset($b) { @mut($b) }
 &macro &done() { &ret }
+
+define void @indexed() {
+	~n: [2 x i32] = zeroinitializer
+	~n[0]/no = 1
+	&ret
+}
+define void @readonly() {
+	~n: ptr(&const i32) = null
+	~n[0] = 1
+	&ret
+}
