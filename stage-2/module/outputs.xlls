@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -45,7 +45,7 @@ define internal void @output.check(&ref %FunctionEmitter ~work, %Span %site) {
 			help = &s"initialize the output on every successful path",
 		}
 		@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
-		@diagnostic.string(~item, &s"value", %root[]/name)
+		@diagnostic.string(~item, &s"value", @span.authored(~work/inputs/sources[], %root[]/site))
 		@diagnostic.string(~item, &s"operation", &s"return")
 		; A nested witness retains its declaration and full spelling.
 		&if icmp ne ptr %root, %missing { @initialization.describe(~work, ~item, %missing, true) }

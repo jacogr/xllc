@@ -1,6 +1,7 @@
 ; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
+&import <lib:buffer> { %Buffer, @buffer.append, @buffer.view }
 &import <lib:str> { %Str, @str.slice }
 &include "source.xlls"
 
@@ -15,6 +16,45 @@ define internal i1 @span.same_start(%Span %a, %Span %b) {
 ; Borrow bytes until sources are destroyed, independently of descriptor growth.
 define internal %Str @span.bytes(&ref %Sources ~files, %Span %span) {
 	&ret @str.slice(@sources.bytes(~files, %span/file), %span/start, %span/end)
+}
+
+; Display a rewritten binding by its original spelling. Lookup and
+; deduplication continue to use the worker-local bytes and coordinates.
+define internal %Str @span.authored(&ref %Sources ~files, %Span %site) {
+	&if and i1 &(icmp eq i32 %site/file, -1), &(icmp ne ptr ~files/expansion, null) {
+		~origin: %Mapping
+		&if @section.range(~files/expansion[], %site/start, %site/end, ~origin) {
+			&if icmp eq i32 ~origin/kind, &Mapping::Generated { &ret @span.bytes(~files, ~origin/site) }
+		}
+	}
+	&ret @span.bytes(~files, %site)
+}
+
+; A diagnostic path can mix rewritten locals with unchanged indices and
+; fields. Substitute only generated runs, preserving punctuation verbatim.
+define internal %Str @span.path(&ref %Sources ~files, %Span %site, &ref %Buffer ~text) {
+	%bytes = @span.bytes(~files, %site)
+	&if icmp ne i32 %site/file, -1 { &ret %bytes }
+	&ref ~body: %Section = &addr(~files/expansion[])
+	&if icmp eq i64 ~body/len, 0 { &ret %bytes }
+	~i = @section.run(~body, %site/start)
+	~cursor: i64 = 0
+	&while icmp ult i64 ~i, ~body/len {
+		&ref ~run: %Mapping = ~body/data[~i]
+		&if icmp uge i64 ~run/offset, %site/end { &break }
+		~i = add i64 ~i, 1
+		&if icmp ne i32 ~run/kind, &Mapping::Generated { &continue }
+		~start: i64 = 0
+		&if icmp ugt i64 ~run/offset, %site/start { ~start = sub i64 ~run/offset, %site/start }
+		&if !@buffer.append(~text, @str.slice(%bytes, ~cursor, ~start)) { &ret zeroinitializer }
+		&if !@buffer.append(~text, @span.bytes(~files, ~run/site)) { &ret zeroinitializer }
+		&if icmp eq i64 ~i, ~body/len { &ret @buffer.view(~text) }
+		~cursor = sub i64 ~body/data[~i]/offset, %site/start
+		&if icmp uge i64 ~cursor, %bytes/len { &ret @buffer.view(~text) }
+	}
+	&if icmp eq i64 ~cursor, 0 { &ret %bytes }
+	&if !@buffer.append(~text, @str.slice(%bytes, ~cursor, %bytes/len)) { &ret zeroinitializer }
+	&ret @buffer.view(~text)
 }
 
 ; Resolve the start to a one-based line and byte column. Both CR and LF

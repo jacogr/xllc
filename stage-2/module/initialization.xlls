@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -172,7 +172,7 @@ define private void @initialization.report(&ref %FunctionEmitter ~work, ptr(%Sto
 	&if %root[]/di_output { ~item/note = &s"output storage declared here" }
 	~item/help = &s"assign a value on every path before this read"
 	@diagnostic.string(~item, &s"function", ~work/inputs/module[]/data[~work/fn[]/decl]/name)
-	@diagnostic.string(~item, &s"value", %root[]/name)
+	@diagnostic.string(~item, &s"value", @span.authored(~work/inputs/sources[], %root[]/site))
 	; The field spelling and the primary use describe the same witness.
 	&if icmp ne ptr %root, %path {
 		@initialization.describe(~work, ~item, %path, %whole)

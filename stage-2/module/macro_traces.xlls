@@ -1,0 +1,91 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:memory/arena> { %Arena, @arena.create, @arena.alloc }
+&include "../diagnostics/diagnostic.xlls"
+
+; Invocation IDs start at one. Zero always denotes the unexpanded caller.
+; The worker arena keeps ancestry live through lowering, independently of
+; the stack of lexical environments used to look up supplied arguments.
+%MacroTrace = &struct { id: i32, parent: i32, name: %Span, next: ptr(%MacroTrace) }
+
+; Build one temporary dense index on the first retained invocation. A long
+; list of sibling calls then costs one traversal, not one per note.
+%WorkerTrace = &struct {
+	traces: ptr(%MacroTrace), count: i32, active: i32, errors: i64, findings: i64,
+	index: ptr(ptr(%MacroTrace)), attempted: i1
+}
+
+define private i1 @trace.index(&ref %WorkerTrace ~trace, &ref %Arena ~arena) {
+	&if ~trace/attempted { &ret icmp ne ptr ~trace/index, null }
+	~trace/attempted = true
+	~n: i64 = zext i32 ~trace/count to i64
+	~index: ptr(ptr(%MacroTrace)) = @arena.alloc(~arena, &(add i64 ~n, 1))
+	&try icmp ne ptr ~index, null
+	~row: ptr(%MacroTrace) = ~trace/traces
+	&while icmp ne i64 ~n, 0 {
+		&try icmp ne ptr ~row, null
+		&try icmp eq i64 &(zext i32 ~row[]/id to i64), ~n
+		~index[~n] = ~row
+		~row = ~row[]/next
+		~n = sub i64 ~n, 1
+	}
+	~trace/index = ~index
+	&ret true
+}
+
+; Nothing in the returned chain borrows the expansion index or worker text.
+define private ptr(%InvocationNote) @trace.copy(&ref %WorkerTrace ~trace, &ref %Arena ~text, i32 ~id) {
+	~head: ptr(%InvocationNote) = null
+	~next: ptr(ptr(%InvocationNote)) = &addr(~head)
+	&while icmp ne i32 ~id, 0 {
+		&if icmp ugt i32 ~id, ~trace/count { &ret null }
+		%row = ~trace/index[&(zext i32 ~id to i64)]
+		&if icmp uge i32 %row[]/parent, ~id { &ret null }
+		~next[] = @arena.create(~text)
+		&if icmp eq ptr ~next[], null { &ret null }
+		~next[][]/name = %row[]/name
+		~next = &addr(~next[][]/parent)
+		~id = %row[]/parent
+	}
+	~next[] = null
+	&ret ~head
+}
+
+; A cross-run operation cannot claim a contiguous physical spelling.
+; Anchor it at its leading run. EOF remains a zero-width cursor.
+define internal i32 @trace.site(&ref %Section ~body, &ref %Span ~site, i32 %active) {
+	&if icmp ne i32 ~site/file, -1 { &ret %active }
+	~origin: %Mapping
+	&if !@section.origin(~body, ~site/start, ~site/end, ~origin, true) {
+		~site = zeroinitializer
+		&ret 0
+	}
+	~site = ~origin/site
+	&ret ~origin/expansion
+}
+
+define internal void @trace.translate(&ref %WorkerTrace ~trace, &ref %Arena ~arena, &ref %Section ~body, &ref %Diagnostics ~items, i64 ~i) {
+	&while icmp ult i64 ~i, ~items/len {
+		&ref ~item: %Diagnostic = ~items/data[~i]
+		~i = add i64 ~i, 1
+		; Before view installation the primary is already physical. Only
+		; its active invocation is missing. Other physical sites stay put.
+		~primary: i32 = 0
+		~related: i32 = 0
+		~secondary: i32 = 0
+		&if !~item/unlocated { ~primary = @trace.site(~body, ~item/primary, ~trace/active) }
+		&if icmp ne i64 ~item/note/len, 0 { ~related = @trace.site(~body, ~item/related, 0) }
+		&if icmp ne i64 ~item/secondary_note/len, 0 { ~secondary = @trace.site(~body, ~item/secondary, 0) }
+		; Complete all mandatory translations before allocating optional notes.
+		&if icmp eq i32 &(or i32 ~primary, &(or i32 ~related, ~secondary)), 0 { &continue }
+		&if !@trace.index(~trace, ~arena) { &continue }
+		%notes = @arena.create<%ExpansionNotes>(~items/text)
+		&if icmp eq ptr %notes, null { &continue }
+		%notes[]/primary = @trace.copy(~trace, ~items/text, ~primary)
+		%notes[]/related = @trace.copy(~trace, ~items/text, ~related)
+		%notes[]/secondary = @trace.copy(~trace, ~items/text, ~secondary)
+		~item/expansions = %notes
+	}
+	&ret
+}

@@ -1,0 +1,49 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define void @bad() { &forward(io::) }
+define void @invalid() { &outer(~n) }
+define void @read() {
+	~n: i32
+	&load(%a, ~n)
+	~m: i32
+	&load(%b, ~m)
+	&ret
+}
+define void @deferred() {
+	&get(~v, ~b)
+	&later(~v)
+	&reset(~b)
+	&if true { &ret }
+	&ret
+}
+define void @caller() {
+	&get(~v, ~b)
+	&reset(~b)
+	@use(~v)
+	&ret
+}
+define void @sibling() { &done() }
+
+&macro &forward($x) { &join($x) }
+&macro &join($x) { $x@write() }
+&macro &outer($x) { &inner($x) }
+&macro &inner($x) { $x: i32 = 0
+	$x/no = 1 }
+&macro &load($out, $x) { &read_value($out, $x) }
+&macro &read_value($out, $x) { $out = $x }
+&macro &get($v, $b) { $v = @view($b) }
+&macro &later($v) { &defer @use($v) }
+&macro &reset($b) { @mut($b) }
+&macro &done() { &ret }
+
+define void @indexed() {
+	~n: [2 x i32] = zeroinitializer
+	~n[0]/no = 1
+	&ret
+}
+define void @readonly() {
+	~n: ptr(&const i32) = null
+	~n[0] = 1
+	&ret
+}

@@ -1,0 +1,186 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import <lib:encoding/json> { %Json, @json.object, @json.end_object, @json.finish, @json.destroy }
+&import <lib:buffer> { %Buffer, @buffer.view, @buffer.reset }
+&import <lib:str> { @str.equal, @str.find_byte }
+&import <lib:memory/arena> { @arena.create }
+&import <lib:collections/string_set> { %StringSet }
+&include "../../../../stage-2/commands/machine.xlls"
+&include "../../../../stage-2/commands/inspect_json.xlls"
+&include "../../../../stage-2/diagnostics/text.xlls"
+&include "../../../../stage-2/module/prepare.xlls"
+&include "../../../../stage-2/module/emit.xlls"
+&include "../../../../stage-2/module/macro_expansion.xlls"
+
+; Exercise generated storage before the hygiene pass is connected.
+define private i1 @spelling(&ref %Sources ~files, i32 %file) {
+	~body: %Section = zeroinitializer
+	&defer @section.destroy(~body)
+	~name: %Span = zeroinitializer { file = %file, start = 161, end = 163 }
+	&try @section.write(~body, &"~private", &Mapping::Generated, ~name, 1)
+	&try @section.synthetic(~body, &"/no")
+	~view: %Sources = ~files
+	~view/expansion = &addr(~body)
+	~site: %Span = zeroinitializer { file = -1, end = 8 }
+	&try @str.equal(@span.authored(~view, ~site), &"~n")
+	%loc = @span.location(~view, ~site)
+	&try icmp eq i64 %loc/line, 5
+	; A mixed operation must not extend past its first physical token.
+	~site/end = 11
+	&try icmp eq i32 &(@trace.site(~body, ~site, 0)), 1
+	&try icmp eq i64 ~site/start, 161
+	&ret icmp eq i64 ~site/end, 163
+}
+
+; Substitute the two ~n tokens just as hygiene does, keeping the index
+; and field in their original runs. Exercise the real path diagnostics.
+define private i1 @indexed(&ref %ModuleEmitter ~parent, &ref %Decl ~decl, %Span ~rest) {
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	~work/trace = @arena.create(~work/arena)
+	&try icmp ne ptr ~work/trace, null
+	~work/trace[] = zeroinitializer
+	~work/trace[]/errors = ~work/inputs/diagnostics[]/len
+	~work/trace[]/findings = ~work/inputs/context[]/findings/len
+	~i: i64 = 0
+	&while icmp ult i64 ~i, 2 {
+		%offset = @str.find_byte(@span.bytes(~work/inputs/sources[], ~rest), '~')
+		&try icmp ne i64 %offset, -1
+		~part: %Span = ~rest
+		~part/end = add i64 ~rest/start, %offset
+		&try @section.source(~work/expanded, ~work/inputs/sources[], ~part)
+		~part/start = ~part/end
+		~part/end = add i64 ~part/start, 2
+		&try @section.generated(~work/expanded, &"~__m1", ~part)
+		~rest/start = ~part/end
+		~i = add i64 ~i, 1
+	}
+	&try @section.source(~work/expanded, ~work/inputs/sources[], ~rest)
+	&try @emitter.view(~work)
+	&ret xor i1 &(@emit.definition(~work, ~decl)), true
+}
+
+define private i1 @one(&ref %ModuleEmitter ~parent, &ref %Decl ~decl, &ref %MacroBody ~body) {
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	&defer @emitter.release(~work)
+	~state: %MacroExpansion = zeroinitializer
+	&try @macro.expand(~work, ~state, ~body)
+	&ret @emit.definition(~work, ~decl)
+}
+
+; Exercise a failed optional index allocation with a real lowering error.
+define private i1 @without_index(&ref %ModuleEmitter ~parent, &ref %Decl ~decl, &ref %MacroBody ~body) {
+	~items: %Diagnostics = zeroinitializer
+	&defer @diagnostics.destroy(~items)
+	~work: %FunctionEmitter
+	@emitter.begin(~work, ~parent, ~decl/function)
+	~work/inputs/diagnostics = &addr(~items)
+	~state: %MacroExpansion = zeroinitializer
+	%expanded = @macro.expand(~work, ~state, ~body)
+	&if %expanded {
+		~work/trace[]/attempted = true
+		@emit.definition(~work, ~decl)
+	}
+	@emitter.release(~work)
+	&try icmp eq i64 ~items/len, 1
+	&try icmp eq ptr ~items/data[0]/expansions, null
+	&try icmp eq i32 ~items/data[0]/primary/file, ~body/site/file
+	&try icmp eq i64 ~items/data[0]/primary/start, 575
+	&ret icmp eq i64 ~items/data[0]/related/start, 161
+}
+
+define private i1 @probe(&ref %Context ~ctx, &ref %ModuleEmitter ~parent) {
+	&try @module.prepare(~ctx, &"root.xlls")
+	~table: %Macros = zeroinitializer
+	&try @include.load(~ctx/inputs, ~ctx/sources, ~ctx/diagnostics, ~ctx/fragments, &"templates.xlls")
+	&try @macro.collect(~ctx, ~table)
+	%ordinary = @module.find(~ctx/module, &"@ordinary")
+	&try icmp ne i64 %ordinary, -1
+	&try @emit.selected(~ctx, ~parent, ~ctx/module/data[%ordinary])
+	%id = @module.find(~ctx/module, &"@probe")
+	&try icmp ne i64 %id, -1
+	; Skip the two ordinary setup definitions. The next six bodies are
+	; independent workers using the same prepared parameter signature.
+	~row: ptr(%MacroBody) = ~table/bodies[]/next[]/next
+	; Isolate the declaration table until public body resolution is enabled.
+	~ctx/module/access/arena = null
+	&try @spelling(~ctx/sources, ~row[]/site/file)
+	&try @without_index(~parent, ~ctx/module/data[%id], ~row[]/next[])
+	; Exercise the same reads without retaining details in stats-only mode.
+	&try @one(~parent, ~ctx/module/data[%id], ~row[]/next[]/next[])
+	&try icmp eq i64 ~ctx/snapshot[]/analysis/findings, 2
+	&try icmp eq i64 ~ctx/findings/len, 0
+	~ctx/report/enabled = true
+	~n: i64 = 0
+	&while icmp ne ptr ~row, null {
+		&if icmp eq i64 ~n, 6 { &break }
+		%ok = @one(~parent, ~ctx/module/data[%id], ~row[])
+		&try icmp eq i1 %ok, &(icmp uge i64 ~n, 2)
+		~n = add i64 ~n, 1
+		~row = ~row[]/next
+	}
+
+	&try icmp eq i64 ~n, 6
+	&try icmp eq i64 ~ctx/diagnostics/len, 2
+	; The two final definitions follow the macro declarations.
+	&while icmp ne ptr ~row[]/next[]/next, null { ~row = ~row[]/next }
+	&try @indexed(~parent, ~ctx/module/data[%id], ~row[]/site)
+	&try @indexed(~parent, ~ctx/module/data[%id], ~row[]/next[]/site)
+	&try icmp eq i64 ~ctx/diagnostics/len, 4
+	&try icmp eq i64 ~ctx/findings/len, 4
+	&try icmp eq ptr ~ctx/findings/data[3]/expansions[]/primary, null
+	&try icmp eq ptr ~ctx/findings/data[0]/expansions[]/related, null
+	~text: %Buffer = zeroinitializer
+	&defer @buffer.reset(~text)
+	~i: i64 = 0
+	&while icmp ult i64 ~i, ~ctx/diagnostics/len {
+		&try @text.render(~text, ~ctx/sources, ~ctx/diagnostics/data[~i], &"error")
+		~i = add i64 ~i, 1
+	}
+	~i = 0
+	&while icmp ult i64 ~i, ~ctx/findings/len {
+		&try @text.render(~text, ~ctx/sources, ~ctx/findings/data[~i], &"finding")
+		~i = add i64 ~i, 1
+	}
+	&try @file.write_all(2, @buffer.view(~text))
+	~doc: %Json = zeroinitializer
+	&defer @json.destroy(~doc)
+	&try @json.object(~doc)
+	&try @diagnostics.json(~doc, ~ctx/sources, ~ctx/diagnostics, false)
+	&try @findings.json(~doc, ~ctx/sources, ~ctx/findings)
+	&try @json.end_object(~doc)
+	&try @json.finish(~doc)
+	&try @file.write_all(1, @buffer.view(~doc/buffer))
+	~ctx/report/command = &z"check"
+	~ctx/report/source = &z"root.xlls"
+	~ctx/report/stage = &"expand"
+	~report: %Json = zeroinitializer
+	&defer @json.destroy(~report)
+	&try @machine.render(~report, ~ctx, false)
+	&try icmp eq i32 &(@file.write(&z"report.json", @buffer.view(~report/buffer))), &File::Ok
+	~ctx/module/focus/symbol_only = true
+	~ctx/module/focus/candidate = %id
+	~inspect: %Json = zeroinitializer
+	&defer @json.destroy(~inspect)
+	&try @json.object(~inspect)
+	&try @inspect.json(~inspect, ~ctx)
+	&try @json.end_object(~inspect)
+	&try @json.finish(~inspect)
+	&ret icmp eq i32 &(@file.write(&z"inspect.json", @buffer.view(~inspect/buffer))), &File::Ok
+}
+
+define i32 @main() {
+	~ctx: %Context = zeroinitializer
+	~snapshot: %Snapshot = zeroinitializer
+	~flags: %StringSet = zeroinitializer
+	~ctx/snapshot = &addr(~snapshot)
+	~ctx/inputs/defines = &addr(~flags)
+	~parent: %ModuleEmitter = zeroinitializer
+	%ok = @probe(~ctx, ~parent)
+	@emitter.destroy(~parent)
+	@diagnostics.destroy(~ctx/diagnostics)
+	&ret @context.finish(~ctx, &(select i1 %ok, i32 0, i32 1))
+}
