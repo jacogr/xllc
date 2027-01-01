@@ -1,24 +1,25 @@
 <!--
-Copyright (c) 2027 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
 # Statement macros in three callers
 
-[Review 3](https://github.com/jacogr/xllc/issues/1389) evaluates the
+[Review 3](https://github.com/jacogr/xllc/issues/1389#issuecomment-8283836820) retained the
 [stage 2 feature](../language.md#statement-macros) at
 [97445773](https://github.com/jacogr/xllc/commit/97445773b7976e3e19021e86a28b831c8f0f1311).
-All three comparisons produced identical binaries within each optimization
-level. The decisions turn on what a reader can see at the call site.
+The nested diagnostic and inspection results justify preserving expansion
+ancestry. All three comparisons produced identical binaries within each
+optimization level. Review 3 approved no production substitutions.
 
-| Pilot | Recommendation for review 3 | Reason |
+| Pilot | Decision | Reason |
 | --- | --- | --- |
 | Reader | Decline | Two lines already show the bounds check, failure exit and load. |
 | Web click handler | Decline | The two branches are easier to audit with drawing order and dimensions visible. |
 | Nested JSON arrays | Revise | Braces clarify nesting. The failure path and repeated writer argument need a narrower contract. |
 
-These are recommendations for the [plan's third review](statement-macros.md#delivery-order).
-No consumer, pin, bootstrap input or production compiler change follows from this report.
+The [pilots](statement-macros.md#delivery-order) remain isolated. They
+leave consumers, pins, bootstrap inputs and production compiler sources unchanged.
 The [replay guide](statement-macro-replay.md) contains the inputs, commands,
 host assertions and measurement loop.
 
@@ -57,7 +58,7 @@ horizontal coordinate. Each argument appears once. The class toggle stays
 before the branch and runs once per accepted click. The template fixes the
 order and shares the vertical position and size, but separates those
 constants from the two places a maintainer would change them. The file grew
-from 57 to 60 lines. An ordinary typed helper could also share this sequence.
+from 57 to 60 lines. Use a typed helper if more callers need this sequence.
 
 A Node host instantiated the real Wasm modules. Startup set Move, the
 `aria-controls` attribute and Ready. Token zero produced no additional
@@ -93,10 +94,11 @@ Both versions produced the following line followed by a newline.
 ```
 
 An early failure left both writers at the same incomplete prefix ending in
-`"constraints":[`. Both discarded the writer. For a future stage 2-only
-caller, require a bound writer and a discard-on-failure contract. Keep
-explicit calls where a caller needs to recover the writer or where stage 1
-must compile the source.
+`"constraints":[`. Both discarded the writer. Any revised version for a future
+stage 2-only caller must use a stable, bound writer and discard incomplete
+output on failure. Forbid exits that skip a required close if the writer
+will be reused. Keep explicit operations for recovery and bootstrapped code.
+The decision adds no cleanup semantics.
 
 ## Diagnostics
 

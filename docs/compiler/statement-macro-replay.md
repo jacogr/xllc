@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2027 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -248,7 +248,7 @@ linear memory. It does not simulate DOM rendering or browser handle lifetimes.
 
 ```bash
 node --input-type=module - "$d"/web/{hand,macro}{0,3} <<'JS'
-// Copyright (c) 2027 xllc contributors
+// Copyright (c) 2026, 2027 xllc contributors
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
 import assert from "node:assert/strict";
