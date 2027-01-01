@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.create }
@@ -9,31 +9,32 @@
 
 ; Render the selected path only for a finding. Identically named fields
 ; in the original and a shallow copy have different destinations.
-define private i1 @borrow.path(&ref %Buffer ~text, ptr(%StoragePath) %path) {
+define private i1 @borrow.path(&ref %Sources ~files, &ref %Buffer ~text, ptr(%StoragePath) %path) {
 	; The root already includes its local sigil.
-	&if icmp ne ptr %path[]/parent, null {
-		&try @borrow.path(~text, %path[]/parent)
-		&try @buffer.append(~text, &s"/")
+	&if icmp eq ptr %path[]/parent, null {
+		&ret @buffer.append(~text, @span.authored(~files, %path[]/site))
 	}
+	&try @borrow.path(~files, ~text, %path[]/parent)
+	&try @buffer.append(~text, &s"/")
 	&ret @buffer.append(~text, %path[]/name)
 }
 
 ; Plain names need no formatting. A missing buffer cannot suppress a finding.
-define private %Str @borrow.name(&ref %Buffer ~text, ptr(%StoragePath) %path) {
+define private %Str @borrow.name(&ref %Sources ~files, &ref %Buffer ~text, ptr(%StoragePath) %path) {
 	; Only nested selections need a qualified spelling.
-	&if icmp eq ptr %path[]/parent, null { &ret %path[]/name }
+	&if icmp eq ptr %path[]/parent, null { &ret @span.authored(~files, %path[]/site) }
 	; Keep the leaf name if retaining the whole selection failed.
-	&if !@borrow.path(~text, %path) { &ret %path[]/name }
+	&if !@borrow.path(~files, ~text, %path) { &ret %path[]/name }
 	&ret @buffer.view(~text)
 }
 
 ; A return can name the whole record. Identify the escaping field in
 ; plain text too, falling back to the original note on allocation failure.
-define private i1 @borrow.field_note(&ref %Buffer ~note, ptr(%StoragePath) %path, %Str %prefix) {
+define private i1 @borrow.field_note(&ref %Sources ~files, &ref %Buffer ~note, ptr(%StoragePath) %path, %Str %prefix) {
 	&try icmp ne ptr %path, null
 	&try icmp ne ptr %path[]/parent, null
 	&try @buffer.append(~note, %prefix)
-	&ret @borrow.path(~note, %path)
+	&ret @borrow.path(~files, ~note, %path)
 }
 
 ; Include the qualified name even when the declaration points to its root.
@@ -107,7 +108,7 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~item/message = &s"caller field retains a view of local storage at this exit"
 		&if %possible { ~item/message = &s"caller field may retain a view of local storage at this exit" }
 		~item/note = &s"view stored in caller field here"
-		&if @borrow.field_note(~note, %path, &s"view stored here in ") { ~item/note = @buffer.view(~note) }
+		&if @borrow.field_note(~work/inputs/sources[], ~note, %path, &s"view stored here in ") { ~item/note = @buffer.view(~note) }
 		~item/secondary_note = &s"local backing declared here"
 		~item/help = &s"use backing that outlives the call or replace the field before this exit"
 	} &else &if icmp eq i8 %dep/reason, &Invalidation::Escape {
@@ -115,7 +116,7 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 		~item/code = &s"borrow_escape"
 		~item/message = &s"returned view depends on local storage"
 		&if %possible { ~item/message = &s"returned view may depend on local storage" }
-		&if @borrow.field_note(~note, %path, &s"view acquired here for ") { ~item/note = @buffer.view(~note) }
+		&if @borrow.field_note(~work/inputs/sources[], ~note, %path, &s"view acquired here for ") { ~item/note = @buffer.view(~note) }
 		~item/secondary_note = &s"local source declared here"
 		~item/help = &s"return independent contents or borrow from a caller-supplied source"
 	} &else &if icmp eq i8 %dep/reason, &Invalidation::Contract {
@@ -154,8 +155,8 @@ define internal void @borrow.finding(&ref %FunctionEmitter ~work, ptr(%StoragePa
 	&defer @buffer.reset(~value)
 	&defer @buffer.reset(~source)
 	; Nested call results need not have their own binding.
-	&if icmp ne ptr %path, null { @diagnostic.string(~item, &s"value", @borrow.name(~value, %path)) }
-	%backing = @borrow.name(~source, %dep/source)
+	&if icmp ne ptr %path, null { @diagnostic.string(~item, &s"value", @borrow.name(~work/inputs/sources[], ~value, %path)) }
+	%backing = @borrow.name(~work/inputs/sources[], ~source, %dep/source)
 	@diagnostic.string(~item, &s"source", %backing)
 	; The declaration can be far from the write. Name the same backing
 	; as data.source, retaining the generic note if formatting fails.

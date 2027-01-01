@@ -6,7 +6,7 @@
 &include "access.xlls"
 &include "alignment.xlls"
 &include "../diagnostics/diagnostic.xlls"
-&import <lib:buffer> { @buffer.append, @buffer.append_decimal, @buffer.view }
+&import <lib:buffer> { %Buffer, @buffer.reset, @buffer.append, @buffer.append_decimal, @buffer.view }
 &include "../source/scanner.xlls"
 &include "../source/span.xlls"
 &include "annotations.xlls"
@@ -1060,7 +1060,9 @@ define private i1 @scalar.assign(&ref %FunctionEmitter ~work, &ref %Statement ~s
 				primary = ~path/span,
 				help = &s"use a writable pointer or &ref parameter, or modify a local copy",
 			}
-			@diagnostic.string(~item, &s"path", @span.bytes(~work/inputs/sources[], ~path/span))
+			~display: %Buffer = zeroinitializer
+			&defer @buffer.reset(~display)
+			@diagnostic.string(~item, &s"path", @span.path(~work/inputs/sources[], ~path/span, ~display))
 			; A preserving variable alone does not establish a specific qualifier.
 			&if and i1 ~target/readonly, &(icmp ne i64 ~target/protection/end, 0) {
 				~item/related = ~target/protection

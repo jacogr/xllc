@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:buffer> { %Buffer, @buffer.destroy, @buffer.view }
@@ -9,7 +9,7 @@
 
 ; Preserve the written token even when lookup used a decoded or unqualified key.
 define internal i1 @resolve.unknown(&ref %Diagnostics ~items, &ref %Sources ~files, %Span %site, %Str %code, %Str %format, %Str %help) {
-	%name = @span.bytes(~files, %site)
+	%name = @span.authored(~files, %site)
 	~message: %Buffer = zeroinitializer
 	&defer @buffer.destroy(~message)
 	&try icmp eq i32 &(@fmt.write1(~message, %format, %name)), &Fmt::Ok
