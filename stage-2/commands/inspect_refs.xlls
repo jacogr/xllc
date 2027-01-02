@@ -9,6 +9,7 @@
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_decimal }
 &import <lib:memory/arena> { @arena.alloc }
 &import <lib:str> { %Str, @str.equal }
+&include "../lib/bitrows.xlls"
 &include "../module/candidates.xlls"
 &include "../module/lexical.xlls"
 &include "../diagnostics/json.xlls"
@@ -20,44 +21,6 @@ define private i1 @refs.before(%Span %a, %Span %b) {
 	; Inventory order is independent of include traversal within a source.
 	&if icmp ne i32 %a/file, %b/file { &ret icmp ult i32 %a/file, %b/file }
 	&ret icmp ult i64 %a/start, %b/start
-}
-
-; Attach resolved annotations by physical containment, including signatures
-; resolved out of order and aliases visited through a forward reference.
-define private void @refs.enclose(&ref %Module ~module) {
-	&ref ~uses: %Usage = ~module/usage
-	~id: i64 = 0
-	; Provider candidates retain their source spans even without an output slot.
-	&while icmp ult i64 ~id, ~module/candidates/len {
-		&ref ~item: %Decl = @candidate.origin(~module, ~id)
-		; The declaration includes all attached trait bounds.
-		%extent = ~item/full
-		~lo: i64 = 0
-		~hi: i64 = ~uses/len
-		; Find the first site at or after this declaration's start.
-		&while icmp ult i64 ~lo, ~hi {
-			%mid = add i64 ~lo, &(lshr i64 &(sub i64 ~hi, ~lo), 1)
-			; Earlier sites cannot belong to this declaration.
-			&if @refs.before(~uses/data[%mid]/site, %extent) {
-				~lo = add i64 %mid, 1
-			} &else {
-				; Keep the first possible match.
-				~hi = %mid
-			}
-		}
-		; Only a contiguous run of original spans belongs to this declaration.
-		&while icmp ult i64 ~lo, ~uses/len {
-			&ref ~row: %UsageRow = ~uses/data[~lo]
-			; Stop at the next physical source.
-			&if icmp ne i32 ~row/site/file, %extent/file { &break }
-			; Adjacent declarations never share a written annotation.
-			&if icmp ugt i64 ~row/site/end, %extent/end { &break }
-			~row/enclosing = ~id
-			~lo = add i64 ~lo, 1
-		}
-		~id = add i64 ~id, 1
-	}
-	ret void
 }
 
 ; Semantic receiver observations can precede earlier references found by replay.
@@ -76,7 +39,7 @@ define private void @refs.sort(ptr(%UsageRow) %rows, ptr(%UsageRow) %scratch, i6
 		~take: i1 = icmp eq i64 ~right, %hi
 		; Compare sites only when both runs have an available row.
 		&if and i1 &(icmp ult i64 ~left, %mid), &(icmp ult i64 ~right, %hi) {
-			~take = @refs.before(%rows[~left]/site, %rows[~right]/site)
+			~take = xor i1 &(@refs.before(%rows[~right]/site, %rows[~left]/site)), true
 		}
 		; Advance exactly one run for every output slot.
 		&if ~take {
@@ -110,18 +73,6 @@ define internal i1 @refs.order(&ref %Module ~module) {
 		&try icmp ne ptr ~scratch, null
 		@refs.sort(~uses/data, ~scratch, 0, ~uses/len)
 	}
-	&ref ~target: %Decl = @candidate.origin(~module, ~uses/filter[]/candidate)
-	; Semantic annotations precede the enclosing declaration inventory.
-	&if or i1 &(icmp eq i32 ~target/kind, &Decl::Type), &(icmp ne ptr ~target/trait, null) {
-		@refs.enclose(~module)
-		~i: i64 = 0
-		; Do not expose an unresolved owner to either renderer.
-		&while icmp ult i64 ~i, ~uses/len {
-			; Each enclosing ID must address an authored declaration.
-			&try icmp ult i64 ~uses/data[~i]/enclosing, ~module/candidates/len
-			~i = add i64 ~i, 1
-		}
-	}
 	&ret true
 }
 
@@ -148,7 +99,13 @@ define private %Str @refs.spelling(&ref %Module ~module, &ref %Decl ~target, &re
 	&ret @lexical.local(~module/focus/query)
 }
 
-; Sorted rows make each physical file and each enclosing function contiguous.
+; A missing owner must never resolve to candidate zero.
+define private ptr(%Decl) @refs.owner(&ref %Module ~module, i64 %id, &ref %Decl ~raw) {
+	&if icmp eq i64 %id, -1 { &ret &addr(~raw) }
+	&ret @candidate.origin(~module, %id)
+}
+
+; Physical order can interleave macro calls from different functions.
 define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&ref ~uses: %Usage = ~ctx/module/usage
 	&ref ~target: %Decl = @candidate.origin(~ctx/module, ~uses/filter[]/candidate)
@@ -160,18 +117,22 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&try icmp eq i32 &(@fmt.write1(~out, &s"References to {}\0A", %name)), &Fmt::Ok
 	~files: i64 = 0
 	~callers: i64 = 0
-	~last: i64 = -1
+	~seen: %BitRows
+	&try @bitrows.init(~seen, ~ctx/arena, 1, ~ctx/module/candidates/len)
 	~file: i32 = -1
+	~raw: %Decl = zeroinitializer
 	~i: i64 = 0
 	; Keep repeated calls separate while counting distinct callers.
 	&while icmp ult i64 ~i, ~uses/len {
 		&ref ~row: %UsageRow = ~uses/data[~i]
-		&ref ~owner: %Decl = @candidate.origin(~ctx/module, ~row/enclosing)
+		&ref ~owner: %Decl = @refs.owner(~ctx/module, ~row/enclosing, ~raw)
 		%kind = @refs.kind(~row, ~owner, ~target/kind)
 		; Only a call contributes to the caller count.
-		&if and i1 &(icmp ne i64 ~last, ~row/enclosing), &(@str.equal(%kind, &s"call")) {
-			~last = ~row/enclosing
-			~callers = add i64 ~callers, 1
+		&if @str.equal(%kind, &s"call") {
+			&if !@bitrows.test(~seen, 0, ~row/enclosing) {
+				&try @bitrows.set(~seen, 0, ~row/enclosing)
+				~callers = add i64 ~callers, 1
+			}
 		}
 		; Count files containing references independently of the declaration site.
 		&if icmp ne i32 ~file, ~row/site/file {
@@ -229,10 +190,11 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 	; Unused functions have a successful empty array.
 	&try @json.field.array(~out, &s"references")
 	~i: i64 = 0
+	~raw: %Decl = zeroinitializer
 	; Emit every physical site in stable source order.
 	&while icmp ult i64 ~i, ~uses/len {
 		&ref ~row: %UsageRow = ~uses/data[~i]
-		&ref ~owner: %Decl = @candidate.origin(~ctx/module, ~row/enclosing)
+		&ref ~owner: %Decl = @refs.owner(~ctx/module, ~row/enclosing, ~raw)
 		; One row per distinct authored reference.
 		&try @json.object(~out)
 		; Reuse source inventory ordinals.
@@ -243,8 +205,14 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.string(~out, &s"spelling", @span.bytes(~ctx/sources, ~row/site))
 		; Preserve non-call uses without implying an indirect target.
 		&try @json.field.string(~out, &s"kind", @refs.kind(~row, ~owner, ~target/kind))
-		; The enclosing candidate directly indexes the shared inventory.
-		&try @json.field.unsigned(~out, &s"enclosing", ~row/enclosing)
+		; Invocation zero denotes an ordinary, unexpanded spelling.
+		&if icmp ne i64 ~row/key[]/expansion, 0 {
+			&try @json.field.unsigned(~out, &s"expansion", ~row/key[]/expansion)
+		}
+		; Candidate zero is a valid owner. Omit only an absent context.
+		&if icmp ne i64 ~row/enclosing, -1 {
+			&try @json.field.unsigned(~out, &s"enclosing", ~row/enclosing)
+		}
 		; Complete the site before advancing.
 		&try @json.end_object(~out)
 		~i = add i64 ~i, 1
