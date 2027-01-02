@@ -69,7 +69,7 @@ xllc inspect --json --tests --refs=@answer tests/suite/modules/navigation/test-r
 xllc inspect tests/suite/modules/navigation/test-refs/root.xlls --refs @answer --tests --json
 ```
 
-Selectors such as `--refs` require a nonempty name and cannot borrow one
+Selectors such as `--refs` require a nonempty operand and cannot borrow one
 across a switch. Paths, filters, dependency targets and forwarded arguments
 take the next word literally, even if it starts with a dash. For example,
 `test lib --filter --json --json` filters for the text `--json` and uses the
@@ -257,6 +257,7 @@ The [native driver](driver.md) builds verified bitcode, LLVM text, assembly, obj
 | `xllc inspect input.xlls --usage [--json]` | Resolve bodies and report cross-file uses, behaviour dependencies and import suggestions without running LLVM |
 | `xllc inspect input.xlls --symbol NAME [--json]` | Show one authored interface and expand only its own definition |
 | `xllc inspect input.xlls --refs NAME [--tests] [--json]` | Find function, global, named type, trait and symbolic literal references and enclosing declarations |
+| `xllc inspect input.xlls --refs '*' [--tests] [--json]` | List resolved sites across all targets in one traversal |
 
 Use `xllc --help` for options and `xllc --version` for the installed version. Human diagnostics go to stderr. A zero exit status indicates success. A JSON command writes one JSON document to stdout without progress messages. Preserve source order. See the [inspection JSON schema](#inspection-json). Use the same [diagnostic codes](#diagnostic-codes) in both formats.
 
@@ -552,7 +553,8 @@ use `--json` to see settings alongside the focused result.
 - `settings.target` records the selected profile. Its origin is `host` for
   an implicit triple (the empty string), `source` for a root directive or
   `cli` for `--target`, including when the directive agrees. The top-level
-  `target` in a reference query still describes the declaration.
+  `target` in a named reference query describes the declaration. Wildcard
+  queries omit this top-level field.
 - The profile reports guard facts only. Pointer width is the number 32 or
   64 when known. Musl and opaque triples have empty `os` and `arch` and
   a null `pointer_width`. A recognized musl triple can still select Linux
@@ -597,7 +599,7 @@ The audit skips uncertain edits, including private names, ambiguous native perce
 
 For a managed record, `build/xllc inspect stage-2/xllc.xlls --symbol %Buffer` prints `&struct %Buffer` followed by its fields in declaration order. With `--json`, read `symbol.fields` under the existing `"kind": "type"`. Native LLVM layouts retain their written headers in text output.
 
-Use `xllc inspect stage-2/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one of `--symbol NAME`, `--refs NAME` and `--usage`. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
+Use `xllc inspect stage-2/xllc.xlls --symbol @cli.usage` for one signature or `--symbol %Buffer` for a layout. Choose one inspection mode from `--symbol NAME`, `--refs NAME`, `--refs '*'` or `--usage`. The entire source graph must load and resolve its interfaces. A selected function definition runs through ordinary expansion in temporary storage. Invalid bindings in that body fail inspection. Broken sibling and callee bodies do not, provided their interfaces are valid. External declarations and non-functions remain interface-only. Selection never activates an unused external.
 
 Run `build/xllc inspect tests/suite/callbacks/callable_types.xlls --symbol %Visit --json` to follow a [function pointer](language.md#function-types). The alias's `target.element` has `kind` equal to `function`. Its `return`, `parameters` and `variadic` fields use the declaration schema. Follow `parameters[0].type.element` to reach the inner function. Each fixed parameter has a source `range`, `mode` and `type`. A distinct lowered operand appears as `abi`. The ellipsis has no parameter row. Function types have no declaration name, linkage or body. Named references stop at their written occurrence. Inspect the named alias to follow its target.
 
@@ -663,9 +665,9 @@ Transitions refer to one `action`. A reservation (`reserve_own` or `reserve_take
 
 ### Finding references
 
-Run `xllc inspect stage-2/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Choose either `--refs NAME [--tests]` or `--usage`. Add `--json` for machine output. Both modes resolve bodies without invoking LLVM or a linker.
+Run `xllc inspect stage-2/xllc.xlls --refs @cli.usage` to see each use of a function, including repeated calls, recursion and uses in its own file. Use `--refs '*'` to collect resolved sites across all targets or `--usage` to group cross-file dependencies. Add `--json` for machine output. Both reference forms and grouped usage resolve bodies without invoking LLVM or a linker.
 
-To include tests, select the file that owns them and combine `--tests` with `--refs NAME` in either order.
+To include tests, select the file that owns them and add `--tests` before or after either reference form.
 
 ```sh
 build/xllc inspect vendor/xllc-lib/lib/memory/arena.xlls -I vendor/xllc-bindings/bindings/libc -I lib=vendor/xllc-lib/lib --refs @arena.create --tests --json
@@ -685,9 +687,9 @@ Use `xllc inspect stage-2/xllc.xlls --refs '&Status.Success'` for a standalone d
 
 Use a unique authored function or global name anywhere in the active graph, including private helpers. A selective alias registered in the root takes precedence over an ordinary spelling. A root namespace also works, for example `--refs api::@open`. Distinct authored prototypes can be ambiguous even when they share one LLVM symbol. An unused target succeeds with zero sites.
 
-Text starts with the declaration location, lists sites in source inventory and byte order, and counts sites, distinct calling functions and files containing sites. Calls include ordinary receiver operations, deferred calls and direct native calls. An address stored in a global or passed as a callback does not establish an indirect caller. Declarations, registrations, comments, strings and generated uses are excluded.
+For a named query, text starts with the declaration location, lists sites in source inventory and byte order, and counts sites, distinct calling functions and files containing sites. Calls include ordinary receiver operations, deferred calls and direct native calls. An address stored in a global or passed as a callback does not establish an indirect caller. Declarations, registrations, comments, strings and generated uses are excluded.
 
-JSON retains the ordinary inspection inventories and adds two fields.
+Named reference JSON retains the ordinary inspection inventories and adds two fields.
 
 - `target` has the authored `name`, `candidate`, `target_source` and `target_range` used by the usage report. For enum members, `member` is the zero-based position in the owning enum and `target_range` selects just the member name. Look up the declaration with `declarations[target.candidate]`.
 - Each entry in `references` has a `source`, half-open byte `range`, exact source `spelling` and `kind` of `call`, `address` or `reference` for an unclassified site. The optional `enclosing` indexes the declaration containing the site, including a global initializer. A qualified reference spans the full spelling. A receiver site spans the operation name alone.
@@ -695,6 +697,26 @@ JSON retains the ordinary inspection inventories and adds two fields.
 Macro references keep the physical spelling and range, even when several calls expand the same template. The optional `expansion` matches the invocation number in the enclosing function’s focused inspection. Use `enclosing` and `expansion` together within one result. Declaration zero is valid. Invocation numbers restart in each function and ordinary sites omit `expansion`. Repeated observations of the same role at one site collapse into a single row. If a macro uses the same argument as both an address and a call, both roles appear at that range, address first.
 
 Before renaming an alias, run `build/xllc inspect tests/suite/modules/function-aliases/namespace.xlls --refs 'm::@go' --json`. All eight sites resolve to `@physical`. Two spell it `m::@go` and one spells it `@go`. Querying `@physical` returns the same rows. For a receiver call such as `%p.read()`, the spelling is `read`.
+
+### Auditing callers and function addresses
+
+Quote the star so the shell passes one literal operand. `--refs '*'` and `--refs='*'` collect the same sites in one traversal of the active graph. Text shows the enclosing name when known and the resolved destination after `->`. JSON lists the same sites in the same order. Each row carries its own `candidate` and, for an enum member, a zero-based `member` within `declarations[candidate].members`. Shared opaque types use one identity across providers. A successful query can return an empty array. Check the exit status before consuming the report. Failed source inspection retains settings and diagnostics and omits the inventory and sites.
+
+From a checkout, use [the inventory fixture](../tests/suite/modules/navigation/inventory/root.xlls) and `jq` to print the role, enclosing name, written operand, authored index and physical symbol owner.
+
+```sh
+build/xllc inspect tests/suite/modules/navigation/inventory/root.xlls --refs '*' --json > build/refs.json &&
+jq -r '
+  .declarations as $d
+  | .references[]
+  | select(.kind == "call" or .kind == "address")
+  | [.kind, (if has("enclosing") then $d[.enclosing].name else null end),
+     .spelling, .candidate, $d[.candidate].owner]
+  | @tsv
+' build/refs.json
+```
+
+The two calls from `@main` to `a::@shared` and `b::@shared` select candidates 9 and 11. Both have owner 9. Count distinct callers by `enclosing` for each target owner, keeping only `call` rows with a known enclosure. The `@alias` initializer takes the address of `@later` (candidate 1, owner 4). Keep that row in a separate address audit. It establishes no indirect call. Preserve sites without an owner for source-level review. Repeat the query for other roots and build options, joining results by source path and range because indices are local to each report.
 
 ### Direct edges
 
@@ -727,9 +749,9 @@ Text inspection appends the same registrations after the declaration list. Each 
 
 ### Declaration inventory
 
-`sources` lists canonical paths in first encounter order, including empty files, with the root at index zero. Ordinary, `--usage` and named `--refs` JSON share the same `declarations` array for the same graph and settings. The array starts with ordinary declarations in include order, followed by deferred provider occurrences in discovery order. It retains dormant prototypes and distinct compatible declarations that share a symbol. Repeated paths to the same physical occurrence share one row. Selected tests appear under `--tests`. Statement macros have their own `macros` inventory.
+`sources` lists canonical paths in first encounter order, including empty files, with the root at index zero. Ordinary, `--usage` and both forms of `--refs` JSON share the same `declarations` array for the same graph and settings. The array starts with ordinary declarations in include order, followed by deferred provider occurrences in discovery order. It retains dormant prototypes and distinct compatible declarations that share a symbol. Repeated paths to the same physical occurrence share one row. Selected tests appear under `--tests`. Statement macros have their own `macros` inventory.
 
-**Migration.** The redundant `declaration` field has been removed from usage rows and reference targets. Use their zero-based `candidate` and each site's `enclosing` directly as indices into this result’s `declarations`. Keep the original indices if you filter rows. A different root or configuration can change the numbering.
+**Migration.** The redundant `declaration` field has been removed from usage rows and reference targets. Read the zero-based `candidate` from each usage row, from `target` for a named query or from each reference for a wildcard query. Use it and any `enclosing` directly as indices into this result’s `declarations`. Retain anonymous rows such as `impl` even when displaying only named declarations. Keep the original indices if you filter rows. A different root or configuration can change the numbering.
 
 Participating functions and globals have a numeric `owner`. Follow it once to the declaration that claims the physical LLVM symbol. It can be zero, the row itself, or a later definition. A global alias owns its own symbol. Dormant prototypes and other namespaces omit this field. Check for field presence before comparing the owner with the row index. Ownership grants no access and makes no guarantee about the number of emitted headers. Focused `--symbol` results omit the inventory and numeric owners. Their enum members still have a string `owner`.
 
