@@ -1,15 +1,15 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
 # XLLC language specification
 
-This document defines the user-facing Stage 2 language. The [Python bootstrap](compiler/bootstrap.md) translates the controlled subset needed by Stage 2 and can assume valid input. Validation and general native LLVM compatibility rules below apply to Stage 2. The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
+For short examples, see the [cheat sheet](../CHEATSHEET.md). To look up an
+`&` operation, see the [built-in index](builtins.md). To adapt an existing
+module, start with [From LLVM IR to XLLC](from-llvm.md).
 
-See [native queries and substitutions](compiler/queries.md), [named embedded assets](inputs.md#named-bytes) and [extension design](compiler/extensions.md). The grammar includes experimental native [access and ownership](compiler/ownership.md) facilities. The [bootstrap contract](compiler/bootstrap.md) defines the smaller subset available to compiler sources.
-
-See the [built-in identifier index](builtins.md) for all `&` forms and their bootstrap coverage. For a first edit, see [From LLVM IR to XLLC](from-llvm.md). See the [storage migration](compiler/storage-operands.md) for the design and migration examples.
+The [LLVM Language Reference](https://llvm.org/docs/LangRef.html) governs ordinary instructions, types, constants, linkage, attributes and validity of the expanded module.
 
 ## Source and compatibility
 
@@ -31,7 +31,7 @@ Use ordinary unquoted named LLVM identifiers for annotated SSA names and shortha
 
 ### Source inclusion
 
-Both stages use [module roots](bindings.md#logical-binding-keys) for angled imports and includes. Pass an existing directory with `-I DIR` or give it a name with `-I lib=DIR`. A directory may be empty. With `-I lib=helpers`, `&import <lib:array> { %Array }` loads `helpers/array.xlls`. A named lookup uses only that root. An unnamed request such as `&include <types>` checks every unnamed root for `types.xlls`. Distinct canonical matches are ambiguous. Only an absent colon selects unnamed roots, so `<:types>` is invalid.
+XLLC uses [module roots](bindings.md#logical-binding-keys) for angled imports and includes. Pass an existing directory with `-I DIR` or give it a name with `-I lib=DIR`. A directory may be empty. With `-I lib=helpers`, `&import <lib:array> { %Array }` loads `helpers/array.xlls`. A named lookup uses only that root. An unnamed request such as `&include <types>` checks every unnamed root for `types.xlls`. Distinct canonical matches are ambiguous. Only an absent colon selects unnamed roots, so `<:types>` is invalid.
 
 Append `.xlls` once to the complete nonempty relative suffix. Thus `<stdio.h>` requests `stdio.h.xlls` and `<lib:array.xlls>` requests `array.xlls.xlls`. Absolute suffixes are invalid. Ordinary parent components work, including `<lib:../sibling>`. Quoted paths such as `&import "dom.xlls" { @dom_text }` stay relative to the containing file and use the exact filename. Bare names are invalid. `&embed` continues to require a quoted physical path.
 
@@ -52,7 +52,7 @@ Append `.xlls` once to the complete nonempty relative suffix. Thus `<stdio.h>` r
 - Prefix an include or a braced group of module statements with a [target guard](inputs.md#host-guards) such as `&cfg(target = "x86_64-linux-musl")`, `&cfg(os = "darwin")`, `&cfg(arch = "wasm32")` or `&cfg(pointer_width = "32")` on the same line. An inactive inline include still requires a valid directive. An inactive block requires only lexical balance. Active blocks keep the surrounding scope.
 - In native source, `&cfg(feature = "__AVX2__")` checks [Clang macro presence](inputs.md#host-guards). Use `!=` to select the fallback.
 - In native functions and selected tests, use [guarded statements](inputs.md#guarded-statements) such as `&cfg(define = "trace") { @trace() }`. The selected statements share the enclosing scope.
-- Use `&cfg(test)` for test-only declarations or includes. The bare predicate is true only in a selected test root. Ordinary commands and bootstrap skip balanced module-level `&test "description" { … }` blocks, including those outside guards. See [source selection](inputs.md#host-guards).
+- Use `&cfg(test)` for test-only declarations or includes. The bare predicate is true only in a selected test root. Ordinary commands skip balanced module-level `&test "description" { … }` blocks, including those outside guards. See [source selection](inputs.md#host-guards).
 - For physical includes, write a nonempty relative UTF-8 path in double quotes. Spaces, `.` and `..` are allowed. Read the path literally without escapes or interpolation. Resolve it from the containing file's directory, independent of the working directory. Supply the exact filename, including any suffix. Plain `.ll` files work too. Quoted paths use no search paths, globs or implicit extensions.
 - Visit files depth first at the directive in source order. The first visit to a canonical resolved path wins for this build. Mark the root and every included file before descending. Silently skip subsequent visits, including cycles. In the example, the buffer appears once at the directive in `inspect.xlls`. Preserve line boundaries even if a file ends in a comment without a newline.
 - Collect types and signatures across the entire module before expanding bodies. Forward calls and mutual recursion work across files. Ordinary inclusion introduces no namespaces or linkage changes. An import grants only the selected spellings or namespace in its physical source file. Managed uses follow the [visibility of spellings](compiler/modules.md#visibility-of-spellings). Only the declaring file can use a private name, but all files emit into one LLVM module. Even if selective imports expose only `@a` and `@b`, their two private `@helper` definitions collide. Rename one helper and its uses, for example to `@b.helper`. Internal names follow includes. An inferred result retains its type and fields even when the caller cannot spell that type. Selecting a type does not select receiver operations. Select the operation separately or use a namespace-derived receiver. Native calls, callbacks and global initializers follow the same visibility rules, even in unchanged LLVM text. Unknown native names remain for LLVM to resolve. In opaque function operands a matching local parameter, label or SSA definition wins over an inaccessible type, including forward references. Explicit managed type annotations still require access. Authors must keep globals, metadata and module settings compatible. An unreadable dependency fails the build.
@@ -92,7 +92,7 @@ define internal i1 @is_pointer(i32 %kind) {
 - Native code can declare `%Opcode = &enum i8 { Trap, Load = 10, Store }`. This introduces a distinct integer domain and typed members. Every value must fit the declared width, including implicit successors. Negative values use the signed range and nonnegative values may use every bit. Fitting literals can still supply unnamed values. There is no runtime membership check.
 - `&Opcode::Store` has type `%Opcode` in managed calls, generic inference and `&typeof`. In raw LLVM such as `icmp eq i8 %op, &Opcode::Store`, it expands to `11`. Use `i8 &Opcode::Store` for explicit extraction in a managed operand. Selecting the member from a module grants neither its siblings nor the type name. An ordinary alias of `%Opcode` retains its identity and introduces no additional member names.
 - Substitute a complete token wherever the resulting literal is valid, including `~kind = &Type::Pointer`, `@f(&Exit::Data)`, `[&Buffer.InitialCapacity x i8]`, globals and ordinary LLVM instructions. This includes unquoted numeric positions in metadata and attributes such as `!0 = !{i32 &Answer}` and `call void @consume(ptr align &Alignment %p)`. Preserve whitespace around the replacement. Leave quoted identifiers, strings, characters and comments untouched. No recursive substitution occurs.
-- Unknown names and duplicate definitions are errors. Stage 2 points at the reference or duplicate, cites the original definition for a collision and offers a correction when supported. Inspection resolves interface uses while continuing to skip function bodies.
+- Unknown names and duplicate definitions are errors. XLLC points at the reference or duplicate, cites the original definition for a collision and offers a correction when supported. Inspection resolves interface uses while continuing to skip function bodies.
 
 ### Logical statements
 
@@ -205,7 +205,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 ```
 
 - `~x: T` allocates a slot of the lowered type in the function entry block. No initializer means no store. A declaration inside a loop reuses its slot and executes any initializer on each visit. Do not read uninitialized values.
-- In Stage 2, `~thread: %Thread align 64 = zeroinitializer` and `~data: [4096 x i8] align 32` request a minimum byte alignment for one entry slot. Use a decimal power of two from 1 through 64. A weaker request keeps the natural alignment. This also works for explicitly typed `&owned` mutable locals. Inferred bindings, references, SSA values and runtime-sized generic locals cannot request slot alignment.
+- `~thread: %Thread align 64 = zeroinitializer` and `~data: [4096 x i8] align 32` request a minimum byte alignment for one entry slot. Use a decimal power of two from 1 through 64. A weaker request keeps the natural alignment. This also works for explicitly typed `&owned` mutable locals. Inferred bindings, references, SSA values and runtime-sized generic locals cannot request slot alignment.
 - Use the default host layout or a registered target profile. Supported types are `i1`, `i8`, `i16`, `i32`, `i64`, `i128`, `float`, `double`, ordinary pointers, fixed arrays and non-generic `&struct` records of these types. The compiler rejects unknown layouts and bounds the alignment check to 1,024 type visits, counting repeated fields separately and visiting an array element type once.
 - Slot alignment leaves the type, `&sizeof`, `&alignof`, element stride and access through aliases unchanged. A record returned by value carries no slot alignment guarantee to its caller. Use explicit LLVM `alloca` for direct control in raw IR.
 - A local declared with an explicit fixed-array type `[N x T]` accepts exactly N values in brackets. For example, `~args: [3 x %Str] = [%a, %b, %c]` stores each value once, from left to right, as if by successive indexed assignments with expected type `%Str`. The new name stays hidden until the last store. Lists can span lines and contain comments, nested calls and one trailing comma. An array element can itself use a list. Each element follows the same ownership checks as an indexed store, so neither an SSA owner nor its borrowed address view can be copied into an array. Only a zero-length array accepts `[]`.
@@ -214,7 +214,7 @@ statement   = localAlias | declaration | reference | ssaDef | assignment | call
 - If `~x` is visible, `~x = rhs` updates that binding even inside a nested scope. Field and index assignments always require an existing root. As with `~x: T = rhs`, the destination determines the store type. There are no implicit conversions.
 - `&addr(path)` takes the address of a local, field, indexed element or dereferenced pointer. Indices run once. A bare SSA value or extracted SSA field has no address. A pointer read from an SSA field can still select storage. Use `&addr(~x)` for a slot and `&addr(%p[])` for the object pointed to by an SSA value.
 - `&ref ~x: T = operand` captures the selected address once, with no allocation or copy. Assigning to `~x` writes into that storage. In `&ref ~x = operand`, a path supplies its object type and an address value supplies its pointee type. An opaque SSA pointer needs an independent type.
-- `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields and array elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](compiler/ownership.md#access-through-a-binding). The [bootstrap](compiler/bootstrap.md#read-only-inputs) translates valid borrows and leaves access checking to native XLLC.
+- `&const ~x = operand` and `&const ~x: T = operand` borrow read-only storage. Fields and array elements inherit this restriction. Loading a pointer starts a new path with that pointer's own access. See [shallow input access](compiler/ownership.md#access-through-a-binding).
 - Mutable names are visible after declaration until the enclosing function, arm, loop body or `&scope` ends. Parameters are in the function scope. A binding is invisible in its own initializer. Reject duplicate active bindings and use outside scope. A hoisted slot does not extend source visibility. SSA definitions retain LLVM's function-wide naming and dominance rules.
 - `%p: T = instruction` records a source annotation and emits `%p = instruction`. An annotation is an author assertion for expansion. It need not be derivable from the opcode and does not guarantee validity. No general SSA aliases, constant assignments or implicit allocation for SSA names.
 - `%words: ptr(i32) = %bytes` accepts opaque `ptr` and checks any known element type. Use `%words = ptr(i32) %bytes` to interpret a known byte pointer as a pointer to words. Both forms define a usable pointer without reading through it. The original definition keeps its own stride.
@@ -239,7 +239,7 @@ Classify direct values by syntax. Support numeric and byte constants, `true`, `f
 
 ### Trailing field assignments
 
-In both stages, an explicitly typed mutable local can end with relative
+An explicitly typed mutable local can end with relative
 assignments on the same logical statement. For example, given a struct
 with two `i64` fields, these writes run in order.
 
@@ -263,9 +263,7 @@ Only destinations are relative. Each index runs once before its right-hand
 side. Repeated writes and `&try` follow ordinary assignment rules. Failure
 skips later entries and runs the enclosing cleanup without undoing completed
 stores. The braces introduce no scope. Inferred locals, owners, references
-and updates to existing roots cannot use this form. The
-[bootstrap subset](compiler/bootstrap.md#trailing-field-assignments)
-keeps the existing limits on types, paths and propagation.
+and updates to existing roots cannot use this form.
 
 ## Types, fields and indexing
 
@@ -284,7 +282,7 @@ keeps the existing limits on types, paths and propagation.
 
 A `&struct` definition emits an ordinary unpacked named LLVM struct in field order. Record field names, zero-based indices and type spellings. Reject duplicate fields. Separate fields with commas on one or more lines. Plain LLVM types remain available without named access. LLVM determines offsets, alignment and allocation size.
 
-In Stage 2, `%Counter = &struct align 64 { value: i64 }` sets a minimum for every instance. Use a decimal power of two from 1 through 64 with the default host layout or a registered target profile. Write the clause after any type parameters. A stricter field still determines the natural alignment. Here `&sizeof(%Counter)` and `&alignof(%Counter)` both yield 64. Array elements are 64 bytes apart and a containing record pads a preceding byte to place the counter at offset 64. Erased generic calls pass the same size and alignment. Use a local request such as `~counter: %Counter align 64` on an ordinary record instead when only one stack address needs the stronger alignment.
+`%Counter = &struct align 64 { value: i64 }` sets a minimum for every instance. Use a decimal power of two from 1 through 64 with the default host layout or a registered target profile. Write the clause after any type parameters. A stricter field still determines the natural alignment. Here `&sizeof(%Counter)` and `&alignof(%Counter)` both yield 64. Array elements are 64 bytes apart and a containing record pads a preceding byte to place the counter at offset 64. Erased generic calls pass the same size and alignment. Use a local request such as `~counter: %Counter align 64` on an ordinary record instead when only one stack address needs the stronger alignment.
 
 LLVM sees `%Counter = type { i64, [0 x <64 x i8>] }`. The zero-length array adds alignment without adding elements. Named fields, their indices and inspection omit this final member. Use `zeroinitializer` and assign `~counter/value` normally. A positional LLVM constant requires the full physical type, as in `@seed = global %Counter { i64 40, [0 x <64 x i8>] zeroinitializer }`. A two-element byte literal cannot initialize an aligned record directly.
 
@@ -292,7 +290,7 @@ By-value callers and callees must agree on this LLVM representation. Rebuild con
 
 Attach a list of type parameters directly to `define`, `declare`, `&struct`, `&alias` or `&impl`. Each name is a single ASCII capital letter from `A` to `Z`, unique within the declaration. For example, `%Array = &struct<T> { data: ptr(T) }` declares a fixed generic header. An application such as `%Array(ptr(i32))` supplies one type per binder. All applications share the same named LLVM struct. Fields may contain `ptr(T)`, `[2 x ptr(T)]` or another fixed header such as `%Array(T)`. A bare `T` or `[2 x T]` would make the layout depend on the caller and is invalid.
 
-Native XLLC preserves element access on a marked generic header, alias or function. The [bootstrap subset](compiler/bootstrap.md#read-only-inputs) translates slice uses without checking access. Mark each participating binder with `<T: &const>`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
+Native XLLC preserves element access on a marked generic header, alias or function. Mark each participating binder with `<T: &const>`. The [slice fixture](../tests/suite/generics/views/slice.xlls) uses these declarations.
 
 ```llvm
 %Slice = &struct<T: &const> { data: ptr(T), len: i64 }
@@ -330,7 +328,7 @@ When a generic call infers the same type from several inputs, each aggregate kee
 
 To [choose a field view](../tests/suite/generics/field-views/recover.xlls), pass an explicit type argument such as `@first<%Overflow(i64)>(%a, %b)`, declare the function result with that alias or bind the result to a typed local. This choice leaves the layout and access checks unchanged. A destination still fills only missing or provisional evidence.
 
-Use `%Slot = &alias(distinct) i32` at module scope to give an integer its own identity in the native compiler. Write a literal integer type as the target. A domain cannot take generic parameters. An ordinary alias such as `%Key = &alias %Slot` keeps the identity of `%Slot`, including for generic inference, pointer annotations and receiver lookup (`@slot.read`). LLVM sees only `i32`. The Python bootstrap accepts the declaration for erasure only.
+Use `%Slot = &alias(distinct) i32` at module scope to give an integer its own identity in the native compiler. Write a literal integer type as the target. A domain cannot take generic parameters. An ordinary alias such as `%Key = &alias %Slot` keeps the identity of `%Slot`, including for generic inference, pointer annotations and receiver lookup (`@slot.read`). LLVM sees only `i32`.
 
 A fitting integer literal takes its domain from the destination. For a known value, cross one boundary at a time with an explicit operand type.
 
@@ -470,7 +468,7 @@ define internal i32 @read(ptr(&const i32) %p) {
 
 Arguments flow from the contract into the implementation. Results flow back. Only an explicit borrow promises live storage. A contract offering `&ref i32` can feed `&const i32` or `ptr(&const i32)`. A contract offering `ptr(i32)` cannot feed a borrow, even if the pointer is nonnull. An opaque pointer cannot supply a more specific element type. Writable nested slots keep their exact child types. Ordinary direct-call borrowing is unchanged.
 
-Stage 2 preserves explicit pointer attributes between a parameter type and its binding. For example, [the handler fixture](../tests/suite/callbacks/contracts/handler.xlls) passes `&ref %Thread nonnull ~t` as `ptr nonnull`. Only the authored parameter carries the promise. A bare borrow stays a plain pointer in LLVM, and generated call arguments receive no inferred attributes.
+XLLC preserves explicit pointer attributes between a parameter type and its binding. For example, [the handler fixture](../tests/suite/callbacks/contracts/handler.xlls) passes `&ref %Thread nonnull ~t` as `ptr nonnull`. Only the authored parameter carries the promise. A bare borrow stays a plain pointer in LLVM, and generated call arguments receive no inferred attributes.
 
 | Implementation parameter | Direct shorthand | Checked callback |
 | --- | --- | --- |
@@ -480,7 +478,7 @@ Stage 2 preserves explicit pointer attributes between a parameter type and its b
 
 Each supported attribute may appear once in any order. Numeric operands are decimal and LLVM validates their values. Use ordinary fixed signatures and plain borrows without additional effects. The compiler does not prove direct callers meet these obligations. A live borrow alone cannot establish disjoint access, an explicit byte extent or an alignment promise. A callback accepting a possibly null pointer cannot target a `nonnull` parameter. These attributes do not extend function pointer type syntax or authorize prototype coalescing.
 
-Stage 2 accepts `memory(...)`, `nounwind`, `alwaysinline`, `noinline`, `cold`, `hot` and decimal `align N` together after the parameter list of an otherwise callable definition. For example, [a deferred save](../tests/suite/callbacks/attributes/save.xlls) can declare `memory(argmem: readwrite) nounwind`. Direct shorthand, receiver calls, deferred calls and checked callback addresses use the same classification. The definition retains the authored text. Generated calls add none of these attributes. LLVM validates the combination and the author must uphold its promises.
+XLLC accepts `memory(...)`, `nounwind`, `alwaysinline`, `noinline`, `cold`, `hot` and decimal `align N` together after the parameter list of an otherwise callable definition. For example, [a deferred save](../tests/suite/callbacks/attributes/save.xlls) can declare `memory(argmem: readwrite) nounwind`. Direct shorthand, receiver calls, deferred calls and checked callback addresses use the same classification. The definition retains the authored text. Generated calls add none of these attributes. LLVM validates the combination and the author must uphold its promises.
 
 These optimization attributes do not enable shorthand on declarations or permit merging an attributed definition with a plain prototype. Attribute groups such as `#0`, other unsupported suffixes and non-default calling conventions still require a native LLVM call or a wrapper. The separate Wasm import and export forms retain their exact attribute lists.
 
@@ -846,7 +844,7 @@ Within a test, bare `&try` rejects any unexpected typed failure or absence.
 Status determines the outcome, so error code zero still fails and a present
 `false` still supplies a payload. Helpers declared under `&cfg(test)` retain
 their ordinary return, error domain and terminator rules. Ordinary commands
-and bootstrap [skip test bodies](inputs.md#host-guards).
+[skip test bodies](inputs.md#host-guards).
 
 A failed test records the rejecting expression in the test itself. If a
 helper propagates a failure, the location is the call in the test. Nested
@@ -883,7 +881,7 @@ Here both additions read the caller's `%increment`. The two private SSA definiti
 
 Use simple identifiers for names and parameters. Active macro names must be unique across the module and cannot use reserved directives. An include makes definitions visible directly. To select a macro from another file, write `&import "provider.xlls" { &step }` and invoke `&step(%answer, 41)`. A namespace alias alone does not select macros. See the [caller](../tests/suite/macros/public/main.xlls) and [provider](../tests/suite/macros/public/provider.xlls). A helper written in the template resolves in its defining file. Supplied arguments retain the caller's imports and access rights.
 
-Pass caller locals explicitly. Template-local mutable and named SSA definitions are private to each invocation. Macro bodies cannot introduce numeric SSA names, labels or local aliases. Keep qualified names and individual tokens intact across substitutions. Nesting and expansion work are bounded, including forwarded blocks and empty calls. Reduce duplication or factor code into a function if you hit `macro_depth_limit` or `macro_work_limit`. The Python bootstrap does not support statement macros.
+Pass caller locals explicitly. Template-local mutable and named SSA definitions are private to each invocation. Macro bodies cannot introduce numeric SSA names, labels or local aliases. Keep qualified names and individual tokens intact across substitutions. Nesting and expansion work are bounded, including forwarded blocks and empty calls. Reduce duplication or factor code into a function if you hit `macro_depth_limit` or `macro_work_limit`.
 
 Use `inspect FILE --json` for `macros` and authored `macro_calls`. Use `inspect FILE --symbol @main --json` to follow the function's `expansions` by ID and parent. Zero denotes the caller. Read each range with its source index, including `argument_sources` for calls that mix files. A range crossing substitutions identifies its first contiguous origin. For the complete output mapping use `expand FILE --function @main --mappings --report map.json -o main.ll`.
 
@@ -909,7 +907,7 @@ Use `&defer ~object.destroy()` to schedule a receiver operation explicitly. Defe
 
 ### Owned bindings
 
-**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. The [Python bootstrap](compiler/bootstrap.md#ms4a-local-cleanup) supports explicitly typed `&owned` locals initialized with `zeroinitializer`, [whole moves into fresh locals](compiler/bootstrap.md#ms5a-local-moves), [concrete owning results](compiler/bootstrap.md#ms5b-concrete-owning-results) and unconditional concrete consuming parameters. Write [cleanup](#lexical-cleanup) explicitly in both stages. See the [ownership design](compiler/ownership.md) for validation limits.
+**Experimental native support.** The next three sections cover explicit destruction, transfer and external storage. Write [cleanup](#lexical-cleanup) explicitly. See the [ownership design](compiler/ownership.md) for validation limits.
 
 Use `&owned ~resource: %Resource = zeroinitializer` to adopt a fresh mutable value when the zero state is safe to destroy. An inferred initializer also works. A producer can declare an owning result with `&owned %Resource`, `&owned !%Resource` or `&owned ?%Resource`. A fresh mutable binding or a native SSA local infers ownership from the successful result. An owning function can forward a fresh result directly. Ownership adds no ABI parameter.
 
@@ -1140,7 +1138,7 @@ define i32 @status(i32 %n) {
 
 Bind a fresh owner with `&if` or `&while` to handle rejection locally. Only the successful arm or iteration owns the result and accepts any `&owned(success)` arguments. Rejection leaves those arguments with the caller. A discarded or unchecked shorthand call is invalid. No cleanup or errno read is implicit.
 
-For `%fd = &try @acquire(%n)`, absence propagates as `&ret(none)` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard requires an unowned predicate. An unconditional `&owned i1` would publish a handle even on rejection. Native `&owned ?i1` can propagate absence through its separate status bit. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&ret(failure)` on rejection. The bootstrap supports [mutable acquisition with bare `&try` and local `&if` register bindings](compiler/bootstrap.md#external-failure-sentinels).
+For `%fd = &try @acquire(%n)`, absence propagates as `&ret(none)` in a `?T` function and returns `false` in a plain `i1` function. This boolean guard requires an unowned predicate. An unconditional `&owned i1` would publish a handle even on rejection. Native `&owned ?i1` can propagate absence through its separate status bit. Both paths run earlier failure cleanup and skip subsequent defers. In a typed fallible function, write `&try(code)` to choose the error. In an untyped fallible function, use `&if` and explicitly return `&ret(failure)` on rejection.
 
 ### Local SSA owners
 
@@ -1329,7 +1327,7 @@ define i1 @read_count(ptr %reader, &ref i64 ~count) {
 
 ## Native LLVM compatibility
 
-Stage 2 preserves ordinary LLVM functions byte for byte. In mixed functions preserve native syntax outside extension sites. Recognize instructions at structural boundaries and diagnose unsupported mixtures at the extension that requires an illegal insertion.
+XLLC preserves ordinary LLVM functions byte for byte. In mixed functions preserve native syntax outside extension sites. Recognize instructions at structural boundaries and diagnose unsupported mixtures at the extension that requires an illegal insertion.
 
 | Operand policy | Permitted expansion |
 |---|---|
@@ -1337,7 +1335,7 @@ Stage 2 preserves ordinary LLVM functions byte for byte. In mixed functions pres
 | Direct | Also allow an existing operand such as a bound storage address, provided no instruction is needed |
 | Materialize | Also emit prerequisite instructions in left-to-right order before the consumer |
 
-| Native context | Stage 2 handling |
+| Native context | XLLC handling |
 |---|---|
 | Ordinary instructions, native call arguments, loads, stores and atomics | Materialize ordinary operands. Preserve flags, ABI, ordering and volatility. Generated prerequisite loads are ordinary loads. Both operands of `select` are eager. |
 | `ret`, `br`, `unreachable` | Materialize value operands where applicable. Preserve label references and close the block. |
@@ -1355,4 +1353,4 @@ LLVM validates native operand types, constant requirements, dominance and ABI re
 
 Report the offending source span. For an unfinished block report the opener. Include the original declaration site when reporting a duplicate. Reject malformed escapes, directives outside a function where inappropriate, unmatched or duplicate arms, invalid storage paths, unknown fields, wrong reference operands and unsupported shorthand signatures.
 
-Python reports the first translation or Clang failure. Native located errors use `file:line:column: error[code]: message` with source context and corrective guidance. See [diagnostics](tooling.md#diagnostics) and [diagnostic codes](tooling.md#diagnostic-codes).
+Located errors use `file:line:column: error[code]: message` with source context and corrective guidance. See [diagnostics](tooling.md#diagnostics) and [diagnostic codes](tooling.md#diagnostic-codes).

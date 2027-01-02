@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -14,6 +14,8 @@ xllc is a superset of textual LLVM IR. It's an explicit memory-management langua
 - **Keep your toolchain.** Expand XLLC to readable LLVM IR at any time.
 
 XLLC adds mutable locals, structured loops, named fields, simplified calls, generics, traits, deferred cleanup, includes and named imports (including supported libc functions).
+
+[Cheat sheet](CHEATSHEET.md) · [Built-in operations](docs/builtins.md) · [Language specification](docs/language.md)
 
 Working with a coding agent? Point it to the [XLLC skill](skills/xllc/SKILL.md) for a runnable example and guidance on inspecting, changing and checking a program.
 
@@ -135,7 +137,7 @@ Try the last command from the repository root. Add `--stats` to a build for phas
 
 ## Read further
 
-- [From LLVM IR to XLLC](docs/from-llvm.md) changes one function at a time and includes a syntax cheat sheet.
+- [From LLVM IR to XLLC](docs/from-llvm.md) changes one function at a time.
 - [Worked examples](docs/examples.md) pair XLLC programs with their LLVM IR.
 - [Language reference](docs/language.md) covers syntax, types and control flow.
 - [Command reference](docs/tooling.md) covers diagnostics, inspection and build options.
