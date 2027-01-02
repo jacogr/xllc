@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:encoding/json> {
@@ -117,7 +117,7 @@ define internal i1 @refs.order(&ref %Module ~module) {
 		~i: i64 = 0
 		; Do not expose an unresolved owner to either renderer.
 		&while icmp ult i64 ~i, ~uses/len {
-			; The declaration inventory can omit a row but the candidate must exist.
+			; Each enclosing ID must address an authored declaration.
 			&try icmp ult i64 ~uses/data[~i]/enclosing, ~module/candidates/len
 			~i = add i64 ~i, 1
 		}
@@ -213,11 +213,6 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 	&try @json.field.object(~out, &s"target")
 	; Use the same candidate domain as the usage inventory.
 	&try @json.field.unsigned(~out, &s"candidate", ~uses/filter[]/candidate)
-	; A provider may have no independent inventory slot.
-	&if icmp ne i64 ~uses/inventory[~uses/filter[]/candidate], -1 {
-		; Index the existing declarations array.
-		&try @json.field.unsigned(~out, &s"declaration", ~uses/inventory[~uses/filter[]/candidate])
-	}
 	; A member ordinal indexes the enum's own ordered inventory.
 	&if and i1 &(@module.enum(~target)), &(icmp ne i64 ~uses/filter[]/member, -1) {
 		; Never expose the module-wide symbol offset as a member position.
@@ -225,7 +220,7 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 	}
 	; Retain the exact source spelling.
 	&try @json.field.string(~out, &s"name", %name)
-	; Identify the file even when there is no declaration row.
+	; Identify the file containing the selected spelling.
 	&try @json.field.unsigned(~out, &s"target_source", &(zext i32 ~target/full/file to i64))
 	; Select only the name in the declaration.
 	&try @json.range(~out, &s"target_range", ~site)
@@ -248,11 +243,8 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.string(~out, &s"spelling", @span.bytes(~ctx/sources, ~row/site))
 		; Preserve non-call uses without implying an indirect target.
 		&try @json.field.string(~out, &s"kind", @refs.kind(~row, ~owner, ~target/kind))
-		; Raw fragments can lack an inventory position.
-		&if icmp ne i64 ~uses/inventory[~row/enclosing], -1 {
-			; The enclosing declaration can be a function or a global.
-			&try @json.field.unsigned(~out, &s"enclosing", ~uses/inventory[~row/enclosing])
-		}
+		; The enclosing candidate directly indexes the shared inventory.
+		&try @json.field.unsigned(~out, &s"enclosing", ~row/enclosing)
 		; Complete the site before advancing.
 		&try @json.end_object(~out)
 		~i = add i64 ~i, 1

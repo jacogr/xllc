@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -172,7 +172,7 @@ Run `xllc inspect stage-2/xllc.xlls --usage --json` for the whole discovered gra
 - Group suggested public selections deterministically by legal provider with relative paths and exposed names. Retain namespace intent. For incompatible views suggest separate namespaces. Offer include guidance for internal access and no illegal selection for private access. Avoid fabricating a fix when provenance is uncertain.
 - Report absent explicit uses as such. Imports can supply behaviour and includes may intentionally re-export names. Never promise that an edge can be deleted. Ambiguous native identifiers and opaque strings limit coverage.
 
-Illustrative usage rows, with declaration and member positions referring to the ordered inventory, could look like this.
+Each candidate indexes the [authored declaration inventory](../tooling.md#declaration-inventory). A member indexes that declaration’s ordered members. For example, these usage rows describe two transitive references.
 
 ```json
 {
@@ -181,8 +181,8 @@ Illustrative usage rows, with declaration and member positions referring to the 
     {"source": 1, "target": 2, "kind": "include", "range": [0, 21]}
   ],
   "usage": [
-    {"source": 0, "declaration": 17, "kind": "transitive", "range": [312, 318]},
-    {"source": 0, "declaration": 22, "member": 3, "kind": "transitive", "range": [426, 444]}
+    {"source": 0, "candidate": 17, "kind": "transitive", "range": [312, 318]},
+    {"source": 0, "candidate": 22, "member": 3, "kind": "transitive", "range": [426, 444]}
   ]
 }
 ```

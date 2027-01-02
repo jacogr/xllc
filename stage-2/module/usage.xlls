@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { @array.reserve }
@@ -66,7 +66,7 @@
 %Usage = &struct {
 	recent: i64, behavior: ptr(%UsageBehavior), tail: ptr(%UsageBehavior), advice: ptr(%UsageAdvice), last: ptr(%UsageAdvice),
 	filter: ptr(%InspectTarget),
-	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
+	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64
 }
 
 ; Resolution and native recognition can discover sites out of source order.

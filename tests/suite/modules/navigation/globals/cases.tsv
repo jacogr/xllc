@@ -1,4 +1,4 @@
-# Copyright (c) 2026 xllc contributors
+# Copyright (c) 2026, 2027 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 # Two initializer operands, a load and a store. Skip the definition, string and comment.
@@ -12,7 +12,7 @@ local	contains	stdout	"4 sites, 0 callers, 1 file"
 
 # Both import routes resolve to the same global. Only the qualified operand includes the prefix.
 imported	run	["{xllc}","inspect","{dir}/client.xlls","--refs","data::@counter","--json"]
-imported	json	stdout	/target	{"name":"@counter","target_source":1,"target_range":[85,93],"declaration":2}
+imported	json	stdout	/target	{"name":"@counter","target_source":1,"target_range":[85,93],"candidate":2}
 imported	json	stdout	/declarations/0/name	"@address"
 imported	json	stdout	/declarations/1/name	"@get"
 imported	json	stdout	/declarations/3/name	"@pair"
@@ -24,9 +24,10 @@ quoted	run	["{xllc}","inspect","{dir}/client.xlls","--refs","data::@\"counter\""
 quoted	json	stdout	/target	{"name":"@counter","target_source":1}
 quoted	json	stdout	/references/0	{"source":0,"range":[175,189],"enclosing":0}
 
-# An unused external declaration still resolves without an emitted inventory row.
+# An unused external has its own candidate even without a physical claim.
 unused	run	["{xllc}","inspect","{dir}/client.xlls","--refs","data::@unused","--json"]
-unused	json	stdout	/target	{"name":"@unused","target_source":1,"target_range":[109,116]}
+unused	json	stdout	/target	{"name":"@unused","candidate":6,"target_source":1,"target_range":[109,116]}
+unused	json	stdout	/declarations/6	{"name":"@unused","kind":"global","definition":false}
 unused	json	stdout	/references	[]
 
 # An unterminated quoted query must not discard X and accidentally select @counter.

@@ -1,0 +1,28 @@
+# Copyright (c) 2026, 2027 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Candidate indices survive forward claims, anonymous rows and shared symbols.
+inventory	run	["{xllc}","inspect","{dir}/root.xlls","--json"]
+inventory	json	stdout	/declarations	[{"name":"@first","owner":0},{"name":"@later","owner":4},{"kind":"trait"},{"kind":"impl","source":0,"range":[195,232],"header_range":[195,215],"body_range":[215,232]},{"name":"@later","owner":4},{"name":"@alias","owner":5,"storage":"alias"},{"name":"@main","owner":6},{"name":"%Cell"},{"name":"@idle"},{"name":"@shared","source":1,"owner":9},{"name":"@first","source":1,"owner":0},{"name":"@shared","source":2,"owner":9}]
+inventory	absent	stdout	"\"name\":\"&impl\""
+inventory	count	stdout	8	"\"owner\":"
+inventory	run	["{xllc}","inspect","{dir}/root.xlls","--usage","--json"]
+inventory	json	stdout	/declarations/11	{"name":"@shared","owner":9,"source":2}
+inventory	json	stdout	/usage	[{"candidate":9},{"candidate":11},{"candidate":10}]
+inventory	absent	stdout	"\"declaration\":"
+inventory	run	["{xllc}","inspect","{dir}/root.xlls","--refs","b::@shared","--json"]
+inventory	json	stdout	/declarations/11	{"name":"@shared","owner":9,"source":2}
+inventory	json	stdout	/target	{"candidate":11,"name":"@shared"}
+inventory	json	stdout	/references	[{"spelling":"b::@shared","enclosing":6}]
+inventory	absent	stdout	"\"declaration\":"
+
+# A dormant contract can enclose an authored type use without owning a symbol.
+dormant	run	["{xllc}","inspect","{dir}/root.xlls","--refs","a::%Cell","--json"]
+dormant	json	stdout	/target	{"candidate":7}
+dormant	json	stdout	/declarations/8	{"name":"@idle","source":1,"definition":false}
+dormant	json	stdout	/references	[{"source":1,"range":[141,146],"enclosing":8}]
+dormant	count	stdout	8	"\"owner\":"
+dormant	run	["{xllc}","inspect","{dir}/root.xlls","--symbol","a::@idle","--json"]
+dormant	json	stdout	/symbol	{"name":"@idle","source":1}
+dormant	absent	stdout	"\"owner\":"
+dormant	absent	stdout	"\"declarations\":"

@@ -1,0 +1,18 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+define i32 @first(i32 %x) { &ret %x }
+declare i32 @later(i32)
+%Read = &trait { i32 @read(&const Self) }
+&impl %Read for i32 { read = @first }
+define i32 @later(i32 %x) { &ret %x }
+@alias = alias i32 (i32), ptr @later
+&import "a.xlls" as a
+&import "b.xlls" as b
+
+; All three calls retain the authored provider of their signature.
+define i32 @main() {
+	%x = a::@shared(40)
+	%y = b::@shared(%x)
+	&ret a::@first(%y)
+}
