@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { %Arena, @arena.alloc, @arena.create }
@@ -31,7 +31,10 @@ define internal i1 @alias.prepare(&ref %Type.Parser ~parser, &ref %Module ~modul
 	~parser/alias_template = icmp ne ptr ~def/generics, null
 	~parser/generics = ~def/generics
 	~parser/alias_depth = add i64 ~parser/alias_depth, 1
+	%enclosing = ~module/usage/enclosing
+	@usage.scope(~module/usage, ~module/data[~def/decl]/candidate)
 	%ok = @resolve.type(~parser, ~module, ~def/target[])
+	@usage.scope(~module/usage, %enclosing)
 	~parser/alias_depth = sub i64 ~parser/alias_depth, 1
 	~parser/generics = %outer
 	~parser/alias_template = %template

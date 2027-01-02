@@ -1,0 +1,24 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+declare void @use()
+declare void @accept(ptr)
+
+define void @main() {
+	&address_first(@use)
+	&call_first(@use)
+	&ret
+}
+
+; Each argument has one spelling and two roles. The duplicate role folds.
+&macro &address_first($x) {
+	@accept($x)
+	$x()
+	@accept($x)
+}
+
+&macro &call_first($x) {
+	$x()
+	@accept($x)
+	$x()
+}

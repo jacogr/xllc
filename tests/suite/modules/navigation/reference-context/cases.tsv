@@ -1,0 +1,36 @@
+# Copyright (c) 2026, 2027 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# The same nested template is expanded twice in @first and once in @second.
+repeat	run	["{xllc}","inspect","{dir}/repeat.xlls","--refs","@private_add","--json"]
+repeat	json	stdout	/references	[{"source":1,"range":[278,290],"kind":"call","enclosing":0,"expansion":2},{"source":1,"range":[278,290],"kind":"call","enclosing":0,"expansion":4},{"source":1,"range":[278,290],"kind":"call","enclosing":1,"expansion":2}]
+repeat	run	["{xllc}","inspect","{dir}/repeat.xlls","--refs","@private_add"]
+repeat	count	stdout	2	"call in @first"
+repeat	count	stdout	1	"call in @second"
+repeat	contains	stdout	"3 sites, 2 callers, 1 file"
+
+# Qualified type resolution and token replay observe the same two sites.
+mapped	run	["{xllc}","inspect","{dir}/mapped.xlls","--refs","p::%Cell","--json"]
+mapped	json	stdout	/references	[{"source":0,"range":[153,161],"enclosing":0,"expansion":1},{"source":0,"range":[153,161],"enclosing":0,"expansion":2},{"source":1,"range":[162,167],"enclosing":3},{"source":1,"range":[208,213],"enclosing":4}]
+
+# Both signatures retain their written types and extents. Only @pass emits.
+provider	run	["{xllc}","inspect","{dir}/client.xlls","--refs","p::%Cell"]
+provider	contains	stdout	"reference in @pass"
+provider	contains	stdout	"reference in @idle"
+provider	run	["{xllc}","inspect","{dir}/client.xlls","--refs","p::&Width","--json"]
+provider	json	stdout	/references	[{"source":1,"range":[171,177],"enclosing":3},{"source":1,"range":[217,223],"enclosing":4}]
+provider	run	["{xllc}","expand","{dir}/client.xlls","-o","out.ll"]
+provider	contains	out.ll	"declare void @pass"
+provider	absent	out.ll	"@idle"
+
+forward	run	["{xllc}","inspect","{dir}/forward.xlls","--refs","%Cell","--json"]
+forward	json	stdout	/references	[{"range":[201,206],"enclosing":0},{"range":[225,230],"enclosing":1}]
+forward	absent	stdout	"\"expansion\":"
+
+# Argument substitution reuses the same physical site for a call and address.
+roles	run	["{xllc}","inspect","{dir}/roles.xlls","--refs","@use","--json"]
+roles	json	stdout	/references	[{"range":[176,180],"kind":"address","enclosing":2,"expansion":1},{"range":[176,180],"kind":"call","enclosing":2,"expansion":1},{"range":[195,199],"kind":"address","enclosing":2,"expansion":2},{"range":[195,199],"kind":"call","enclosing":2,"expansion":2}]
+roles	run	["{xllc}","inspect","{dir}/roles.xlls","--refs","@use"]
+roles	count	stdout	2	"address in @main"
+roles	count	stdout	2	"call in @main"
+roles	contains	stdout	"4 sites, 1 caller, 1 file"

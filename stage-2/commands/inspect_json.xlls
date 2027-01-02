@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:encoding/json> {
@@ -856,16 +856,31 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 	&try @json.object(~out)
 	; Nested ranges inherit this source index.
 	&try @json.field.unsigned(~out, &s"source", &(zext i32 ~item/full/file to i64))
-	; Ordinary inspection preserves the lowered function inventory.
-	&if icmp ne ptr ~module/usage/filter, null {
-		; Keep the enclosing index even for repeated descriptions. Omit the synthetic ABI.
-		&if @module.test(~item) {
-			&try @json.field.string(~out, &"kind", &"test")
-			&try @json.range(~out, &"range", ~item/full)
-			; Match test output while keeping the complete quoted token navigable.
-			&try @json.field.string(~out, &"name", @span.bytes(~files, @type.interior(~item/name_span)))
-			&try @json.range(~out, &"name_range", ~item/name_span)
-			&ret @json.end_object(~out)
+	; Implementation directives have no authored name. Preserve the header
+	; separately so a reference can navigate to the trait and receiver.
+	&if ~item/implementation {
+		&try @json.field.string(~out, &"kind", &"impl")
+		&try @json.range(~out, &"range", ~item/full)
+		&try @json.range(~out, &"header_range", ~item/header)
+		&try @json.range(~out, &"body_range", ~item/body)
+		&ret @json.end_object(~out)
+	}
+	; Public --refs --tests exposes descriptions. The internal lowering
+	; probe still inspects the generated function interface directly.
+	&if and i1 &(icmp ne ptr ~module/usage/filter, null), &(@module.test(~item)) {
+		&try @json.field.string(~out, &"kind", &"test")
+		&try @json.range(~out, &"range", ~item/full)
+		&try @json.field.string(~out, &"name", @span.bytes(~files, @type.interior(~item/name_span)))
+		&try @json.range(~out, &"name_range", ~item/name_span)
+		&ret @json.end_object(~out)
+	}
+	; Only a full inventory supplies indices for physical owners. Focused
+	; enum members retain their separate string owner below.
+	&if !~module/focus/symbol_only {
+		%owner = ~module/candidates/data[~item/candidate]/owner
+		; Zero is a valid owner. Dormant prototypes have no claim.
+		&if icmp ne i64 %owner, -1 {
+			&try @json.field.unsigned(~out, &"owner", %owner)
 		}
 	}
 	; Member queries keep the owner and only the selected source ranges.
@@ -974,20 +989,15 @@ define private i1 @inspect.json.row(&ref %Json ~out, &ref %Context ~ctx, &ref %D
 	&ret true
 }
 
-; Visit each resolved occurrence in include-expanded order without exposing IDs.
+; Candidate IDs are array indices even for dormant and shared prototypes.
 define private i1 @inspect.json.declarations(&ref %Json ~out, &ref %Context ~ctx) {
-	&ref ~module: %Module = &addr(~ctx/module)
-	; An empty module has a valid empty inventory.
+	&ref ~module: %Module = ~ctx/module
 	&try @json.field.array(~out, &s"declarations")
-	~i: i64 = 0
-	; Ordered storage retains repeated compatible declarations.
-	&while icmp ult i64 ~i, ~module/len {
-		&ref ~item: %Decl = ~module/data[~i]
-		~i = add i64 ~i, 1
-		; Raw fragments carry no source interface.
-		&if and i1 &(icmp eq i32 ~item/kind, &Decl::Raw), &(icmp eq ptr ~item/trait, null) { &continue }
-		; Keep the same fields as a single symbol.
-		&try @inspect.json.row(~out, ~ctx, ~item)
+	~id: i64 = 0
+	; Raw gaps have no candidate. Every collected occurrence owns one row.
+	&while icmp ult i64 ~id, ~module/candidates/len {
+		&try @inspect.json.row(~out, ~ctx, @candidate.origin(~module, ~id))
+		~id = add i64 ~id, 1
 	}
 	&ret @json.end_array(~out)
 }
@@ -1158,7 +1168,7 @@ define internal i1 @inspect.json(&ref %Json ~out, &ref %Context ~ctx) {
 	}
 	; Report direct dependencies even when no declarations were selected.
 	&try @inspect.json.edges(~out, ~ctx/sources)
-	; Render the same resolved declarations as the text command.
+	; All JSON inventories share the same candidate order.
 	&try @inspect.json.declarations(~out, ~ctx)
 	&ret @inspect.json.imports(~out, ~ctx)
 }

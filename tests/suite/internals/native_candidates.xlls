@@ -1,10 +1,55 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/index> { @index.find }
 &import <lib:str> { @str.equal }
+&include "../../../stage-2/commands/inspect_refs.xlls"
 &include "../../../stage-2/module/prepare.xlls"
 &include "../../../stage-2/module/candidates.xlls"
+
+; A detached observation and candidate zero can share the same spelling.
+define private i1 @test.detached(&ref %Context ~ctx) {
+	&ref ~uses: %Usage = ~ctx/module/usage
+	~uses/arena = &addr(~ctx/arena)
+	~uses/filter = &addr(~ctx/module/focus)
+	~uses/filter[]/candidate = 1
+	~uses/filter[]/member = -1
+	%use = @usage.site(~ctx/sources, ~ctx/module/data[1]/name_span)
+	&try icmp eq i64 ~uses/enclosing, -1
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	@usage.scope(~uses, 0)
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	; Interleave same-range ties, then repeat the earlier address.
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, true, zeroinitializer)
+	~expanded: %UsageSite = %use
+	~expanded/expansion = 1
+	&try @usage.record(~uses, ~expanded, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/candidate = 2
+	&try @usage.record(~uses, %use, 2, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/candidate = 0
+	~uses/filter[]/member = 1
+	&try @usage.record(~uses, %use, 0, 1, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/member = 0
+	&try @usage.record(~uses, %use, 0, 0, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/candidate = 1
+	~uses/filter[]/member = -1
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	&ref ~rows: %References = ~uses/refs
+	&try icmp eq i64 ~uses/keys/len, 0
+	&try icmp eq i64 ~rows/len, 8
+	&try @refs.order(~ctx/module)
+	&try icmp eq i64 ~rows/len, 7
+	&try icmp eq i64 ~rows/data[0]/candidate, 0
+	&try icmp eq i64 ~rows/data[0]/symbol, 0
+	&try icmp eq i64 ~rows/data[1]/symbol, 1
+	&try icmp eq i64 ~rows/data[2]/candidate, 1
+	&try icmp eq i64 ~rows/data[2]/enclosing, 0
+	&try xor i1 ~rows/data[2]/call, true
+	&try ~rows/data[3]/call
+	&try icmp eq i32 ~rows/data[4]/expansion, 1
+	&try icmp eq i64 ~rows/data[5]/enclosing, -1
+	&ret icmp eq i64 ~rows/data[6]/candidate, 2
+}
 
 ; Verify the authored chains after a selected import has grown the output table.
 define private i1 @test.candidates(&ref %Context ~ctx) {
@@ -79,13 +124,52 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 		~row = ~row[]/next
 	}
 	&ref ~inactive: %Decl = @candidate.origin(&addr(~module), 16)
+	&try @test.detached(~ctx)
 	; The inactive candidate retains its own authored spelling after growth.
 	&ret @str.equal(@span.bytes(&addr(~ctx/sources), ~inactive/name_span), &s"@\22taken\22")
+}
+
+; A signature conflict stops ordinary resolution before the first physical
+; claim. Even the last dormant provider must already have its final identity.
+define private i1 @test.early(&ref %Context ~ctx) {
+	; The selected prototype must not activate on this failing path.
+	&if @module.prepare(~ctx, &"candidates/early.xlls") { &ret false }
+	&try icmp eq i64 ~ctx/diagnostics/len, 1
+	&ref ~error: %Diagnostic = ~ctx/diagnostics/data[0]
+	&try @str.equal(~error/code, &"conflicting_function_signatures")
+	&ref ~module: %Module = ~ctx/module
+	&try icmp eq i64 ~module/len, 3
+	&try @span.same_start(~error/primary, ~module/data[1]/name_span)
+	&try @span.same_start(~error/related, ~module/data[0]/name_span)
+	@diagnostics.destroy(~ctx/diagnostics)
+	&try icmp eq i64 ~module/candidates/len, 10
+	&try icmp eq i64 ~module/imported, 0
+	&try icmp eq i64 ~module/physical/len, 0
+	&try icmp eq i64 ~module/selection_count, 0
+	&try icmp eq i64 ~ctx/visibility/literal_offset, 0
+	&try icmp eq i64 &(@module.find(~module, &"@on")), -1
+	~i: i64 = 0
+	; Every canonical origin round-trips before exports and owners exist.
+	&while icmp ult i64 ~i, ~module/candidates/len {
+		&ref ~origin: %Decl = @candidate.origin(~module, ~i)
+		&try icmp eq i64 ~origin/candidate, ~i
+		&try icmp eq i64 ~module/candidates/data[~i]/owner, -1
+		&try icmp eq i64 ~module/candidates/data[~i]/emission, -1
+		~i = add i64 ~i, 1
+	}
+	; Both providers share one leaf but have distinct occurrences of @on.
+	&try icmp eq i64 ~module/candidates/data[2]/next, -1
+	&try icmp eq i64 ~module/candidates/data[5]/next, 9
+	&ret true
 }
 
 ; Release partial inventories on failure as well as a completely frozen graph.
 define i32 @main() {
 	~ctx: %Context = zeroinitializer
+	~early: %Context = zeroinitializer
+	%ready = @test.early(~early)
+	; Release the rejected graph before testing successful activation.
+	&if icmp ne i32 &(@context.finish(~early, &(select i1 %ready, i32 0, i32 2))), 0 { &ret 2 }
 	%ok = @test.candidates(&addr(~ctx))
 	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }

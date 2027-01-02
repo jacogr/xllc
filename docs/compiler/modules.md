@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -172,7 +172,7 @@ Run `xllc inspect stage-2/xllc.xlls --usage --json` for the whole discovered gra
 - Group suggested public selections deterministically by legal provider with relative paths and exposed names. Retain namespace intent. For incompatible views suggest separate namespaces. Offer include guidance for internal access and no illegal selection for private access. Avoid fabricating a fix when provenance is uncertain.
 - Report absent explicit uses as such. Imports can supply behaviour and includes may intentionally re-export names. Never promise that an edge can be deleted. Ambiguous native identifiers and opaque strings limit coverage.
 
-Illustrative usage rows, with declaration and member positions referring to the ordered inventory, could look like this.
+Each candidate indexes the [authored declaration inventory](../tooling.md#declaration-inventory). A member indexes that declaration’s ordered members. For example, these usage rows describe two transitive references.
 
 ```json
 {
@@ -181,8 +181,8 @@ Illustrative usage rows, with declaration and member positions referring to the 
     {"source": 1, "target": 2, "kind": "include", "range": [0, 21]}
   ],
   "usage": [
-    {"source": 0, "declaration": 17, "kind": "transitive", "range": [312, 318]},
-    {"source": 0, "declaration": 22, "member": 3, "kind": "transitive", "range": [426, 444]}
+    {"source": 0, "candidate": 17, "kind": "transitive", "range": [312, 318]},
+    {"source": 0, "candidate": 22, "member": 3, "kind": "transitive", "range": [426, 444]}
   ]
 }
 ```
@@ -199,18 +199,20 @@ build/xllc inspect stage-2/xllc.xlls --refs '&Status.Success'
 build/xllc inspect stage-2/xllc.xlls --refs '&Token::Word'
 ```
 
-With `--refs NAME --tests`, start the source walk in test mode for the selected physical root, as for `test FILE`. Descend into dependencies in production mode. Resolve the active graph without constructing a test harness. Keep each authored test in declaration order so references can identify its enclosing declaration even when descriptions repeat.
+With `--tests` on either form of `--refs`, start the source walk in test mode for the selected physical root, as for `test FILE`. Descend into dependencies in production mode. Resolve the active graph without constructing a test harness. Keep each authored test in declaration order so references can identify its enclosing declaration even when descriptions repeat.
 
-Keep ordinary inspection shallow and `--usage` grouped by dependency. Choose either `--refs NAME [--tests]` or `--usage`, with optional `--json` anywhere after the command. Resolve the sigil-bearing target once using authored identity. Use the root's registrations for exposed and qualified spellings. Allow a unique authored name elsewhere in the graph for private helper searches. Diagnose unknown or ambiguous targets with actionable locations where available. A known target with no observed sites succeeds with an empty list.
+Keep ordinary inspection shallow and `--usage` grouped by dependency. Use `--refs NAME` for one target or [`--refs '*'`](../tooling.md#auditing-callers-and-function-addresses) for all targets, with optional `--json` anywhere after the command. For a named query, resolve the sigil-bearing target once using authored identity. Use the root's registrations for exposed and qualified spellings. Allow a unique authored name elsewhere in the graph for private helper searches. Diagnose unknown or ambiguous targets with actionable locations where available. A known target with no observed sites succeeds with an empty list.
 
-Reuse the second pass and scanner replay without invoking LLVM or a linker. Observe uses before the cross-file filter and earliest-use grouping, including receiver resolution. Filter by target before storing sites. Keep the enclosing declaration and original half-open byte range. Deduplicate observations of the same target at the same physical span. Order by source inventory position and byte offset. Exclude declarations of the target, import registrations, comments, strings and generated uses.
+Reuse the second pass and scanner replay without invoking LLVM or a linker. Observe uses before the cross-file filter and earliest-use grouping, including receiver resolution. Filter named queries by target before storing sites. For wildcard queries, start collecting before interface resolution. Replay authored signatures including array extents in dormant prototypes. Collect all targets together without running a query per declaration.
+
+Sort by source inventory position and half-open byte range. Break ties by candidate, symbol, enclosing declaration, expansion and role. Collapse only identical observations. A macro can use one argument as both an address and a call, and invocation numbers restart in each function. Exclude declarations of the target, import registrations, comments, strings and generated uses.
 
 - **M17a functions.** Include recursion, repeated calls, same-file uses, qualified and selective calls, receiver and deferred calls, explicit native calls and address uses such as callback initializers. A reference to a function pointer does not establish who calls it indirectly.
 - **Globals.** Replay explicit LLVM operands by resolved declaration identity. Include repeated sites in one initializer and the full namespace prefix on qualified operands. A global target always yields `reference` rows and zero callers.
 - **M17b types.** Include explicitly written resolved names in signatures, fields, nested annotations and generic arguments. Preserve the written alias identity. Skip inferred types and ambiguous native SSA spellings.
 - **M17c literals.** Match a standalone constant or one enum member by resolved identity. Keep a dotted constant distinct from a double-colon member and preserve its member ordinal where applicable.
 
-Text shows the target location, each file, line, column and enclosing name, then totals for sites, distinct calling functions and files. Only confirmed calls contribute to the caller count. JSON retains the source and declaration inventories. Add a `target` object using the authored identity fields from `--usage` and a `references` array. Each row has `source`, `range`, `spelling`, `kind` and, when available, `enclosing` indexing the declaration inventory. Render `spelling` directly from the source range so distinct aliases retain their written names under one target. Use `call` or `address` when established and `reference` otherwise. A global initializer can enclose a reference without being a caller.
+Named text shows the target location, each file, line, column and enclosing name, then totals for sites, distinct calling functions and files. Only confirmed calls contribute to the caller count. JSON retains the source and declaration inventories. Both forms emit a `references` array. Named queries add a top-level `target` object using the authored identity fields from `--usage`. Wildcard queries put `candidate` and optional `member` on each site instead and show the destination on each text line. Each row has `source`, `range`, `spelling`, `kind` and, when available, `enclosing` indexing the declaration inventory and `expansion` identifying the invocation within that enclosure. Render `spelling` directly from the source range so distinct aliases retain their written names under one target. Use `call` or `address` when established and `reference` otherwise. A global initializer can enclose a reference without being a caller.
 
 Check the result against the original signature-change question. At revision `1789398`, `@usage.describe` had two same-file calls hidden by the dependency audit. The 34 calls to `@cli.usage` in six functions collapsed to two usage groups. Use small stable fixtures for regression assertions and cross-check the current compiler separately.
 

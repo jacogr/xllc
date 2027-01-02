@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:array> { @array.reserve }
@@ -19,7 +19,12 @@
 ; A namespace directive or selection entry distinguishes shared declarations.
 %UsageBinding = &struct { site: %Span, provider: i32, exposed: %Str, space: %Str, exposure: %Span, included: i1 }
 ; Earliest ordinary use and earliest receiver selection are independent facts.
-%UsageRow = &struct { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span, enclosing: i64, call: i1 }
+%UsageRow = &struct { binding: %UsageBinding, guidance: %Str, receiver: %Span, operation: %Str, key: ptr(%UsageKey), site: %Span }
+
+; References own no strings, bindings or hash keys. A symbol ID preserves
+; the member of a literal declaration independently of the spelling.
+%Reference = &struct { site: %Span, candidate: i64, symbol: i64, enclosing: i64, expansion: i32, call: i1 }
+%References = &struct { data: ptr(%Reference), len: i64, cap: i64 }
 ; Only stable source offsets and permanent type spellings outlive a worker.
 %InspectLocal = &struct {
 	expansion: i32,
@@ -50,7 +55,7 @@
 	count: i64, first: ptr(%InspectAction), last: ptr(%InspectAction), events: ptr(%InspectEvent), tail: ptr(%InspectEvent)
 }
 ; The module owns one authored identity independent of optional site collection.
-%InspectTarget = &struct { expansions: ptr(%MacroTrace), cleanup: %InspectCleanup, query: %Str, symbol_only: i1, function_only: i1, candidate: i64, member: i64,
+%InspectTarget = &struct { expansions: ptr(%MacroTrace), cleanup: %InspectCleanup, query: %Str, wildcard: i1, symbol_only: i1, function_only: i1, candidate: i64, member: i64,
 	operations: ptr(%InspectOperation), helpers: ptr(%InspectOperation),
 	body: %Span, first: ptr(%InspectLocal), last: ptr(%InspectLocal), calls: ptr(%InspectCall), count: i64
 }
@@ -64,9 +69,9 @@
 	source: i32, provider: i32, path: %Str, kind: %Str, names: ptr(%UsageName), last: ptr(%UsageName), next: ptr(%UsageAdvice)
 }
 %Usage = &struct {
-	recent: i64, behavior: ptr(%UsageBehavior), tail: ptr(%UsageBehavior), advice: ptr(%UsageAdvice), last: ptr(%UsageAdvice),
-	filter: ptr(%InspectTarget),
-	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64, inventory: ptr(i64)
+	enclosing: i64, recent: i64, behavior: ptr(%UsageBehavior), tail: ptr(%UsageBehavior), advice: ptr(%UsageAdvice), last: ptr(%UsageAdvice),
+	filter: ptr(%InspectTarget), refs: %References,
+	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64
 }
 
 ; Resolution and native recognition can discover sites out of source order.
@@ -81,28 +86,58 @@ define internal i1 @outgoing.add(&ref %InspectTarget ~focus, &ref %Arena ~arena,
 	&ret true
 }
 
-; Combine resolution and replay in stable observation order, keeping the earliest site.
-define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call, %UsageBinding %binding) {
-	~key: %UsageKey = zeroinitializer
-	; Reference queries retain only the selected declaration and deduplicate by site.
-	&if icmp ne ptr ~uses/filter, null {
-		; Avoid allocating keys or growing the report for unrelated operands.
-		&if icmp ne i64 %candidate, ~uses/filter[]/candidate { &ret true }
-		; Sibling enum members share one candidate but have distinct symbol IDs.
-		&if icmp ne i64 %symbol, ~uses/filter[]/member { &ret true }
-		~key/start = %site/start
-		~key/end = %site/end
-	} &else {
-		; Only the grouped audit separates provenance and member identities.
-		~key/registration_file = zext i32 %binding/site/file to i64
-		~key/registration = %binding/site/end
-		~key/symbol = %symbol
-		; A single namespace registration can supply several names for one candidate.
-		~key/start = %binding/exposure/start
-		~key/end = zext i32 %binding/exposure/file to i64
-		%access = select i1 %binding/included, i32 &UsageSource::Ordinary, i32 %provenance
-		~key/provenance = zext i32 %access to i64
+; Only reference inspection tracks an enclosing candidate. Nested alias
+; resolution restores the requesting scope before visiting the next type.
+define internal void @usage.scope(&ref %Usage ~uses, i64 %candidate) {
+	&if icmp ne ptr ~uses/filter, null { ~uses/enclosing = %candidate }
+	ret void
+}
+
+; Expansion numbers are local to the enclosing function. Resolve both facts
+; while the virtual source and its mapping still belong to the worker.
+%UsageSite = &struct { physical: %Span, expansion: i32 }
+define internal %UsageSite @usage.site(&ref %Sources ~files, %Span %site) {
+	~result: %UsageSite = zeroinitializer
+	~result/physical = %site
+	~run: %Mapping
+	&if @span.mapping(~files, %site, ~run) {
+		~result/physical = ~run/site
+		~result/expansion = ~run/expansion
 	}
+	&ret ~result
+}
+
+; Combine resolution and replay in stable observation order, keeping the earliest site.
+define internal i1 @usage.record(&ref %Usage ~uses, %UsageSite %use, i64 %candidate, i64 %symbol, i32 %provenance, i1 %call, %UsageBinding %binding) {
+	%site = %use/physical
+	; Replay can refine a function operand after seeing the next token.
+	; Append every matching observation and deduplicate only after sorting.
+	&if icmp ne ptr ~uses/filter, null {
+		; Wildcard rows retain both identities for the renderer.
+		&if !~uses/filter[]/wildcard {
+			&if icmp ne i64 %candidate, ~uses/filter[]/candidate { &ret true }
+			&if icmp ne i64 %symbol, ~uses/filter[]/member { &ret true }
+		}
+		&ref ~refs: %References = ~uses/refs
+		&try @array.reserve(~refs/data, ~refs/cap, ~refs/len, 1)
+		~row: %Reference = zeroinitializer {
+			site = %site, candidate = %candidate, symbol = %symbol,
+			enclosing = ~uses/enclosing, expansion = %use/expansion, call = %call,
+		}
+		~refs/data[~refs/len] = ~row
+		~refs/len = add i64 ~refs/len, 1
+		&ret true
+	}
+	~key: %UsageKey = zeroinitializer
+	; Only the grouped audit separates provenance and member identities.
+	~key/registration_file = zext i32 %binding/site/file to i64
+	~key/registration = %binding/site/end
+	~key/symbol = %symbol
+	; A single namespace registration can supply several names for one candidate.
+	~key/start = %binding/exposure/start
+	~key/end = zext i32 %binding/exposure/file to i64
+	%access = select i1 %binding/included, i32 &UsageSource::Ordinary, i32 %provenance
+	~key/provenance = zext i32 %access to i64
 	~key/source = zext i32 %site/file to i64
 	~key/candidate = %candidate
 	~bytes: %Str
@@ -134,8 +169,6 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	~uses/data[~uses/len]/binding = %binding
 	~uses/data[~uses/len]/key = ~saved
 	~uses/data[~uses/len]/site = %site
-	~uses/data[~uses/len]/enclosing = %enclosing
-	~uses/data[~uses/len]/call = %call
 	~uses/len = add i64 ~uses/len, 1
 	&ret true
 }

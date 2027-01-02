@@ -18,16 +18,19 @@ define internal %Str @span.bytes(&ref %Sources ~files, %Span %span) {
 	&ret @str.slice(@sources.bytes(~files, %span/file), %span/start, %span/end)
 }
 
-; Use the first authored token for lookup, including heads of mixed ranges.
+; A virtual operand can cross runs. Only its first authored token
+; grants access to a physical declaration and identifies the invocation.
+define internal i1 @span.mapping(&ref %Sources ~files, %Span %site, &ref %Mapping ~run) {
+	&try icmp eq i32 %site/file, -1
+	&try icmp ne ptr ~files/expansion, null
+	&try @section.origin(~files/expansion[], %site/start, %site/end, ~run, true)
+	&ret icmp ne i32 ~run/kind, &Mapping::Synthetic
+}
+
 ; Keep the virtual span separately for diagnostics and local scope checks.
 define internal %Span @span.origin(&ref %Sources ~files, %Span %site) {
-	; Physical parameters and ordinary functions retain their original identity.
-	&if icmp ne i32 %site/file, -1 { &ret %site }
-	; Missing or synthetic runs never grant access to a physical declaration.
-	&if icmp eq ptr ~files/expansion, null { &ret %site }
 	~run: %Mapping
-	&if !@section.origin(~files/expansion[], %site/start, %site/end, ~run, true) { &ret %site }
-	&if icmp eq i32 ~run/kind, &Mapping::Synthetic { &ret %site }
+	&if !@span.mapping(~files, %site, ~run) { &ret %site }
 	&ret ~run/site
 }
 

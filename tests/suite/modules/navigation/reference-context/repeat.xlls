@@ -1,0 +1,15 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&import "../../../macros/public/provider.xlls" { &step }
+
+define i32 @first() {
+	&step(%a, 40)
+	&step(%b, %a)
+	&ret %b
+}
+
+define i32 @second() {
+	&step(%a, 41)
+	&ret %a
+}

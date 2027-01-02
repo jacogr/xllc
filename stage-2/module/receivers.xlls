@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:memory/arena> { @arena.alloc }
@@ -145,7 +145,8 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	&ref ~module: %Module = &addr(~work/inputs/module[])
 	%site = ~call/receiver/operation
 	; The suffix selects the extension scope independently of the actual provider.
-	%authored = @span.origin(~work/inputs/sources[], %site)
+	%use = @usage.site(~work/inputs/sources[], %site)
+	%authored = %use/physical
 	~provider: %Span = @receiver.provider(~call/receiver/actual[], ~owner)
 	~id: i64 = -1
 	~source: i32 = &UsageSource::Namespace
@@ -197,7 +198,7 @@ define private i1 @receiver.operation(&ref %FunctionEmitter ~work, &ref %Type ~o
 	; The producer determines which provider supplies the receiver suffix.
 	&try @imports.binding(~work/inputs/context[], %authored, ~provider, %operation, ~id, -1, ~source, ~binding)
 	; A grouped address use can precede this resolved call.
-	&try @usage.record(~module/usage, %authored, ~id, -1, ~source, ~work/fn[]/decl, true, ~binding)
+	&try @usage.record(~module/usage, %use, ~id, -1, ~source, true, ~binding)
 	; Reference filters may have rejected the site altogether.
 	&if icmp ne ptr ~module/usage/filter, null { &ret true }
 	&ref ~row: %UsageRow = ~module/usage/data[~module/usage/recent]

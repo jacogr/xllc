@@ -1,0 +1,7 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+&const Width = 4
+%Cell = &struct { value: i32 }
+declare void @pass(ptr(%Cell), [&Width x i8])
+declare void @idle(ptr(%Cell), [&Width x i8])

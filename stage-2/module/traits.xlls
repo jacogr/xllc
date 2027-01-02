@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:str> { %Str, @str.equal }
@@ -41,7 +41,7 @@ define internal i1 @trait.lookup(&ref %Type.Parser ~parser, &ref %Module ~module
 				&if icmp ne i64 %local/len, %written/len { &ret true }
 			}
 			; Record the written trait for implementations, bounds and explicit calls.
-			&ret @usage.record(~module/usage, @span.origin(~parser/sources[], %site), ~id, -1, &UsageSource::Ordinary, -1, false, zeroinitializer)
+			&ret @usage.record(~module/usage, @usage.site(~parser/sources[], %site), ~id, -1, &UsageSource::Ordinary, false, zeroinitializer)
 		}
 	}
 	&ret @diagnostics.error(~parser/diagnostics[], %site, &s"unknown_trait", &s"unknown trait", &s"declare the named trait in this module")

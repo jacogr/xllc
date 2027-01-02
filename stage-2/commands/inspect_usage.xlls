@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/index> { @index.destroy }
@@ -8,7 +8,6 @@
 }
 &import <lib:fmt> { &Fmt::Ok, @fmt.write1, @fmt.write2, @fmt.write3 }
 &import <lib:buffer> { %Buffer, @buffer.append, @buffer.append_byte }
-&import <lib:memory/arena> { @arena.alloc }
 &import <lib:str> { %Str, @str.equal, @str.slice }
 &include "../context.xlls"
 &include "../catalogue/usage.xlls"
@@ -23,44 +22,22 @@
 
 &include "../module/usage_scan.xlls"
 
-; Match the compact declaration inventory while preserving candidate identity.
+; Replay eligible source ranges independently of the JSON inventory.
 define private i1 @usage.collect(&ref %Context ~ctx) {
 	&ref ~module: %Module = ~ctx/module
 	&ref ~uses: %Usage = ~module/usage
 	%count = ~module/candidates/len
-	; A completely empty module has no declaration or usage rows.
-	&if icmp eq i64 %count, 0 { &ret true }
-	~uses/inventory = @arena.alloc(~ctx/arena, %count)
-	; Map candidates to public inventory positions without exposing raw gaps.
-	&try icmp ne ptr ~uses/inventory, null
-	~i: i64 = 0
-	; A provider reused by an ordinary definition may have no inventory slot.
-	&while icmp ult i64 ~i, %count {
-		~uses/inventory[~i] = -1
-		~i = add i64 ~i, 1
-	}
-	~i = 0
-	~position: i64 = 0
-	; Active provider headers participate with their original file and candidate.
-	&while icmp ult i64 ~i, ~module/len {
-		&ref ~item: %Decl = ~module/data[~i]
-		; Only raw fragments without a trait are omitted by the inventory renderer.
-		&if or i1 &(icmp ne i32 ~item/kind, &Decl::Raw), &(icmp ne ptr ~item/trait, null) {
-			~uses/inventory[~item/candidate] = ~position
-			~position = add i64 ~position, 1
-		}
-		~i = add i64 ~i, 1
-	}
 	; Written array extents in provider signatures resolve before activation.
-	; Literal queries therefore replay each authored candidate exactly once.
+	; Wildcard and literal queries replay each authored candidate once.
 	%literal = and i1 &(icmp ne ptr ~uses/filter, null), &(icmp ne i64 ~ctx/module/focus/member, -1)
-	%limit = select i1 %literal, i64 %count, i64 ~module/len
-	~i = 0
+	%all = or i1 %literal, ~module/focus/wildcard
+	%limit = select i1 %all, i64 %count, i64 ~module/len
+	~i: i64 = 0
 	; Preserve output-slot order for grouped usage and other queries.
 	&while icmp ult i64 ~i, %limit {
 		~id: i64 = ~i
 		; Active output rows can refer to a different physical candidate.
-		&if !%literal { ~id = ~module/data[~i]/candidate }
+		&if !%all { ~id = ~module/data[~i]/candidate }
 		&ref ~origin: %Decl = @candidate.origin(~module, ~id)
 		~range: %Span = ~origin/full
 		; Expanded bodies replayed only consumed operands before teardown.
@@ -83,7 +60,7 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 	~ctx/module/usage/visible = &addr(~ctx/visibility/visible)
 	%requested = ~ctx/module/focus/candidate
 	; A qualified query displays its provider but collects sites by shared identity.
-	&if icmp ne ptr ~ctx/module/usage/filter, null {
+	&if and i1 &(icmp ne ptr ~ctx/module/usage/filter, null), &(xor i1 ~ctx/module/focus/wildcard, true) {
 		&ref ~target: %Decl = @candidate.origin(~ctx/module, %requested)
 		; Interface references were already recorded under the first opaque type.
 		&if ~target/shared_opaque { ~ctx/module/focus/candidate = ~target/previous }
@@ -109,7 +86,7 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 }
 
 ; Both projections distinguish a source spelling from its eventual LLVM owner.
-%UsageDetail = &struct { name: %Str, kind: %Str, reason: %Str, target: %Span, member: i64, declaration: i64 }
+%UsageDetail = &struct { name: %Str, kind: %Str, reason: %Str, target: %Span, member: i64 }
 
 ; Direct edges identify the shortest provenance without serializing closures.
 define private %Str @usage.kind(&ref %Context ~ctx, &ref %UsageKey ~key, &ref %Decl ~item, &ref %Str ~reason) {
@@ -161,7 +138,6 @@ define private void @usage.describe(&ref %Context ~ctx, &ref %UsageRow ~row, &re
 	&ref ~item: %Decl = @candidate.origin(~ctx/module, ~key/candidate)
 	~detail = zeroinitializer
 	~detail/member = -1
-	~detail/declaration = ~ctx/module/usage/inventory[~key/candidate]
 	~detail/name = ~item/name
 	~detail/target = ~item/name_span
 	~detail/kind = @usage.kind(~ctx, ~key, ~item, ~detail/reason)
@@ -335,11 +311,6 @@ define internal i1 @usage.json(&ref %Json ~out, &ref %Context ~ctx) {
 		&try @json.field.unsigned(~out, &s"source", ~row/key[]/source)
 		; Keep the authored target even for a reused provider prototype.
 		&try @json.field.unsigned(~out, &s"candidate", ~row/key[]/candidate)
-		; Some provider contracts have no separate declaration in the output.
-		&if icmp ne i64 ~detail/declaration, -1 {
-			; This is a position in the rendered declarations array.
-			&try @json.field.unsigned(~out, &s"declaration", ~detail/declaration)
-		}
 		; Enum members index the declaration's member array.
 		&if icmp ne i64 ~detail/member, -1 {
 			; The ordinal is relative to the owning declaration.
