@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/index> { %Index, @index.insert }
@@ -7,9 +7,9 @@
 &include "../module/candidates.xlls"
 
 ; Resolve deferred signatures after all provider types have been collected.
-define private i1 @providers.index(&ref %Context ~ctx, &ref %Type.Parser ~parser) {
+define private i1 @providers.signatures(&ref %Context ~ctx, &ref %Type.Parser ~parser) {
 	~i: i64 = 0
-	; The deferred inventory is frozen before candidates borrow its records.
+	; Each deferred occurrence already carries its canonical candidate ID.
 	&while icmp ult i64 ~i, ~ctx/imports/deferred/len {
 		&ref ~item: %Decl = ~ctx/imports/deferred/data[~i]
 		; Storage declarations have no callable contract.
@@ -17,8 +17,6 @@ define private i1 @providers.index(&ref %Context ~ctx, &ref %Type.Parser ~parser
 			; Named types come from the shared ordinary inventory.
 			&try @resolve.function(~parser, ~ctx/module, ~item/function[])
 		}
-		; No deferred prototype reserves a physical name here.
-		&try @candidate.provider(~ctx/module, ~item)
 		~i = add i64 ~i, 1
 	}
 	&ret true
@@ -113,11 +111,11 @@ define private i1 @providers.project(&ref %Context ~ctx, &ref %Decl ~item, i64 %
 ; Freeze public interfaces once the entire graph and its ordinary types exist.
 define internal i1 @providers.freeze(&ref %Context ~ctx) {
 	~parser: %Type.Parser = @type.init(~ctx/sources, ~ctx/diagnostics, ~ctx/arena)
-	%indexed = @providers.index(~ctx, ~parser)
+	%resolved = @providers.signatures(~ctx, ~parser)
 	@type.destroy(~parser)
 	; Release the shared scratch even on a failed signature.
-	&try %indexed
-	; Freeze authored IDs before any output slot is appended.
+	&try %resolved
+	; Project the fixed candidate inventory before appending output slots.
 	&try @visibility.init(~ctx/visibility, ~ctx/arena, ~ctx/sources, ~ctx/module)
 	&ref ~view: %Visibility = ~ctx/visibility
 	&ref ~module: %Module = ~ctx/module

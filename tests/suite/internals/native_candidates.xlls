@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/index> { @index.find }
@@ -83,9 +83,47 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 	&ret @str.equal(@span.bytes(&addr(~ctx/sources), ~inactive/name_span), &s"@\22taken\22")
 }
 
+; A signature conflict stops ordinary resolution before the first physical
+; claim. Even the last dormant provider must already have its final identity.
+define private i1 @test.early(&ref %Context ~ctx) {
+	; The selected prototype must not activate on this failing path.
+	&if @module.prepare(~ctx, &"candidates/early.xlls") { &ret false }
+	&try icmp eq i64 ~ctx/diagnostics/len, 1
+	&ref ~error: %Diagnostic = ~ctx/diagnostics/data[0]
+	&try @str.equal(~error/code, &"conflicting_function_signatures")
+	&ref ~module: %Module = ~ctx/module
+	&try icmp eq i64 ~module/len, 3
+	&try @span.same_start(~error/primary, ~module/data[1]/name_span)
+	&try @span.same_start(~error/related, ~module/data[0]/name_span)
+	@diagnostics.destroy(~ctx/diagnostics)
+	&try icmp eq i64 ~module/candidates/len, 10
+	&try icmp eq i64 ~module/imported, 0
+	&try icmp eq i64 ~module/physical/len, 0
+	&try icmp eq i64 ~module/selection_count, 0
+	&try icmp eq i64 ~ctx/visibility/literal_offset, 0
+	&try icmp eq i64 &(@module.find(~module, &"@on")), -1
+	~i: i64 = 0
+	; Every canonical origin round-trips before exports and owners exist.
+	&while icmp ult i64 ~i, ~module/candidates/len {
+		&ref ~origin: %Decl = @candidate.origin(~module, ~i)
+		&try icmp eq i64 ~origin/candidate, ~i
+		&try icmp eq i64 ~module/candidates/data[~i]/owner, -1
+		&try icmp eq i64 ~module/candidates/data[~i]/emission, -1
+		~i = add i64 ~i, 1
+	}
+	; Both providers share one leaf but have distinct occurrences of @on.
+	&try icmp eq i64 ~module/candidates/data[2]/next, -1
+	&try icmp eq i64 ~module/candidates/data[5]/next, 9
+	&ret true
+}
+
 ; Release partial inventories on failure as well as a completely frozen graph.
 define i32 @main() {
 	~ctx: %Context = zeroinitializer
+	~early: %Context = zeroinitializer
+	%ready = @test.early(~early)
+	; Release the rejected graph before testing successful activation.
+	&if icmp ne i32 &(@context.finish(~early, &(select i1 %ready, i32 0, i32 2))), 0 { &ret 2 }
 	%ok = @test.candidates(&addr(~ctx))
 	&ret @context.finish(&addr(~ctx), &(select i1 %ok, i32 0, i32 1))
 }
