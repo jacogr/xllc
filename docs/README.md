@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -12,6 +12,7 @@ XLLC extends textual LLVM IR. Start with an existing module or build a small pro
 | I want to… | Read |
 |---|---|
 | Build from source and run my first program | [Getting started](getting-started.md) and [tested hosts and tools](getting-started.md#hosts-and-tools) |
+| Find a small example I can run | [XLLC cheat sheet](../CHEATSHEET.md) |
 | Try an extension in existing LLVM IR | [From LLVM IR to XLLC](from-llvm.md) |
 | Look up a spelling or check feature status | [Quick reference](from-llvm.md#quick-reference), [all built-in `&` identifiers](builtins.md) and [language specification](language.md) |
 | See a whole program alongside its LLVM IR | [Worked examples](examples.md) |

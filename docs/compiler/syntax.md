@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -103,7 +103,7 @@ Y1–Y8 required no catalogue support in Python. The [current bootstrap](bootstr
 
 ## Y17–Y23
 
-[Migration tracker](https://github.com/jacogr/xllc/issues/697). The tables below record the migration. See the [built-in index](../builtins.md) for stage coverage and the [language reference](../language.md) for current syntax.
+[Migration tracker](https://github.com/jacogr/xllc/issues/697). The tables below record the migration. See the [bootstrap contract](bootstrap.md#built-in-coverage) for stage coverage and the [language reference](../language.md) for current syntax.
 
 ### Declarations and operands
 

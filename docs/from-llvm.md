@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -71,7 +71,7 @@ The program prints nothing and exits with **42**. Run the last two lines in a sh
 
 ## Quick reference
 
-See [all built-in `&` identifiers](builtins.md) for a complete list by role and compiler stage.
+See the [cheat sheet](../CHEATSHEET.md) for runnable examples or [all built-in `&` identifiers](builtins.md) for a complete list by role.
 
 | Intent | Spelling | Details |
 |---|---|---|
@@ -111,6 +111,5 @@ define i32 @main() {
 | Scope | What to rely on |
 |---|---|
 | Native compiler | The [language reference](language.md) covers ordinary LLVM, storage, structured control flow, calls, generics, traits, imports and explicit lexical cleanup. Use [check](tooling.md#native-verification) for LLVM verification. |
-| Compiler sources | Follow the smaller [Python bootstrap contract](compiler/bootstrap.md). Ordinary direct and receiver defers run during bootstrapping. |
 | Experimental | Checked transfers and explicit destruction remain under [validation](compiler/native-plan.md#ownership-validation). Use explicit cleanup in new code. Read-only access through one path gives no general lifetime guarantee. |
 | Planned | [Delivery plans](compiler/README.md#plans-and-pilot-reports) record proposed changes. Check the installed compiler's `--help` for its available commands. |
