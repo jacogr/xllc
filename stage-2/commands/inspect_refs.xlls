@@ -120,13 +120,16 @@ define private ptr(%Decl) @refs.owner(&ref %Module ~module, i64 %id, &ref %Decl 
 ; Physical order can interleave macro calls from different functions.
 define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&ref ~uses: %Usage = ~ctx/module/usage
-	&ref ~target: %Decl = @candidate.origin(~ctx/module, ~uses/filter[]/candidate)
-	~site: %Span
-	%name = @refs.spelling(~ctx/module, ~target, ~site)
-	; Locate the declaration even if the answer is empty.
-	&try @inspect.position(~out, ~ctx/sources, ~site, false)
-	; Display the original name even for an alias query.
-	&try icmp eq i32 &(@fmt.write1(~out, &s"References to {}\0A", %name)), &Fmt::Ok
+	; Only named reports have one declaration header.
+	&if !~uses/filter[]/wildcard {
+		&ref ~target: %Decl = @candidate.origin(~ctx/module, ~uses/filter[]/candidate)
+		~site: %Span
+		%name = @refs.spelling(~ctx/module, ~target, ~site)
+		; Locate the declaration even if the answer is empty.
+		&try @inspect.position(~out, ~ctx/sources, ~site, false)
+		; Display the original name even for an alias query.
+		&try icmp eq i32 &(@fmt.write1(~out, &s"References to {}\0A", %name)), &Fmt::Ok
+	}
 	~files: i64 = 0
 	~callers: i64 = 0
 	~seen: %BitRows
@@ -137,6 +140,7 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	; Keep repeated calls separate while counting distinct callers.
 	&while icmp ult i64 ~i, ~uses/refs/len {
 		&ref ~row: %Reference = ~uses/refs/data[~i]
+		&ref ~target: %Decl = @candidate.origin(~ctx/module, ~row/candidate)
 		&ref ~owner: %Decl = @refs.owner(~ctx/module, ~row/enclosing, ~raw)
 		%kind = @refs.kind(~row, ~owner, ~target/kind)
 		; Only a call contributes to the caller count.
@@ -155,12 +159,25 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 		&try @inspect.position(~out, ~ctx/sources, ~row/site, false)
 		; Show the authored test description instead of the generated function name.
 		&if @module.test(~owner) {
-			&try icmp eq i32 &(@fmt.write2(~out, &s"{} in test {}\0A", %kind, @span.bytes(~ctx/sources, ~owner/name_span))), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write2(~out, &s"{} in test {}", %kind, @span.bytes(~ctx/sources, ~owner/name_span))), &Fmt::Ok
 		} &else {
 			%ownerName = select i1 &(icmp eq i64 ~owner/name/len, 0), &typeof(%Str) &s"<raw>", &typeof(%Str) ~owner/name
 			; A global initializer is a named enclosure too.
-			&try icmp eq i32 &(@fmt.write2(~out, &s"{} in {}\0A", %kind, %ownerName)), &Fmt::Ok
+			&try icmp eq i32 &(@fmt.write2(~out, &s"{} in {}", %kind, %ownerName)), &Fmt::Ok
 		}
+		; Wildcard text identifies the destination even for aliased operands.
+		&if ~uses/filter[]/wildcard {
+			&try @buffer.append(~out, &s" -> ")
+			; The inventory stores enum member names without their prefix.
+			&if and i1 &(@module.enum(~target)), &(icmp ne i64 ~row/symbol, -1) {
+				&try icmp eq i32 &(@fmt.write2(~out, &s"&{}::{}", @module.enum_prefix(~target), ~ctx/module/symbols/data[~row/symbol]/name)), &Fmt::Ok
+			} &else {
+				; Standalone constants store the bare declaration name.
+				&if icmp eq i32 ~target/kind, &Decl::Constant { &try @buffer.append(~out, &s"&") }
+				&try @buffer.append(~out, ~target/name)
+			}
+		}
+		&try @buffer.append(~out, &s"\0A")
 		~i = add i64 ~i, 1
 	}
 	; Keep the summary unambiguous for zero and repeated sites.
@@ -176,29 +193,38 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	&ret @buffer.append(~out, &(select i1 &(icmp eq i64 ~files, 1), &typeof(%Str) &s" file\0A", &typeof(%Str) &s" files\0A"))
 }
 
-; Extend the ordinary inspection inventory with one target and its sites.
+; Both target headers and wildcard sites index the authored inventory.
+define private i1 @refs.identity(&ref %Json ~out, &ref %Decl ~target, i64 %candidate, i64 %symbol) {
+	; Use the same candidate domain as the usage inventory.
+	&try @json.field.unsigned(~out, &s"candidate", %candidate)
+	; A member ordinal indexes the enum's own ordered inventory.
+	&if and i1 &(@module.enum(~target)), &(icmp ne i64 %symbol, -1) {
+		; Never expose the module-wide symbol offset as a member position.
+		&try @json.field.unsigned(~out, &s"member", &(sub i64 %symbol, ~target/literal[]/first))
+	}
+	&ret true
+}
+
+; Attach resolved sites to the ordinary inspection inventory.
 define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 	&ref ~uses: %Usage = ~ctx/module/usage
-	&ref ~target: %Decl = @candidate.origin(~ctx/module, ~uses/filter[]/candidate)
-	~site: %Span
-	%name = @refs.spelling(~ctx/module, ~target, ~site)
-	; Preserve the authored identity independently of the selected LLVM owner.
-	&try @json.field.object(~out, &s"target")
-	; Use the same candidate domain as the usage inventory.
-	&try @json.field.unsigned(~out, &s"candidate", ~uses/filter[]/candidate)
-	; A member ordinal indexes the enum's own ordered inventory.
-	&if and i1 &(@module.enum(~target)), &(icmp ne i64 ~uses/filter[]/member, -1) {
-		; Never expose the module-wide symbol offset as a member position.
-		&try @json.field.unsigned(~out, &s"member", &(sub i64 ~uses/filter[]/member, ~target/literal[]/first))
+	; Only named reports have one declaration header.
+	&if !~uses/filter[]/wildcard {
+		&ref ~target: %Decl = @candidate.origin(~ctx/module, ~uses/filter[]/candidate)
+		~site: %Span
+		%name = @refs.spelling(~ctx/module, ~target, ~site)
+		; Preserve the authored identity independently of the selected LLVM owner.
+		&try @json.field.object(~out, &s"target")
+		&try @refs.identity(~out, ~target, ~uses/filter[]/candidate, ~uses/filter[]/member)
+		; Retain the exact source spelling.
+		&try @json.field.string(~out, &s"name", %name)
+		; Identify the file containing the selected spelling.
+		&try @json.field.unsigned(~out, &s"target_source", &(zext i32 ~target/full/file to i64))
+		; Select only the name in the declaration.
+		&try @json.range(~out, &s"target_range", ~site)
+		; Finish the target before publishing sites.
+		&try @json.end_object(~out)
 	}
-	; Retain the exact source spelling.
-	&try @json.field.string(~out, &s"name", %name)
-	; Identify the file containing the selected spelling.
-	&try @json.field.unsigned(~out, &s"target_source", &(zext i32 ~target/full/file to i64))
-	; Select only the name in the declaration.
-	&try @json.range(~out, &s"target_range", ~site)
-	; Finish the target before publishing sites.
-	&try @json.end_object(~out)
 	; Unused functions have a successful empty array.
 	&try @json.field.array(~out, &s"references")
 	~i: i64 = 0
@@ -206,9 +232,14 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 	; Emit every physical site in stable source order.
 	&while icmp ult i64 ~i, ~uses/refs/len {
 		&ref ~row: %Reference = ~uses/refs/data[~i]
+		&ref ~target: %Decl = @candidate.origin(~ctx/module, ~row/candidate)
 		&ref ~owner: %Decl = @refs.owner(~ctx/module, ~row/enclosing, ~raw)
 		; One row per distinct authored reference.
 		&try @json.object(~out)
+		; Wildcard sites carry their own declaration and optional member.
+		&if ~uses/filter[]/wildcard {
+			&try @refs.identity(~out, ~target, ~row/candidate, ~row/symbol)
+		}
 		; Reuse source inventory ordinals.
 		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~row/site/file to i64))
 		; Point at the written operand, including any namespace.

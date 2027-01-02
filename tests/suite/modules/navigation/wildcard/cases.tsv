@@ -1,0 +1,59 @@
+# Copyright (c) 2026, 2027 xllc contributors
+# SPDX-License-Identifier: MIT OR Apache-2.0
+
+# Physical providers stay distinct even when their emitted symbols coincide.
+providers	run	["{xllc}","inspect","--refs","*","{dir}/../inventory/root.xlls","--json"]
+providers	count	stdout	1	"\"target\":"
+providers	json	stdout	/references	[{"candidate":2,"enclosing":3},{"candidate":0,"enclosing":3},{"candidate":1,"kind":"address","enclosing":5},{"candidate":9,"spelling":"a::@shared","kind":"call"},{"candidate":11,"spelling":"b::@shared","kind":"call"},{"candidate":10,"spelling":"a::@first"},{"candidate":7,"enclosing":8}]
+providers	json	stdout	/declarations/11	{"name":"@shared","owner":9}
+
+# Shared opaque types retain the single identity used by both signatures.
+providers	run	["{xllc}","inspect","{dir}/../../opaque/main.xlls","--refs=*","--json"]
+providers	json	stdout	/references	[{"candidate":1,"source":0},{"candidate":3},{"candidate":4},{"candidate":1,"source":1},{"candidate":1,"source":2}]
+
+# Namespace and selective aliases preserve spelling under one physical name.
+providers	run	["{xllc}","inspect","{dir}/../../imports/main.xlls","--refs=*","--json"]
+providers	json	stdout	/declarations/2	{"name":"@physical"}
+providers	json	stdout	/references	[{"candidate":2,"spelling":"api::@go"},{"candidate":2,"spelling":"@go"},{"candidate":2,"spelling":"api::@go"}]
+providers	run	["{xllc}","inspect","{dir}/../../imports/main.xlls","--refs=*"]
+providers	count	stdout	3	" -> @physical"
+
+# Enum identities use member positions only on member operands.
+members	run	["{xllc}","inspect","--json","{dir}/../../../typed-enums/namespace.xlls","--refs=*"]
+members	json	stdout	/references	[{"candidate":2,"member":1,"spelling":"vm::&Opcode::Load"},{"candidate":2,"member":3},{"candidate":0},{"candidate":2,"member":1},{"candidate":4,"kind":"call"},{"candidate":2,"spelling":"%Opcode"},{"candidate":3}]
+members	count	stdout	3	"\"member\":"
+members	run	["{xllc}","inspect","{dir}/../../../typed-enums/namespace.xlls","--refs","*"]
+members	count	stdout	2	"reference in @main -> &Opcode::Load"
+members	contains	stdout	"call in @main -> @opcode.read"
+
+# Replayed signatures include dormant prototypes and preserve macro identities.
+mapped	run	["{xllc}","inspect","{dir}/../reference-context/mapped.xlls","--refs","*","--json"]
+mapped	json	stdout	/references	[{"candidate":2,"expansion":1},{"candidate":2,"expansion":2},{"candidate":2,"enclosing":3},{"candidate":1,"enclosing":3},{"candidate":2,"enclosing":4},{"candidate":1,"enclosing":4}]
+mapped	absent	stdout	"\"member\":"
+mapped	run	["{xllc}","inspect","{dir}/../reference-context/mapped.xlls","--refs=*"]
+mapped	contains	stdout	"reference in @idle -> &Width"
+mapped	contains	stdout	"6 sites, 0 callers, 2 files"
+
+# Sorting preserves both roles at the same authored argument.
+roles	run	["{xllc}","inspect","{dir}/../reference-context/roles.xlls","--refs","*","--json"]
+roles	json	stdout	/references	[{"candidate":0,"range":[176,180],"kind":"address","expansion":1},{"candidate":0,"range":[176,180],"kind":"call","expansion":1},{"candidate":0,"kind":"address"},{"candidate":0,"kind":"call"},{"candidate":1},{"candidate":1},{"candidate":1}]
+
+# Only root tests enter the report when explicitly selected.
+tests	run	["{xllc}","inspect","{dir}/../test-refs/root.xlls","--refs","*","--json"]
+tests	json	stdout	/references	[]
+tests	run	["{xllc}","inspect","--tests","--refs=*","{dir}/../test-refs/root.xlls","--json"]
+tests	json	stdout	/references	[{"candidate":4,"spelling":"support::@echo"},{"candidate":0},{"candidate":1,"enclosing":2},{"candidate":1,"enclosing":2},{"candidate":1,"enclosing":3}]
+
+failure	run	["{xllc}","inspect","{dir}/../symbols/operations.xlls","--refs","*","--json"]
+failure	exit	1
+failure	json	stdout	/diagnostics	[{"code":"unexpected_return_value","location":{"range":[545,556]}}]
+failure	contains	stdout	"\"settings\":"
+failure	absent	stdout	"\"references\":"
+failure	absent	stdout	"\"declarations\":"
+
+duplicate	run	["{xllc}","inspect","{dir}/../inventory/root.xlls","--refs=*","--refs","@first","--json"]
+duplicate	exit	2
+duplicate	json	stdout	/diagnostics	[{"code":"unexpected_arguments","message":"duplicate --refs"}]
+conflict	run	["{xllc}","inspect","{dir}/../inventory/root.xlls","--usage","--refs","*","--json"]
+conflict	exit	2
+conflict	json	stdout	/diagnostics	[{"code":"unexpected_arguments","message":"expected one inspection mode"}]
