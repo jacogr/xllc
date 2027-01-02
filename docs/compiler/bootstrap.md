@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -224,3 +224,18 @@ For example, Python may lower two incompatible pointer annotations to `ptr` on i
 3. Build the shipping executable with B using the same explicit bindings. Compare stage-2 and final bitcode with `make verify`. Compare expanded text across native generations with the same binding provider. Python can differ in instruction sequence and naming.
 
 See [the build sequence](README.md#bootstrap-contract) and [original milestones](implementation.md#stage-1--python-bootstrap).
+
+## Built-in coverage
+
+Of the 31 [built-in operations](../builtins.md), the bootstrap recognizes
+27 in a limited set of contexts. The four additional native operations are
+`&macro`, `&trait`, `&impl` and `&countof`. Recognition can mean skipping
+a balanced test body or erasing an annotation. Check the relevant subset
+above before using a form in compiler sources.
+
+## Consistency checks for changes
+
+- Use lowercase for built-ins and an uppercase initial for constants and enum members. A single import can select both a macro and a constant. For example, `&Run()` invokes a macro as a statement and `&Run` supplies a constant as an operand. Check both the declaration and use sites before adding a spelling.
+- Prefer an operand in parentheses for a query or explicit conversion to LLVM text. Keep statements readable as a keyword followed by their arguments. In `&defer(failure) @close(%fd)` the parentheses filter the exit, and the following call supplies the action.
+- Check whether a change needs a new word at all. Locals use `~n: i32 = 0`, assignment uses `~n = 1`, calls use `@f()` and fields use `%pair/left`. None requires a directive.
+- When changing a form, update its row, stage coverage and matching language section. Check the [bootstrap subset](#built-in-coverage) and a native example. Keep retired spellings such as `&in`, `&unpack`, `&link` and `&~x` out of the active count.
