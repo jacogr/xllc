@@ -148,10 +148,10 @@ define internal i1 @resolve.spelling(&ref %Type.Parser ~parser, &ref %Type ~typ,
 define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module ~module, &ref %Type ~typ) {
 	%id = ~typ/identity[]/decl
 	%focused = icmp ne ptr ~module/usage/filter, null
-	; Focused queries include local sites but only for the selected type.
+	; Both reference modes include local sites.
 	&if %focused {
-		; Avoid inspecting unrelated spans during interface and body resolution.
-		&if icmp ne i64 %id, ~module/focus/candidate { &ret true }
+		; Only named queries can discard unrelated types early.
+		&if and i1 &(xor i1 ~module/focus/wildcard, true), &(icmp ne i64 %id, ~module/focus/candidate) { &ret true }
 	} &else &if icmp eq i32 ~module/data[%id]/full/file, &(@span.source(~parser/sources[], ~typ/span)) {
 		; The grouped audit only records cross-file uses.
 		&ret true

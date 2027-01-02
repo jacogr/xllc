@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:collections/string_set> { @string_set.insert }
@@ -433,6 +433,9 @@ define private i32 @cli.prepare(&ref %Context ~ctx, &ref %CommandLine ~line) {
 	; Reference filtering borrows the final focus in the live context.
 	&if icmp ne ptr ~line/refs, null {
 		@cli.focus(~ctx/module/focus, ~line/refs)
+		; Wildcard sites include types observed during interface resolution.
+		~ctx/module/focus/wildcard = @str.equal(~ctx/module/focus/query, &s"*")
+		&if ~ctx/module/focus/wildcard { ~ctx/module/usage/arena = &addr(~ctx/arena) }
 		~ctx/module/usage/filter = &addr(~ctx/module/focus)
 		; Only the selected root can activate its own test declarations.
 		&if ~line/tests { ~ctx/testing = true }
@@ -458,8 +461,9 @@ define private i32 @cli.report(&ref %Context ~ctx, &ref %CommandLine ~line) {
 			&if !@verify.module(~ctx, null) { ~status = &Status.Failure }
 		}
 	} &else {
-		; Resolve the requested interface before enabling any body observations.
-		&if and i1 &(icmp eq i32 ~status, &Status.Success), &(icmp ne ptr ~ctx/module/focus/query/data, null) {
+		; Only named requests need a single interface before observing bodies.
+		%named = and i1 &(icmp ne ptr ~ctx/module/focus/query/data, null), &(xor i1 ~ctx/module/focus/wildcard, true)
+		&if and i1 &(icmp eq i32 ~status, &Status.Success), %named {
 			; A missing or ambiguous target cannot produce a focused report.
 			&if !@inspect.target(~ctx) {
 				~status = &Status.Failure

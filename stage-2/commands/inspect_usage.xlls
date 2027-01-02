@@ -28,15 +28,16 @@ define private i1 @usage.collect(&ref %Context ~ctx) {
 	&ref ~uses: %Usage = ~module/usage
 	%count = ~module/candidates/len
 	; Written array extents in provider signatures resolve before activation.
-	; Literal queries therefore replay each authored candidate exactly once.
+	; Wildcard and literal queries replay each authored candidate once.
 	%literal = and i1 &(icmp ne ptr ~uses/filter, null), &(icmp ne i64 ~ctx/module/focus/member, -1)
-	%limit = select i1 %literal, i64 %count, i64 ~module/len
+	%all = or i1 %literal, ~module/focus/wildcard
+	%limit = select i1 %all, i64 %count, i64 ~module/len
 	~i: i64 = 0
 	; Preserve output-slot order for grouped usage and other queries.
 	&while icmp ult i64 ~i, %limit {
 		~id: i64 = ~i
 		; Active output rows can refer to a different physical candidate.
-		&if !%literal { ~id = ~module/data[~i]/candidate }
+		&if !%all { ~id = ~module/data[~i]/candidate }
 		&ref ~origin: %Decl = @candidate.origin(~module, ~id)
 		~range: %Span = ~origin/full
 		; Expanded bodies replayed only consumed operands before teardown.
@@ -59,7 +60,7 @@ define internal i1 @inspect.usage(&ref %Context ~ctx) {
 	~ctx/module/usage/visible = &addr(~ctx/visibility/visible)
 	%requested = ~ctx/module/focus/candidate
 	; A qualified query displays its provider but collects sites by shared identity.
-	&if icmp ne ptr ~ctx/module/usage/filter, null {
+	&if and i1 &(icmp ne ptr ~ctx/module/usage/filter, null), &(xor i1 ~ctx/module/focus/wildcard, true) {
 		&ref ~target: %Decl = @candidate.origin(~ctx/module, %requested)
 		; Interface references were already recorded under the first opaque type.
 		&if ~target/shared_opaque { ~ctx/module/focus/candidate = ~target/previous }
