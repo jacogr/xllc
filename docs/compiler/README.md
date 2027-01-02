@@ -14,7 +14,7 @@ Read [repository conventions](../../AGENTS.md) and [build and test commands](../
 The [explicit memory rules](../explicit-memory.md) describe checked, source-directed cleanup. The [ownership contract plan](ownership-contracts.md#delivery-and-review) tracks the next compiler and libc changes.
 
 The [architecture](architecture.md) describes the two passes. [Native implementation](native.md) covers type matching, layout and lowering. [Inspection internals](inspect.md) describes the original declaration and diagnostic design. [Cleanup and ownership](ownership.md) records experimental native work and its limits.
-See the [reference inventory plan](reference-inventory.md) for wildcard queries and the bindings migration.
+See the [reference inventory delivery record](reference-inventory.md) for wildcard queries and the bindings migration.
 
 The [native compile flags guide](compile-flags.md) covers command-line definitions, guard predicates and function-body selection.
 
