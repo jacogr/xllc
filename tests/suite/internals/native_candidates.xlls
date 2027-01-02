@@ -6,6 +6,25 @@
 &include "../../../stage-2/module/prepare.xlls"
 &include "../../../stage-2/module/candidates.xlls"
 
+; A detached observation and candidate zero can share the same spelling.
+define private i1 @test.detached(&ref %Context ~ctx) {
+	&ref ~uses: %Usage = ~ctx/module/usage
+	~uses/arena = &addr(~ctx/arena)
+	~uses/filter = &addr(~ctx/module/focus)
+	~uses/filter[]/candidate = 1
+	~uses/filter[]/member = -1
+	%use = @usage.site(~ctx/sources, ~ctx/module/data[1]/name_span)
+	&try icmp eq i64 ~uses/enclosing, -1
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	@usage.scope(~uses, 0)
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	; Replay of the same observation must leave the two owners distinct.
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	&try icmp eq i64 ~uses/len, 2
+	&try icmp eq i64 ~uses/data[0]/enclosing, -1
+	&ret icmp eq i64 ~uses/data[1]/enclosing, 0
+}
+
 ; Verify the authored chains after a selected import has grown the output table.
 define private i1 @test.candidates(&ref %Context ~ctx) {
 	; The fixture includes one shared leaf and two providers under three aliases.
@@ -79,6 +98,7 @@ define private i1 @test.candidates(&ref %Context ~ctx) {
 		~row = ~row[]/next
 	}
 	&ref ~inactive: %Decl = @candidate.origin(&addr(~module), 16)
+	&try @test.detached(~ctx)
 	; The inactive candidate retains its own authored spelling after growth.
 	&ret @str.equal(@span.bytes(&addr(~ctx/sources), ~inactive/name_span), &s"@\22taken\22")
 }

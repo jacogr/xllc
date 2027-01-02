@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:fmt> { &Fmt::Ok, @fmt.write2 }
@@ -52,7 +52,7 @@ define private i1 @dispatch.bind(&ref %FunctionEmitter ~work, &ref %Type ~owner,
 	%implicit = icmp ne ptr ~call/receiver/actual, null
 	; Only implicit calls to authored methods need a synthetic trait reference.
 	&if and i1 %implicit, &(icmp ne ptr ~module/usage/filter, null) {
-		&try @usage.record(~module/usage, @span.origin(~work/inputs/sources[], %site), ~selected[]/decl, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
+		&try @usage.record(~module/usage, @usage.site(~work/inputs/sources[], %site), ~selected[]/decl, -1, &UsageSource::Ordinary, true, zeroinitializer)
 	}
 	~dispatch/implementation = ~impl
 	~dispatch/method = ~selected
@@ -89,7 +89,7 @@ define private i1 @dispatch.concrete(&ref %FunctionEmitter ~work, &ref %Type ~ow
 	; A concrete call also refers to the selected physical target.
 	&if icmp ne ptr ~module/usage/filter, null {
 		&ref ~target: %Decl = ~module/data[~impl/slots[%slot]/target[]/decl]
-		&try @usage.record(~module/usage, @span.origin(~work/inputs/sources[], %site), ~target/candidate, -1, &UsageSource::Ordinary, ~work/fn[]/decl, true, zeroinitializer)
+		&try @usage.record(~module/usage, @usage.site(~work/inputs/sources[], %site), ~target/candidate, -1, &UsageSource::Ordinary, true, zeroinitializer)
 	}
 	~bound: ptr(%Bound) = @arena.create(~work/arena)
 	; Each call owns its context operand until the last cleanup replay.

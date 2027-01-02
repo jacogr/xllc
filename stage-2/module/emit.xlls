@@ -827,6 +827,8 @@ define private i1 @emit.inspect_body(&ref %FunctionEmitter ~work, &ref %Decl ~it
 
 ; This wrapper is the sole publication and cleanup point for a definition.
 define private i1 @emit.item(&ref %ModuleEmitter ~parent, &ref %Decl ~item, ptr(%Snapshot) %snapshot) {
+	@usage.scope(~parent/inputs/module[]/usage, ~item/candidate)
+	&defer @usage.scope(~parent/inputs/module[]/usage, -1)
 	; Trait contracts and associations contribute no ordinary LLVM declaration.
 	&if or i1 ~item/implementation, &(icmp ne ptr ~item/trait, null) { &ret true }
 	; Later opaque occurrences retain their authored slots but share the first layout.

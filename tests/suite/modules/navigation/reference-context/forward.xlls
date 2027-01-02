@@ -1,0 +1,7 @@
+; Copyright (c) 2026, 2027 xllc contributors
+; SPDX-License-Identifier: MIT OR Apache-2.0
+
+; Visiting %Alias must return to the signature for the second parameter.
+declare void @visit(ptr(%Alias), ptr(%Cell))
+%Alias = &alias %Cell
+%Cell = &struct { value: i32 }

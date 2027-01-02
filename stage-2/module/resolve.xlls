@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:buffer> { @buffer.view }
@@ -173,7 +173,7 @@ define private i1 @resolve.observe_type(&ref %Type.Parser ~parser, &ref %Module 
 	~written/end = add i64 ~written/start, &(add i64 %prefix, ~typ/llvm/len)
 	; Type interfaces can precede selection binding. Group all unqualified
 	; occurrences together and classify them after the requester index freezes.
-	&ret @usage.record(~module/usage, @span.origin(~parser/sources[], ~written), %id, -1, &UsageSource::Ordinary, -1, false, zeroinitializer)
+	&ret @usage.record(~module/usage, @usage.site(~parser/sources[], ~written), %id, -1, &UsageSource::Ordinary, false, zeroinitializer)
 }
 
 ; Resolve a callback in its enclosing declaration scope. A function type
@@ -925,6 +925,8 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 	%known_layout = @alignment.known(~files/target, ~module)
 	; Declaration order makes the earlier interface available for comparison.
 	&while icmp ult i64 ~i, ~module/len {
+		@usage.scope(~module/usage, ~module/data[~i]/candidate)
+		&defer @usage.scope(~module/usage, -1)
 		; Stop before consumers can borrow a partially resolved module.
 		&try @resolve.declaration(~parser, ~module, ~module/data[~i])
 		~i = add i64 ~i, 1
@@ -961,6 +963,7 @@ define private i1 @resolve.interfaces(&ref %Type.Parser ~parser, &ref %Module ~m
 define internal i1 @module.interfaces(&ref %Context ~ctx) {
 	; Type occurrences must be observed before interface resolution erases aliases.
 	&ref ~uses: %Usage = ~ctx/module/usage
+	~uses/enclosing = -1
 	; Functions can wait for the frozen candidate and import inventories.
 	&if and i1 &(icmp ne i64 ~ctx/module/focus/query/len, 0), &(xor i1 ~ctx/module/focus/symbol_only, true) {
 		; Qualified types share the collected identity. Validate the root's

@@ -15,7 +15,7 @@
 &enum UsageSource { Ordinary, Namespace, Selective }
 
 ; All key bytes are initialized. A symbol ID distinguishes individual members.
-%UsageKey = &struct { registration_file: i64, registration: i64, source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
+%UsageKey = &struct { enclosing: i64, expansion: i64, registration_file: i64, registration: i64, source: i64, candidate: i64, symbol: i64, provenance: i64, start: i64, end: i64 }
 ; A namespace directive or selection entry distinguishes shared declarations.
 %UsageBinding = &struct { site: %Span, provider: i32, exposed: %Str, space: %Str, exposure: %Span, included: i1 }
 ; Earliest ordinary use and earliest receiver selection are independent facts.
@@ -64,7 +64,7 @@
 	source: i32, provider: i32, path: %Str, kind: %Str, names: ptr(%UsageName), last: ptr(%UsageName), next: ptr(%UsageAdvice)
 }
 %Usage = &struct {
-	recent: i64, behavior: ptr(%UsageBehavior), tail: ptr(%UsageBehavior), advice: ptr(%UsageAdvice), last: ptr(%UsageAdvice),
+	enclosing: i64, recent: i64, behavior: ptr(%UsageBehavior), tail: ptr(%UsageBehavior), advice: ptr(%UsageAdvice), last: ptr(%UsageAdvice),
 	filter: ptr(%InspectTarget),
 	arena: ptr(%Arena), visible: ptr(%BitRows), keys: %Index, data: ptr(%UsageRow), len: i64, cap: i64
 }
@@ -81,8 +81,30 @@ define internal i1 @outgoing.add(&ref %InspectTarget ~focus, &ref %Arena ~arena,
 	&ret true
 }
 
+; Only reference inspection tracks an enclosing candidate. Nested alias
+; resolution restores the requesting scope before visiting the next type.
+define internal void @usage.scope(&ref %Usage ~uses, i64 %candidate) {
+	&if icmp ne ptr ~uses/filter, null { ~uses/enclosing = %candidate }
+	ret void
+}
+
+; Expansion numbers are local to the enclosing function. Resolve both facts
+; while the virtual source and its mapping still belong to the worker.
+%UsageSite = &struct { physical: %Span, expansion: i32 }
+define internal %UsageSite @usage.site(&ref %Sources ~files, %Span %site) {
+	~result: %UsageSite = zeroinitializer
+	~result/physical = %site
+	~run: %Mapping
+	&if @span.mapping(~files, %site, ~run) {
+		~result/physical = ~run/site
+		~result/expansion = ~run/expansion
+	}
+	&ret ~result
+}
+
 ; Combine resolution and replay in stable observation order, keeping the earliest site.
-define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate, i64 %symbol, i32 %provenance, i64 %enclosing, i1 %call, %UsageBinding %binding) {
+define internal i1 @usage.record(&ref %Usage ~uses, %UsageSite %use, i64 %candidate, i64 %symbol, i32 %provenance, i1 %call, %UsageBinding %binding) {
+	%site = %use/physical
 	~key: %UsageKey = zeroinitializer
 	; Reference queries retain only the selected declaration and deduplicate by site.
 	&if icmp ne ptr ~uses/filter, null {
@@ -90,6 +112,8 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 		&if icmp ne i64 %candidate, ~uses/filter[]/candidate { &ret true }
 		; Sibling enum members share one candidate but have distinct symbol IDs.
 		&if icmp ne i64 %symbol, ~uses/filter[]/member { &ret true }
+		~key/enclosing = ~uses/enclosing
+		~key/expansion = zext i32 %use/expansion to i64
 		~key/start = %site/start
 		~key/end = %site/end
 	} &else {
@@ -134,7 +158,7 @@ define internal i1 @usage.record(&ref %Usage ~uses, %Span %site, i64 %candidate,
 	~uses/data[~uses/len]/binding = %binding
 	~uses/data[~uses/len]/key = ~saved
 	~uses/data[~uses/len]/site = %site
-	~uses/data[~uses/len]/enclosing = %enclosing
+	~uses/data[~uses/len]/enclosing = ~uses/enclosing
 	~uses/data[~uses/len]/call = %call
 	~uses/len = add i64 ~uses/len, 1
 	&ret true

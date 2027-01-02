@@ -1,4 +1,4 @@
-; Copyright (c) 2026 xllc contributors
+; Copyright (c) 2026, 2027 xllc contributors
 ; SPDX-License-Identifier: MIT OR Apache-2.0
 
 &import <lib:buffer> { @buffer.append, @buffer.append_byte, @buffer.view }
@@ -291,6 +291,8 @@ define internal i1 @impl.resolve(&ref %Type.Parser ~parser, &ref %Context ~ctx) 
 		~i = add i64 ~i, 1
 		; Explicit membership can refer to an otherwise unmarked function.
 		&if ~item/implementation {
+			@usage.scope(~module/usage, ~item/candidate)
+			&defer @usage.scope(~module/usage, -1)
 			; Invalid implementations must fail before emission.
 			&try @impl.explicit(~parser, ~ctx, ~item, ~number)
 		}

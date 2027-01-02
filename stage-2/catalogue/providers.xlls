@@ -14,6 +14,8 @@ define private i1 @providers.signatures(&ref %Context ~ctx, &ref %Type.Parser ~p
 		&ref ~item: %Decl = ~ctx/imports/deferred/data[~i]
 		; Storage declarations have no callable contract.
 		&if icmp ne ptr ~item/function, null {
+			@usage.scope(~ctx/module/usage, ~item/candidate)
+			&defer @usage.scope(~ctx/module/usage, -1)
 			; Named types come from the shared ordinary inventory.
 			&try @resolve.function(~parser, ~ctx/module, ~item/function[])
 		}
