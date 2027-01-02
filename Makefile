@@ -1,4 +1,4 @@
-# Copyright (c) 2026 xllc contributors
+# Copyright (c) 2026, 2027 xllc contributors
 # SPDX-License-Identifier: MIT OR Apache-2.0
 
 COMPILER ?= build/xllc
@@ -55,6 +55,8 @@ build/xllc: Makefile stage-1/xllc.py $(ROOT_PREREQUISITE) build/version.txt \
 	test -f "$$LIB_DIR/buffer.xlls" && \
 	test -f "$$LIB_DIR/bytes.xlls" && \
 	test -f "$$LIB_DIR/collections/index.xlls" && \
+	test -f "$$LIB_DIR/collections/index_slot.xlls" && \
+	test -f "$$LIB_DIR/collections/index_type.xlls" && \
 	test -f "$$LIB_DIR/collections/string_set.xlls" && \
 	test -f "$$LIB_DIR/encoding/decimal.xlls" && \
 	test -f "$$LIB_DIR/encoding/hex.xlls" && \
