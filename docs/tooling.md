@@ -1,5 +1,5 @@
 <!--
-Copyright (c) 2026 xllc contributors
+Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
@@ -925,7 +925,7 @@ Set `BINDINGS_DIR` to the directory containing `stdio.h.xlls`, now
 `vendor/xllc-bindings/bindings/libc`. The JSON reader also needs `<llvm:bit>` through Reader and endian. Set `LLVM_BINDINGS_DIR` to the sibling `bindings/llvm` directory.
 
 Git source archives omit submodule contents. Extract the
-[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/34472d315131dad200bd76187b4d848f0a568a39.tar.gz)
+[xllc-lib archive](https://github.com/jacogr/xllc-lib/archive/b38f688c03086dfec576c47a4f44c29c0a18b3dc.tar.gz)
 beside the compiler archive. Keep the entire `lib` directory intact.
 The [compiler's string helpers](#compiler-string-contracts) borrow read-only byte slices.
 
@@ -934,7 +934,7 @@ separately. Set the version to the compiler commit's UTC author date and short S
 For example, from the extracted compiler root with the library alongside it, run
 
 ```sh
-export LIB_DIR="$PWD/../xllc-lib-34472d315131dad200bd76187b4d848f0a568a39/lib"
+export LIB_DIR="$PWD/../xllc-lib-b38f688c03086dfec576c47a4f44c29c0a18b3dc/lib"
 export BINDINGS_DIR="$PWD/../xllc-bindings-40a12abdf2fdf4cc2d38eb4f5981b6c13c537c78/bindings/libc"
 export LLVM_BINDINGS_DIR="$BINDINGS_DIR/../llvm"
 export XLLC_BUILD_VERSION=261219.1114-2e5445d  # replace with the compiler revision
