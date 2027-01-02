@@ -16,15 +16,21 @@
 &include "../source/span.xlls"
 &include "inspect.xlls"
 
-; Only offsets within the same physical file are comparable.
-define private i1 @refs.before(%Span %a, %Span %b) {
-	; Inventory order is independent of include traversal within a source.
-	&if icmp ne i32 %a/file, %b/file { &ret icmp ult i32 %a/file, %b/file }
-	&ret icmp ult i64 %a/start, %b/start
+; Preserve physical source order first. All remaining identity fields break
+; ties, including invocation IDs that restart in each enclosing function.
+define private i1 @refs.before(&ref %Reference ~a, &ref %Reference ~b) {
+	&if icmp ne i32 ~a/site/file, ~b/site/file { &ret icmp ult i32 ~a/site/file, ~b/site/file }
+	&if icmp ne i64 ~a/site/start, ~b/site/start { &ret icmp ult i64 ~a/site/start, ~b/site/start }
+	&if icmp ne i64 ~a/site/end, ~b/site/end { &ret icmp ult i64 ~a/site/end, ~b/site/end }
+	&if icmp ne i64 ~a/candidate, ~b/candidate { &ret icmp ult i64 ~a/candidate, ~b/candidate }
+	&if icmp ne i64 ~a/symbol, ~b/symbol { &ret icmp ult i64 ~a/symbol, ~b/symbol }
+	&if icmp ne i64 ~a/enclosing, ~b/enclosing { &ret icmp ult i64 ~a/enclosing, ~b/enclosing }
+	&if icmp ne i32 ~a/expansion, ~b/expansion { &ret icmp ult i32 ~a/expansion, ~b/expansion }
+	&ret icmp ult i1 ~a/call, ~b/call
 }
 
 ; Semantic receiver observations can precede earlier references found by replay.
-define private void @refs.sort(ptr(%UsageRow) %rows, ptr(%UsageRow) %scratch, i64 %lo, i64 %hi) {
+define private void @refs.sort(ptr(%Reference) %rows, ptr(%Reference) %scratch, i64 %lo, i64 %hi) {
 	%len = sub i64 %hi, %lo
 	; An empty or single-site interval is already ordered.
 	&if icmp ult i64 %len, 2 { ret void }
@@ -39,7 +45,7 @@ define private void @refs.sort(ptr(%UsageRow) %rows, ptr(%UsageRow) %scratch, i6
 		~take: i1 = icmp eq i64 ~right, %hi
 		; Compare sites only when both runs have an available row.
 		&if and i1 &(icmp ult i64 ~left, %mid), &(icmp ult i64 ~right, %hi) {
-			~take = xor i1 &(@refs.before(%rows[~right]/site, %rows[~left]/site)), true
+			~take = xor i1 &(@refs.before(%rows[~right], %rows[~left])), true
 		}
 		; Advance exactly one run for every output slot.
 		&if ~take {
@@ -61,23 +67,29 @@ define private void @refs.sort(ptr(%UsageRow) %rows, ptr(%UsageRow) %scratch, i6
 	ret void
 }
 
-; The grouping index is no longer consulted after replay.
+; In sorted order a retained predecessor is either strictly earlier or
+; exactly equal. Compact the latter in place without a second index.
 define internal i1 @refs.order(&ref %Module ~module) {
-	&ref ~uses: %Usage = ~module/usage
-	; Grouped usage and empty reports need no postprocessing.
-	&if or i1 &(icmp eq ptr ~uses/filter, null), &(icmp eq i64 ~uses/len, 0) { &ret true }
-	; A single reference already has its final position.
-	&if icmp ugt i64 ~uses/len, 1 {
-		~scratch: ptr(%UsageRow) = @arena.alloc(~uses/arena[], ~uses/len)
-		; Fail the report atomically on allocation failure.
-		&try icmp ne ptr ~scratch, null
-		@refs.sort(~uses/data, ~scratch, 0, ~uses/len)
+	&ref ~refs: %References = ~module/usage/refs
+	&if icmp ult i64 ~refs/len, 2 { &ret true }
+	~scratch: ptr(%Reference) = @arena.alloc(~module/usage/arena[], ~refs/len)
+	&try icmp ne ptr ~scratch, null
+	@refs.sort(~refs/data, ~scratch, 0, ~refs/len)
+	~kept: i64 = 1
+	~i: i64 = 1
+	&while icmp ult i64 ~i, ~refs/len {
+		&if @refs.before(~refs/data[&(sub i64 ~kept, 1)], ~refs/data[~i]) {
+			&if icmp ne i64 ~kept, ~i { ~refs/data[~kept] = ~refs/data[~i] }
+			~kept = add i64 ~kept, 1
+		}
+		~i = add i64 ~i, 1
 	}
+	~refs/len = ~kept
 	&ret true
 }
 
 ; Only resolved receiver operations and syntactic calls establish a caller.
-define private %Str @refs.kind(&ref %UsageRow ~row, &ref %Decl ~owner, i32 %target) {
+define private %Str @refs.kind(&ref %Reference ~row, &ref %Decl ~owner, i32 %target) {
 	; Only function targets distinguish calls from address uses.
 	&if icmp ne i32 %target, &Decl::Function { &ret &s"reference" }
 	; A global initializer can store an address but cannot make a call.
@@ -123,8 +135,8 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 	~raw: %Decl = zeroinitializer
 	~i: i64 = 0
 	; Keep repeated calls separate while counting distinct callers.
-	&while icmp ult i64 ~i, ~uses/len {
-		&ref ~row: %UsageRow = ~uses/data[~i]
+	&while icmp ult i64 ~i, ~uses/refs/len {
+		&ref ~row: %Reference = ~uses/refs/data[~i]
 		&ref ~owner: %Decl = @refs.owner(~ctx/module, ~row/enclosing, ~raw)
 		%kind = @refs.kind(~row, ~owner, ~target/kind)
 		; Only a call contributes to the caller count.
@@ -152,9 +164,9 @@ define internal i1 @refs.text(&ref %Buffer ~out, &ref %Context ~ctx) {
 		~i = add i64 ~i, 1
 	}
 	; Keep the summary unambiguous for zero and repeated sites.
-	&try @buffer.append_decimal(~out, ~uses/len)
+	&try @buffer.append_decimal(~out, ~uses/refs/len)
 	; Separate site and caller totals.
-	&try @buffer.append(~out, &(select i1 &(icmp eq i64 ~uses/len, 1), &typeof(%Str) &s" site, ", &typeof(%Str) &s" sites, "))
+	&try @buffer.append(~out, &(select i1 &(icmp eq i64 ~uses/refs/len, 1), &typeof(%Str) &s" site, ", &typeof(%Str) &s" sites, "))
 	; Only distinct functions with confirmed calls contribute here.
 	&try @buffer.append_decimal(~out, ~callers)
 	; Files also count non-call references.
@@ -192,13 +204,13 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 	~i: i64 = 0
 	~raw: %Decl = zeroinitializer
 	; Emit every physical site in stable source order.
-	&while icmp ult i64 ~i, ~uses/len {
-		&ref ~row: %UsageRow = ~uses/data[~i]
+	&while icmp ult i64 ~i, ~uses/refs/len {
+		&ref ~row: %Reference = ~uses/refs/data[~i]
 		&ref ~owner: %Decl = @refs.owner(~ctx/module, ~row/enclosing, ~raw)
 		; One row per distinct authored reference.
 		&try @json.object(~out)
 		; Reuse source inventory ordinals.
-		&try @json.field.unsigned(~out, &s"source", ~row/key[]/source)
+		&try @json.field.unsigned(~out, &s"source", &(zext i32 ~row/site/file to i64))
 		; Point at the written operand, including any namespace.
 		&try @json.range(~out, &s"range", ~row/site)
 		; Borrow the authored operand so aliases keep their spelling under a shared target.
@@ -206,8 +218,8 @@ define internal i1 @refs.json(&ref %Json ~out, &ref %Context ~ctx) {
 		; Preserve non-call uses without implying an indirect target.
 		&try @json.field.string(~out, &s"kind", @refs.kind(~row, ~owner, ~target/kind))
 		; Invocation zero denotes an ordinary, unexpanded spelling.
-		&if icmp ne i64 ~row/key[]/expansion, 0 {
-			&try @json.field.unsigned(~out, &s"expansion", ~row/key[]/expansion)
+		&if icmp ne i32 ~row/expansion, 0 {
+			&try @json.field.unsigned(~out, &s"expansion", &(zext i32 ~row/expansion to i64))
 		}
 		; Candidate zero is a valid owner. Omit only an absent context.
 		&if icmp ne i64 ~row/enclosing, -1 {

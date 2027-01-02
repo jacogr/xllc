@@ -3,6 +3,7 @@
 
 &import <lib:collections/index> { @index.find }
 &import <lib:str> { @str.equal }
+&include "../../../stage-2/commands/inspect_refs.xlls"
 &include "../../../stage-2/module/prepare.xlls"
 &include "../../../stage-2/module/candidates.xlls"
 
@@ -18,11 +19,36 @@ define private i1 @test.detached(&ref %Context ~ctx) {
 	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
 	@usage.scope(~uses, 0)
 	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
-	; Replay of the same observation must leave the two owners distinct.
+	; Interleave same-range ties, then repeat the earlier address.
+	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, true, zeroinitializer)
+	~expanded: %UsageSite = %use
+	~expanded/expansion = 1
+	&try @usage.record(~uses, ~expanded, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/candidate = 2
+	&try @usage.record(~uses, %use, 2, -1, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/candidate = 0
+	~uses/filter[]/member = 1
+	&try @usage.record(~uses, %use, 0, 1, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/member = 0
+	&try @usage.record(~uses, %use, 0, 0, &UsageSource::Ordinary, false, zeroinitializer)
+	~uses/filter[]/candidate = 1
+	~uses/filter[]/member = -1
 	&try @usage.record(~uses, %use, 1, -1, &UsageSource::Ordinary, false, zeroinitializer)
-	&try icmp eq i64 ~uses/len, 2
-	&try icmp eq i64 ~uses/data[0]/enclosing, -1
-	&ret icmp eq i64 ~uses/data[1]/enclosing, 0
+	&ref ~rows: %References = ~uses/refs
+	&try icmp eq i64 ~uses/keys/len, 0
+	&try icmp eq i64 ~rows/len, 8
+	&try @refs.order(~ctx/module)
+	&try icmp eq i64 ~rows/len, 7
+	&try icmp eq i64 ~rows/data[0]/candidate, 0
+	&try icmp eq i64 ~rows/data[0]/symbol, 0
+	&try icmp eq i64 ~rows/data[1]/symbol, 1
+	&try icmp eq i64 ~rows/data[2]/candidate, 1
+	&try icmp eq i64 ~rows/data[2]/enclosing, 0
+	&try xor i1 ~rows/data[2]/call, true
+	&try ~rows/data[3]/call
+	&try icmp eq i32 ~rows/data[4]/expansion, 1
+	&try icmp eq i64 ~rows/data[5]/enclosing, -1
+	&ret icmp eq i64 ~rows/data[6]/candidate, 2
 }
 
 ; Verify the authored chains after a selected import has grown the output table.
