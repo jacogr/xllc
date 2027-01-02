@@ -10,8 +10,8 @@ SPDX-License-Identifier: MIT OR Apache-2.0
 | Read a function | [Names](#names) · [Math](#math) · [Loops](#loops) |
 | Work with data | [Records](#records) · [Arrays](#arrays) · [Pointers](#pointers) |
 | Handle an outcome | [Options](#options) · [Errors](#errors) · [Cleanup](#cleanup) |
-| Reuse code | [Generics](#generics) · [Receivers and traits](#receivers-and-traits) · [Macros](#macros) |
-| Use a library | [Imports](#imports) · [Ownership](#ownership) · [Slices](#slices) |
+| Reuse code | [Generics](#generics) · [Slices](#slices) · [Receivers and traits](#receivers-and-traits) · [Macros](#macros) |
+| Call libc | [Imports](#imports) · [Ownership](#ownership) |
 
 Paste any example through **Macros** into `demo.xlls`, or put them all in one file.
 Run `xllc test demo.xlls`. In a [test](docs/language.md#named-test-bodies),
@@ -233,6 +233,31 @@ define<T> i64 @stride(&const T ~value) {
 
 Here `T` becomes `i32`. [Generic parameters](docs/language.md#functions-and-direct-calls) use single letters from `A` to `Z`.
 
+## Slices
+
+```llvm
+%Slice = &struct<T> {
+    data: ptr(T),
+    len: i64
+}
+
+&test "borrow an array" {
+    ~data: [3 x i8] = zeroinitializer
+    ~data[1] = 42
+
+    ~view: %Slice(i8) {
+        data = &addr(~data[0]),
+        len = &countof(~data),
+    }
+
+    &try icmp eq i64 ~view/len, 3
+    &try icmp eq i8 ~view/data[1], 42
+}
+```
+
+The slice stores a pointer and an element count. It borrows the array without
+copying its elements. Keep the array alive while using the view.
+
 ## Receivers and traits
 
 ```llvm
@@ -280,7 +305,7 @@ Inside `@unbox`, the bound `T: %Read` supplies the method.
 
 ## Imports
 
-Run the last three examples from a [checkout with submodules](docs/getting-started.md).
+Run the last two examples from a [checkout with submodules](docs/getting-started.md).
 Its [xllc.jsonc](xllc.jsonc) supplies the import roots. Save each example separately.
 
 **hello.xlls** uses the [libc bindings](docs/bindings.md).
@@ -333,24 +358,6 @@ The [owning result](docs/language.md#external-failure-sentinels) of `@malloc` ma
 `%data` an owner only on success. `&defer` schedules the call to `@free`.
 XLLC checks the obligation. It never inserts a cleanup call on its own.
 
-## Slices
-
-**slice.xlls** · `xllc test slice.xlls`
-
-```llvm
-&import <lib:slice> { @slice.from, @slice.sub }
-
-&test "borrow two bytes" {
-    ~data: [3 x i8] = zeroinitializer
-    ~data[1] = 42
-    ~all = @slice.from(&addr(~data[0]), 3)
-    ~tail = &try @slice.sub(~all, 1, 2)
-    &try icmp eq i64 ~tail/len, 2
-    &try icmp eq i8 ~tail/data[0], 42
-}
-```
-
-`@slice.sub` takes a start index and a length. It returns an optional
-[borrowed view](docs/language.md#borrowed-results). The array must outlive the view.
+See [xllc-lib](https://github.com/jacogr/xllc-lib) for reusable slices, collections, readers, writers and hashing.
 
 [All built-ins](docs/builtins.md) · [Worked examples](docs/examples.md) · [Explicit memory management](docs/explicit-memory.md) · [Language specification](docs/language.md)
