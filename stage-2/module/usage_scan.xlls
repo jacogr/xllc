@@ -35,7 +35,7 @@ define internal i1 @usage.scan(&ref %Context ~ctx, &ref %Sources ~files, &ref %M
 			%next = ~scan/data[~token/span/start]
 			; Resume at the original depth after explicit type arguments.
 			&if icmp eq i8 %next, '<' { &continue }
-			~module/usage/data[~pending]/call = icmp eq i8 %next, '('
+			~module/usage/refs/data[~pending]/call = icmp eq i8 %next, '('
 			~pending = -1
 		}
 		; Quoted globals are names but quoted strings are opaque.
@@ -95,17 +95,17 @@ define internal i1 @usage.scan(&ref %Context ~ctx, &ref %Sources ~files, &ref %M
 		&if and i1 ~target/shared_opaque, &(icmp ne ptr ~module/usage/filter, null) { ~id = ~target/previous }
 		; Only the grouped audit excludes local and recursive references.
 		&if and i1 &(icmp eq ptr ~module/usage/filter, null), &(icmp eq i32 ~target/full/file, ~token/span/file) { &continue }
-		%slot = ~module/usage/len
+		%slot = ~module/usage/refs/len
 		~binding: %UsageBinding = zeroinitializer
 		; Separate distinct aliases of a common physical declaration.
 		&try @imports.binding(~ctx, ~token/span, ~token/span, &s"", ~id, ~symbol, ~provenance, ~binding)
-		; Deduplicate replay against semantic observations by authored identity.
+		; Keep the final spelling range alongside the worker invocation.
 		~use/physical = ~token/span
 		&try @usage.record(~module/usage, ~use, ~id, ~symbol, ~provenance, false, ~binding)
-		; Only a new function site needs its operand role refined by replay.
+		; Only a function operand needs its role refined by replay.
 		&if icmp ne i32 ~target/kind, &Decl::Function { &continue }
 		; The grouped audit does not distinguish calls from addresses.
-		&if and i1 &(icmp ne ptr ~module/usage/filter, null), &(icmp ne i64 %slot, ~module/usage/len) {
+		&if icmp ne i64 %slot, ~module/usage/refs/len {
 			~pending = %slot
 			~depth = ~scan/depth
 		}

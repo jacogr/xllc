@@ -26,3 +26,11 @@ provider	absent	out.ll	"@idle"
 forward	run	["{xllc}","inspect","{dir}/forward.xlls","--refs","%Cell","--json"]
 forward	json	stdout	/references	[{"range":[201,206],"enclosing":0},{"range":[225,230],"enclosing":1}]
 forward	absent	stdout	"\"expansion\":"
+
+# Argument substitution reuses the same physical site for a call and address.
+roles	run	["{xllc}","inspect","{dir}/roles.xlls","--refs","@use","--json"]
+roles	json	stdout	/references	[{"range":[176,180],"kind":"address","enclosing":2,"expansion":1},{"range":[176,180],"kind":"call","enclosing":2,"expansion":1},{"range":[195,199],"kind":"address","enclosing":2,"expansion":2},{"range":[195,199],"kind":"call","enclosing":2,"expansion":2}]
+roles	run	["{xllc}","inspect","{dir}/roles.xlls","--refs","@use"]
+roles	count	stdout	2	"address in @main"
+roles	count	stdout	2	"call in @main"
+roles	contains	stdout	"4 sites, 1 caller, 1 file"
