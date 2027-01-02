@@ -3,9 +3,9 @@ Copyright (c) 2026, 2027 xllc contributors
 SPDX-License-Identifier: MIT OR Apache-2.0
 -->
 
-# Reference inventory delivery plan
+# Reference inventory delivery record
 
-This plan describes a proposed change to [inspection](../tooling.md#inspection-json).
+The [inspection reference](../tooling.md#auditing-callers-and-function-addresses) describes the released command.
 Use it to audit calls and address uses across one resolved source graph.
 It adds no caller policy, linkage rule, escape analysis or call graph.
 
@@ -19,10 +19,14 @@ xllc inspect node/main.xlls --refs '*' -Dnode_public_tiny
 Quote the star to prevent shell expansion. Resolve each site once. Wildcard
 JSON has no single target. Each reference carries its target candidate and
 optional zero-based enum member, plus the existing source, half-open byte
-range, spelling, kind and optional enclosing declaration. Text shows the
+range, spelling, kind and optional enclosing declaration. For macro sites,
+interpret the optional `expansion` within `enclosing`. Two invocations in
+one function can share the same source range. Shared opaque types have a
+common identity, so qualified lookups of the same opaque type can return
+the same sites even when the named targets differ. Text shows the
 location, enclosing name when known, kind and target in the same source
 order. Keep named lookups and grouped usage distinct. A failed resolution
-must fail the command and retain diagnostics, sources and available settings.
+returns diagnostics and available settings but omits the inventory and sites.
 Never present an incomplete collection as a successful audit.
 
 Every mode returning declarations uses the same authored candidate order
@@ -51,29 +55,16 @@ nor guarantees that LLVM receives exactly one header.
 
 ## Delivery and review
 
-1. [R1](https://github.com/jacogr/xllc/issues/1400) establishes IDs before
-   signature resolution. Review visibility, activation, diagnostic order,
-   source ranges and unchanged IR and bitcode before R2 and R3 start.
-2. [R2](https://github.com/jacogr/xllc/issues/1401) renders candidates directly
-   and removes the compact mapping. Review cross-mode parity, forward and
-   shared owners, dormant imports and downstream consumers.
-3. [R3](https://github.com/jacogr/xllc/issues/1402) runs alongside R2 after R1.
-   Record enclosing identity at collection, including signature extents,
-   initializers and nested expansions. Do not infer it from ranges.
-4. [R4](https://github.com/jacogr/xllc/issues/1403) follows R3. Sort compact
-   records deterministically and collapse exact duplicates in place without
-   a hash index. Review same-range ties across targets, members, callers,
-   kinds and macro provenance. Compare named results, peak memory and time.
-5. [R5](https://github.com/jacogr/xllc/issues/1404) joins reviewed R2 and R4.
-   Integrate wildcard text and JSON. Review CLI errors, ordering, aliases,
-   tests and parity against named queries on real inputs.
-6. [R6](https://github.com/jacogr/xllc/issues/1405) follows R5 review. Measure
-   both Ragnaröx configurations above, including output size and peak memory.
-   Demonstrate a caller and address-use audit. Update help, tooling and agent
-   guidance. Verify a downloaded nightly after green master CI.
-7. [R7](https://github.com/jacogr/xllc-bindings/issues/71) follows that nightly.
-   In the libc harness check all active authored origins by owner presence.
-   Build the physical ABI dictionary only for self-owned rows using original
-   indices. Retain duplicate checks. Remove a generated malloc reference as
-   a negative control and test shared prototypes separately. Review Darwin
-   arm64 and Linux arm64 and x86-64 results plus LLVM and web catalogues.
+The compiler changes shipped in [nightly 0.0.270102.1320-3488f68](https://github.com/jacogr/xllc/releases/tag/nightly-0.0.270102.1320-3488f68).
+R2 and R3 followed the R1 review in parallel. R5 joined the reviewed R2
+and R4 changes. The bindings migration followed verification of the nightly.
+
+| Issue | Merged change | Review evidence |
+|---|---|---|
+| [R1](https://github.com/jacogr/xllc/issues/1400) | [Established IDs before signature resolution](https://github.com/jacogr/xllc/pull/1407) | Visibility, activation, diagnostic order, spans and generated code matched the baseline. |
+| [R2](https://github.com/jacogr/xllc/issues/1401) | [Rendered candidates directly and removed the compact mapping](https://github.com/jacogr/xllc/pull/1408) | Identical inventories across modes, including dormant imports and shared owners. |
+| [R3](https://github.com/jacogr/xllc/issues/1402) | [Captured enclosing identity during collection](https://github.com/jacogr/xllc/pull/1409) | Repeated macro calls retained their distinct invocation and enclosing IDs. |
+| [R4](https://github.com/jacogr/xllc/issues/1403) | [Sorted compact rows and removed exact duplicates in place](https://github.com/jacogr/xllc/pull/1410) | Same-range targets, members, callers, roles and expansions remained distinct. |
+| [R5](https://github.com/jacogr/xllc/issues/1404) | [Added wildcard JSON and text](https://github.com/jacogr/xllc/pull/1411) | Both formats agreed across 26,443 Ragnaröx sites. Named queries retained their output. |
+| [R6](https://github.com/jacogr/xllc/issues/1405) | [Updated help and migration guidance](https://github.com/jacogr/xllc/pull/1412) | Measured both Ragnaröx configurations, checked calls separately from addresses and verified the downloaded release. |
+| [R7](https://github.com/jacogr/xllc-bindings/issues/71) | [Updated the libc harness](https://github.com/jacogr/xllc-bindings/pull/72) | Checked active origins and self-owned ABI rows separately. Removing the malloc reference failed the activation check on all three platforms. |
